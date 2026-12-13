@@ -1,0 +1,25 @@
+PASS | desktop: 48 room buttons count=48
+PASS | desktop: search P101 first row is P101 first=P101
+Nội tổng quát
+PASS | desktop: ICU selected Hồi sức tích cực (ICU)
+PASS | desktop: ICU route mentions ambulance bay Xuất phát tại bãi xe cứu thương phía Đông, đi xuống phía dưới (phía Nam) khoảng 10 m. | Đi tiếp tại nút giao, đi tiếp khoả
+PASS | desktop: ?room=p601 written to URL http://127.0.0.1:3123/clinic-2d?room=p601
+PASS | desktop: copy-link button exists 
+PASS | desktop: keyboard Enter selects P102 Tim mạch
+PASS | desktop: URL updated to p102 http://127.0.0.1:3123/clinic-2d?room=p102
+PASS | desktop: long-wait badges on map (>=2) count=2
+PASS | desktop: east zone label centered ~1101 center=1101
+PASS | desktop: open-only toggle exists count=1
+PASS | desktop: open-only on -> 46 rooms pressed=true count=46 phòng phù hợp · Chỉ phòng đang mở
+PASS | desktop: open-only off -> 48 rooms count=48 phòng phù hợp
+PASS | desktop: '/' focuses search active=clinic-room-search
+PASS | desktop: Ctrl+K focuses search active=clinic-room-search
+PASS | desktop: fullscreen enter button exists count=1
+PASS | desktop: fullscreen entered 
+FS EXIT in-map count= 1
+PASS | desktop: fullscreen exited 
+PASS | mobile: search input >=16px (no iOS zoom) font=16px
+PASS | mobile: no horizontal overflow overflow=0px
+PASS | mobile: tap P201 selects Nhi khoa Nhi khoa
+
+OVERALL PASS (21/21)

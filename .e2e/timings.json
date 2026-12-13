@@ -1,0 +1,9 @@
+{
+  "schemaVersion": "timings-1",
+  "files": {
+    "edge::tests/admin-portal.e2e.ts": 13057,
+    "edge::tests/hospital-portal.e2e.ts": 8151,
+    "edge::tests/patient-registration.e2e.ts": 7816,
+    "edge::tests/staff-portal.e2e.ts": 16397
+  }
+}

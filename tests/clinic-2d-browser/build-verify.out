@@ -1,0 +1,59 @@
+
+> frontend@0.1.0 build
+> next build
+
+▲ Next.js 16.3.5 (Turbopack)
+⚠ Warning: Next.js inferred your workspace root, but it may not be correct.
+ We detected multiple lockfiles and selected the directory of /mnt/d/Hospital-Management-main/_dieuphoi_branch/package-lock.json as the root directory.
+ To silence this warning, set `turbopack.root` in your Next.js config, or consider removing one of the lockfiles if it's not needed.
+   See https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopack#root-directory for more information.
+ Detected additional lockfiles: 
+   * /mnt/d/Hospital-Management-main/_dieuphoi_branch/frontend/package-lock.json
+
+✓ Running next.config.ts took 2.4s
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 54s
+  Running TypeScript ...
+  Finished TypeScript in 47s ...
+  Collecting page data using 15 workers ...
+  Generating static pages using 15 workers (0/27) ...
+  Generating static pages using 15 workers (6/27) 
+  Generating static pages using 15 workers (13/27) 
+  Generating static pages using 15 workers (20/27) 
+✓ Generating static pages using 15 workers (27/27) in 9.1s
+  Finalizing page optimization ...
+
+Route (app)
+┌ ○ /
+├ ○ /_not-found
+├ ○ /admin
+├ ○ /admin/rooms
+├ ○ /check-token
+├ ○ /clinic-2d
+├ ○ /doctor
+├ ○ /doctor/room
+├ ○ /hospital
+├ ○ /journey
+├   /login/[section]
+│ ├ ● /login/admin
+│ ├ ● /login/hospital
+│ ├ ● /login/staff
+│ └ ● /login/patient
+├ ○ /opds
+├ ○ /opengraph-image
+├ ○ /privacy
+├   /queue/[id]
+│ └ ● /queue/active
+├ ○ /reception
+├ ○ /reception/twin
+├ ○ /register
+├ ○ /robots.txt
+├ ○ /sections
+├ ○ /sitemap.xml
+└ ○ /verify
+
+
+○  (Static)  prerendered as static content
+●  (SSG)     prerendered as static HTML (uses generateStaticParams)
+

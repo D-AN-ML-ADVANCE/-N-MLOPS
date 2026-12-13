@@ -1,4 +1,4 @@
-const HOSPITAL_TIME_ZONE = process.env.NEXT_PUBLIC_HOSPITAL_TIMEZONE || "Asia/Kolkata";
+const HOSPITAL_TIME_ZONE = "Asia/Kolkata";
 
 /**
  * Deterministic clock formatting.

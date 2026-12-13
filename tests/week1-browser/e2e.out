@@ -1,0 +1,24 @@
+PASS api logins 
+PASS seed-demo P101/P102/P103 [{"id":1,"code":"P101"},{"id":2,"code":"P102"},{"id":3,"code":"P103"}]
+PASS shift open P101 status=201
+PASS shift check-in P101 
+PASS shift open P102 status=201
+PASS shift check-in P102 
+PASS staff login lands on /doctor http://localhost:3000/doctor
+PASS reception issued token via UI 
+PASS clicked Send here on P101 card 
+PASS visit waiting in P101 (api cross-check) [{"id":1,"patient_id":1,"name":"E2E Patient","phone":"9900000031","service":"general","token_number":1,"status":"waiting","priority":"regular","symptoms":null,"created_at":"2026-12-13T05:10:58.161722"
+PASS dev OTP displayed 
+after patient verify url=http://localhost:3000/queue/1 snippet=← Back to Home English हिन्दी Check My Token → QUEUELESS Your Queue Track your position while you wait. YOUR TOKEN #1 General Medicine Department 🖨️ Print token slip 📤 Share on WhatsApp Leave queue PATIENT E2E Patient STATUS Waiting PRIORITY Regular Live Queue Your Current Position LIVE CURRENTLY SERVING — PATIENTS AHEAD 0 YOUR POSITION #1 ESTIMATED WAIT 0 min Queue is live Your queue information automatically refreshes every 5 seconds. Updated 10:41:07 Registration Details Department General 
+PASS patient session sees room P101 
+PASS sessions isolated (patient ctx has no portal token) 
+doctor room options missing; page: DOCTOR ROOM · UC03 Room console Live (refreshed 10:41:37) Coordination map ↗ Sign out My room Select a room… P102 — Room P102 (ready, 0 waiting) P101 — Room P101 (ready, 1 waiting) P103 — Room P103 (closed, 0 waiting) In this room now No patient is called or consulting in this room right now. Waiting in this room (0) Only one visit can be called at a time per room — the server blocks a second call while one is active. Nobody is waiting in this room.
+PASS doctor room selected P101 
+PASS patient session sees completed after reload 
+OVERALL PASS
+
+Final verification (2026-12-13):
+- pytest tests: 85 passed
+- npm run lint: exit 0
+- npx tsc --noEmit: exit 0
+- Browser E2E two isolated sessions on shared API/DB: OVERALL PASS (see e2e.out)

@@ -1,98 +1,342 @@
 "use client";
-import { useEffect, useState } from "react";
-import { Activity, Check, Clock3, ListOrdered, Megaphone, Radio, Stethoscope, UserRound } from "lucide-react";
+
+/**
+ * Doctor room console (UC03): call / consult / complete / skip for one
+ * logical dispatch room. The room is picked from the live snapshot; the queue
+ * comes from GET /rooms/{roomId}/queue. The legacy department console at
+ * /doctor is untouched.
+ */
+
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { portalFetch, usePortalSession } from "@/lib/auth";
-import { Ticket, ShiftState, shiftLabel, useFeed, useCommand } from "@/lib/dispatch";
+import { useRouter } from "next/navigation";
+import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
+import { formatClock } from "@/lib/format";
+import {
+  completeClinicalStep,
+  createClinicalOrder,
+  getRoomQueue,
+  getSnapshot,
+  recordVisitEvent,
+  type ReceptionVisit,
+  type RoomSnapshot,
+  type VisitEventType,
+} from "@/lib/rooms";
 
-export default function RoomDesk() {
+type Banner = { text: string; kind: "success" | "error" | "info" };
+
+export default function DoctorRoomPage() {
+  const router = useRouter();
   const session = usePortalSession();
-  const allowed = session?.role === "room";
-  const shifts = useFeed<{room:string;id:number;version:number;state:ShiftState}[]>(allowed ? "/dispatch/my-shifts" : null);
-  const [choice, choose] = useState<number | null>(() =>
-    typeof window === "undefined" ? null : Number(new URLSearchParams(window.location.search).get("shift")));
-  const shift = shifts.data?.find(s=>s.id===choice) ?? shifts.data?.[0];
-  const path = shift ? `/dispatch/shifts/${shift.id}` : null;
-  const queue = useFeed<Ticket[]>(allowed ? path : null);
-  const cmd = useCommand();
-  const [signalMessage, signalStatus] = useState("");
-  useEffect(()=>{
-    if (!path || !allowed) return;
-    const controller=new AbortController();
-    const send=()=>portalFetch(path.replace("/dispatch/","/twin/")+"/signal",{method:"POST",signal:controller.signal})
-      .then(async r=>{if (!r.ok) throw Error(); const data=await r.json();
-        if (!controller.signal.aborted) signalStatus(data.verified?"Đã xác minh":"Cần đối chiếu hàng phòng");})
-      .catch(()=>{if (!controller.signal.aborted) signalStatus("Mất tín hiệu máy phòng");});
-    void send();
-    const timer=setInterval(send,15000);
-    return ()=>{controller.abort();clearInterval(timer);};
-  },[path,allowed]);
-  const [reason,setReason] = useState("");
-  function refresh() { queue.refresh(); shifts.refresh(); }
-  function exception(p:Ticket, action:"absent"|"requeue") {
-    if (!shift || !reason.trim()) return;
-    void cmd.send(`/dispatch/exceptions/${p.id}/${action}`, {shift_id:shift.id,version:shift.version,reason},
-      ()=>{setReason("");refresh();cmd.setMessage("Đã cập nhật phiếu #"+p.number);},refresh);
-  }
-  const active = queue.data?.find(p => ["called","consulting"].includes(p.status));
-  const waiting = queue.data?.filter(p => p.status==="waiting");
-  const absent = queue.data?.filter(p=>p.status==="absent") ?? [];
-  const editable = shift && (shift.state==="open" || shift.state==="paused");
-  const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50";
-  const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-white px-5 py-2 font-bold text-teal-950 hover:bg-teal-50 disabled:bg-teal-900 disabled:text-teal-200";
-  const service = (code:string)=>({general:"Nội tổng quát",surgery:"Ngoại"}[code] ?? code);
-  if (!allowed) return <main className="p-8"><Link href="/login/room" className="text-teal-800 underline">Đăng nhập phòng khám</Link></main>;
+  const hydrated = useHydrated();
 
-  return <main lang="vi" className="min-h-screen bg-slate-50 text-slate-900">
-    <header className="border-b border-slate-200 bg-white"><div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-4">
-      <div className="flex items-center gap-3"><span className="rounded-lg bg-teal-800 p-2 text-white"><Activity size={21}/></span>
-      <strong className="text-lg tracking-tight">QueueLess</strong><span className="hidden border-l border-slate-300 pl-3 text-sm text-slate-600 sm:inline">Điều phối ngoại trú</span></div>
-      <span className="flex items-center gap-2 text-sm"><UserRound size={16}/>{session.name}</span>
-    </div></header>
-    <div className="mx-auto max-w-6xl px-5 py-7 md:py-10">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4"><div><p className="mb-1 text-sm font-semibold text-teal-800">{shift ? "Phòng "+shift.room : "Phòng khám"}</p>
-      <h1 className="text-3xl font-bold tracking-tight md:text-4xl">Hàng đợi phòng khám</h1></div>
-      <label className="grid gap-1 text-sm font-medium text-slate-600">Ca của tôi
-        <select className="min-w-44 rounded-lg border border-slate-300 px-3 py-2" value={shift?.id ?? ""} onChange={e=>{
-          choose(Number(e.target.value));setReason("");signalStatus("");cmd.setMessage("");window.history.replaceState(null,"","?shift="+e.target.value);
-        }}>{shifts.data?.map(s=><option key={s.id} value={s.id}>{s.room} · ca {s.id}</option>)}</select></label></div>
-      <p role="status" className="mb-3 text-sm font-semibold text-teal-900 empty:hidden">{cmd.message || queue.error || shifts.error}</p>
-      {!shift ? <p>{shifts.data ? "Chưa được phân ca." : "Đang tải ca trực…"}</p> :
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.85fr)_minmax(280px,1fr)]">
-        <div className="grid gap-5">
-          <section className="rounded-2xl bg-teal-950 p-6 text-white md:p-8">
-            <h2 className="flex items-center gap-2 text-sm font-semibold text-teal-200"><Stethoscope size={18}/> Vị trí khám</h2>
-            <div className="my-5"><p className="text-3xl font-bold tracking-tight">{active ? "Phiếu #"+active.number : queue.data ? "Vị trí trống" : "Đang tải…"}</p>
-            <p className="mt-2 text-sm text-teal-100">{active ? (active.status==="called"?"Đã gọi · Chờ người bệnh vào phòng":"Đang khám")+" · "+service(active.service)
-              : waiting?.length ? "Tiếp theo · Phiếu #"+waiting[0].number : queue.data ? "Chưa có người bệnh trong hàng chờ." : ""}</p></div>
-            {active ? <button className={primary} disabled={cmd.busy} onClick={()=>void cmd.send(path+"/tickets/"+active.id+"/"+(active.status==="called"?"start":"complete"),{},refresh)}>
-              <Check size={17}/>{active.status==="called"?"Bắt đầu khám":"Hoàn tất khám"}</button>
-            : <button className={primary} disabled={shift.state!=="open" || cmd.busy || !waiting?.length} onClick={()=>void cmd.send(path+"/call",{},refresh,refresh)}>
-              <Megaphone size={17}/>Gọi tiếp</button>}
-          </section>
-          <section className="rounded-2xl border border-slate-200 bg-white">
-            <h2 className="flex items-center gap-3 border-b border-slate-100 px-5 py-4 text-lg font-bold">Danh sách chờ <span className="rounded-md bg-slate-100 px-2 py-0.5 text-sm">{waiting?.length ?? "…"}</span></h2>
-            {waiting?.length ? <ol className="divide-y divide-slate-100">{waiting.map((p,i)=><li key={p.id} className="flex items-center justify-between gap-3 px-5 py-4">
-              <div><strong>Phiếu #{p.number}</strong><p className="text-sm text-slate-600">{service(p.service)}</p></div>{i===0 && <span className="text-sm font-medium text-teal-800">Tiếp theo</span>}</li>)}</ol>
-            : <div className="flex items-center gap-4 px-5 py-7 text-sm text-slate-600"><ListOrdered className="text-slate-400"/>{queue.data?"Danh sách đang trống.":"Đang đọc danh sách…"}</div>}
-          </section>
-          {(active?.status==="called" || absent.length>0) && <section className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-5"><h2 className="font-bold">Xử lý lượt vắng</h2>
-            <label className="grid gap-2 text-sm">Lý do vắng hoặc xếp lại<input className="rounded-lg border border-slate-300 p-2" maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></label>
-            {active?.status==="called" && <button className={secondary} disabled={!reason.trim() || cmd.busy} onClick={()=>exception(active,"absent")}>Đánh dấu vắng</button>}
-            {absent.map(p=><div key={p.id} className="flex items-center justify-between">Phiếu #{p.number}<button className={secondary} disabled={!reason.trim() || cmd.busy || shift.state!=="open"} onClick={()=>exception(p,"requeue")}>Xếp lại</button></div>)}</section>}
+  const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
+  const [roomId, setRoomId] = useState<number | null>(null);
+  const [queue, setQueue] = useState<ReceptionVisit[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
+  const inFlight = useRef(false);
+
+  const refresh = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const snap = await getSnapshot("general");
+      setSnapshot(snap);
+      setLastRefreshed(new Date());
+      const targetId = roomId ?? snap.rooms[0]?.room_id ?? null;
+      if (targetId !== null) {
+        const roomQueue = await getRoomQueue(targetId);
+        setQueue(roomQueue);
+        if (roomId === null) setRoomId(targetId);
+      } else {
+        setQueue([]);
+      }
+    } catch (err) {
+      setBanner({
+        text: err instanceof Error ? err.message : "Could not load this room.",
+        kind: "error",
+      });
+    } finally {
+      inFlight.current = false;
+      setLoading(false);
+    }
+  }, [roomId]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!session || (session.role !== "staff" && session.role !== "admin")) {
+      router.replace("/login/staff");
+      return;
+    }
+    void refresh();
+    const timer = setInterval(() => void refresh(), 5000);
+    const onVisibility = () => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [hydrated, session, router, refresh]);
+
+  const activeVisit =
+    queue.find((v) => v.status === "consulting") ??
+    queue.find((v) => v.status === "called") ??
+    null;
+  const waitingVisits = queue.filter((v) => v.status === "waiting");
+
+  const [clinicalNote, setClinicalNote] = useState("");
+  const [clinicalSteps, setClinicalSteps] = useState<{ id: number; type?: string; note?: string | null; status?: string; completed_by?: string | null }[]>([]);
+  const clinicalVisitId = useRef<number | null>(null);
+
+  useEffect(() => {
+    const nextId = activeVisit?.id ?? null;
+    if (clinicalVisitId.current !== nextId) {
+      clinicalVisitId.current = nextId;
+      setClinicalSteps([]);
+      setClinicalNote("");
+    }
+  }, [activeVisit?.id]);
+
+  async function handleCreateClinical(visitId: number) {
+    setBusy(true); setBanner(null);
+    try {
+      const step = await createClinicalOrder(visitId, { type: "lab", note: clinicalNote.trim() || null });
+      setClinicalSteps((s) => [...s, step]); setClinicalNote("");
+      setBanner({ text: `Clinical step #${step.id} created.`, kind: "success" });
+    } catch (err) {
+      setBanner({ text: err instanceof Error ? err.message : "Could not create clinical step.", kind: "error" });
+    } finally { setBusy(false); }
+  }
+
+  async function handleCompleteClinical(stepId: number) {
+    setBusy(true); setBanner(null);
+    try {
+      const done = await completeClinicalStep(stepId);
+      setClinicalSteps((s) => s.map((x) => (x.id === stepId ? { ...x, ...done } : x)));
+      setBanner({ text: `Clinical step #${stepId} completed.`, kind: "success" });
+    } catch (err) {
+      setBanner({ text: err instanceof Error ? err.message : "Could not complete clinical step.", kind: "error" });
+    } finally { setBusy(false); }
+  }
+
+  async function handleEvent(patientId: number, type: VisitEventType) {
+    setBusy(true);
+    setBanner(null);
+    try {
+      const updated = await recordVisitEvent(patientId, type);
+      setBanner({
+        text: `Token #${updated.token_number} is now ${updated.status}.`,
+        kind: "success",
+      });
+      await refresh();
+    } catch (err) {
+      setBanner({
+        text: err instanceof Error ? err.message : "Could not update this visit.",
+        kind: "error",
+      });
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-[#f8fafc] text-slate-900">
+      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+              Doctor room · UC03
+            </p>
+            <h1 className="text-lg font-black text-slate-950">Room console</h1>
+          </div>
+          <div className="flex items-center gap-4 text-xs font-semibold text-slate-500">
+            <span className="hidden sm:inline">
+              Live (refreshed {formatClock(lastRefreshed) || "—"})
+            </span>
+            <Link href="/reception/twin" className="hover:text-blue-600">
+              Coordination map ↗
+            </Link>
+            <button
+              onClick={() => {
+                clearPortalSession();
+                router.replace("/login/staff");
+              }}
+              className="hover:text-rose-600"
+            >
+              Sign out
+            </button>
+          </div>
         </div>
-        <aside className="grid gap-5"><section className="rounded-2xl border border-slate-200 bg-white p-5">
-          <h2 className="mb-4 flex items-center gap-2 text-lg font-bold"><Clock3 size={18}/>Quản lý ca</h2>
-          <div className="flex items-center justify-between border-y border-slate-100 py-3 text-sm"><span>Trạng thái ca</span><strong className="rounded-md bg-slate-100 px-2 py-1">{shiftLabel[shift.state]}</strong></div>
-          {editable && <div className="mt-4 flex flex-wrap gap-2">{(["open","paused","closed"] as const).map(state=><button key={state} className={secondary} disabled={cmd.busy || (state==="paused" && shift.state==="paused")}
-            onClick={()=>void cmd.send(path+"/state",{state,version:shift.version},()=>{refresh();cmd.setMessage("Đã ghi nhận trạng thái ca.");},refresh)}>
-            {{open:"Báo có mặt",paused:"Tạm ngừng",closed:"Đóng ca"}[state]}</button>)}</div>}</section>
-          <section className="rounded-2xl border border-slate-200 bg-white p-5"><h2 className="flex items-center gap-2 text-lg font-bold"><Radio size={18}/>Tín hiệu bản sao số</h2>
-          <p className="my-4 border-l-2 border-teal-600 pl-3 text-sm">{signalMessage || "Đang kiểm tra tín hiệu…"}</p>
-          {editable && <button className={secondary} onClick={async ()=>{
-            try {const res=await portalFetch("/twin/shifts/"+shift.id+"/signal?confirm=true",{method:"POST"});signalStatus(res.ok?"Đã xác minh":"Chưa xác minh được ca");}
-            catch {signalStatus("Mất tín hiệu máy phòng");}
-          }}>Tôi đã đối chiếu hàng chờ và người trong phòng</button>}</section>
-        </aside></div>}
-    </div></main>;
+      </header>
+
+      <div className="mx-auto max-w-7xl px-6 py-8 space-y-6">
+        {banner && (
+          <div
+            role="status"
+            className={`flex items-center justify-between rounded-2xl border p-4 text-xs font-semibold ${
+              banner.kind === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : banner.kind === "error"
+                  ? "border-rose-200 bg-rose-50 text-rose-800"
+                  : "border-blue-200 bg-blue-50 text-blue-800"
+            }`}
+          >
+            <span>{banner.text}</span>
+            <button onClick={() => setBanner(null)} className="text-slate-400 hover:text-slate-600 font-bold" aria-label="Dismiss">
+              ✕
+            </button>
+          </div>
+        )}
+
+        <div>
+          <label htmlFor="doctor-room-select" className="text-xs font-bold text-slate-700">
+            My room
+          </label>
+          <select
+            id="doctor-room-select"
+            value={roomId ?? ""}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              setRoomId(Number.isFinite(next) ? next : null);
+              setQueue([]);
+              setBanner(null);
+            }}
+            className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold focus:border-blue-500 focus:outline-none"
+          >
+            <option value="">Select a room…</option>
+            {(snapshot?.rooms ?? []).map((room) => (
+              <option key={room.room_id} value={room.room_id}>
+                {room.code} — {room.name} ({room.position_status}, {room.waiting_count} waiting)
+              </option>
+            ))}
+          </select>
+          {!loading && (snapshot?.rooms.length ?? 0) === 0 && (
+            <p className="mt-2 text-xs text-slate-500">No dispatch rooms configured yet.</p>
+          )}
+        </div>
+
+        {loading && roomId === null ? (
+          <p className="py-16 text-center text-xs text-slate-400">Loading room queue…</p>
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-12">
+            <section className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm h-fit">
+              <h2 className="text-sm font-black text-slate-950">In this room now</h2>
+              {activeVisit ? (
+                <div className="mt-4 space-y-4">
+                  <div className="rounded-2xl bg-blue-50/80 p-5 border border-blue-100">
+                    <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
+                      Token #{activeVisit.token_number}
+                    </p>
+                    <p className="mt-1 text-lg font-black text-slate-950">{activeVisit.name}</p>
+                    <p className="text-xs text-slate-500">
+                      {activeVisit.priority ?? "regular"} · {activeVisit.status}
+                      {activeVisit.symptoms ? ` · ${activeVisit.symptoms}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {activeVisit.status === "called" && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleEvent(activeVisit.id, "consult")}
+                        className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        Start consultation
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleEvent(activeVisit.id, "complete")}
+                      className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      Complete & free room
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleEvent(activeVisit.id, "skip")}
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      Skip
+                    </button>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 p-4">
+                    <p className="text-xs font-black text-slate-900">Clinical steps</p>
+                    <p className="mt-1 text-[11px] text-slate-500">Orders must be completed before the visit can complete.</p>
+                    {clinicalSteps.length > 0 && (
+                      <ul className="mt-2 space-y-1.5 text-xs">
+                        {clinicalSteps.map((s) => (
+                          <li key={s.id} className="flex items-center justify-between gap-2">
+                            <span>#{s.id} {s.type ?? "lab"}{s.note ? ` · ${s.note}` : ""} · {s.status ?? "pending"}</span>
+                            {s.status !== "done" && s.status !== "completed" && (
+                              <button type="button" disabled={busy} onClick={() => void handleCompleteClinical(s.id)}
+                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-bold text-emerald-700 disabled:opacity-50">Complete step</button>
+                            )}
+                            <span>{s.completed_by ? ` · by ${s.completed_by}` : ""}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="mt-3 flex gap-2">
+                      <input value={clinicalNote} onChange={(e) => setClinicalNote(e.target.value)} placeholder="Note (optional)"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-xs" />
+                      <button type="button" disabled={busy} onClick={() => void handleCreateClinical(activeVisit.id)}
+                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Add lab order</button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-4 text-xs text-slate-500">
+                  {roomId === null
+                    ? "Pick your room above to see who is here."
+                    : "No patient is called or consulting in this room right now."}
+                </p>
+              )}
+            </section>
+
+            <section className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="text-sm font-black text-slate-950">
+                Waiting in this room ({waitingVisits.length})
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Only one visit can be called at a time per room — the server blocks a second call while one is active.
+              </p>
+              {waitingVisits.length === 0 ? (
+                <p className="py-10 text-center text-xs text-slate-500">Nobody is waiting in this room.</p>
+              ) : (
+                <ul className="mt-5 divide-y divide-slate-100">
+                  {waitingVisits.map((visit) => (
+                    <li key={visit.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                      <span className="text-sm font-bold text-slate-800">
+                        #{visit.token_number} {visit.name}
+                        <span className="ml-2 text-xs font-semibold text-slate-400">
+                          {visit.priority ?? "regular"}
+                          {visit.symptoms ? ` · ${visit.symptoms}` : ""}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleEvent(visit.id, "call")}
+                        className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                      >
+                        Call now
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+    </main>
+  );
 }

@@ -1,0 +1,12 @@
+PASS | plan9: search 'tim mach' -> Tim mach first first=P102
+Tim mạch
+PASS | plan9: east zone chip exists 
+PASS | plan9: east filter -> 6 rooms incl ICU/OR/ER icu=true or=true er=true count=6 phòng phù hợp · Khu vực: Cánh Đông — Cấp cứu & Phẫu thuật
+PASS | plan9: select P404 before drag Sảnh chính & Cổng vào
+PASS | plan9: svg bounding box found 1010x710
+PASS | plan9: drag pan does not change selection Sảnh chính & Cổng vào
+PASS | plan9: zoom-in changes viewBox 333 236.33065979863554 560 399.4666666666667 -> 403 286.26399313196885 420 299.6
+PASS | plan9: clean click after pan/zoom selects room Sảnh chính & Cổng vào
+PASS | plan9: URL room=p404 after click http://127.0.0.1:3123/clinic-2d?room=p404
+
+OVERALL PASS (9/9)

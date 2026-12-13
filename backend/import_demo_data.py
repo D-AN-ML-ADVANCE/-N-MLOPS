@@ -34,16 +34,13 @@ import argparse
 import csv
 import json
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
 
 from sqlalchemy.orm import Session
 
-from database import SessionLocal, engine
-from hospital_clock import day_bounds, hospital_day, utc_now
-from schema_migrations import migrate
-from ticket_numbers import lock_ticket_allocation, next_ticket_number
+from database import Base, SessionLocal, engine
 from models import (
     Department,
     DemoImportMeta,
@@ -87,6 +84,9 @@ SERVICES = {
         "timing": "24x7",
     },
 }
+
+HOSPITAL_TIMEZONE = timezone(timedelta(hours=5, minutes=30))
+
 
 class DemoDataError(RuntimeError):
     """Raised when a CSV cannot be imported safely."""
@@ -491,6 +491,12 @@ def _import_shifts(db: Session, accepted: list[dict], staff_by_ref: dict[str, St
     return added
 
 
+def _today_start_utc() -> datetime:
+    local_now = datetime.now(HOSPITAL_TIMEZONE)
+    local_midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+    return local_midnight.astimezone(timezone.utc).replace(tzinfo=None)
+
+
 def _priority_for(service: str, age: int) -> str:
     if service == "icu":
         return "emergency"
@@ -503,14 +509,12 @@ def _priority_for(service: str, age: int) -> str:
 
 def seed_live_queue(db: Session, per_service: int = 6) -> int:
     """Replace the demo live queue with a fresh set of today's waiting tokens."""
-    lock_ticket_allocation(db)
     db.query(Patient).filter(Patient.phone.like(f"{LIVE_PHONE_PREFIX}%")).delete(
         synchronize_session=False
     )
     db.flush()
 
-    registered_at = utc_now()
-    start, end = day_bounds(hospital_day(registered_at))
+    start_of_day = _today_start_utc()
     serial = 0
 
     for code in SERVICES:
@@ -532,7 +536,16 @@ def seed_live_queue(db: Session, per_service: int = 6) -> int:
             if len(chosen) == per_service:
                 break
 
-        next_token = next_ticket_number(db, code, start, end)
+        token = (
+            db.query(Patient.token_number)
+            .filter(
+                Patient.department == code,
+                Patient.created_at >= start_of_day,
+            )
+            .order_by(Patient.token_number.desc())
+            .first()
+        )
+        next_token = (token[0] if token else 0) + 1
 
         for offset, visit in enumerate(chosen):
             serial += 1
@@ -546,7 +559,7 @@ def seed_live_queue(db: Session, per_service: int = 6) -> int:
                     status="waiting",
                     symptoms=f"{SERVICES[code]['name']} demo visit",
                     priority=_priority_for(code, visit.age),
-                    created_at=registered_at,
+                    created_at=datetime.now(timezone.utc).replace(tzinfo=None),
                 )
             )
 
@@ -707,7 +720,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    migrate(engine)
+    Base.metadata.create_all(bind=engine)
 
     session = SessionLocal()
     try:
