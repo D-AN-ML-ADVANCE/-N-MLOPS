@@ -1,0 +1,364 @@
+# QueueLess CI - pull-request gate + push-to-main verification.
+# All actions are SHA-pinned (verified 2026-12-13). Permissions default to
+# contents: read; jobs opt into more only where required. See docs/ci-cd/README.md.
+name: CI
+
+on:
+  pull_request:
+    branches: [main, stagging]
+  push:
+    branches: [main, stagging]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      python: ${{ steps.paths.outputs.python }}
+      frontend: ${{ steps.paths.outputs.frontend }}
+      rust: ${{ steps.paths.outputs.rust }}
+      e2e: ${{ steps.paths.outputs.e2e }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: paths
+        uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36 # v3.0.2
+        with:
+          filters: |
+            python:
+              - 'backend/**'
+              - 'backend/tests/**'
+            frontend:
+              - 'frontend/**'
+            rust:
+              - 'backend_rust/**'
+            e2e:
+              - 'tests/**'
+              - 'frontend/**'
+              - 'e2e.config.ts'
+
+  python-lint:
+    name: Python lint, typecheck, security (${{ matrix.python-version }})
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: [3.11, 3.12]
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.15
+          enable-cache: true
+          cache-dependency-glob: "backend/requirements*.txt"
+      - name: Install Python dependencies (pinned, hash-verified)
+        working-directory: backend
+        run: |
+          uv venv --python ${{ matrix.python-version }} .ci-venv
+          . .ci-venv/bin/activate
+          uv pip install --python .ci-venv/bin/python --require-hashes -r requirements-ci.txt
+          uv pip install --python .ci-venv/bin/python setuptools==84.2.1 wheel==0.47.0 pip==26.0.1
+      - name: Ruff (lint + format check, advisory until baseline is clean)
+        continue-on-error: true
+        working-directory: backend
+        run: |
+          . .ci-venv/bin/activate
+          ruff check . --config ../.ruff.toml --output-format=github
+          ruff format --check . --config ../.ruff.toml
+      - name: mypy (advisory - codebase has no type annotations yet)
+        continue-on-error: true
+        working-directory: backend
+        run: |
+          . .ci-venv/bin/activate
+          mypy main.py auth.py database.py --ignore-missing-imports --non-interactive
+      - name: Bandit (SAST, advisory - 1 medium B108 baseline)
+        continue-on-error: true
+        working-directory: backend
+        run: |
+          . .ci-venv/bin/activate
+          bandit -r . -x tests,.ci-venv -f sarif -o bandit.sarif -ll
+      - name: Install pinned setuptools+pip for pip-audit
+        run: |
+          uv pip install --python backend/.ci-venv/bin/python setuptools==84.2.1 wheel==0.47.0 pip==26.0.1
+      - name: pip-audit (advisory - starlette CVEs tracked, see docs/ci-cd/README.md)
+        continue-on-error: true
+        working-directory: backend
+        run: |
+          . .ci-venv/bin/activate
+          pip-audit -r requirements.txt --strict --format json --output pip-audit.json || true
+          pip-audit -r requirements.txt --strict || true
+      - name: Upload security reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-security-${{ matrix.python-version }}-${{ github.run_id }}
+          path: |
+            backend/bandit.sarif
+            backend/pip-audit.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  python-test:
+    name: Python tests (${{ matrix.python-version }})
+    needs: changes
+    if: needs.changes.outputs.python == 'true' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: [3.11, 3.12]
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.15
+          enable-cache: true
+          cache-dependency-glob: "backend/requirements*.txt"
+      - name: Install Python dependencies (pinned, hash-verified)
+        working-directory: backend
+        run: |
+          uv venv --python ${{ matrix.python-version }} .ci-venv
+          . .ci-venv/bin/activate
+          uv pip install --python .ci-venv/bin/python --require-hashes -r requirements-ci.txt
+          uv pip install --python .ci-venv/bin/python setuptools==84.2.1 wheel==0.47.0 pip==26.0.1
+      - name: Run pytest with JUnit + coverage report
+        working-directory: backend
+        run: |
+          . .ci-venv/bin/activate
+          python -m pytest tests -q --junitxml=junit.xml --cov=. --cov-report=xml:coverage.xml --cov-report=term
+      - name: Upload test + coverage reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-test-${{ matrix.python-version }}-${{ github.run_id }}
+          path: |
+            backend/junit.xml
+            backend/coverage.xml
+          if-no-files-found: warn
+          retention-days: 30
+
+  frontend:
+    name: Frontend lint, typecheck, audit, build
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22.18.0
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install dependencies (lockfile-exact)
+        working-directory: frontend
+        run: npm ci
+      - name: ESLint (advisory - 7-warning baseline, ratchet after cleanup)
+        continue-on-error: true
+        working-directory: frontend
+        run: npm run lint -- --max-warnings 0
+      - name: TypeScript (noEmit)
+        working-directory: frontend
+        run: npx tsc --noEmit
+      - name: npm audit (advisory - prod-dep CVEs tracked in docs/ci-cd/README.md)
+        continue-on-error: true
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+      - name: Next.js production build
+        working-directory: frontend
+        run: npm run build
+      - name: Upload build trace
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-build-${{ github.run_id }}
+          path: frontend/.next/diagnostics
+          if-no-files-found: ignore
+          retention-days: 7
+
+  rust:
+    name: Rust fmt, clippy, test, audit
+    needs: changes
+    if: needs.changes.outputs.rust == 'true' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust (stable, pinned)
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (unversioned upstream)
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - name: Cache cargo registry + target
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            backend_rust/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('backend_rust/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+      - name: rustfmt (check)
+        working-directory: backend_rust
+        run: cargo fmt --all -- --check
+      - name: clippy (deny warnings)
+        working-directory: backend_rust
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: cargo audit (install pinned, then check)
+        working-directory: backend_rust
+        run: |
+          cargo install --locked cargo-audit 0.22.1
+          cargo audit
+      - name: cargo test (locked)
+        working-directory: backend_rust
+        run: cargo test --locked
+      - name: cargo deny check (advisory - licenses/bans/sources)
+        continue-on-error: true
+        working-directory: backend_rust
+        run: |
+          cargo install --locked cargo-deny --version 0.19.3
+          cargo deny check
+
+  smoke:
+    name: Backend smoke (python + rust health)
+    needs: [python-test, rust]
+    if: always() && (needs.python-test.result == 'success' || needs.python-test.result == 'skipped') && (needs.rust.result == 'success' || needs.rust.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: 0.13.15
+          enable-cache: true
+          cache-dependency-glob: "backend/requirements*.txt"
+      - name: Install Python dependencies (pinned, hash-verified)
+        working-directory: backend
+        run: |
+          uv venv --python 3.12 .ci-venv
+          . .ci-venv/bin/activate
+          uv pip install --python .ci-venv/bin/python --require-hashes -r requirements-ci.txt
+          uv pip install --python .ci-venv/bin/python setuptools==84.2.1 wheel==0.47.0 pip==26.0.1
+      - name: Boot FastAPI on SQLite and probe /health
+        working-directory: backend
+        run: |
+          . .ci-venv/bin/activate
+          export DATABASE_URL="sqlite:///$RUNNER_TEMP/smoke.db"
+          export AUTH_SECRET="ci-smoke-secret-not-for-production"
+          export OTP_DEBUG="false"
+          uvicorn main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/uvicorn.log" 2>&1 &
+          echo $! > "$RUNNER_TEMP/uvicorn.pid"
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/health
+          kill "$(cat "$RUNNER_TEMP/uvicorn.pid")" || true
+      - name: Show server log on failure
+        if: failure()
+        run: cat "$RUNNER_TEMP/uvicorn.log" || true
+
+  vercel-guard:
+    name: Vercel deploy guard (no deploy until cutover)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Assert Vercel stays in dry-run mode
+        run: |
+          test -f vercel.json
+          test ! -d .vercel
+          test ! -d frontend/.vercel
+          grep -Eq '"main"[[:space:]]*:[[:space:]]*false' vercel.json
+          grep -Eq '"\*"[[:space:]]*:[[:space:]]*false' vercel.json
+          test "$(cat frontend/.nvmrc)" = "22.24.0"
+          echo "Vercel guard OK: root vercel.json blocks every branch, no .vercel dir, Node pinned. See docs/vercel/README.md."
+
+  ci-gate:
+    name: CI Gate (required status check)
+    needs: [python-lint, python-test, frontend, rust, smoke, vercel-guard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required jobs passed or were path-skipped
+        run: |
+          echo "python-lint=${{ needs.python-lint.result }}"
+          echo "python-test=${{ needs.python-test.result }}"
+          echo "frontend=${{ needs.frontend.result }}"
+          echo "rust=${{ needs.rust.result }}"
+          echo "smoke=${{ needs.smoke.result }}"
+          echo "vercel-guard=${{ needs.vercel-guard.result }}"
+          for r in "${{ needs.python-lint.result }}" "${{ needs.python-test.result }}" "${{ needs.frontend.result }}" "${{ needs.rust.result }}" "${{ needs.smoke.result }}" "${{ needs.vercel-guard.result }}"; do
+            if [ "$r" = "failure" ] || [ "$r" = "cancelled" ]; then
+              echo "::error::A required CI job failed or was cancelled ($r)"
+              exit 1
+            fi
+          done
+          echo "CI gate passed (failures: none; skipped path filters are acceptable)."

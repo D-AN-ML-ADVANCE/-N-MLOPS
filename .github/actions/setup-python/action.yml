@@ -1,0 +1,23 @@
+name: Setup Python toolchain
+description: uv-provisioned CPython with hash-verified CI requirements.
+inputs:
+  python-version:
+    description: CPython version (default 3.12)
+    required: false
+    default: 3.12
+runs:
+  using: composite
+  steps:
+    - name: Setup uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: 0.13.15
+        enable-cache: true
+        cache-dependency-glob: "backend/requirements*.txt"
+    - name: Install CI dependencies (pinned + hash-verified)
+      shell: bash
+      working-directory: backend
+      run: |
+        uv venv --python ${{ inputs.python-version }} .ci-venv
+        . .ci-venv/bin/activate
+        uv pip install --python .ci-venv/bin/python --require-hashes -r requirements-ci.txt

@@ -1,0 +1,14 @@
+# Gitleaks config: extend defaults, allowlist documented demo/test credentials.
+title = "QueueLess gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Documented demo/test credentials (see README + backend/.env.example). Never real secrets."
+paths = [
+  '''(?i)(\.env\.example|README\.md|CLAUDE\.md|DEPLOY_.*\.md|backend/tests/conftest\.py|docs/ci-cd/)'''
+]
+regexes = [
+  '''(?i)(ADM-001|HOSP-001|DR-101|123456|queueless-test-secret|ci-(smoke|e2e)-secret|wrong-secret-wrong-secret-1234)'''
+]
