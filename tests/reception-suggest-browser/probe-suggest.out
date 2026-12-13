@@ -1,0 +1,11 @@
+PASS | api logins admin=200 staff=200
+PASS | seeded rooms ["P101","P102","P103"]
+PASS | snapshot versions P101v=2 P102v=2
+PASS | api suggestion P101->P102 {"source_room_code":"P101","target_room_code":"P102","source_waiting_count":2,"target_waiting_count":0,"source_estimated_wait_minutes":12,"target_estimated_wait_minutes":0,"saved_minutes":12}
+AFTER_LOGIN http://127.0.0.1:3198/doctor
+PASS | ui shows Suggested transfers heading 
+PASS | ui shows P101 -> P102 suggestion with saving Suggested transfers |  | Advisory only — nothing moves automatically. Suggestions pair a loaded room with a ready room that would lower the estimated wait for the same service. |  | P101 (2 waiting, ~12 min) → P102 (0 waiting, ~0 min) · saves ~12 min | Use this suggestion | Transfer a waiting visit |  | Only visits still waiting (not 
+PASS | ui has Use this suggestion button count=1
+PASS | clicking suggestion shows guidance banner 
+
+OVERALL PASS (8/8)

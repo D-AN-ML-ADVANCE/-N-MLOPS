@@ -58,12 +58,24 @@ def ensure_schema():
         return
 
     columns = {column["name"] for column in inspector.get_columns("patients")}
-    if "created_at" not in columns:
-        with engine.begin() as connection:
+    with engine.begin() as connection:
+        if "created_at" not in columns:
             connection.execute(text("ALTER TABLE patients ADD COLUMN created_at TIMESTAMP"))
             connection.execute(
                 text("UPDATE patients SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL")
             )
+        # Reception-dispatch columns (branch dieuphoi). All nullable so legacy
+        # self-registered visits keep working on existing databases.
+        if "intake_key" not in columns:
+            connection.execute(text("ALTER TABLE patients ADD COLUMN intake_key VARCHAR"))
+        if "called_at" not in columns:
+            connection.execute(text("ALTER TABLE patients ADD COLUMN called_at TIMESTAMP"))
+        if "consulted_at" not in columns:
+            connection.execute(text("ALTER TABLE patients ADD COLUMN consulted_at TIMESTAMP"))
+        if "completed_at" not in columns:
+            connection.execute(text("ALTER TABLE patients ADD COLUMN completed_at TIMESTAMP"))
+        if "visit_step" not in columns:
+            connection.execute(text("ALTER TABLE patients ADD COLUMN visit_step VARCHAR"))
 
 
 ensure_schema()
@@ -223,8 +235,8 @@ class ApiPrefixMiddleware:
     so that existing route definitions, docs, and test suites work identically.
     """
 
-    def __init__(self, asgi_app):
-        self.asgi_app = asgi_app
+    def __init__(self, app=None, asgi_app=None):
+        self.asgi_app = app if app is not None else asgi_app
 
     async def __call__(self, scope, receive, send):
         if scope["type"] in ("http", "websocket"):
@@ -237,6 +249,10 @@ class ApiPrefixMiddleware:
 
 
 app.add_middleware(ApiPrefixMiddleware)
+
+from rooms_api import router as rooms_router  # noqa: E402
+
+app.include_router(rooms_router)
 
 
 # --------------------------------------------------

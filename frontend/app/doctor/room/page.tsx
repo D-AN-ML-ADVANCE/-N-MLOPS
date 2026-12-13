@@ -1,0 +1,342 @@
+"use client";
+
+/**
+ * Doctor room console (UC03): call / consult / complete / skip for one
+ * logical dispatch room. The room is picked from the live snapshot; the queue
+ * comes from GET /rooms/{roomId}/queue. The legacy department console at
+ * /doctor is untouched.
+ */
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
+import { formatClock } from "@/lib/format";
+import {
+  completeClinicalStep,
+  createClinicalOrder,
+  getRoomQueue,
+  getSnapshot,
+  recordVisitEvent,
+  type ReceptionVisit,
+  type RoomSnapshot,
+  type VisitEventType,
+} from "@/lib/rooms";
+
+type Banner = { text: string; kind: "success" | "error" | "info" };
+
+export default function DoctorRoomPage() {
+  const router = useRouter();
+  const session = usePortalSession();
+  const hydrated = useHydrated();
+
+  const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
+  const [roomId, setRoomId] = useState<number | null>(null);
+  const [queue, setQueue] = useState<ReceptionVisit[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
+  const inFlight = useRef(false);
+
+  const refresh = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      const snap = await getSnapshot("general");
+      setSnapshot(snap);
+      setLastRefreshed(new Date());
+      const targetId = roomId ?? snap.rooms[0]?.room_id ?? null;
+      if (targetId !== null) {
+        const roomQueue = await getRoomQueue(targetId);
+        setQueue(roomQueue);
+        if (roomId === null) setRoomId(targetId);
+      } else {
+        setQueue([]);
+      }
+    } catch (err) {
+      setBanner({
+        text: err instanceof Error ? err.message : "Could not load this room.",
+        kind: "error",
+      });
+    } finally {
+      inFlight.current = false;
+      setLoading(false);
+    }
+  }, [roomId]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (!session || (session.role !== "staff" && session.role !== "admin")) {
+      router.replace("/login/staff");
+      return;
+    }
+    void refresh();
+    const timer = setInterval(() => void refresh(), 5000);
+    const onVisibility = () => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [hydrated, session, router, refresh]);
+
+  const activeVisit =
+    queue.find((v) => v.status === "consulting") ??
+    queue.find((v) => v.status === "called") ??
+    null;
+  const waitingVisits = queue.filter((v) => v.status === "waiting");
+
+  const [clinicalNote, setClinicalNote] = useState("");
+  const [clinicalSteps, setClinicalSteps] = useState<{ id: number; type?: string; note?: string | null; status?: string; completed_by?: string | null }[]>([]);
+  const clinicalVisitId = useRef<number | null>(null);
+
+  useEffect(() => {
+    const nextId = activeVisit?.id ?? null;
+    if (clinicalVisitId.current !== nextId) {
+      clinicalVisitId.current = nextId;
+      setClinicalSteps([]);
+      setClinicalNote("");
+    }
+  }, [activeVisit?.id]);
+
+  async function handleCreateClinical(visitId: number) {
+    setBusy(true); setBanner(null);
+    try {
+      const step = await createClinicalOrder(visitId, { type: "lab", note: clinicalNote.trim() || null });
+      setClinicalSteps((s) => [...s, step]); setClinicalNote("");
+      setBanner({ text: `Clinical step #${step.id} created.`, kind: "success" });
+    } catch (err) {
+      setBanner({ text: err instanceof Error ? err.message : "Could not create clinical step.", kind: "error" });
+    } finally { setBusy(false); }
+  }
+
+  async function handleCompleteClinical(stepId: number) {
+    setBusy(true); setBanner(null);
+    try {
+      const done = await completeClinicalStep(stepId);
+      setClinicalSteps((s) => s.map((x) => (x.id === stepId ? { ...x, ...done } : x)));
+      setBanner({ text: `Clinical step #${stepId} completed.`, kind: "success" });
+    } catch (err) {
+      setBanner({ text: err instanceof Error ? err.message : "Could not complete clinical step.", kind: "error" });
+    } finally { setBusy(false); }
+  }
+
+  async function handleEvent(patientId: number, type: VisitEventType) {
+    setBusy(true);
+    setBanner(null);
+    try {
+      const updated = await recordVisitEvent(patientId, type);
+      setBanner({
+        text: `Token #${updated.token_number} is now ${updated.status}.`,
+        kind: "success",
+      });
+      await refresh();
+    } catch (err) {
+      setBanner({
+        text: err instanceof Error ? err.message : "Could not update this visit.",
+        kind: "error",
+      });
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-[#f8fafc] text-slate-900">
+      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+              Doctor room · UC03
+            </p>
+            <h1 className="text-lg font-black text-slate-950">Room console</h1>
+          </div>
+          <div className="flex items-center gap-4 text-xs font-semibold text-slate-500">
+            <span className="hidden sm:inline">
+              Live (refreshed {formatClock(lastRefreshed) || "—"})
+            </span>
+            <Link href="/reception/twin" className="hover:text-blue-600">
+              Coordination map ↗
+            </Link>
+            <button
+              onClick={() => {
+                clearPortalSession();
+                router.replace("/login/staff");
+              }}
+              className="hover:text-rose-600"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-7xl px-6 py-8 space-y-6">
+        {banner && (
+          <div
+            role="status"
+            className={`flex items-center justify-between rounded-2xl border p-4 text-xs font-semibold ${
+              banner.kind === "success"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                : banner.kind === "error"
+                  ? "border-rose-200 bg-rose-50 text-rose-800"
+                  : "border-blue-200 bg-blue-50 text-blue-800"
+            }`}
+          >
+            <span>{banner.text}</span>
+            <button onClick={() => setBanner(null)} className="text-slate-400 hover:text-slate-600 font-bold" aria-label="Dismiss">
+              ✕
+            </button>
+          </div>
+        )}
+
+        <div>
+          <label htmlFor="doctor-room-select" className="text-xs font-bold text-slate-700">
+            My room
+          </label>
+          <select
+            id="doctor-room-select"
+            value={roomId ?? ""}
+            onChange={(e) => {
+              const next = Number(e.target.value);
+              setRoomId(Number.isFinite(next) ? next : null);
+              setQueue([]);
+              setBanner(null);
+            }}
+            className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold focus:border-blue-500 focus:outline-none"
+          >
+            <option value="">Select a room…</option>
+            {(snapshot?.rooms ?? []).map((room) => (
+              <option key={room.room_id} value={room.room_id}>
+                {room.code} — {room.name} ({room.position_status}, {room.waiting_count} waiting)
+              </option>
+            ))}
+          </select>
+          {!loading && (snapshot?.rooms.length ?? 0) === 0 && (
+            <p className="mt-2 text-xs text-slate-500">No dispatch rooms configured yet.</p>
+          )}
+        </div>
+
+        {loading && roomId === null ? (
+          <p className="py-16 text-center text-xs text-slate-400">Loading room queue…</p>
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-12">
+            <section className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm h-fit">
+              <h2 className="text-sm font-black text-slate-950">In this room now</h2>
+              {activeVisit ? (
+                <div className="mt-4 space-y-4">
+                  <div className="rounded-2xl bg-blue-50/80 p-5 border border-blue-100">
+                    <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
+                      Token #{activeVisit.token_number}
+                    </p>
+                    <p className="mt-1 text-lg font-black text-slate-950">{activeVisit.name}</p>
+                    <p className="text-xs text-slate-500">
+                      {activeVisit.priority ?? "regular"} · {activeVisit.status}
+                      {activeVisit.symptoms ? ` · ${activeVisit.symptoms}` : ""}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {activeVisit.status === "called" && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleEvent(activeVisit.id, "consult")}
+                        className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        Start consultation
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleEvent(activeVisit.id, "complete")}
+                      className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                    >
+                      Complete & free room
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleEvent(activeVisit.id, "skip")}
+                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                    >
+                      Skip
+                    </button>
+                  </div>
+                  <div className="rounded-2xl border border-slate-200 p-4">
+                    <p className="text-xs font-black text-slate-900">Clinical steps</p>
+                    <p className="mt-1 text-[11px] text-slate-500">Orders must be completed before the visit can complete.</p>
+                    {clinicalSteps.length > 0 && (
+                      <ul className="mt-2 space-y-1.5 text-xs">
+                        {clinicalSteps.map((s) => (
+                          <li key={s.id} className="flex items-center justify-between gap-2">
+                            <span>#{s.id} {s.type ?? "lab"}{s.note ? ` · ${s.note}` : ""} · {s.status ?? "pending"}</span>
+                            {s.status !== "done" && s.status !== "completed" && (
+                              <button type="button" disabled={busy} onClick={() => void handleCompleteClinical(s.id)}
+                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-bold text-emerald-700 disabled:opacity-50">Complete step</button>
+                            )}
+                            <span>{s.completed_by ? ` · by ${s.completed_by}` : ""}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <div className="mt-3 flex gap-2">
+                      <input value={clinicalNote} onChange={(e) => setClinicalNote(e.target.value)} placeholder="Note (optional)"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-xs" />
+                      <button type="button" disabled={busy} onClick={() => void handleCreateClinical(activeVisit.id)}
+                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Add lab order</button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-4 text-xs text-slate-500">
+                  {roomId === null
+                    ? "Pick your room above to see who is here."
+                    : "No patient is called or consulting in this room right now."}
+                </p>
+              )}
+            </section>
+
+            <section className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <h2 className="text-sm font-black text-slate-950">
+                Waiting in this room ({waitingVisits.length})
+              </h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Only one visit can be called at a time per room — the server blocks a second call while one is active.
+              </p>
+              {waitingVisits.length === 0 ? (
+                <p className="py-10 text-center text-xs text-slate-500">Nobody is waiting in this room.</p>
+              ) : (
+                <ul className="mt-5 divide-y divide-slate-100">
+                  {waitingVisits.map((visit) => (
+                    <li key={visit.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                      <span className="text-sm font-bold text-slate-800">
+                        #{visit.token_number} {visit.name}
+                        <span className="ml-2 text-xs font-semibold text-slate-400">
+                          {visit.priority ?? "regular"}
+                          {visit.symptoms ? ` · ${visit.symptoms}` : ""}
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleEvent(visit.id, "call")}
+                        className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                      >
+                        Call now
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+}
