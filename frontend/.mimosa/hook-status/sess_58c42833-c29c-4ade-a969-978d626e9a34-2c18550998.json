@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "mimosa-hook-status/v1",
+  "recordedAt": "2026-11-24T14:39:11.170Z",
+  "sessionId": "sess_58c42833-c29c-4ade-a969-978d626e9a34",
+  "event": "PostToolUse",
+  "toolName": "Edit",
+  "file": "D:\\Hospital-Management-main\\Hospital-Management-main\\e2e.config.ts",
+  "outcome": "inconclusive",
+  "coverage": "partial",
+  "findingCount": 0,
+  "durationMs": 28,
+  "hostState": "hook_complete",
+  "reportHint": ".mimosa/reports/"
+}

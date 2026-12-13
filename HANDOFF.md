@@ -71,3 +71,9 @@ Việc dở/chưa giao (làm tiếp theo thứ tự này khi được lệnh):
 
 - Tiếng Việt, mạch lạc; hành động thật bằng lệnh, báo cáo ngắn kèm bằng chứng (số test, commit, đường dẫn log/ảnh). Ưu tiên làm xong + commit hơn hỏi lại; chỉ hỏi khi cần quyết định hoặc thao tác không đảo ngược.
 - Sau khi lưu này: máy tắt đi ngủ. Phiên sau mở file này + `docs/ACTIVE-BACKEND-SCOPE.md` là đủ ngữ cảnh; 2D vẫn đóng băng.
+
+## 8. Push lên GitHub `tien-feature` (2026-12-13, sau bản lưu ngủ)
+
+- Theo lệnh trực tiếp của chủ dự án (cấp full quyền): toàn bộ hệ thống trong repo này (backend + UI/UX vận hành + 2D như hiện trạng đóng băng, không sửa thêm file 2D nào) được push lên nhánh `tien-feature` thuộc `https://github.com/D-AN-ML-ADVANCE/-N-MLOPS`.
+- Cách làm: kiểm tra nhánh đích qua MCP GitHub (đầu cũ `34b07f2`), push thử `HANDOFF.md` qua MCP `push_files` thành công (commit `1eb5900`), rồi tạo một commit con trực tiếp của đầu nhánh đích với cây đúng bằng cây của repo này tại thời điểm push và đẩy bằng git (token lấy từ `gh` phía Windows trong bộ nhớ, không lưu vào file/remote). Lịch sử đích được giữ nguyên qua nút cha; cây trên nhánh sau push bằng đúng cây repo này.
+- Lưu ý trung thực: hai lịch sử không có merge-base; 17 file chỉ có ở nhánh đích cũ (backend twin/dispatch đời đầu, `LO_TRINH_DIEU_PHOI.md`, `BAO_CAO_CHAY_FE.md`...) không còn trong cây sau push nhưng vẫn còn trong lịch sử ở các commit trước (`34b07f2` trở về trước). Cây đích cũ tự nó không xanh trên máy này (8 passed / 52 errors) và trộn hai mô hình có xung đột bảng `room_services`; cây sau push là hệ thống local đã kiểm chứng (92 passed). Muốn khôi phục file cũ nào, lấy từ commit `34b07f2`.
