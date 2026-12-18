@@ -929,3 +929,848 @@ def test_transfer_suggestions_rejects_patient_token(client):
         headers=patient_headers(client, "9100000020"),
     )
     assert resp.status_code in (401, 403), resp.text
+
+
+# --- Lane rooms P0/P1 (2026-12-13): CAS / idempotency replay / SSE cap ---
+
+
+def test_assignment_same_expected_version_twice_second_is_409(client):
+    """Sequential stale-version simulation of the CAS race.
+
+    Two threads sharing one TestClient/SQLite are not reliably concurrent
+    (and would race on the shared fixture), so simulate the race outcome
+    deterministically: first assign with expected=V succeeds (200, version
+    bumps to V+1), second assign of a *different* awaiting visit with the
+    same stale expected=V must be 409 with snapshot, not double-success.
+    The CAS UPDATE in _bump_room_version is what makes this hold under
+    real concurrency as well (rowcount=0 -> 409).
+    """
+    _seeded_rooms(client)
+    v1 = _intake(client, "9300000001").json()
+    v2 = _intake(client, "9300000002").json()
+    _, room = _snapshot_room(client, "general", "P102")
+    first = client.post("/rooms/assignments", json={
+        "patient_id": v1["id"], "room_id": room["room_id"],
+        "expected_room_version": room["room_version"],
+        "idempotency_key": f"assign-{uuid.uuid4()}",
+    })
+    assert first.status_code == 200, first.text
+    second = client.post("/rooms/assignments", json={
+        "patient_id": v2["id"], "room_id": room["room_id"],
+        "expected_room_version": room["room_version"],  # stale, same as first
+        "idempotency_key": f"assign-{uuid.uuid4()}",
+    })
+    assert second.status_code == 409, second.text
+    assert "snapshot" in second.json()["detail"]
+
+
+def test_assignment_replay_same_idempotency_key_is_200(client):
+    _seeded_rooms(client)
+    visit = _intake(client, "9300000011").json()
+    _, room = _snapshot_room(client, "general", "P102")
+    key = f"assign-{uuid.uuid4()}"
+    payload = {
+        "patient_id": visit["id"], "room_id": room["room_id"],
+        "expected_room_version": room["room_version"],
+        "idempotency_key": key,
+    }
+    first = client.post("/rooms/assignments", json=payload)
+    assert first.status_code == 200, first.text
+    replay = client.post("/rooms/assignments", json=payload)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["id"] == first.json()["id"]
+    _, after = _snapshot_room(client, "general", "P102")
+    assert after["waiting_count"] == 1
+
+
+def test_stream_frames_capped_at_120(client, monkeypatch):
+    """frames=999 must be hard-capped to 120 data frames."""
+    import asyncio as _asyncio
+    import rooms_api as _rooms
+    from rooms_api import SSE_MAX_FRAMES, snapshot_stream
+    assert SSE_MAX_FRAMES == 120
+    async def _fast_sleep(_s):
+        return None
+    monkeypatch.setattr(_rooms.asyncio, "sleep", _fast_sleep)
+    async def _collect():
+        frames = []
+        async for chunk in snapshot_stream("general", 999):
+            if chunk.startswith("data: "):
+                frames.append(chunk)
+                if len(frames) >= 130:  # safety stop if cap regresses
+                    break
+        return frames
+    frames = _asyncio.run(_collect())
+    assert len(frames) == 120
+
+
+def test_stream_frames_small_cap_preserved(client, monkeypatch):
+    """frames=3 still yields exactly 3 data frames (heartbeat excluded)."""
+    import asyncio as _asyncio
+    import rooms_api as _rooms
+    from rooms_api import snapshot_stream
+    async def _fast_sleep(_s):
+        return None
+    monkeypatch.setattr(_rooms.asyncio, "sleep", _fast_sleep)
+    async def _collect():
+        frames = []
+        async for chunk in snapshot_stream("general", 3):
+            if chunk.startswith("data: "):
+                frames.append(chunk)
+        return frames
+    frames = _asyncio.run(_collect())
+    assert len(frames) == 3
+
+
+# ---------------------------------------------------------------- R3: race duplicate room code (separate sessions, direct call)
+# TestClient is not used for concurrency: two real Sessions on the shared
+# sqlite file call rooms_api.create_room directly, synchronized by a barrier.
+
+def test_create_room_duplicate_race_one_wins_other_409():
+    import threading
+
+    import rooms_api
+    from fastapi import HTTPException as _HE
+    from rooms_api import RoomCreate
+
+    results, errors = [], []
+    barrier = threading.Barrier(2)
+
+    def _try():
+        s = SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            out = rooms_api.create_room(
+                RoomCreate(code="R3RACE", name="Race", department_code="general"), db=s
+            )
+            results.append(out)
+        except _HE as exc:
+            errors.append(exc)
+        except Exception as exc:  # recorded, asserted below (no 500/IntegrityError leak)
+            errors.append(exc)
+        finally:
+            s.close()
+
+    threads = [threading.Thread(target=_try) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=20)
+    assert len(results) == 1, (results, errors)
+    assert len(errors) == 1 and getattr(errors[0], "status_code", None) == 409, errors
+    assert "already exists" in str(errors[0].detail)
+    s = SessionLocal()
+    try:
+        assert s.query(Room).filter(Room.code == "R3RACE").count() == 1
+    finally:
+        s.close()
+
+
+def test_seed_demo_idempotent_and_no_duplicates(client):
+    h = _role_header(client, "admin")
+    first = client.post("/rooms/seed-demo", headers=h)
+    assert first.status_code == 200, first.text
+    assert first.json()["codes"] == ["P101", "P102", "P103"]
+    second = client.post("/rooms/seed-demo", headers=h)
+    assert second.status_code == 200, second.text
+    assert [s["id"] for s in second.json()["seeded"]] == [s["id"] for s in first.json()["seeded"]]
+    s = SessionLocal()
+    try:
+        for code in ("P101", "P102", "P103"):
+            assert s.query(Room).filter(Room.code == code).count() == 1
+    finally:
+        s.close()
+
+
+def test_seed_demo_concurrent_direct_sessions_no_500():
+    """Concurrent seed_demo via 2 sessions: both succeed idempotently, one row/code."""
+    import threading
+
+    import rooms_api
+
+    results, errors = [], []
+    barrier = threading.Barrier(2)
+
+    def _try():
+        s = SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            results.append(rooms_api.seed_demo(db=s))
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            s.close()
+
+    ts = [threading.Thread(target=_try) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(timeout=20)
+    assert not errors, errors
+    assert len(results) == 2
+    for r in results:
+        assert sorted(r["codes"]) == ["P101", "P102", "P103"]
+    s = SessionLocal()
+    try:
+        for code in ("P101", "P102", "P103"):
+            assert s.query(Room).filter(Room.code == code).count() == 1
+    finally:
+        s.close()
+
+
+# ---------------------------------------------------------------- R1: shift serialization (separate sessions, direct call)
+# TestClient is not thread-safe for this: two real Sessions on the shared
+# sqlite file call rooms_api.create_shift concurrently behind a barrier.
+
+def test_concurrent_overlapping_shifts_one_wins(client):
+    import threading
+    from fastapi import HTTPException as _HE
+    import rooms_api
+    from rooms_api import ShiftCreate
+
+    room = _create_room(client, "R1OVL", "general")
+    results, errors = [], []
+    barrier = threading.Barrier(2)
+    payload = ShiftCreate(
+        room_id=room["id"], staff_name="Nurse X",
+        open_at=_now(-10), close_at=_now(120),
+    )
+
+    def _try():
+        s = SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            results.append(rooms_api.create_shift(payload, db=s))
+        except _HE as exc:
+            errors.append(exc)
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            s.close()
+
+    ts = [threading.Thread(target=_try) for _ in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(timeout=20)
+    assert not any(t.is_alive() for t in ts)
+    assert len(results) == 1, (results, errors)
+    assert len(errors) == 1 and getattr(errors[0], "status_code", None) == 409, errors
+    s = SessionLocal()
+    try:
+        assert s.query(RoomShift).filter(RoomShift.room_id == room["id"]).count() == 1
+        st = s.query(RoomState).filter(RoomState.room_id == room["id"]).one()
+        assert st.version == 1  # exactly one net bump; loser rolled back its reserve
+    finally:
+        s.close()
+
+
+def test_concurrent_nonoverlapping_shifts_both_succeed(client):
+    import threading
+    import rooms_api
+    from rooms_api import ShiftCreate
+
+    room = _create_room(client, "R1NON", "general")
+    results, errors = [], []
+    barrier = threading.Barrier(2)
+    windows = [(0, 60), (120, 180)]
+
+    def _try(i):
+        s = SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            results.append(rooms_api.create_shift(
+                ShiftCreate(room_id=room["id"], staff_name=f"N{i}",
+                            open_at=_now(windows[i][0]), close_at=_now(windows[i][1])),
+                db=s,
+            ))
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            s.close()
+
+    ts = [threading.Thread(target=_try, args=(i,)) for i in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(timeout=20)
+    assert not errors, errors
+    assert len(results) == 2
+    s = SessionLocal()
+    try:
+        assert s.query(RoomShift).filter(RoomShift.room_id == room["id"]).count() == 2
+    finally:
+        s.close()
+
+
+def test_create_shift_overlap_rejection_does_not_consume_version(client):
+    room = _create_room(client, "R1VER", "general")
+    h = _role_header(client, "admin")
+    ok = client.post("/rooms/shifts", json={
+        "room_id": room["id"], "staff_name": "A",
+        "open_at": _now(-10).isoformat(), "close_at": _now(60).isoformat(),
+    }, headers=h)
+    assert ok.status_code == 201, ok.text
+    bad = client.post("/rooms/shifts", json={
+        "room_id": room["id"], "staff_name": "B",
+        "open_at": _now(0).isoformat(), "close_at": _now(90).isoformat(),
+    }, headers=h)
+    assert bad.status_code == 409, bad.text
+    s = SessionLocal()
+    try:
+        st = s.query(RoomState).filter(RoomState.room_id == room["id"]).one()
+        assert st.version == 1
+    finally:
+        s.close()
+
+
+# ---------------------------------------------------------------- R2: one active assignment per patient (API level)
+# Direct second-active insert is covered in test_db_models; here transfer
+# must leave exactly one active row and replay must stay idempotent.
+
+def test_transfer_leaves_exactly_one_active_assignment(client):
+    _seeded_rooms(client)
+    visit = _intake(client, "9350000001").json()
+    _, room101 = _snapshot_room(client, "general", "P101")
+    _assign(client, visit["id"], room101)
+    _, src = _snapshot_room(client, "general", "P101")
+    _, dst = _snapshot_room(client, "general", "P102")
+    key = f"transfer-r2-{uuid.uuid4()}"
+    payload = {
+        "patient_id": visit["id"], "to_room_id": dst["room_id"],
+        "expected_from_version": src["room_version"],
+        "expected_to_version": dst["room_version"],
+        "reason": "balance", "idempotency_key": key,
+    }
+    moved = client.post("/rooms/assignments/transfer", json=payload)
+    assert moved.status_code == 200, moved.text
+    replay = client.post("/rooms/assignments/transfer", json=payload)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["id"] == moved.json()["id"]
+    s = SessionLocal()
+    try:
+        rows = s.query(Assignment).filter(Assignment.patient_id == visit["id"]).all()
+        assert len([r for r in rows if r.status == "active"]) == 1
+        assert len([r for r in rows if r.status == "closed"]) >= 1
+    finally:
+        s.close()
+
+
+def test_second_active_assignment_rejected_at_db_level(client):
+    """Inserting a second active Assignment for same patient raises
+    IntegrityError (partial unique) - API handlers map it to 409."""
+    from sqlalchemy.exc import IntegrityError
+
+    _seeded_rooms(client)
+    visit = _intake(client, "9350000002").json()
+    _, room101 = _snapshot_room(client, "general", "P101")
+    _assign(client, visit["id"], room101)
+    s = SessionLocal()
+    try:
+        s.add(Assignment(patient_id=visit["id"], room_id=room101["room_id"],
+                         status="active", assigned_at=_utcnow_naive()))
+        with pytest.raises(IntegrityError):
+            s.commit()
+        s.rollback()
+    finally:
+        s.close()
+
+
+def _utcnow_naive():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _assert_no_pii(value, sentinels):
+    if isinstance(value, dict):
+        for item in value.values():
+            _assert_no_pii(item, sentinels)
+    elif isinstance(value, list):
+        for item in value:
+            _assert_no_pii(item, sentinels)
+    elif isinstance(value, str):
+        for sentinel in sentinels:
+            assert sentinel not in value
+
+
+def test_rooms_live_aggregate_only_no_pii(client):
+    _seeded_rooms(client)
+    phone = "9400000001"
+    visit = _intake(client, phone).json()
+    _, room101 = _snapshot_room(client, "general", "P101")
+    _assign(client, visit["id"], room101)
+
+    response = client.get("/rooms/live")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert "generated_at" in payload
+    rows = {row["code"]: row for row in payload["rooms"]}
+    assert set(rows) == {"P101", "P102", "P103"}
+    row101 = rows["P101"]
+    assert row101["open"] is True
+    assert row101["queue_now"] == 1
+    assert row101["position_status"] == "ready"
+    assert row101["wait_mins"] is not None
+    assert row101["service_codes"] == ["general"]
+    _assert_no_pii(payload, ["Reception Patient", phone])
+
+
+def test_rooms_live_requires_staff_token(client):
+    _seeded_rooms(client)
+    saved = client.headers.pop("Authorization", None)
+    try:
+        anon = client.get("/rooms/live")
+        assert anon.status_code == 401, anon.text
+        patient = client.get("/rooms/live", headers=patient_headers(client, "9400000002"))
+        # require_role decodes with expected_kind=staff, so a patient token
+        # is an invalid session (401), matching snapshot/stream behavior.
+        assert patient.status_code == 401, patient.text
+    finally:
+        if saved:
+            client.headers["Authorization"] = saved
+
+
+def test_seed_demo_refused_in_production(client, monkeypatch):
+    import rooms_api
+
+    monkeypatch.setattr(rooms_api, "_APP_ENV", "production")
+    response = client.post("/rooms/seed-demo", headers=_role_header(client, "admin"))
+    assert response.status_code == 403, response.text
+    session = SessionLocal()
+    try:
+        assert session.query(Room).filter(Room.code == "P101").first() is None
+    finally:
+        session.close()
+
+
+# ---------------------------------------------------------------- Lane A: transaction integrity + CAS + hot paths
+# Concurrency tests call handler functions directly with two real Sessions
+# (TestClient is not thread-safe for this), synchronized by a barrier.
+
+def _run_barrier2(fn):
+    import threading
+
+    results, errors = [], []
+    barrier = threading.Barrier(2)
+
+    def _wrap(i):
+        s = SessionLocal()
+        try:
+            barrier.wait(timeout=10)
+            results.append(fn(s, i))
+        except Exception as exc:
+            errors.append(exc)
+        finally:
+            s.close()
+
+    ts = [threading.Thread(target=_wrap, args=(i,)) for i in range(2)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join(timeout=30)
+    assert not any(t.is_alive() for t in ts)
+    return results, errors
+
+
+def test_laneA_concurrent_transfer_same_key_no_500_one_active(client):
+    """Item 1: two sessions transfer the same waiting visit with the same
+    idempotency_key. Neither may leak IntegrityError/500: winner commits,
+    loser replays by key (same assignment id) or gets snapshot 409."""
+    from fastapi import HTTPException as _HE
+
+    import rooms_api
+    from rooms_api import TransferCreate
+
+    _seeded_rooms(client)
+    visit = _intake(client, "9450000001").json()
+    _, r101 = _snapshot_room(client, "general", "P101")
+    _assign(client, visit["id"], r101)
+    _, src = _snapshot_room(client, "general", "P101")
+    _, dst = _snapshot_room(client, "general", "P102")
+    key = f"lanea-transfer-{uuid.uuid4()}"
+    payload = TransferCreate(
+        patient_id=visit["id"], to_room_id=dst["room_id"],
+        expected_from_version=src["room_version"],
+        expected_to_version=dst["room_version"],
+        reason="laneA", idempotency_key=key,
+    )
+
+    def _try(s, _i):
+        return rooms_api.transfer_visit(payload, db=s)
+
+    results, errors = _run_barrier2(_try)
+    # No raw IntegrityError (or any non-HTTP) leak from flush/bump/commit.
+    # Same-key loser may either replay 200 (same assignment id) or 409.
+    assert all(isinstance(e, _HE) and e.status_code == 409 for e in errors), errors
+    assert len(results) >= 1, (results, errors)
+    assert len({r["assignment_id"] for r in results}) == 1, results
+    s = SessionLocal()
+    try:
+        actives = s.query(Assignment).filter(
+            Assignment.patient_id == visit["id"], Assignment.status == "active").all()
+        assert len(actives) == 1 and actives[0].room_id == dst["room_id"]
+    finally:
+        s.close()
+
+
+def test_laneA_transfer_flush_integrity_replay_or_409(client):
+    """Item 1 (deterministic): transfer whose new active row would violate
+    R2 (another active committed for same patient) must return replay/409
+    snapshot, never raise IntegrityError out of the flush region."""
+    from fastapi import HTTPException as _HE
+
+    import rooms_api
+    from rooms_api import TransferCreate
+
+    _seeded_rooms(client)
+    visit = _intake(client, "9450000002").json()
+    _, r101 = _snapshot_room(client, "general", "P101")
+    _assign(client, visit["id"], r101)
+    _, src = _snapshot_room(client, "general", "P101")
+    _, dst = _snapshot_room(client, "general", "P102")
+    # Winning transfer by another session first (same payload semantics).
+    won = client.post("/rooms/assignments/transfer", json={
+        "patient_id": visit["id"], "to_room_id": dst["room_id"],
+        "expected_from_version": src["room_version"],
+        "expected_to_version": dst["room_version"],
+        "reason": "first", "idempotency_key": f"lanea-won-{uuid.uuid4()}",
+    })
+    assert won.status_code == 200, won.text
+    # Second transfer attempt reusing the ORIGINAL expected versions in a
+    # fresh session: must surface as HTTP 409 (snapshot), not IntegrityError.
+    s = SessionLocal()
+    try:
+        try:
+            rooms_api.transfer_visit(TransferCreate(
+                patient_id=visit["id"], to_room_id=src["room_id"],
+                expected_from_version=src["room_version"],
+                expected_to_version=dst["room_version"],
+                reason="late", idempotency_key=f"lanea-late-{uuid.uuid4()}",
+            ), db=s)
+            raise AssertionError("expected 409")
+        except _HE as exc:
+            assert exc.status_code == 409, exc
+            assert isinstance(exc.detail, dict) and "snapshot" in exc.detail
+    finally:
+        s.close()
+
+
+def test_laneA_concurrent_intake_same_key_replays_one_row(client):
+    """Item 3: concurrent intake with same intake_key -> both return the
+    same patient (replay), exactly one row, no IntegrityError leak."""
+    import rooms_api
+    from rooms_api import VisitCreate
+
+    _create_room(client, "P901", "general")
+    key = f"lanea-intake-{uuid.uuid4()}"
+    payload = VisitCreate(
+        name="Lane A", age=33, phone="9450000011", service="general",
+        priority="regular", idempotency_key=key,
+    )
+
+    def _try(s, _i):
+        return rooms_api.create_reception_visit(payload, db=s)
+
+    results, errors = _run_barrier2(_try)
+    assert not errors, errors
+    assert results[0]["id"] == results[1]["id"]
+    s = SessionLocal()
+    try:
+        from models.patient import Patient as _P
+
+        assert s.query(_P).filter(_P.intake_key == key).count() == 1
+    finally:
+        s.close()
+
+
+def test_laneA_concurrent_double_call_one_wins(client):
+    """Item 4: two waiting visits in same room, concurrent 'call' events in
+    separate sessions -> exactly one called, loser 409 (holder/CAS)."""
+    from fastapi import HTTPException as _HE
+
+    import rooms_api
+    from rooms_api import VisitEventCreate
+
+    _seeded_rooms(client)
+    v1 = _intake(client, "9450000021").json()
+    v2 = _intake(client, "9450000022").json()
+    _, r101 = _snapshot_room(client, "general", "P101")
+    _assign(client, v1["id"], r101)
+    _, r101b = _snapshot_room(client, "general", "P101")
+    _assign(client, v2["id"], r101b)
+    pids = [v1["id"], v2["id"]]
+
+    def _try(s, i):
+        return rooms_api.record_visit_event(
+            pids[i], VisitEventCreate(type="call"), db=s)
+
+    results, errors = _run_barrier2(_try)
+    assert len(results) == 1 and results[0]["status"] == "called", (results, errors)
+    assert len(errors) == 1 and isinstance(errors[0], _HE) and errors[0].status_code == 409
+    s = SessionLocal()
+    try:
+        from models.patient import Patient as _P
+
+        called = s.query(_P).filter(_P.id.in_(pids), _P.status == "called").count()
+        assert called == 1
+    finally:
+        s.close()
+
+
+def test_laneA_checkin_idempotent_no_extra_bump(client):
+    """Item 5: second check-in is a no-op ack (same checked_in_at, room
+    version unchanged) instead of a second bump/409 race."""
+    room = _create_room(client, "P902", "general")
+    h = _role_header(client, "admin")
+    shift = client.post("/rooms/shifts", json={
+        "room_id": room["id"], "staff_name": "N",
+        "open_at": _now(-30).isoformat(), "close_at": _now(300).isoformat(),
+    }, headers=h)
+    assert shift.status_code == 201, shift.text
+    sid = shift.json()["id"]
+    first = client.post(f"/rooms/shifts/{sid}/check-in")
+    assert first.status_code == 200, first.text
+    _, snap1 = _snapshot_room(client, "general", "P902")
+    second = client.post(f"/rooms/shifts/{sid}/check-in")
+    assert second.status_code == 200, second.text
+    assert second.json()["checked_in_at"] == first.json()["checked_in_at"]
+    _, snap2 = _snapshot_room(client, "general", "P902")
+    assert snap2["room_version"] == snap1["room_version"]
+
+
+def test_laneA_concurrent_signal_both_ack_no_409(client):
+    """Item 5: concurrent heartbeat signals in separate sessions both ack
+    200-equivalent dicts; a lost bump CAS must not surface as client 409."""
+    import rooms_api
+
+    _seeded_rooms(client)
+    _, snap = _snapshot_room(client, "general", "P101")
+    rid = snap["room_id"]
+
+    def _try(s, _i):
+        return rooms_api.room_signal(rid, db=s, claims={"role": "admin", "sub": "1"})
+
+    results, errors = _run_barrier2(_try)
+    assert not errors, errors
+    assert len(results) == 2
+    assert all(r["signal_fresh"] is True for r in results)
+
+
+def test_laneA_live_durations_global_matches_per_room_fallback(client):
+    """Item 7: global _durations_by_room(None) feeding _live_room_row gives
+    the same wait estimate as the old per-room fallback in _room_summary."""
+    import rooms_api
+
+    _seeded_rooms(client)
+    # Completed visit in P101 with a forced 30-minute consult.
+    done_visit = _intake(client, "9450000031").json()
+    _, r101 = _snapshot_room(client, "general", "P101")
+    _assign(client, done_visit["id"], r101)
+    client.post(f"/rooms/visits/{done_visit['id']}/events", json={"type": "call"})
+    client.post(f"/rooms/visits/{done_visit['id']}/events", json={"type": "consult"})
+    assert client.post(f"/rooms/visits/{done_visit['id']}/events", json={"type": "complete"}).status_code == 200
+    s = SessionLocal()
+    try:
+        from models.patient import Patient as _P
+
+        p = s.query(_P).filter(_P.id == done_visit["id"]).one()
+        p.consulted_at = p.completed_at - timedelta(minutes=30)
+        s.commit()
+        # Waiting visit in P101: expected wait = 1 waiting * median(30) = 30.
+        waiting = _intake(client, "9450000032").json()
+        _, r101b = _snapshot_room(client, "general", "P101")
+        _assign(client, waiting["id"], r101b)
+        room = s.query(Room).filter(Room.code == "P101").one()
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        global_durations = rooms_api._durations_by_room(s)
+        assert global_durations[room.id] == 30.0
+        live_row = rooms_api._live_room_row(s, room, now, global_durations)
+        fallback = rooms_api._room_summary(s, room, "general", now)  # old path
+        assert live_row["wait_mins"] == round(fallback["estimated_wait_minutes"])
+        assert live_row["wait_mins"] == 30
+    finally:
+        s.close()
+    # Service-filtered durations unchanged (snapshot path).
+    s2 = SessionLocal()
+    try:
+        assert rooms_api._durations_by_room(s2, "general")[room.id] == 30.0
+    finally:
+        s2.close()
+
+
+def test_laneA_permission_matrix_batches_assignments(client):
+    """Item 7: permission-matrix still groups staff assignments per room
+    (batched IN query), patient rejected, shape unchanged."""
+    _seeded_rooms(client)
+    s = SessionLocal()
+    try:
+        rid = s.query(Room).filter(Room.code == "P101").one().id
+        s.add(RoomStaffAssignment(room_id=rid, staff_name="Nurse A",
+                                  employee_code="E1", role="staff", user_id=None))
+        s.commit()
+    finally:
+        s.close()
+    resp = client.get("/rooms/permission-matrix")
+    assert resp.status_code == 200, resp.text
+    rows = {r["room_code"]: r for r in resp.json()["rooms"]}
+    assert rows["P101"]["assignments"][0]["staff_name"] == "Nurse A"
+    assert rows["P102"]["assignments"] == []
+
+
+def test_create_room_dedupes_services_by_normalized_code(client):
+    """DB-DEEP2: payload.services with alias/case duplicates must persist
+    exactly one RoomService per normalized code (first wins)."""
+    r = client.post("/rooms", headers=_role_header(client, "admin"), json={
+        "code": "DEDUP1", "name": "Dedupe Room",
+        "services": [
+            {"service_code": "GP", "avg_minutes": 6.0},
+            {"service_code": " general ", "avg_minutes": 9.0},
+            {"service_code": "Cardio", "avg_minutes": 7.0},
+            {"service_code": "cardiology", "avg_minutes": 8.0},
+        ],
+    })
+    assert r.status_code == 201, r.text
+    body = r.json()
+    # relationship order is not guaranteed; compare as a set of tuples
+    assert {(s["service_code"], s["avg_minutes"]) for s in body["services"]} == {
+        ("general", 6.0), ("cardiology", 7.0)}
+
+
+# ---------------------------------------------------------------- Lane DEEP2-4: query-count regressions
+# Counts use bench_queries pattern (before_cursor_execute listener) on an
+# expunged session. Thresholds are CONSTANT w.r.t. rooms/patients seeded.
+
+def _count_queries(fn):
+    from sqlalchemy import event
+
+    from database import engine as _engine
+
+    counter = {"n": 0}
+
+    def _on_exec(conn, cursor, statement, parameters, context, executemany):
+        counter["n"] += 1
+
+    event.listen(_engine, "before_cursor_execute", _on_exec)
+    s = SessionLocal()
+    try:
+        s.expunge_all()
+        fn(s)  # warm-up (identity map / connection)
+        s.expunge_all()
+        counter["n"] = 0
+        fn(s)
+        return counter["n"]
+    finally:
+        event.remove(_engine, "before_cursor_execute", _on_exec)
+        s.close()
+
+
+def _seed_many_rooms(client, prefixes, per_room=3):
+    """Create rooms with checked-in shifts + per_room waiting patients."""
+    rooms = []
+    for code in prefixes:
+        r = _create_room(client, code, "general")
+        _open_checked_in_shift(client, r["id"])
+        rooms.append(r)
+    return rooms
+
+
+def test_lane4_snapshot_query_count_constant(client):
+    _seed_many_rooms(client, ["Q401"])
+    now = _utcnow_naive()
+    n1 = _count_queries(lambda s: __import__("rooms_api")._snapshot_payload(s, "general", now))
+    _seed_many_rooms(client, ["Q402", "Q403", "Q404", "Q405"])
+    n2 = _count_queries(lambda s: __import__("rooms_api")._snapshot_payload(s, "general", now))
+    assert n1 <= 8 and n2 <= 8, (n1, n2)
+
+
+def test_lane4_live_and_suggestions_query_count_constant(client):
+    import rooms_api
+
+    _seed_many_rooms(client, ["Q411"])
+    now = _utcnow_naive()
+    a = _count_queries(lambda s: rooms_api.get_rooms_live(db=s))
+    b = _count_queries(lambda s: rooms_api._transfer_suggestions_payload(s, "general", now))
+    _seed_many_rooms(client, ["Q412", "Q413", "Q414"])
+    a2 = _count_queries(lambda s: rooms_api.get_rooms_live(db=s))
+    b2 = _count_queries(lambda s: rooms_api._transfer_suggestions_payload(s, "general", now))
+    assert a <= 8 and a2 <= 8, (a, a2)
+    assert b <= 8 and b2 <= 8, (b, b2)
+    assert a2 == a and b2 == b  # exactly constant, seconds-level flat
+
+
+def test_lane4_list_rooms_and_permission_matrix_bounded(client):
+    import rooms_api
+
+    _seed_many_rooms(client, ["Q421", "Q422"])
+    n1 = _count_queries(lambda s: rooms_api.list_rooms(db=s))
+    n2 = _count_queries(lambda s: rooms_api.permission_matrix(db=s))
+    _seed_many_rooms(client, ["Q423", "Q424", "Q425"])
+    n1b = _count_queries(lambda s: rooms_api.list_rooms(db=s))
+    n2b = _count_queries(lambda s: rooms_api.permission_matrix(db=s))
+    assert n1 == n1b <= 3, (n1, n1b)
+    assert n2 == n2b <= 4, (n2, n2b)
+
+
+def test_lane4_room_patients_single_join_query(client):
+    import rooms_api
+
+    _seeded_rooms(client)
+    visit = _intake(client, "9460000001").json()
+    _, room = _snapshot_room(client, "general", "P101")
+    _assign(client, visit["id"], room)
+    rid = room["room_id"]
+    n = _count_queries(lambda s: rooms_api._room_patients(s, rid))
+    assert n == 1, n
+
+
+def test_lane4_journey_no_extra_active_query(client):
+    import rooms_api
+
+    _seeded_rooms(client)
+    visit = _intake(client, "9460000002").json()
+    _, room = _snapshot_room(client, "general", "P101")
+    _assign(client, visit["id"], room)
+    n = _count_queries(lambda s: rooms_api.get_journey(
+        visit["id"], claims={"kind": "staff", "role": "admin", "sub": "1"}, db=s))
+    assert n <= 4, n  # patient + assignments + events + rooms (no _active_assignment)
+
+
+def test_lane4_assignment_eligible_path_skips_summary(client):
+    """Successful eligibility check on assignment path must not compute the
+    full summary: _room_eligible issues exactly shift+service queries."""
+    import rooms_api
+
+    _seeded_rooms(client)
+    visit = _intake(client, "9460000003").json()
+    _, room = _snapshot_room(client, "general", "P101")
+    now = _utcnow_naive()
+    s = SessionLocal()
+    try:
+        r = s.query(Room).filter(Room.code == "P101").one()
+        n = _count_queries(lambda ss: rooms_api._room_eligible(ss, r, "general", now))
+        assert n == 2, n  # active shift + services fetch only
+        # and the full assignment still works end-to-end (shape unchanged)
+        out = _assign(client, visit["id"], room)
+        assert out["room_code"] == "P101"
+    finally:
+        s.close()
+
+
+def test_lane4_queue_sql_priority_order_preserved(client):
+    """Queue ordering semantics unchanged after SQL CASE ordering:
+    emergency first, then elderly, then regular by token."""
+    _seeded_rooms(client)
+    phones = {"regular": "9460000011", "emergency": "9460000012", "elderly": "9460000013"}
+    visits = {}
+    for prio, phone in phones.items():
+        v = client.post("/rooms/visits", json={
+            "name": "Q", "age": 40, "phone": phone, "service": "general",
+            "priority": prio, "idempotency_key": f"lane4-{prio}-{uuid.uuid4()}",
+        }).json()
+        visits[prio] = v
+        _, room = _snapshot_room(client, "general", "P101")
+        _assign(client, v["id"], room)
+    _, room = _snapshot_room(client, "general", "P101")
+    resp = client.get(f"/rooms/{room['room_id']}/queue")
+    assert resp.status_code == 200, resp.text
+    order = [r["priority"] for r in resp.json()]
+    assert order.index("emergency") < order.index("elderly") < order.index("regular"), order

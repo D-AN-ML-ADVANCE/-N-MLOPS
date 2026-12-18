@@ -1,0 +1,11 @@
+# Ruff config for QueueLess backend. Read-only advisory tuning:
+# line-length matches the existing codebase; target-version follows render.yaml.
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+ignore = ["E501"]
+
+[format]
+quote-style = "double"

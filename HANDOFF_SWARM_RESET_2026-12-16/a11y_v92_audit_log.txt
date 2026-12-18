@@ -1,0 +1,67 @@
+keys=609 EN=609 HI=609
+files scanned=54 usedLiteral=546 dynamic(not dead)=9 dead=54
+(a) old leftovers=2: common.you, verify.errorSend
+(b) newly added not yet applied=52 (Ops=51, 3D/2D=1, other=0)
+    Ops admin/doctor=30 admin, 17 doctor, common=4
+    3D/2D: clinic.shortWait
+    admin dead (30): admin.allNominal, admin.loadingDeptLoadsHint, admin.flowChartTitle, admin.flowChartDesc, admin.opdHours, admin.seriesPatientIntake, admin.seriesCapacity, admin.loadingFlow, admin.priorityChartTitle, admin.priorityChartDesc, admin.noPriorityData, admin.workloadChartTitle, admin.workloadChartDesc, admin.loadingWorkload, admin.matrixTitle, admin.matrixDesc, admin.colDoctor, admin.colRoom, admin.colWaiting, admin.colNowServing, admin.colEstWait, admin.colLoadLevel, admin.colAction, admin.loadingDeptLoads, admin.noDeptLoads, admin.onBreakBadge, admin.unitPatients, admin.noWait, admin.histTitle, admin.histDesc
+    doctor dead (17): doctor.ageMobile, doctor.symptomsLabel, doctor.noSymptoms, doctor.roomEmptyTitle, doctor.roomEmptyDesc, doctor.dispatchTitle, doctor.dispatchDesc, doctor.waitingCount, doctor.tabWaiting, doctor.tabResolved, doctor.loadingQueue, doctor.queueClearTitle, doctor.queueClearDesc, doctor.ageShort, doctor.noTreated, doctor.historyMeta, doctor.requeueTitle
+    common dead: common.publicView, common.retrying, common.loadingEllipsis, common.department
+(c) dynamic map/template=9: status.waiting, status.called, status.consulting, status.completed, status.skipped, status.cancelled, login.role.admin, login.role.hospital, login.role.staff
+
+EN==HI count=15
+  doctor.priorityEmergency || 🚨 Emergency
+  doctor.priorityElderly || 👴 Elderly
+  doctor.priorityPregnant || 🤰 Pregnant
+  doctor.priorityFollowUp || 🔄 Follow-up
+  doctor.priorityRegular || Regular
+  doctor.statPriority || Priority Cases
+  doctor.statPriorityHint || Emergency / Special care
+  admin.statPriorityHint || Emergency / Elderly
+  admin.priorityChartDesc || Emergency vs regular hospital intake distribution.
+  admin.serviceEmergency || Emergency
+  admin.serviceSurgery || Surgery
+  admin.serviceGeneralMedicine || General Medicine Ward
+  admin.serviceIcu || Intensive Care Unit
+  doctor.dispatchTitle || Priority Dispatch
+  doctor.dispatchDesc || Auto-selects Emergency → Elderly → Pregnant → Follow-up → Regular
+
+duplicate EN value groups=29 keysInGroups=69
+  4x "Staff" -> nav.staff, login.role.staff, sections.staff.title, admin.colStaff
+  4x "Age" -> register.ageLabel, register.agePlaceholder, queue.age, queue.slip.age
+  3x "Hospital" -> nav.hospital, login.role.hospital, sections.hospital.title
+  3x "Admin" -> nav.admin, login.role.admin, sections.admin.title
+  3x "Available" -> status.available, hospital.available, doctor.statusAvailable
+  3x "Priority" -> register.priorityLabel, queue.priority, queue.slip.priority
+  3x "Emergency" -> dept.emergency, priority.emergency, admin.serviceEmergency
+  3x "Patient" -> queue.patient, queue.slip.patient, sections.patient.title
+  3x "Employee code + PIN" -> sections.staff.criterion1, sections.hospital.criterion1, sections.admin.criterion1
+  2x "Sign in" -> nav.signIn, login.submit
+  2x "Department" -> common.department, register.departmentLabel
+  2x "Track Existing Token" -> hero.ctaSecondary, cta.secondary
+  2x "Updated {time}" -> live.updated, queue.updated
+  2x "Attending Specialist" -> card.attending, doctor.fallbackDoctor
+  2x "Est. Wait" -> card.estWait, admin.colEstWait
+  2x "Now Serving" -> card.nowServing, admin.colNowServing
+  2x "No wait" -> wait.noWait, admin.noWait
+  2x "Home" -> footer.home, clinic.home
+  2x "Mobile Number" -> verify.mobileLabel, check.phoneLabel
+  2x "Unable to reach the QueueLess server. Please try again." -> verify.errorUnreachable, login.errorUnreachable
+  2x "Surgery" -> dept.surgery, admin.serviceSurgery
+  2x "General Medicine Ward" -> dept.general_medicine, admin.serviceGeneralMedicine
+  2x "Intensive Care Unit" -> dept.icu, admin.serviceIcu
+  2x "Regular" -> priority.regular, doctor.priorityRegular
+  2x "Currently Serving" -> queue.currentlyServing, doctor.statServing
+  2x "Waiting" -> status.waiting, admin.colWaiting
+  2x "Open my queue →" -> login.continueToken, sections.patientContinue
+  2x "OPD hours" -> hospital.timing, clinic.detailHours
+  2x "Room" -> hospital.room, admin.colRoom
+PASS  keys 609 / parity
+PASS  used + dynamic + dead = keys
+PASS  dead = a + b (b = Ops + 3D + other)
+PASS  (a) old leftovers exactly 2 (common.you, verify.errorSend)
+PASS  (c) dynamic exactly 9 (6 status.* + 3 login.role.*)
+PASS  EN==HI exactly 15 (all known EN-both)
+PASS  duplicate EN value groups 29
+
+EXIT:0  failures=0

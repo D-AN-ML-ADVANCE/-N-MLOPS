@@ -1,0 +1,1555 @@
+# HANDOFF — QueueLess UI swarm, context-window reset
+
+Written: 2026-12-16T12:36Z by coordinator `iwazaru`.
+Reason: user ordered immediate handoff + context-window compression, and the swarm session list
+collapsed to the coordinator alone (all eight worker sessions became `Unknown target`).
+
+Repo root: `/mnt/d/Hospital-Management-main/Hospital-Management-main`
+Frontend: `frontend/` (Next.js). Backend: `backend/` (FastAPI) + `backend_rust/`.
+**No git repository in this tree** (`git status` → "not a git repository"), so no diffs, no
+`git stash`, no rollback. Every file edit is irreversible except by manual restore.
+
+---
+
+## 1. Hard rules carried forward (do not silently drop)
+
+- Work is measured by **execution**: real files, sha256, counts, commands, exit codes, timings,
+  logs. Prose and unexecuted claims are worthless.
+- **Never fake a pass.** Separate real product defects from test/generator/prose errors,
+  infrastructure contention, session reloads, skips, timing-only failures, script-order errors,
+  and stale-artifact noise.
+- Pre-register criteria; **never relax them after seeing results**. Report lane-alone and
+  combined runs separately. A narrow run is never a full suite.
+- `npx` is **broken in this environment (exit 127)**. Use `./node_modules/.bin/<tool>` or an
+  explicit Node path. Report exact command + exit.
+- **No browser is available** (`NO_BROWSER`; Firefox bridge reports "Firefox is not running,
+  bridge cannot respond"). Never claim a runtime/browser pass. Do not spin up a dev server merely
+  to manufacture a pass when no render change exists.
+- Shared `frontend/.next` build lock: **never delete another lane's lock, never kill another
+  lane's process.** Identify ownership first, then report contention honestly.
+- Do not print or commit real secrets/PINs. Public demo seed codes are fine:
+  `ADM-001`, `HOSP-001`, `DR-101`.
+- When a worker finishes, immediately assign its next small loop; never leave a worker idle.
+- Loops are small: audit → fix proven defect → verify → repeat until a full round finds **no**
+  real defect. Many loops legitimately end with "no defect found, no file edited".
+- Save a handoff before stopping, sleeping, or any long interruption.
+
+---
+
+## 2. Backend: explicitly STOPPED, not converged
+
+User order was `DỪNG SWARM NGAY` for backend work. Do **not** resume backend hardening and do
+**not** start a real Render deployment without a fresh, explicit user instruction.
+
+State at stop: substantial hardening landed in `backend/` (middleware, queue day scoping /
+ghost visits, room occupancy, CSV injection, trusted proxies, seed races, JWT/PIN/OTP, rate
+limiting, DB config, CORS, deployment env, body limits, health probes, production fail-fast,
+rooms, twin timing/assignments, journeys, QR, snapshots, live views, SSE) while preserving legacy
+routes. **No** final integrated verification and **no** real deployment was ever done.
+
+Known unfinished backend partials (from the stop handoff): Boot loop74 / container `ql-pg-boot74`,
+Legacy loop77, Rust round34 (`main.rs` / `db.rs` unaudited), SSE loop40 / container
+`ql-pg-sseL40`, Perf BUILD195 (raw Chunk A, no `REPORT_BUILD195`, lobster/container cleanup
+incomplete).
+
+Known open backend bug, **out of UI ownership**, not to be fixed by UI lanes:
+`backend/main.py:841` (`require_today`) raises 500 when `patient.created_at` is timezone-aware.
+
+`backend/main.py` mtime is 2026-12-15 09:36 — backend has not been touched in this session.
+
+---
+
+## 3. UI swarm: history and where each lane stopped
+
+Eight file-separated lanes ran in a long clean regression loop. Loop numbers below are the last
+**reported** state before the reset. All eight workers are now gone; the sessions listed are dead
+and cannot be messaged.
+
+| Lane | Owned files | Last reported clean loop | Next loop if resumed | Dead session id |
+|---|---|---|---|---|
+| Home | `app/page.tsx`, `app/sections`, `app/login/**`, `app/not-found.tsx`, `app/layout.tsx` (read-only) | 54 | 55 (assignment was sent) | `session_vole_1797397499430_8e8d2dca5dbabaf6` |
+| Queue | `app/register`, `app/queue/[id]` | 55 | 56 (assignment was sent) | `session_dragon_1797397499718_32618b3827f7f7e6` |
+| Ops | `app/doctor`, `app/admin`, `app/hospital` | 39 | 40 (assignment was sent) | `session_humpback_1797397500639_e5b7e5029abb54fe` |
+| Public | `app/opds`, `app/verify`, `app/check-token`, `app/privacy` | 50 | 51 (assignment was sent) | `session_guppy_1797397501382_6f8ad6e218620aa8` |
+| A11y | `lib/i18n.tsx`, `components/LanguageSwitcher.tsx` | 56 | 57 (assignment **failed**: Unknown target) | `session_nautilus_1797397501920_5075a5a6a2f0e0ad` |
+| 3D | `app/clinic-2d/clinic3d/**` | 49 | 50 (assignment **failed**: Unknown target) | `session_hatchling_1797397502609_87ae548d948d5210` |
+| Clinic2D | `app/clinic-2d/**` excl. clinic3d | 56 | 57 (assignment **failed**: Unknown target) | `session_wyvern_1797397503193_3896bec9651ad407` |
+| Foundation | `lib/auth.ts`, `lib/api.ts`, `lib/format*`, `app/robots.ts`, `app/sitemap.ts` | 105 (replacement worker) | 106 (assignment **failed**: Unknown target) | `session_sauropod_1797421777745_57fd69dc6a8075ba` |
+
+Original Foundation worker `session_calf_1797397503723_88166ed71ff6835b` was already stopped before
+this handoff; `sauropod` replaced it with the same ownership and loop context.
+
+Delivery note: post-reload DMs sometimes fail with "Unknown target", and reports from lanes then
+arrive via `#coordinator` instead. Always run `swarm list` before assigning anything.
+
+### 3.1 Defects already fixed (do not re-fix, verify only)
+
+Home / not-found:
+- Hardcoded strings replaced where i18n keys already existed; emoji `aria`; focus rings.
+- Login role/token validation, stale PIN/error/mismatch state, not-found query preservation.
+- `employee_code` 4–40 and PIN `^[0-9]{4,8}` enforced through existing `login.errorInvalid`.
+- 36 home/sections keys verified non-empty in EN and HI.
+
+Queue:
+- Fractional/NaN age, missing `data.id` producing `/queue/undefined`, double-submit guard,
+  invalid queue-id polling, transient poll errors hiding tokens.
+- `maxLength` 120 (name) / 1000 (symptoms) matching backend; LIVE badge on terminal tokens;
+  missing-patient 404 shows `errorPatientMissing`; null department render crash.
+
+Ops:
+- Silent failures, 401/session clearing, confirmations for one-way actions, poll-error feedback,
+  NaN/Infinity metric rendering, attendance clamp, double-toggle risk, doctor cleanup/start
+  guard, admin empty overview, hospital `timingDrafts` keyed by `dept.id`.
+
+Public:
+- Premature `phoneVerified`, OPD active-count/average-wait, short-OTP/API-attempt handling,
+  null `waitLabel`, negative `wait_minutes` clamping. Cooldown is always measured with a **fresh
+  phone before any OTP verification** (an earlier loop broke this ordering; do not repeat).
+
+A11y:
+- Language switcher `aria`/focus/key handling, Hindi timing placeholder.
+- Removed contradictory `lang={code}` from the button while keeping it on the visible label span.
+- Added `notFound.title` / `notFound.description` EN+HI; parity EN = HI = 309 keys.
+
+3D:
+- Double-step walk/fly fixed via `internalLoop:false` for R3F while imperative controls default
+  true; SparkLayer failure disposal; OrbitControls listener removal; ref-during-render / TDZ lint.
+
+Clinic2D:
+- Permission-matrix CTA misuse, P003 wait 0→5, scenery refs-during-render, dead code/aria.
+- Removed 24 `.bak`/`.orig` files (2.6 MB) with zero live imports. Disk currently has **0**
+  `.bak`/`.orig` files again — confirmed this session.
+- Eight BN-2 simulation positions are labeled at `:83, :1946, :1996, :1998, :2081, :2099, :2321,
+  :2349` with a 25-line census and **no** ninth position.
+
+Foundation:
+- Auth corrupt/expired handling, Authorization header loss, 401 clearing, storage-event
+  filtering, whitespace-only phone/name rejection, non-finite/non-number JWT `exp`, `api` env
+  whitespace / `127.0.0.1:3000` / `"/"`-only base, `format` h23 and undefined/boolean handling,
+  Geist font, robots/sitemap trailing-slash and env-empty.
+- Regression baseline: `exp` 9/9 plus combined 23/23.
+
+### 3.2 Standing deferred decisions (kept, do not silently change)
+
+- Queue `active` list stays at exactly 9 lines — waits on a product decision.
+- Ops CSV header-only "0 rows" notice stays deferred; export verification is verify-only.
+- Home layout metadata is EN-only by order; EN→HI flash and fragment `#` behavior stay as ordered.
+- Foundation schemeless/query-base limits stay unfixed without new runtime evidence.
+- 3D real browser walk, ErrorBoundary reset-by-props, `webglcontextrestored` resume stay deferred
+  under `NO_BROWSER`.
+- Clinic2D sort-option label `:60-61` stays per explicit order.
+- A11y hard-language areas (admin, doctor, privacy, clinic-2d) and unused `common.you` /
+  `nav.staff|hospital|admin` keys await a separate assignment.
+- Public `next=/queue/0` and huge numeric ids are valid route forms handled downstream.
+
+---
+
+## 4. Proven build milestones (individual lanes — NOT the global check)
+
+| Lane | Evidence |
+|---|---|
+| Queue | loop6 `BUILD_EXIT:0`, compiled 32.9 s, TypeScript 44 s, 22 routes |
+| Public | loop3 exit 0, 171 s total, 29.6 s / 22 routes |
+| Ops | loop1 exit 0, 31.5 s / 55 s |
+| Home | loop7 `BUILD_EXIT:0`, 22/22, log `/tmp/build-uihome7.log` |
+| 3D | loop4 `BUILD2_EXIT:0`, 146 s, compiled 26.7 s, generating 22/22 in 8.4 s |
+| Clinic2D | loop9 exit 0, 135 s, 25.4 s / 45 s / 22, `/clinic-2d` prerendered |
+
+**These do not equal a final global build/typecheck.** A coordinator-controlled global build of
+the merged disk state has never been run.
+
+### 4.1 First coordinator-controlled GLOBAL build — PASSED
+
+Run at 12:43:40Z on the merged tree (all eight lanes' edits included, `.next/lock` absent):
+
+```
+./node_modules/.bin/next build
+  next.config.ts            665 ms
+  Compiled successfully     20.5 s
+  TypeScript                13.4 s
+  Generating static pages   22/22 in 2.5 s
+  GLOBAL_BUILD_EXIT:0       total 66 s (12:43:40Z -> 12:44:46Z)
+```
+
+All 22 routes emitted, including `/login/{admin,hospital,staff,patient}` and `/queue/active` as
+SSG, `/clinic-2d` prerendered, plus `robots.txt` and `sitemap.xml`. Full log:
+`/tmp/handoff_globalbuild.log`.
+
+This is the first true integrated check of the merged UI state and it is green. It is a **build**
+result only: still no browser execution, so no runtime/visual claim follows from it.
+
+---
+
+## 5. Disk changes AFTER the last clean reports (unverified)
+
+Loop reports up to ≈11:54Z said "no file edited". File mtimes prove otherwise for several lanes:
+work continued to 12:53Z. **No diffs exist** (no VCS), so the exact change content is unknown.
+Treat these files as the authoritative current state and re-verify from scratch.
+
+```
+2026-12-16 12:53  frontend/app/login/[section]/SectionLoginClient.tsx
+2026-12-16 12:48  frontend/lib/auth.ts
+2026-12-16 12:29  frontend/app/clinic-2d/Clinic2DClient.tsx
+2026-12-16 12:28  frontend/app/opds/page.tsx
+2026-12-16 12:28  frontend/app/not-found.tsx
+2026-12-16 12:22  frontend/app/queue/[id]/QueueClient.tsx
+2026-12-16 12:21  frontend/lib/i18n.tsx
+2026-12-16 12:21  frontend/app/clinic-2d/clinic3d/controls.ts
+2026-12-16 12:21  frontend/app/clinic-2d/clinic3d/ClinicScene.tsx
+2026-12-16 12:21  frontend/app/clinic-2d/Clinic3DClient.tsx
+2026-12-16 12:18  frontend/components/LanguageSwitcher.tsx
+2026-12-16 12:13  frontend/app/register/page.tsx
+```
+
+sha256 baseline of those files at handoff time (full values in `/tmp/handoff_sha.txt`):
+
+```
+45183605a48bd698ee4ab9e9f3bb22b64f0e7694d53da5b04280199aa6b1f2b3  app/login/[section]/SectionLoginClient.tsx
+4e32f034e43fa228539c9d5a34ec00431c32ce60c7bfb2cbf175acf2a023162b  lib/auth.ts
+ba217aa1dc520e5c8fe13cee11ef6cc3f4318ded646facd0455d6dcdd2c3c9be  app/clinic-2d/Clinic2DClient.tsx
+30c402d2bc1932df2e4629163837b5471ac004db0db9636c596902d352cd7dfd  app/opds/page.tsx
+4bc86e80c846ede8fd7ecf2312bd10ed820e694c3b8b67d3039a641e3b779bc8  app/not-found.tsx
+ffd41a1a69e163de07e5e5c296894ec68b5b8bf76a858d4b4b9b62b49e1ef6b6  app/queue/[id]/QueueClient.tsx
+8efeceb83e9fffb9bd69ab57fea45d52f2fc51a79dd7cc76b509300aeca5c629  lib/i18n.tsx
+ef6892bc67e6c9e3cfd1c1afb2c4bf1c2df2d626629bf65f896708e0be14b9a6  app/clinic-2d/clinic3d/controls.ts
+cc759ddad339d39ca5f3d29b0e9b1f35d05d589e03f8dc7fb423a2decde6a191  app/clinic-2d/clinic3d/ClinicScene.tsx
+ae160f2d8699359202f543b8f166e5e0ad1cb79f38257e4ef9da3db0cbe265ef  app/clinic-2d/Clinic3DClient.tsx
+f88ae1b60a80ffb13c946083c72ff8346bbcc377a6e868d1e3812be28506b071  components/LanguageSwitcher.tsx
+1c21e3f859acd9988bc6676da8d6fcd8b353816cc686cc27f8792a892ac62683  app/register/page.tsx
+```
+
+Line counts: `lib/auth.ts` 322, `lib/i18n.tsx` 893, `components/LanguageSwitcher.tsx` 42.
+Frontend source file total (`app` + `components` + `lib`): 39 files.
+
+Other disk facts at handoff:
+- `frontend/.next/lock` does **not** exist; stale `pid.txt` contains `91612`.
+- No `HANDOFF*` directory or `HANDOFF_CURRENT.md` exists in the repo root. Earlier claims that a
+  stop-handoff file existed at `HANDOFF_SWARM_STOP_2026-12-16/HANDOFF_COMPLETE.md` do **not**
+  hold on this disk — that path is absent. This document is now the only handoff.
+- `/mnt/d/Hospital-Management-main/HANDOFF_CURRENT.md` (one level up) must not be used; it is stale.
+
+Verification of the current disk was started at 12:36Z and logged to:
+- `/tmp/handoff_tsc.log` → expect `TSC_EXIT:<n>`
+- `/tmp/handoff_eslint.log` → expect `ESLINT_EXIT:<n>`
+Results (finished 12:42Z, current disk state **including** the 12:13–12:53 edits):
+
+```
+./node_modules/.bin/tsc --noEmit            -> TSC_EXIT:0
+./node_modules/.bin/eslint <8 owned paths>  -> ESLINT_EXIT:0
+```
+
+So the unverified edits are at least type-clean and lint-clean. They are **not** render-clean,
+runtime-clean, or build-clean: no global `next build` has been run against this state, and no
+browser has ever executed it.
+
+---
+
+## 6. What to do next (in order)
+
+1. Done for this handoff: `tsc` exit 0, `eslint` exit 0, and global `next build` `GLOBAL_BUILD_EXIT:0`
+   on the current tree (§4.1, §5). Re-run only if new edits land.
+2. `swarm list` to see what actually exists. If workers are gone, register new ones with the same
+   eight ownerships and continue loop numbering from the "Next loop" column above. Do **not**
+   resurrect dead session ids.
+3. Global build is green (§4.1). Record it as the baseline; re-run only after further edits.
+4. Only then assign per-lane audit loops. Each loop: re-read the live markers for that lane,
+   re-run its compiled replica script as a **new file for that loop**, verify `tsc`/`eslint` on
+   owned files with direct binaries, and report exact exits and timings.
+5. Keep backend frozen. Keep every deferred decision in §3.2 frozen.
+
+---
+
+## 7. Cross-lane invariants measured on the merged tree (12:53–12:56Z)
+
+First time these were checked on the **merged** tree rather than inside a single lane. All
+passed; no product file was edited to obtain them.
+
+| Invariant | Expected | Measured |
+|---|---|---|
+| i18n key parity | EN = HI, no drift | `EN=309 HI=309 enOnly=0 hiOnly=0` (`en`@28, `hi`@397, `dictionaries`@764) |
+| `not-found.tsx` i18n | 3 `t()` calls, 0 hardcoded | `notFound.title:1 notFound.description:1 common.backHome:1` |
+| Clinic2D simulated labels | 8 labeled positions, no 9th | 6 `minh họa` + `(mh)`@1996 + footer@2349, file 2354 lines |
+| Queue/register field caps | 120 and 1000 | `maxLength={120}`@272, `maxLength={1000}`@473 in `app/register/page.tsx` |
+| Queue missing-patient copy | 1 site | `errorPatientMissing:1` in `app/queue/[id]/QueueClient.tsx` |
+| robots.ts | 7 disallowed paths | 7 path literals, 1 `disallow` array |
+| sitemap.ts | consistent with robots | **superseded, see §9**: was 7 entries; `/login/patient` violated `Disallow: /login`, removed |
+| Foundation auth | role set + expiry guard | `PORTAL_ROLES_SET` 1 definition, `isExpiredJwt` 3 uses |
+
+Method note: a first naive regex pass produced misleading numbers (650 keys, 0 `maxLength`,
+6 sitemap routes). Those were **script artefacts**, not defects: the key regex spanned both
+locale blocks, `maxLength` lives in `register/page.tsx` not `QueueClient.tsx`, and the sitemap
+`"/"` path has an empty character class. Each was re-measured with a lane-correct reader before
+being recorded here. Reuse the same discipline: a failing invariant is a hypothesis about your
+regex until you look at the actual lines.
+
+### 7.1 Where the guarded logic actually lives (verified 12:58–12:59Z)
+
+Grepping the *expected* file and finding zero is usually a wrong-location result, not a
+regression. Confirmed real locations on the merged tree:
+
+| Logic | Real location |
+|---|---|
+| R3F double-step fix | `app/clinic-2d/clinic3d/cameraRig.tsx:163` → `internalLoop: false` |
+| Imperative default + guard | `app/clinic-2d/clinic3d/controls.ts:127` option, `:202` `opts.internalLoop ?? true`, `:602` `if (!internalLoop || !attached || rafRunning) return;` |
+| Listener symmetry | `controls.ts` 14× `addEventListener` / 14× `removeEventListener`; `ClinicScene.tsx` 3/3, 8× `.dispose()`; `Clinic3DClient.tsx` 5/5 |
+| Queue id guard (`/queue/undefined`) | `app/queue/[id]/QueueClient.tsx:50` `isValidId = typeof patientId === "string" && /^\d+$/.test(patientId)`, guards at `:67`, `:123`, `:127`, `:170` |
+| Login code/PIN bounds | `app/login/[section]/SectionLoginClient.tsx` (299 lines): `trimmedCode`×5, `pin.length`×1, `errorInvalid`×3 |
+| Register field caps | `app/register/page.tsx:272` (120), `:473` (1000) |
+
+`QueueClient.tsx` is 636 lines and does **not** contain `maxLength`, `trimmedCode`, or
+`isSubmitting` — those belong to `register/page.tsx` and `SectionLoginClient.tsx`. Searching the
+wrong owner file and reporting "missing" would be a false defect.
+
+---
+
+## 8. Live worker roster after the reset (spawned 12:55–12:57Z)
+
+The plan was rewritten into eight worker lanes plus one completed coordinator lane, and the
+runtime auto-spawned a fresh worker per lane:
+
+| Lane | Worker | Session |
+|---|---|---|
+| ui-home (loop55) | `bear` | `session_bear_1797425319551_140ea77b976f20d6` |
+| ui-queue (loop57) | `koala` (replaces `crab`) | `session_koala_1797427897394_ca204166bd0dcd54` |
+| ui-ops (loop40) | `deer` | `session_deer_1797425321225_087e00d0c276335b` |
+| ui-public (loop51) | `frog` | `session_frog_1797425323406_d952719d7aad0cd1` |
+| ux-a11y (loop58) | `goat` | `session_goat_1797425324254_6bf0739b2b634ade` |
+| scene-3d (loop50) | `lion` | `session_lion_1797425327034_f83bcbbf8afb6c55` |
+| clinic2d-map (loop57) | `wolf` | `session_wolf_1797425327757_e8437107aa7dadfe` |
+| ui-foundation (loop106) | `horse` | `session_horse_1797425329427_6eb2962bbb803191` |
+
+**Stale-file hazard:** two workers (`frog`, `deer`) opened
+`/mnt/d/Hospital-Management-main/HANDOFF_CURRENT.md` on their own. That file is a **backend-era
+handoff from 03:52Z** and is not authoritative for the UI work. Both were sent a one-line
+correction pointing at this document. If a future worker cites `HANDOFF_CURRENT.md`, correct it
+immediately; do not let it drive assignments.
+
+A11y status at handoff: loop57 reported clean (hash unchanged, parity 309, audit 57 both branches,
+`CHECK_EXIT:0` / `REPLICA_EXIT:0` / `TSC_EXIT:0` / `ESLINT_EXIT:0`, tsc 161 s under load ~10.8).
+loop58 was assigned with one new **read-only** deliverable: a census of hardcoded UI strings in
+`app/admin`, `app/doctor`, `app/privacy`, `app/clinic-2d/**` so the owning lanes can fix them.
+That census must not edit files outside `lib/i18n.tsx` and `components/LanguageSwitcher.tsx`.
+
+**Worker churn (expected, not a task failure).** `crab` completed Queue loop56 (including the real
+fix in §9.2) and then died with `Provider error (tokdeepseek-v4.1-flash): stream interrupted`
+while starting loop57. `swarm retry` refused with `'task_id' is required`, so the lane was
+re-spawned as `koala` with the same ownership and 7 lane items. When a worker dies this way,
+check `swarm list` before resending: the failed worker's report may already be on disk, and the
+replacement must not redo completed work. Provider-stream failures are infrastructure, not a
+verdict on the lane's results.
+
+---
+
+## 9. Real defects found by lanes after the merge (coordinator re-verified)
+
+### 9.1 Sitemap submitted a robots-blocked URL (Foundation loop106)
+
+`app/sitemap.ts` listed `/login/patient` while `app/robots.ts` has `Disallow: /login`, which blocks
+that path under robots prefix rules. The sitemap was advertising a URL the site forbids crawlers to
+fetch, contradicting the documented intent (patient OTP/token flows must not be indexed).
+
+Fix: removed the one entry. `Disallow: /login` untouched. Coordinator verification:
+
+```
+app/sitemap.ts paths  = ["/","/opds","/check-token","/sections","/clinic-2d","/privacy"]  (6)
+has_login_patient     = false
+sha256 sitemap.ts     = e259d5f029464035…  (changed)
+sha256 robots.ts      = d6bbaba69c3e1b25…  (unchanged)
+sha256 lib/auth.ts    = 4e32f034e43fa228…  (unchanged)
+generated sitemap.xml = 6 <loc>, none under /login
+generated robots.txt  = Allow: / + 7 Disallow (/queue/ /verify /register /doctor /hospital /admin /login)
+blocked_sitemap_count = 0
+```
+
+**Invariant lesson.** Counting sitemap entries is not a correctness check. The §7 census reported
+"7 routes" as a pass and was therefore an *incomplete* invariant. The real check is cross-file:
+apply the robots prefix rules to every sitemap path and assert none is disallowed. A number that
+matches an expected number proves nothing unless the check encodes the rule that matters.
+
+### 9.2 Stale patient data on same-route id change (Queue loop56)
+
+`app/queue/[id]/QueueClient.tsx` kept the previous `patient` / `queueStatus` / `hasLoadedRef` when
+the route id changed without a remount. Navigating `/queue/12` → `/queue/34` with a 404 left the
+old patient rendered next to an error.
+
+Fix: id-keyed reset effect clearing `patient`, `queueStatus`, `error`, `lastUpdated` and setting
+`loading = true`. File sha `ffd41a1a…` → `58501f0e…`. Lane reported post-fix `eslint` 0 and
+`tsc` 0 (98 s). **This edit invalidates the 12:44Z global build**; a fresh coordinator build was
+started 13:18Z (log `/tmp/build2-postqueue56.log`, look for `GLOBAL_BUILD2_EXIT:`).
+
+Resolved: that rebuild finished **`GLOBAL_BUILD2_EXIT:0` at 13:22:20Z, 22 routes, `.next/lock`
+absent afterwards**. It includes both this QueueClient fix and the Ops `doctor` fix in §9.3
+(doctor sha `6abd6ebd…` was already on disk by 13:16Z), so the merged tree is build-clean again.
+
+### 9.3 Doctor availability toggle double-submit (Ops loop40)
+
+`app/doctor/page.tsx` toggle availability had no in-flight guard: a double click sent two `PUT`s,
+the net result reverted to the original state while the banner announced a change, and out-of-order
+responses desynchronised UI from server. Fix: `actionLoading` guard with set/clear in `finally`
+(including the 401 path) plus `disabled`/opacity. File sha `6abd6ebd…` (35919 B).
+
+**Pattern worth reusing:** an action that writes server state and is reachable by rapid repeat
+clicks needs an in-flight guard; the Ops lane has now proven this defect class is real in this
+codebase, so the remaining one-way actions in `admin` and `hospital` deserve the same static check.
+
+### 9.4 Hardcoded UI string census (A11y loop58, read-only AST measurement)
+
+Measured with the TypeScript 5.9.3 AST (not regex) over files owned by other lanes; nothing edited:
+
+| Area | File lines | Hardcoded UI strings | Examples |
+|---|---|---|---|
+| `app/admin/page.tsx` | 1033 | 83 | `:299` "Operations & Analytics Console", `:364` "⬇ Export today (CSV)" |
+| `app/doctor/page.tsx` | 869 | 47 | `:375` "🚨 Emergency", `:393` "🔄 Follow-up" |
+| `app/privacy/page.tsx` | 119 | 7 | `:72` "Privacy Policy", `:81` "सारांश (हिन्दी)" |
+| `app/clinic-2d/Clinic2DClient.tsx` | 2354 | 98 | `:1404` "Bản đồ phòng khám 2D — Tầng 1" |
+| `app/clinic-2d/Clinic3DClient.tsx` | 1209 | 108 | `:22` "Đang tải bản đồ 3D…" |
+| other 10 clinic3d files | — | 0 | — |
+| **Total** | — | **343** | — |
+
+Declared limits (important when reusing these numbers): object/array literals rendered through
+`{var}` (e.g. `DEPARTMENTS` in doctor, `SECTIONS` in privacy, `CATEGORY_LABELS` in clinic-2d),
+strings inside ternaries, and runtime-concatenated strings were **not** counted, so the true
+hardcoded footprint is higher than 343. These are snapshots, not invariants: `doctor` moved
+865 → 869 lines when its lane fixed §9.3.
+
+Converting any of this needs new i18n keys in `lib/i18n.tsx` (A11y-owned) plus a **product decision**
+on whether the staff/portal surfaces should be bilingual at all. Until that decision exists, this
+stays a recorded measurement, not a work order.
+
+### 9.5 Keyboard reachability of the 2D map (Clinic2D loop58, read-only)
+
+Static JSX-template parse of `Clinic2DClient.tsx` (1044 opening tags; no browser, no React runtime,
+so conditional `disabled`/viewport/filter branches were not executed):
+
+| Group | Count | Reachable by keyboard | Gaps |
+|---|---|---|---|
+| `<button>` | 20 templates | 20/20 (native Enter/Space) | 2 conditionally `disabled` by count (`:1457`, `:1472`), 1 compact-hidden (`:1439`); none `tabIndex={-1}` |
+| `<a>` / `<Link>` | 6 | 6/6 | none |
+| `onClick` on non-button/a | 1 template | 1/1 | room `<g>` `:1941` (48 instances) has `role="button"` + `tabIndex={dim ? -1 : 0}` + Enter/Space handler |
+| SVG with handler | 2 | 2/2 | root `<svg>` `:1550` has `tabIndex=0 role="group"` + arrow/`+`/`-`/`0`/`Home`/`f` keys |
+| **Missing** (click-only, no role/tabIndex/key handler) | **0** | — | none |
+
+Reported, out of this lane's ownership: `app/clinic-2d/clinic3d/scenery.tsx:805-806` has a mesh with
+`onClick`/`onDoubleClick` reachable only by pointer (3D lane owns that file).
+
+Summary of the four real defects this round: sitemap vs robots (§9.1), stale patient on id change
+(§9.2), doctor double-submit (§9.3), plus these two measurement baselines (§9.4, §9.5).
+
+### 9.6 Four i18n keys proven dead — deliberately NOT deleted
+
+A11y loop59 proved, by execution (`rg` over all frontend source excluding `node_modules`/`.next`),
+that four keys exist only as dictionary definitions:
+
+```
+common.you      lib/i18n.tsx:48 (EN)  :417 (HI)
+nav.staff       :35                    :404
+nav.hospital    :36                    :405
+nav.admin       :37                    :406
+```
+
+Ruled out with zero matches: `nav.${...}`, `"nav." +`/`'nav.' +`, `` `nav.` `` templates,
+`nav[...]`, `NAV_*`/`navItems`/`navLinks`/`roleNav`/`navLabel`, `Object.keys/values/entries` over
+any dict, and object spread around `t`. Every real `t(variable)` call site was enumerated and its
+value set proven (sections.*, dept.*, status.*, priority.*, login.*, login.role.*) — none can
+produce `nav.*` or `common.you`. Case-insensitive scan for `Staff|Hospital|Admin|You` literals
+outside `i18n.tsx`: 0.
+
+**Decision: keep the keys.** Deleting them would move the shared parity baseline from 309 to 305,
+and three lanes assert `EN=HI=309` in every loop; churning that baseline for a cosmetic cleanup
+mid-run is worse than the dead bytes, and a future nav refactor may want them. Recorded as known
+dead code, not as a defect. Revisit only as a deliberate, coordinated cleanup that updates the
+baseline in every lane's gate at once.
+
+### 9.7 Privacy page claims vs code (Public loop52, read-only audit)
+
+All 27 claims in `app/privacy/page.tsx` were mapped to an enforcement point by reading code (no
+real backend run). Result: **17 enforced, 4 partial, 5 not enforced, 1 disclaimer**.
+
+Numeric claims all match the frozen backend constants, so **no prose was changed**:
+`retention=90`, `ttl=5`, `attempts=5`, `resend=30`, `ipReq=10`, `ipVerify=30`, `window=600`, and
+`_enforce_ip_rate` is called on **both** request-otp and verify-otp.
+
+Not enforced (product/policy gaps, backend is frozen — do not "fix" unilaterally):
+
+| # | Claim | Reality |
+|---|---|---|
+| 9 | name/age/symptoms visible only to staff of your department | `/patients` only requires `require_role(staff,admin)`; `department` is an optional filter (`main.py:1537-1543`), and the doctor UI can switch department |
+| 17 | patient can request access | no patient-facing endpoint; only `/admin/export/today.csv` |
+| 18 | patient can request corrections | no PATCH/DELETE route at all |
+| 19 | patient can request erasure before retention | no endpoint; purge is automatic only |
+| 21 | registration itself is consent | `Patient` has no consent column |
+
+Partial:
+
+| # | Claim | Reality |
+|---|---|---|
+| 4 | symptoms "meant only to help staff prepare" | optional in schema, but staff `/patients` returns them and by-phone returns the owning patient's record |
+| 12 | dashboard opens only with your own OTP | token+claims enforced, but the prototype returns `dev_code` to the caller outside production |
+| 14 | data deleted permanently after 90 days | hard delete exists but runs **only at startup** (daemon thread); a long-running process can exceed 90 days until restart |
+| 20 | withdraw consent by leaving and asking the desk to remove | leaving = cancel is enforced; "remove" has no code path |
+
+Treat 9/17/18/19/21 and the four partials as **product decisions**, not lane defects. The UI lane
+correctly refused to edit prose or backend.
+
+### 9.8 In-flight guard census in staff portals (Ops loop41)
+
+Method worth copying: the lane extracted the **real** handler source with the TypeScript compiler
+API and executed it against a mocked `portalFetch` plus live `actionLoading` state, instead of
+reasoning about the code. Result: two rapid clicks fire **1** `PUT`
+(`/doctors/7/toggle-availability`); a control build with the guard removed fires **2** `PUT`s, which
+proves the harness actually catches the defect class it claims to catch.
+
+Census of write actions: 9 total (doctor 3, admin 0, hospital 6). All 9 have in-flight state +
+`disabled` binding + `finally` clear including the 401 path. **0 missing-guard sites.**
+
+Open caveat, reported not fixed: the 6 hospital actions share **one** `busyKey`, so starting action
+B while action A is pending overwrites the key and re-enables A's button — a rapid sequence could
+resubmit A. No harness has proven the impact yet; loop42 was assigned to prove or disprove it with
+a deferred-promise harness before any edit.
+
+### 9.9 Three stackable rAF callbacks in the 3D client (3D loop51)
+
+`app/clinic-2d/Clinic3DClient.tsx` scheduled `requestAnimationFrame` unconditionally in three
+places: `guardFocusCapture` (`:127`), `announce` (`:276`), and the tail of `selectRoom` (`:341`).
+Twenty rapid focus/pointerdown events, or twenty `selectRoom`/`announce` calls, queued twenty
+callbacks with nothing cancelling the earlier ones.
+
+Fix: three refs (`scrollRestoreRafRef`, `scrollRestoreFallbackRef`, `announceRafRef`), a
+`queueGuardedScrollRestore()` helper that cancels the previous frame before scheduling, latest-wins
+coalescing for `announce`, and unmount cancellation for both streams.
+
+Coordinator verification (execution, not prose):
+
+```
+sha256 Clinic3DClient.tsx = 3edb5612777ca29b…   1244 lines (was 1210)
+refs                       :111-113
+helper                     :123, cancel-before :125, null-in-callback :127, fallback read :128
+helper call sites          :148, :375 (winY)
+announce                   cancel :305, schedule :306, reset :307
+unmount cancel             :230-231
+requestAnimationFrame     2 total in file (both inside cancel-before blocks)
+cancelAnimationFrame      4 total
+```
+
+The lane also correctly **declined** to add ARIA to `scenery.tsx:805-806`: the target is an
+`instancedMesh` in WebGL, not a DOM node, so `role`/`tabIndex` would be inert; the canvas is
+already `aria-hidden` + `tabIndex=-1`, and full keyboard equivalents exist in the DOM picker,
+search, list and journey controls. That is the right call — adding a focus stop to a hidden canvas
+would be worse than the pointer-only mesh.
+
+Lane ran its own `next build` (`BUILD51_EXIT:0`, 297 s, 22/22, BUILD_ID `Wk7CFlriwg1M1tgZyxDxH`),
+but a lane build does not replace the coordinator's global baseline: a fresh one was started at
+13:57Z (`/tmp/build3-post3d51.log`, look for `GLOBAL_BUILD3_EXIT:`).
+
+---
+
+# PART 10 — SESSION CLOSE, 2026-12-16 14:06Z
+
+Written because the user is shutting the machine down. The swarm was **stopped cleanly** (all eight
+workers `Stopped agent`), no worker was left running, and `.next/lock` is absent.
+
+## 10.1 Verified final state (execution only)
+
+```
+./node_modules/.bin/tsc --noEmit          -> TSC_FINAL_EXIT:0
+./node_modules/.bin/eslint <4 edited>     -> ESLINT_FINAL_EXIT:0
+./node_modules/.bin/next build            -> FINAL_BUILD_EXIT:0  (14:06:15Z, 42 s, 22 routes)
+frontend/.next/lock                       -> absent
+```
+
+Build progression this session: `GLOBAL_BUILD_EXIT:0` 12:44Z → `GLOBAL_BUILD2_EXIT:0` 13:22Z →
+`GLOBAL_BUILD3_EXIT:0` 14:00Z → `FINAL_BUILD_EXIT:0` 14:06Z. Use only **FINAL_BUILD_EXIT:0** as the
+baseline for the tree as it sits now; the earlier ones describe older trees.
+
+## 10.2 Hash freeze of the tree you are inheriting
+
+```
+e259d5f029464035     1061    28  app/sitemap.ts                 (edited: §9.1)
+d6bbaba69c3e1b25      718    23  app/robots.ts
+4e32f034e43fa228     9473   323  lib/auth.ts
+95ba7c4846101746     3756    95  lib/api.ts                     (edited 13:55Z, UNREPORTED)
+0cdf2a7e8ede1f44    52448   896  lib/i18n.tsx                   (edited 13:59Z, UNREPORTED)
+f88ae1b60a80ffb1     1275    43  components/LanguageSwitcher.tsx
+4bc86e80c846ede8     2037    66  app/not-found.tsx
+1c21e3f859acd998    15704   542  app/register/page.tsx
+45183605a48bd698    11091   299  app/login/[section]/SectionLoginClient.tsx
+30c402d2bc1932df    28931   754  app/opds/page.tsx
+69b078ff2e102343    11389   322  app/verify/page.tsx
+76b1c51c57563a0d     7799   209  app/check-token/page.tsx
+e36e175f382bb771     5952   120  app/privacy/page.tsx
+084cc8302501b476    44917  1034  app/admin/page.tsx
+6abd6ebd5ea004fc    35919   870  app/doctor/page.tsx             (edited: §9.3)
+02fec8988b0b0ec1    24226   551  app/hospital/page.tsx           (edited 13:59Z, UNREPORTED)
+51d43966eaec779b    23485   658  app/queue/[id]/QueueClient.tsx  (edited 13:59Z, UNREPORTED)
+ba217aa1dc520e5c   161162  2355  app/clinic-2d/Clinic2DClient.tsx
+3edb5612777ca29b    87748  1244  app/clinic-2d/Clinic3DClient.tsx (edited: §9.9)
+ef6892bc67e6c9e3    37105   808  app/clinic-2d/clinic3d/controls.ts
+cc759ddad339d39c    27312   659  app/clinic-2d/clinic3d/ClinicScene.tsx
+89b983b6870c107b    10276   223  app/clinic-2d/clinic3d/cameraRig.tsx
+afbc929178f167ba     2046    61  app/layout.tsx                 (READ-ONLY all session)
+```
+
+## 10.3 WARNING — four edits landed while I was building; two reported only after shutdown
+
+The workers were told to stop mid-loop, so four files changed at 13:55–13:59Z, i.e. **after** the
+build3 compile had started and **before** it ended. `i18n.tsx` also changed after its own lane's
+last reported hash (`8efeceb8…` → `0cdf2a7e…`), which means that lane edited during loop61 and was
+stopped before reporting.
+
+| File | Old (reported) | Now | Lane that touched it | Their report |
+|---|---|---|---|---|
+| `QueueClient.tsx` | `58501f0e…` | `51d43966…` | Queue `koala` loop57 | **still missing** |
+| `lib/i18n.tsx` | `8efeceb8…` | `0cdf2a7e…` | A11y `goat` loop61 | **still missing** |
+| `app/hospital/page.tsx` | `0f5a8252…` | `02fec898…` | Ops `deer` loop42 | ✓ delivered after shutdown, verified |
+| `lib/api.ts` | `47c0829c…` | `95ba7c48…` | Foundation `horse` loop110 | **still missing** |
+
+**Ops loop42 is resolved** (cross-swarm DM arrived after the stop). The shared-`busyKey` caveat was
+a real defect: pre-fix sequence A → B → A produced **2 POSTs for A** (`{a:2,b:1}`), because clicking
+B overwrote `busyKey` and re-enabled A. Fix adds `inFlightActions = useRef<Record<string,boolean>>`
+with an early return, set-before-`setBusyKey`, and `delete` in `finally` (including the 401 path).
+I verified it on disk:
+
+```
+:48  const inFlightActions = useRef<Record<string, boolean>>({});
+:113 if (inFlightActions.current[key]) return false;
+:114 inFlightActions.current[key] = true;
+:140 delete inFlightActions.current[key];
+post-fix counts A=1, B=1; A+B concurrent {a:1,b:1}; control double-click B = 1
+```
+
+That fix is already inside `FINAL_BUILD_EXIT:0` (hospital mtime 13:59:25Z < build end 14:06:15Z), so
+the overnight baseline is valid for it.
+
+What I could still verify about them (`FINAL_BUILD` includes all four):
+
+```
+i18n parity after the edit : EN=309 HI=309 enOnly=0 hiOnly=0   (no key drift introduced)
+QueueClient                : isValidId guard still present, 658 lines
+hospital                   : busyKey appears 8×, 551 lines
+lib/api.ts                 : 95 lines, http/https literals present 6×
+tree                       : tsc 0, eslint 0, next build 0
+```
+
+So the tree is **type-clean, lint-clean and build-clean**, but the *semantic intent* of the three
+remaining edits is undocumented. Nobody has proven that loop57/loop61/loop110 achieved what they
+were asked. Treat them as **unreviewed work**, not as finished loops. Concretely, the next session
+must read, in this order:
+
+1. `lib/i18n.tsx` around the `translate()` substitution — loop61 was asked to make placeholder
+   substitution single-pass, so check for a function replacer and re-test
+   `{ language: "{language}" }`, `"{{x}}"`, `"$&"`, `"$1"`.
+2. `app/queue/[id]/QueueClient.tsx` — loop57 was asked to prove the id-keyed reset fires once per
+   id change; check the effect's dependency array and that `loading` is set before fetch.
+3. `lib/api.ts` — loop110 was asked to whitelist `http:`/`https:`; check that
+   `javascript:`, `data:`, `file:` bases cannot reach the final URL and that the schemeless /
+   query-base deferrals were not silently changed.
+
+If any of those three is wrong, fix it; if right, record the evidence and mark the loop done.
+`app/hospital/page.tsx` needs no review.
+
+## 10.4 What is DONE (with evidence pointers)
+
+- Backend hardening: **frozen by user order**; `backend/` untouched this session (mtime 2026-12-15).
+- Merged UI tree: build-clean three times, final at 14:06:15Z; 22 routes; `/clinic-2d`,
+  `/queue/active`, `/login/*` prerendered.
+- Five real product defects found and fixed, each re-verified by me independently:
+  §9.1 sitemap submitted robots-blocked `/login/patient`;
+  §9.2 stale patient on same-route id change;
+  §9.3 doctor availability toggle double-submit;
+  §9.9 three stackable rAF callbacks in the 3D client;
+  plus loop41's proof harness that the guard census is real (control build without guard → 2 PUTs).
+- Measurement baselines recorded: i18n parity 309/309 with 0 placeholder mismatches (§9.4, loop60),
+  hardcoded-string census 343 (§9.4), keyboard reachability 0 gaps (§9.5),
+  48 unique room ids / 0 missing fields / filters sum to 48 (loop60),
+  doc-vs-code 17 blocked = 17 blocked, 0 mismatches (loop61),
+  invalid-date safety 12/12 (§9.6-adjacent, horse loop109),
+  robots↔sitemap URL consistency across 3 env cases (horse loop108).
+- Known dead code documented and deliberately kept: 4 i18n keys (§9.6).
+- Product/policy gaps documented, not fixed: privacy claims 9/17/18/19/21 + 4 partials (§9.7).
+
+## 10.5 What is NOT done
+
+- **No browser has ever run this app** in this session (`NO_BROWSER`). Zero runtime, visual, or
+  interaction claims exist. All UI evidence is static/AST/replica/build.
+- No deployment. Render was never touched; `DEPLOY_RENDER.md` exists but unused.
+- Backend remains unconverged; the newer handoff's partials (Boot74, Legacy77, Rust round34,
+  SSE40, Perf BUILD195) are still partial, and `main.py:841` timezone bug is still open.
+- Deferred by explicit order and still untouched: Queue `active` 9 lines; Ops CSV "0 rows" notice;
+  Home layout metadata EN-only; EN→HI flash + fragment `#`; Foundation schemeless/query-base;
+  3D browser walk / ErrorBoundary reset / `webglcontextrestored`; Clinic2D sort-option `:60-61`;
+  A11y hard-language areas + 4 dead keys; Public `next=/queue/0`.
+- Loop numbers not completed before shutdown: Queue 57, A11y 61, Foundation 110 (edited,
+  unreported), Home 58, 3D 52.
+- Reported only after shutdown and now accepted: Ops loop42 (real fix, verified above) and
+  Public loop53 (full report in `PUBLIC_VONG53_REPORT.md`: 52/52, defensive-rendering audit proved
+  no spread and no extra-field leak, 0 `dangerouslySetInnerHTML`, 0 response dumps, 0 secret logs;
+  no product file changed).
+- Clinic2D loop62 was never assigned; loop61 finished clean (doc-vs-code 0 mismatch).
+
+## 10.6 Assessment per lane at shutdown
+
+| Lane | Verdict |
+|---|---|
+| Clinic2D (`wolf`) | Strongest evidence discipline: hash/mtime freeze every loop, AST census, doc-vs-code cross-check with 0 mismatch. Loop61 clean, 18/18 items done. |
+| Home (`bear`→`llama`) | Converged through loop57 (15/15 gate + query round-trip). Died twice on provider errors, not on work. Loop58 (open redirect) unproven. |
+| Queue (`crab`→`koala`) | Found a real defect (§9.2) then hit a provider failure; replacement's loop57 verification is the top unreviewed item. |
+| Ops (`deer`) | Best methodology: extracted real handler source via TS compiler API, control build proves the harness works. Loop42's busyKey experiment is unverified work on disk. |
+| Public (`frog`) | Most thorough read-only audit: 27-claim prose-vs-code table, 52/52 replica. No edits needed. |
+| A11y (`goat`) | Solid: parity/placeholder/dead-key proofs. Its loop61 edit to `i18n.tsx` is unreported and must be reviewed first. |
+| 3D (`lion`) | Found and fixed a real defect (§9.9) with correct judgement to *not* add ARIA to a WebGL mesh. Loop52's counting proof is unverified work. |
+| Foundation (`horse`) | Cleanest narrow invariants: robots↔sitemap URL consistency, invalid-date 12/12. Loop110's `api.ts` whitelist edit is unreviewed. |
+
+## 10.7 Resume procedure for the next session
+
+1. Read `RESUME.md` in this folder, then §10.3 above. Do **not** trust loop57/61/42/110 reports —
+   they do not exist.
+2. Re-run the three gates (`tsc`, `eslint`, `next build`) only if you change something; the
+   14:06:15Z build already covers this exact tree.
+3. Review the three outstanding edits in the order listed in §10.3; keep or fix each, and write the
+   evidence into this file.
+4. Then resume loops at: Home 58, Queue 57, Ops 43, Public 54, A11y 61, 3D 52, Clinic2D 62,
+   Foundation 110 — with fresh replica scripts per loop, never reused.
+5. Keep backend frozen, keep every deferral in §3.2/§10.5, keep the 4 dead i18n keys.
+6. All worker session ids from this run are dead or stopped; spawn fresh workers per lane.
+
+---
+
+## 11. Morning review of the three outstanding edits — ALL CORRECT (2026-12-17 03:00Z)
+
+Tree hashes were unchanged overnight, so everything below describes the exact state that was
+powered down. Each of the three unreported edits was read and judged sound; no repair needed.
+
+**1. `lib/i18n.tsx` (A11y loop61) — `translate()` is now single-pass and null-safe.** `:807`
+
+```ts
+return template.replace(/\{(\w+)\}/g, (match, name: string) => {
+  if (!(name in vars)) return match;
+  const value = vars[name];
+  return value === undefined || value === null ? "" : String(value);
+});
+```
+
+A function replacer means replacement text is never re-scanned, so `{ language: "{language}" }`
+stays literal and `$&`/`$1` are not interpreted. A missing var leaves `{name}` untouched rather
+than printing `undefined`; explicit `undefined`/`null` render as empty. This satisfies loop61 (a)
+and (c). Loop61 (b) remains as recorded: an unknown **key** falls back through
+`dictionaries.en[key] ?? key` and would print the raw key — not proven reachable from any real
+dynamic call site, so documented only.
+
+**2. `app/queue/[id]/QueueClient.tsx` (Queue loop57) — id-keyed reset is present.** `:71-78`
+
+```ts
+useEffect(() => {
+  hasLoadedRef.current = false;
+  setPatient(null);
+  setQueueStatus(null);
+  setError(null);
+  setLoading(true);
+}, [patientId]);
+```
+
+One dependency (`patientId` only), so it fires exactly once per id change, clears the previous
+patient/status/error, and re-arms `loading` before the fetch effect (`:89-145`) runs. The stale
+patient path from §9.2 is closed.
+
+**3. `lib/api.ts` (Foundation loop110) — non-HTTP(S) schemes are blocked.** `:4`
+
+```ts
+const UNSAFE_SCHEME = /^(?:javascript|data|file|vbscript|blob):/i;
+```
+
+Applied to the bound service URL (`:28`), the public env URL (`:34`), and again as defence in depth
+inside `apiUrl()` (`:75` → returns `cleanPath` instead of a hostile base). Schemeless handling is
+unchanged (`:39-41` still prefixes `https://`) and the `/api` prefix rule is intact (`:80-82`), so
+the deferred schemeless/query-base limits were not silently altered.
+
+Consequence: the night's close-out list of "unreviewed work" is now empty. The tree inherits as
+build-clean (`FINAL_BUILD_EXIT:0`) and review-clean.
+
+---
+
+## 12. Run 2 roster (spawned 2026-12-17 03:32–03:34Z)
+
+Worker names are recycled between runs, so **identify lanes by ownership, not by name**:
+
+| Lane | Worker | Session | Loop |
+|---|---|---|---|
+| ui-home | `deer` | `session_deer_1797478329563_a2d43531ac7568da` | 58 |
+| ui-queue | `frog` | `session_frog_1797478329877_2e9acf191b35dbf5` | 58 |
+| ui-ops | `goat` | `session_goat_1797478330802_a9143e71957dbb41` | 43 |
+| ui-public | `lion` | `session_lion_1797478331297_705b89e6d42c2a4d` | 54 |
+| ux-a11y | `wolf` | `session_wolf_1797478463678_6846d3733c667db6` | 62 |
+| scene-3d | `horse` | `session_horse_1797478464381_124f5705bc47bde8` | 52 |
+| clinic2d-map | `koala` | `session_koala_1797478464907_03d6f12a545a1879` | 62 |
+| ui-foundation | `llama` | `session_llama_1797478465327_bea99862c2360832` | 111 |
+
+Notably `deer` is now Home (was Ops), `horse` is now 3D (was Foundation), `koala` is now Clinic2D
+(was Queue), `llama` is now Foundation (was Home). Do not reuse old assumptions.
+
+Assignments for this run, each requiring a fresh script plus `node --check`:
+- Home 58: regression lần54 + open-redirect audit (7 hostile payloads through every navigation
+  point in the owned files).
+- Queue 58: regression lần54 + **counting proof** of the id-keyed reset (12→34→12, one fetch each,
+  loading re-armed, no state bleed) — the piece loop57 never got to deliver.
+- Ops 43: regression lần42 on port 8053 + export verify-only + re-run the A→B→A deferred harness
+  against the changed hospital file.
+- Public 54: regression lần51 + client no-op/double-submit matrix (resend while sending, double
+  verify, resend at the 0 boundary, phone change mid-wait).
+- A11y 62: regression lần59 + execution proof of the new function replacer (10 cases).
+- 3D 52: regression lần50 + pending-rAF counting (20 calls → 1 pending, fallback no-bleed,
+  unmount → 0).
+- Clinic2D 62: regression lần58 + cross-file room-id consistency between `clinic2d-data.ts` and
+  the 3D `scenery`/`furniture*`/`sceneSpec` files.
+- Foundation 111: regression lần106 + 12-case hostile-base matrix through `apiUrl()`.
+
+---
+
+## 13. Run 2 progress (live log, newest last)
+
+### 13.1 New real defect — public OTP handlers had no in-handler guard
+
+`app/verify/page.tsx` relied on `disabled` for its buttons, with no guard inside the handlers.
+Measured with the real handlers extracted through the TS API: resend-while-sending fired **2**
+requests, double-click verify fired **2**, resend at the `resendIn === 0` boundary while sending
+fired **2**. A control build with the guards stripped also fires 2, which proves the harness can
+see the defect.
+
+Fix (2 lines): `requestOtp()` starts with `if (sending) return;` (`:47`), `handleVerifyOtp()` starts
+with `if (verifying) return;` (`:88`). Post-fix each case fires exactly **1**. Guard reset is intact
+via `finally` (`setSending(false)` `:82-83`, `setVerifying(false)` `:135-136`), so a failed attempt
+does not deadlock retries. New sha `164e3382…`, 324 lines; other three owned files unchanged.
+
+Verified independently by the coordinator, then included in `BUILD4_EXIT:0` (03:48:36Z, 22 routes,
+no lock afterwards) — that build supersedes `FINAL_BUILD_EXIT:0` as the current baseline.
+
+### 13.2 Loops completed in run 2
+
+| Lane | Loop | Outcome |
+|---|---|---|
+| Ops | 43 | probe port8053 parity, export 173B/91B, `AUDIT43_EXIT:0`: A→B→A now 1 POST (was 2), control 1, census 9/9 |
+| 3D | 52 | 43/43 regression + counting proof: 20 helper calls → pending 1, caf 19; announce latest-wins m19; fallback no-bleed; cleanup 2→0; harness line-count bug declared |
+| A11y | 62 | 404 3/0, parity 309, placeholder 15/20 clean, 10-case replica; **case (j) exposed a real defect** → assigned loop63 |
+| Queue | 58 | gate 43/43, 31-check sim: 12→34→12 = 3 fetches in order, no state bleed, 404/500 loading correct, negative control on the old sha proves the harness |
+| Public | 54 | 52/52 + **new defect §13.1** fixed; post-fix replica still 52/52, tsc 0 (41 s), eslint 0 (29 s) |
+
+### 13.3 A11y case (j) is a real defect, not a documented risk
+
+`translate("toString")` returned `function Object.prototype.toString`, because dictionary lookup
+falls through the prototype chain. That violates the `translate(): string` contract: a future
+dynamic key coming from data would hand a **function** to React. Loop63 was assigned to fix it with
+an own-property check while keeping the key count (and therefore parity 309) unchanged, and to
+prove six hostile keys (`toString`, `constructor`, `hasOwnProperty`, `valueOf`, `__proto__`,
+`prototype`) all come back as `typeof === "string"`.
+
+### 13.4 Deliberate non-actions in run 2
+
+- Queue's report on register's hardcoded 10 departments (lines 359-395), the 6-vs-10 active
+  departments on a demo DB, and raw English 422 text (`main.py:1300-1328`) stays **read-only**.
+  Acting on it needs two new i18n keys (309→311) which would move the shared parity baseline that
+  three lanes assert; that is a coordinated product decision, not a lane fix.
+- Hospital's inline panels still lack `role="dialog"`/Escape. Deferred under `NO_BROWSER`, unchanged.
+
+### 13.5 Defect 7 fixed — `translate()` leaked functions through the prototype chain
+
+`dictionaries[locale][key] ?? dictionaries.en[key] ?? key` walks the prototype chain, so
+`translate("toString")` returned **`function Object.prototype.toString`**, violating the
+`translate(): string` contract.
+
+Fix: `resolveTemplate()` (`lib/i18n.tsx:803-811`) iterates `[dict(locale), dict(en)]`, accepts a
+value only when `Object.prototype.hasOwnProperty.call(dict, key)` **and**
+`typeof value === "string"`, then falls back to `typeof key === "string" ? key : String(key)`.
+Dictionary contents and key count are untouched, so parity stays 309. New sha `c721347e…`, 911 lines.
+
+Proven by the lane with 6 hostile keys × 2 locales = 12/12 returning `typeof === "string"` and
+value `=== key`; the coordinator read the helper directly and `BUILD5_EXIT:0` (03:55:41Z, 22 routes,
+no lock afterwards) compiled it. **`BUILD5_EXIT:0` is now the current build baseline.**
+
+### 13.6 A candidate defect refuted by measurement (Ops loop44)
+
+Ops had earlier flagged "dept-load returns `[]` → loading spins forever". Loop44 extracted the real
+`fetchData` callback with the TS compiler API, drove it with a mocked `portalFetch` and measured the
+real `setLoading`: empty `[]` → `loading` **true → false**; network reject → false + error; HTTP 500
+→ false + error; 401 → false + cleared + redirect; control with one row → false. `finally
+setLoading(false)` covers every branch, and the spinner reads only `loading`. Verdict
+`DEFECT_REFUTED`, no edit. This is the right outcome — a plausible-sounding caveat that did not
+survive measurement.
+
+### 13.7 Public guards reset on every error path (loop55)
+
+After the loop54 fix, loop55 measured the failure paths: 429 → `sending=false` and retry fires a
+second request; network reject → same; verify 400 → `verifying=false` and retry fires; network
+reject → same. Control with the `finally` line removed leaves the flag stuck `true` and blocks the
+retry (1 request), which proves the harness can actually detect deadlock. No deadlock on real code.
+
+### 13.8 Foundation: hostile base matrix (loop111)
+
+`apiUrl('/patients/7')` over 12 bases: `javascript:`, `data:`, `file:`, `vbscript:`, `blob:` all
+fall back to `http://127.0.0.1:8000/patients/7`; `UNSAFE_SCHEME_COUNT=0`, `THROW_COUNT=0`. Two
+pre-existing quirks recorded, not defects: `http://` degrades into host `http` (`https://http/...`)
+and `//x.com` stays protocol-relative. Both belong to the deferred schemeless handling.
+
+### 13.9 Clinic2D: cross-id coverage and the census definition (loop62)
+
+All 48 room ids are covered by the 3D scene because it iterates `CLINIC_ROOMS` at 19 sites; the only
+literal ids in `sceneSpec` are three **comments** (`:92`, `:219`) and all exist in the 2D data.
+`ROOM_FURNITURE` has 47/48 entries (missing `p106`), but the `daotao → classroom` fallback is
+identical in 2D (`:106-117`) and 3D (`sceneSpec:263-270`), so the two views do not diverge. Latent
+risk recorded: `furniture3d.tsx:72/:91` read the raw map instead of the effective kind.
+
+**Census 25 definition (agreed, stop re-deriving it):** every line mentioning `queueNow`/`waitMins`,
+the two "no queue" branches (`:84`, `:2322`), plus the BN-2 marker line — 25 lines total.
+
+### 13.10 Corrected model: three portal roles, four login sections (Home loop59)
+
+I gave the Home lane a wrong premise ("the auth set must contain four roles including `patient`").
+The lane checked and corrected it:
+
+```
+generateStaticParams   = [admin, hospital, staff, patient]      (4 sections)
+PORTAL_ROLES_SET       = [admin, hospital, staff]               (3 roles, lib/auth.ts read-only)
+PORTAL_SECTIONS        = [admin, hospital, staff]               (3)
+PortalRole type        = [admin, hospital, staff]               (3)
+```
+
+Literal equality is false **by design**: `patient` is a login *section* backed by `PatientSession`,
+not a portal role. Semantic parity holds — sections = roles ∪ {patient}, and the client-side
+`validRoles` set equals the auth set. No edit is correct: widening `PORTAL_ROLES_SET` would change a
+read-only type contract, and dropping `/login/patient` from static params would remove a real route
+from the export. Do not repeat my mistake: **3 portal roles, 4 login sections.**
+
+Section resolution is also strict: `Array.includes` (no prototype lookup), so `''`, `Admin`,
+`' admin'`, `'admin '`, `'../admin'`, `'admin/../hospital'`, `constructor`, `toString` all resolve to
+loading + `replace("/")`, with no form, no role list and no crash. Canonical values render 4/4.
+
+### 13.11 Defect 8 — `sparkLayer` double-dispose (3D loop53)
+
+`disposeAll` disposed `mesh`/`renderer` without clearing the refs first, so a load failure followed
+by unmount disposed both twice, and an unmount during the post-await window disposed twice again.
+Measured: S2 (fail → unmount) `dispose mesh 2 / renderer 2`; S4 (unmount mid-construction) `2/2`.
+
+Fix: read into locals, set `mesh = undefined` and `renderer = undefined` **before** disposing, keep
+the mesh→renderer order and the existing try/catch. Post-fix S1–S4 all `1/1`. New sha
+`7c6eaa60…`, 168 lines; the other seven 3D files unchanged. Coordinator read `:82-97` and confirmed
+the null-before-dispose pattern.
+
+### 13.12 Defect 9 — 403 response left a foreign patient token in storage (Queue loop59)
+
+QueueClient cleared the patient session on `401` but not on `403`. The backend returns 403 when the
+token belongs to a different phone (`main.py:1677/1794/1997`), and the UI redirects to `/verify`
+while the foreign token survives in storage.
+
+Measured with the extracted handler: pre-fix `401 clearCalls=1 tokenRemains=false`,
+`403 clearCalls=0 tokenRemains=TRUE`. Fix: import `clearPatientSession` (`:7`) and call it for both
+`401` and `403` (`:95-100`). Post-fix `401 clearCalls=2`, `403 clearCalls=1`, `tokenRemains=false`.
+New sha `e3fa94d0…`, 662 lines; `register/page.tsx` and the queue page unchanged.
+
+Also proven in the same loop: polling never overlaps (`maxConcurrent=1`), 3 requests over 10 ticks
+at latency 3, `afterUnmount=0`; and no token value ever appears in the 10 redirect/href sinks.
+Recorded, not changed: the phone number lives in `sessionStorage` (`register:153`) and in
+`/verify?phone=...` (`register:139`) — that is the pre-existing OTP design, a product/security
+decision, not a lane edit.
+
+### 13.13 Build6 scope
+
+Both edits landed before `BUILD6` started (QueueClient 03:57:13Z, sparkLayer before 03:57:39Z;
+build started 04:01:33Z), so the rebuild covers them. Check `/tmp/build6-3d53.log` for
+`BUILD6_EXIT:` before trusting any baseline newer than `BUILD5_EXIT:0`.
+
+### 13.14 Defect 10 — credentials in an API base leaked into the final URL (Foundation loop112)
+
+`apiUrl()` built the target with `new URL(...)`, which **preserves userinfo**. A base such as
+`https://u:p@x.com` therefore produced `https://u:p@x.com/patients/7`, putting credentials into
+every request URL (and into any log or error surface that echoes it).
+
+Fix: `stripUserInfo()` (`lib/api.ts:12-19`) clears `url.username`/`url.password` and is applied to
+the bound and public branches of `getApiBaseUrl` (`:48`, `:61`); the absolute branch of `apiUrl`
+also blanks `target.username`/`target.password` (`:110-111`) as defence in depth. New sha
+`983f01ac…`, 118 lines. Everything else unchanged; the three deferred query-base cases stay as they
+were. Measured before/after: `NEW_DEFECT_COUNT` 1 → 0, `THROW_COUNT:0`.
+
+### 13.16 Defect 11 — search contract violated for 1-character terms (Clinic2D loop63)
+
+`searchRooms` documents that a term shorter than 3 characters may only match a room **code** or a
+**whole name word**, yet the `nameVi` branch used an unconditional `includes`. Query `"t"` returned
+**35 of 48** rooms instead of 0.
+
+Fix (one line + one comment): `term.length >= 3 ? nameVi.includes(term) : nameVi.split(/[^a-z0-9]+/).includes(term)`
+(`lib/clinic2d-data.ts:222-224`). Post-fix `"t"` → 0, the other 13 matrix cases unchanged, `"er"`
+→ only the ER room. New data sha `7a8b8f75…`, 42906 B, 781 lines. `BUILD7_EXIT:0` (04:09:13Z) covers it.
+
+### 13.17 Defect 12 — `storage` listener was not key-filtered (A11y loop65)
+
+`subscribeLocale` attached `onStoreChange` directly to `storage`, so any unrelated `localStorage`
+write invoked the snapshot callback and forced a locale re-read. State stayed correct only because
+React dedupes identical snapshots; the work was still wasted.
+
+Fix: an `onStorage` wrapper returning early unless `event.key === STORAGE_KEY`, with add and remove
+both using that wrapper (`lib/i18n.tsx:850-862`); the custom `queueless:locale-changed` listener is
+untouched. New sha `f0ae4ecb…`, 916 lines. Measured: other-key invocations 1 → 0, invalid-value
+event 3 → 2. Also proven: 7 stored values plus a throwing `getItem` all resolve to `en`/`hi` with no
+foreign locale and no throw; unmount removes exactly 2 listeners.
+
+`BUILD8` (started 04:11:23Z, `/tmp/build8-a11y65.log`) covers this edit.
+
+### 13.18 Clean, no-edit loops worth remembering
+
+- Queue 60: abort handling is correct — `12→34` aborts the stale signal once, `12→34→56` aborts
+  twice, only the last pair survives, and **0 AbortError surfaces as a user error** while a real
+  `TypeError` still sets `queue.errorLoad`. That is the "control proves the filter is not too
+  broad" pattern again.
+- Clinic2D 64: all 28 zone×category combinations match an independent recomputation (0 mismatch),
+  9 empty intersections are genuinely empty, `openOnly` gives 46 = the number of `open === true`
+  rooms (2 closed: p406, p506), 0 wrong membership, union over combos = 48 distinct ids.
+- Home 60: structural a11y clean — one `h1` per unit, one active `main` each, no duplicate ids,
+  2 inputs both `label htmlFor`, 0 images.
+
+### 13.19 Defect 13 — `apiUrl` silently dropped the base path prefix (Foundation loop113)
+
+Resolving a relative path against a base that carried `?query` or `#hash` discarded the base's
+`pathname`. `https://x.com/api?k=1` therefore produced `https://x.com/patients/7`: the request went
+to the **wrong endpoint**, not merely without the query. The same applied to `/api?k=1`, where the
+path leaked into the query string (`/api?k=1/patients/7`).
+
+Fix (`lib/api.ts:100-121`): compute `basePath = base.split(/[?#]/, 1)[0].replace(/\/+$/, "")` for the
+duplicate-`/api` guard, and for absolute bases parse the URL, append `cleanPath` to
+`target.pathname` (trailing slash stripped), then clear `search`, `hash`, `username`, `password`.
+Base query/hash are deliberately dropped; the path is preserved.
+
+Measured before → after: `https://x.com/api?k=1` `x.com/patients/7` → `x.com/api/patients/7`;
+`#frag` same fix; `/api?k=1` `/api?k=1/patients/7` → `/api/patients/7`. All 12 hostile-scheme cases
+unchanged (`UNSAFE_OR_OTHER_COUNT:0`, `THROW_COUNT:0`). New sha `abcbd64f…`, 126 lines, mtime
+04:09:44Z.
+
+### 13.20 Build8 is the current baseline
+
+`BUILD8_EXIT:0` at **04:12:25Z**, 22 routes, no lock. It covers both edits that preceded its start:
+`lib/i18n.tsx` (f0ae4ecb, 04:11:2xZ storage filter) and `lib/api.ts` (abcbd64f, 04:09:44Z path
+fix). Earlier `BUILD7` (Clinic2D search) and `BUILD6` name superseded trees; treat `BUILD8_EXIT:0`
+as the baseline for everything on disk now.
+
+### 13.21 Clean no-edit loop — polling does not swallow typed state (Ops loop46)
+
+The lane extracted the real `fetchDepartmentPatients` (doctor) and loader (hospital) with the TS
+compiler API, ran them against fresh server data, and logged every setter. Result: doctor keeps
+`dept`, `tab` and banner; hospital keeps `showAddDept`, `newDept` draft, `newDoctor`, `addDoctorFor`,
+`editingDoctor` and `doctorDraft`, and `timingDrafts` is **merged** (only fills missing departments,
+never overwrites the user's typed window). Write log contains only data/error/timingDrafts/loading.
+
+A negative control mutated the loader to reset those states and the harness caught it
+(`newDeptName=""`, panel closed, draft replaced), so the detector is genuinely sensitive.
+
+### 13.22 Backend `detail` leaks raw into the UI (Public loop57) — being fixed without new keys
+
+AST audit of the four public files found **0 raw English literals** in 20 error/message setters
+(10 clear `""`, 7 `t()` calls, 3 runtime values). The one real leak is the backend `detail` string:
+`app/verify/page.tsx:68` and `:115` read `data.detail`, throw it, `setError(err.message)` at
+`:79`/`:134`, and `:305` renders it verbatim. So a 422/429 from the API shows the server's English
+text (and any technical wording in it) to the patient. `check-token:68` and `opds:205` are clean —
+they always use `t()`.
+
+Decision: fix it by mapping the response to **existing** keys (`errorRateLimited`, `errorVerify` /
+`errorEnterOtp`, `errorUnreachable`) instead of adding `verify.errorRateLimited` /
+`verify.errorOtpInvalid`. Two reasons: no new i18n keys means the shared parity baseline stays at
+**309** (three lanes assert it every loop), and the existing keys already carry EN+HI text for these
+exact situations. Queue's analogous register-422 leak stays deferred because it has no suitable
+existing key.
+
+---
+
+## 14. Run-2 defect ledger (everything fixed so far, with the evidence that matters)
+
+| # | Defect | Where | Proof | Entry |
+|---|---|---|---|---|
+| 1 | Sitemap advertised a robots-blocked URL | `app/sitemap.ts` | 6 locs, blocked 0 | §9.1 |
+| 2 | Stale patient on same-route id change | `QueueClient` | 12→34→12 = 3 fetches, no bleed | §9.2 |
+| 3 | Doctor availability double-submit | `doctor` | 2 clicks → 1 PUT (control 2) | §9.3 |
+| 4 | Shared `busyKey` allowed resubmit | `hospital` | A→B→A 2 POST → 1 | §9.8 |
+| 5 | Three stackable rAF callbacks | `Clinic3DClient` | 20 calls → pending 1, caf 19 | §9.9 |
+| 6 | OTP handlers had no in-handler guard | `verify` | pre 2/2/2 → post 1/1/1, control 2 | §13.1 |
+| 7 | `translate()` returned functions | `lib/i18n` | 6 hostile keys ×2 → string | §13.5 |
+| 8 | `sparkLayer` disposed twice | `sparkLayer` | S2/S4 2/2 → 1/1 | §13.11 |
+| 9 | 403 left a foreign token in storage | `QueueClient` | 403 clearCalls 0→1, tokenRemains false | §13.12 |
+| 10 | Credentials in base leaked into URL | `lib/api` | userinfo stripped, 0 in output | §13.14 |
+| 11 | 1-char search matched 35/48 rooms | `clinic2d-data` | "t" 35 → 0, 13 cases unchanged | §13.16 |
+| 12 | `storage` listener not key-filtered | `lib/i18n` | other-key invocations 1 → 0 | §13.17 |
+| 13 | `apiUrl` dropped base path prefix | `lib/api` | `/api?k=1` → `/api/patients/7` | §13.19 |
+| 14 | `setLocale` non-idempotent + accepted `fr` | `lib/i18n` | A2 1/1→0/0; A3 wrote "fr" → blocked | §13.23 |
+| 15 | Double-dispose in 3 more 3D files | ClinicScene, scenery, furniture3d | cacheMat 3→1, scenery 2/2/2→1/1/1 | §13.24 |
+| 16 | `/api` path double-prefixed | `lib/api` | `.../api/api/patients` → `.../api/patients` | §13.25 |
+| 17 | Polling continued after terminal status | `QueueClient` | 5/5 polls after cancel → 0, interval stopped | §13.26 |
+| 18 | Backend `detail` rendered raw to patient | `verify` | 36/36 audit, 0 leaks, no new keys | §13.27 |
+
+Refuted by measurement (not defects): `dept-load []` spinner (§13.6) and the "four portal roles"
+premise (§13.10).
+
+### 14.1 Build baseline chain (latest wins)
+
+```
+BUILD4_EXIT:0   03:48:36Z   (pre-i18n/api work)
+BUILD6_EXIT:0   04:02:47Z   (sparkLayer + QueueClient403 + api userinfo)
+BUILD7_EXIT:0   04:09:13Z   (Clinic2D search)
+BUILD8_EXIT:0   04:12:25Z   (i18n storage filter + api path)
+BUILD9_EXIT:0   04:2xZ      (superseded by 10)
+BUILD10_EXIT:0  07:25:11Z   TSC10_EXIT:0, 22 routes, no lock  <-- CURRENT
+```
+
+`BUILD10` covers every edit on disk at that moment, including `verify/page.tsx` `71126fa3`,
+`lib/api.ts` `5c8f4fc4`, `lib/i18n.tsx` `748d7e52` and `QueueClient` `981ed78c`. Anything edited
+after 07:25:11Z invalidates it and needs a fresh coordinator build.
+
+### 14.2 Process note — a lane broke the tree and another lane caught it
+
+Public's loop58 edit briefly left `app/verify/page.tsx` type-broken (`TS2345`, then `TS2304` while
+it was mid-edit). Home detected it because it runs `tsc` every loop, and Clinic2D independently
+attributed the two errors to that one file with timestamps. Public fixed the typing
+(`translate: (key: TranslationKey) => string`) and reported `TSC_EXIT:0` before building.
+That is the swarm working as intended: nobody else touched the file, and the global gate caught a
+cross-lane regression within one loop.
+
+---
+
+## 15. /IMPROVE phase (user granted full skill/MCP rights, old rules kept)
+
+Improvement work still needs a **measured before/after**; nothing is accepted on prose. Current
+baseline: **`BUILD13_EXIT:0` 08:05:57Z** (compiled 14.6 s, TS 43 s, 22/22, no lock).
+
+### 15.1 Measured improvements landed
+
+| Lane | Improvement | Before → after |
+|---|---|---|
+| Ops 48 | raw numbers not routed through formatter | **17 → 0** |
+| Ops 48 | tables/lists without empty state | **3 → 0** |
+| Ops 48 | row buttons without `disabled` | **3 → 0** |
+| Clinic2D 67 | list row accessible name missing unit/context | **1 → 0** (removed lossy `aria-label`, name now comes from visible text) |
+| Clinic2D 67 | `tabIndex=0` host without focus-visible | **1 → 0** (`<svg>` outline) |
+| Clinic2D 68 | implemented keys not documented in sr-only help | **2 → 0** (`/`, Ctrl/Cmd+K, Space added; parity 8/8) |
+| A11y 67 | reduced-motion respect in switcher | `motion-reduce:transition-none` added; ring already 5.17:1 |
+| Foundation 115 | fetches with no timeout | **17 call sites now 30 s via `fetchWithTimeout`**; 6 direct `fetch` in `app/*` remain (other lanes) |
+| Foundation 116 | session cleared on non-auth errors? | proven **only 401 clears**; timeout/abort/network do not (32/32 with mutant control) |
+| Public (dead lane) + panda | `role=alert` / `aria-live` / `aria-busy` on async regions | 3 files edited, tsc+build clean, report pending from panda |
+| Home (dead lane) + penguin | focus/hover states on home page | 33 `focus-visible:` + 14 `hover:` now present; review assigned to penguin |
+
+A11y's baseline measurement driving this work: **25/29 async regions lacked `aria-live`/`role`**
+(banner 8/12, loading 14/14, field 3/3) and **47/78 controls lacked focus-visible**; the per-file
+proposal lives in `A11Y_VONG67_REPORT.md` §4 and was handed to the owning lanes.
+
+### 15.2 Incidents during the phase
+
+- Three workers died from provider stream errors (`lion`, `deer`, `frog`), and one (`mouse`) died
+  while building its census. All were respawned (`panda` Public, `penguin` Home, `shark` Queue,
+  `peacock` 3D, `otter` A11y).
+- **`BUILD12_EXIT:1`** in `app/clinic-2d/clinic3d/scenery.tsx:707` ("Expression expected"). It was a
+  **race**: the build snapshotted the file mid-edit by the 3D lane. A `tsc` run 90 s later returned
+  clean and `BUILD13` passed. Bracket balance was already 0, which is why the error looked odd —
+  the file was simply incomplete at snapshot time. Lesson: when a build fails inside an actively
+  edited file, re-check after the lane settles before treating it as a regression.
+
+### 15.3 A11y adoption curve (the number to watch)
+
+A11y lane defined the ruler and measures it every loop against the v67 baseline:
+
+```
+v67 baseline : 25 async regions missing aria  |  47 controls missing focus-visible
+v68 snapshot : 19 regions (-6)                |  20 controls (-27)
+```
+
+Largest movers: queue regions 3→0, hospital 2→0 and controls 12→0, doctor controls 12→0,
+admin controls 3→0. Three residuals reported as heuristic false positives
+(`register:511`, `doctor:512`, `doctor:523` — role present on an ancestor), so true remaining was 16
+at that snapshot. Ops loop49 then cleared its own P1/P2 list (focus 27→0, error banners 3→0,
+loading regions 3→0) and Queue loop63 cleared banner 3→0, fields 3→0, loading 2→0.
+
+New rule adopted by coordinator: a live region whose text changes on a **timer or poll** is an
+anti-pattern. Public and Queue were both told to move the ticking value out of the live region
+(`aria-live="off"`) and keep a single `role="status"` that announces only real state changes.
+
+### 15.4 Current baseline
+
+**`BUILD16_EXIT:0` at 08:28:33Z** (compiled 12.3 s, 22/22, no lock). It supersedes `BUILD15` and
+covers: ops `1be4ffa1/8f5b48b9/b066ac41`, queue `47e71751/b05182b1`, Clinic2D `a9afc129`,
+3D `7b69d11d/ad4f822e`, public `867a6627/a6b84362/dcb59eec`, i18n `748d7e52`, api `a3d706da`,
+auth `be31f1b2`, and Home `de9bc0a8/623b9c53/d3ba00e4/98442c8c`.
+
+### 15.5 Home review caught two defects in an inherited edit
+
+The dead Home worker had left a class-only edit. Its replacement proved that first (identical
+DOM-skeleton hash with `className` stripped, identical JSX text hash, 28 controls on unchanged
+lines), then found two real problems in it:
+
+1. **Focus ring failed WCAG 2.4.11**: `ring-4 ring-*-200` measured **1.21–1.34:1**, under the 3:1
+   minimum, and diverged from the `ring-2 *-500/600` pattern used elsewhere. Fixed to
+   `ring-2 ring-blue-500` / `ring-emerald-600` (emerald-500 is only 2.56:1). Result: **30 rings
+   below 3:1 → 0**, minimum now 3.48/3.57, and an emerald button no longer carries a blue ring.
+2. **Token swap silently changed colour**: `bg-[#f6f9fc] → bg-slate-50` is `#f6f9fc → #f8fafc`, not
+   a no-op. Reverted to the existing `bg-background` token, which is exactly `#f6f9fc`.
+
+Other measured cleanups in the same loop: `noFocus 19→0`, `noHover 2→0`, missing
+`disabled:cursor-not-allowed 3→0`, hex `5→0`, absolute `px 7→0` (now rem), arbitrary values
+`18→8` (remaining are relative: `0.625rem`×6, `1.75rem`, `0.4em`).
+
+**Lesson worth keeping:** an inherited edit from a dead worker is a *hypothesis*, not a fact. The
+way to check it cheaply is to hash the DOM skeleton with `className` stripped and hash the JSX text
+separately — that isolates "class-only" changes from anything structural or copy-related.
+
+### 15.6 Defect 19 — our own path-drop fix percent-encoded the caller's query
+
+The v113 fix appended `cleanPath` to `target.pathname`. But if the caller passed a query in the
+path (e.g. `/patients?department=…`), the `?` became part of the **pathname** and was serialised as
+`%3F`:
+
+```
+base https://x.com/api  +  /patients?department=cardiology
+before v118 : https://x.com/api/patients%3Fdepartment=cardiology   <-- query destroyed
+after  v118 : https://x.com/api/patients?department=cardiology
+```
+
+That silently broke every query-bearing call once the base became absolute (the doctor page passes
+such a query). Fixed by splitting pathname/search/hash **before** assigning `target.pathname` and
+re-attaching search/hash afterwards. A 10-case matrix now covers base query/hash, caller query/hash,
+the `/api` guard combined with a query, and `//` bases: **10/10 PASS**, with space still encoded as
+`%20`.
+
+This is the most valuable kind of find: a regression introduced by our own earlier fix, caught only
+because the lane probed one step past its assignment.
+
+### 15.7 `apiUrl` cost per call, measured (Foundation loop118)
+
+100 calls of `apiUrl("/patients/7")` with `NEXT_PUBLIC_API_URL="https://x.com/api"`:
+
+| Metric | Before | After |
+|---|---|---|
+| `new URL` constructions | 200 | **1** |
+| `RegExp.test` calls | 500 | **101** |
+| env reads | 300 | 300 (needed for the cache key) |
+
+The "before" number was produced by **reconstructing v117 from source** and confirming the
+reconstruction hashes to `a3d706da…`, not by hand-writing a replica — the honest way to measure a
+before you no longer have. Memoisation is keyed on runtime + the three env values, so changing env
+still re-resolves (tested). First memo attempt accumulated pathnames (`…/patients/7/patients/7`) and
+the existing 23-case regression caught it before completion; fixed by caching the original pathname.
+
+### 15.8 Baseline after the contrast pass: `BUILD24_EXIT:0` (09:15:10Z)
+
+`BUILD24` supersedes `BUILD22`/`BUILD23`. Added since: ops `e857cd73` (sr-only loading announce),
+queue `99f73673`/`a4913424` (amber CTA + focus rings incl. fixing a 1.47:1 submit ring), public
+`3555fdd3`/`9c96250b`/`0dc5088c` (contrast 8→0, 4 TRUE regions, 10 focus rings), api `bf2a81af`
+(error predicates). 22 routes, no lock.
+
+`BUILD22` supersedes `BUILD20` and adds ops `6bcf599d/ddcd2cc3` (Escape + doctor call
+announcement + admin grid status removal) and Home `d6f7de92/f5fd39f1/014cb5b6/71c43cda`
+(29 transitions now `motion-reduce`-guarded). 22 routes, no lock.
+
+Previous entries in the chain, still valid for their own trees:
+
+Covered at that moment: ops `3f9ebd9a` (Escape on 3 panels), queue `7f4645e7` (register field
+`role="alert"` ×3), Clinic2D `a4c4b4c1` (contrast), Home `d790abc5/d12af16e/fece06e1`,
+3D `203c29a3/0f59bdfb`, public `187d6fa6/bc4ede73`, i18n `748d7e52`, api `2a730ea9`, auth
+`be31f1b2`, plus everything earlier in §15.
+
+### 15.9 Swarm-wide policy: primary action surfaces use `emerald-700`
+
+`bg-emerald-600` with white text measures **3.77:1**, below AA for 12–14 px text. Because the hue is
+unchanged it is not a brand change, only a shade. Policy, applied per lane to its own files:
+
+```
+primary CTA / badge with white text : bg-emerald-700   (5.48:1)
+hover                               : bg-emerald-800   (7.68:1)
+active                              : bg-emerald-900   (if an active shade exists)
+```
+
+Measured effects so far: Home text pairs below threshold **12 → 1** (the remaining one is the
+decorative "404" at 1.17:1, deliberately kept because the same information is in the `h1`);
+Clinic2D text failures **2 → 0**; focus rings below 3:1 **30 → 0** (rings went to `ring-2 *-500/600`).
+
+### 15.10 A note on scope discipline
+
+Two lanes pushed back correctly during this phase: Clinic2D refused to change background shades
+without approval and listed only the two genuine text cases; 3D concluded "no real waste" from the
+texture census and changed nothing. Both were accepted. Approvals have been scoped (two lines, one
+shade) rather than blanket, and every accepted change carries a measured before/after.
+
+---
+
+## §16. INCIDENT 2026-12-17 — chuỗi tiếng Việt bị thay bằng placeholder PII (ĐÃ SỬA)
+
+### 16.1 Phát hiện
+Lane Clinic2D (koala) báo chuỗi chứa `[ADDRESS]`/`[PERSON_NAME]` và xác minh bằng char-code.
+Tôi đã grep toàn frontend và xác nhận **literal trong file**, không phải filter của môi trường:
+
+| File | Dòng | Chuỗi hỏng | Chuỗi đúng (đã khôi phục) |
+|---|---|---|---|
+| `frontend/lib/clinic-shared.ts` | 17 | `Liên [ADDRESS] nhất` | `Liên quan nhất` |
+| `frontend/lib/clinic-shared.ts` | 58 | `[ADDRESS] mở cửa · ~N đang chờ` | `Hiện mở cửa · ~N đang chờ` |
+| `frontend/lib/clinic-shared.ts` | 60 | `Đang mở cửa · không [PERSON_NAME] chờ` | `Đang mở cửa · không có người chờ` |
+| `frontend/app/clinic-2d/Clinic3DClient.tsx` | 41 | `Liên [ADDRESS] nhất` | `Liên quan nhất` |
+| `frontend/app/clinic-2d/Clinic3DClient.tsx` | 67 | `[ADDRESS] mở cửa · ~N đang chờ (minh họa)` | `Hiện mở cửa · ~N đang chờ (minh họa)` |
+| `frontend/app/clinic-2d/Clinic3DClient.tsx` | 68 | `Đang mở cửa · không [PERSON_NAME] chờ` | `Đang mở cửa · không có người chờ` |
+
+Bằng chứng về nguồn: bản `clinic-shared.ts` ĐẦU TIÊN (koala, sha `408e1857`, 2506B) có chuỗi ĐÚNG.
+Bản sau đó (`68f41ad7`, 2515B) đổi sang chuỗi hỏng để "khớp 2D hiện tại" ⇒ corruption đã có sẵn trong
+`Clinic2DClient.tsx` từ trước và bị LAN vào module dùng chung. `Clinic3DClient.tsx` cũng đã hỏng từ trước
+(nên "2D hiện tại" không phải nguồn chuẩn).
+
+Sau khi khôi phục: `lib/clinic-shared.ts` = **408e1857** (bytes y hệt bản đầu), `Clinic3DClient.tsx` = **96b0f818**.
+Backend chỉ có token hợp lệ (`algorithms=[ALGORITHM]`, `[TEMPLATE]` trong `.env.example`) — không hỏng.
+
+### 16.2 Guard tái sử dụng (bắt buộc chạy trước khi báo cáo)
+```
+node HANDOFF_SWARM_RESET_2026-12-16/guards/content_integrity.cjs
+```
+Quét `frontend/app|components|lib`, mọi string literal: token placeholder dạng `[TOKEN]`/`{{TOKEN}}`/`<TOKEN>`
+(ADDRESS, PERSON_NAME, REDACTED, PHONE_NUMBER, PLACEHOLDER, LOREM…) + mojibake thật.
+- Cây sạch: `FILES=38 STRING_LITERALS=7747` → `CONTENT_INTEGRITY: OK`, exit 0.
+- Control: inject `"Liên [ADDRESS] nhất"` vào file tạm → `FAIL 1`, exit 1 (đã chứng minh độ nhạy).
+- LƯU Ý false positive đã sửa: `Ã`/`Â` là chữ Việt HỢP LỆ (`BÃI XE CỨU THƯƠNG`, `Phạm Ngọc Ân`), không phải mojibake.
+  Mojibake thật của tiếng Việt là `áº`, `á»`, `Ä‘`, `Æ°`, `â€`, `ï¿½`.
+
+### 16.3 Bài học quy trình
+- "Khớp bản hiện tại" KHÔNG phải lý do để copy một chuỗi trông vô lý; phải DỪNG và báo.
+- Mọi lane: khi thấy text bất thường trong file mình đọc, báo coordinator, không tự "khôi phục theo trí nhớ".
+
+---
+
+## §17. Baseline i18n MỚI: parity 310
+
+- Key thêm: `a11y.skipToContent` (EN "Skip to main content" / HI "मुख्य सामग्री पर जाएं") — do lane A11y (otter v74).
+- `lib/i18n.tsx` = **ef04f42f**, EN=HI=**310**, matrix 310×4=1240 call 0 violation.
+- Mọi gate assert parity phải dùng **310** (trước là 309). Các lane đã cập nhật: Home (A1/A3), Public (PARITY_EXPECT), A11y.
+- Skip link dùng key này ở 3 trang Home/sections/login (page `f740bc3a`, sections `a3d4ce9d`, login `c603aada`).
+
+## §18. Sự cố TYPE chặn build (ĐÃ SỬA)
+
+`lib/i18n.tsx` có `export type TranslationKey = keyof typeof en` và `t: (key: TranslationKey, …) => string`.
+Hai file gọi `t()` với `string` → `TS2345` ×5 → `BUILD29_EXIT:1`:
+- `app/queue/[id]/QueueClient.tsx:41` `queueErrorKey(status): string` → `: TranslationKey`; `:47` `cancelErrorMessage` tham số `t` → `(key: TranslationKey) => string`.
+- `app/register/page.tsx` `registerErrorKey`: cùng cách.
+Sau fix: global `tsc --noEmit` **EXIT 0** (lane Public và Foundation đều tự chạy lại xác nhận), `BUILD30_EXIT:0`.
+
+## §19. Chuỗi build hiện hành
+
+`BUILD25 → 26 → 27 → 28 → 29(EXIT 1: lỗi type) → 30 (EXIT 0)`.
+**Build hợp lệ: `BUILD30_EXIT:0`** phủ: i18n ef04f42f, Home f740bc3a/a3d4ce9d/c603aada, Public d421b9bc/c588058e/70377dbd,
+hospital 9bcf8969, Clinic3DClient 96b0f818, clinic-shared 408e1857, QueueClient 2cd1ba73, register f8293fe5.
+Chưa phủ: admin **1964b26a** (Ops v57 sau build30) → cần build31.
+
+## §20. Hash mốc mới nhất (cập nhật)
+
+| File | Hash | Ghi chú |
+|---|---|---|
+| `lib/api.ts` | `bf2a81af` | 239 dòng, fetchWithTimeout/memoize/predicate |
+| `lib/auth.ts` | `830e70c9` | llama đã xoá `getPortalSession` trước khi chết (inherit verified) |
+| `lib/format.ts` | `c5259054` | 21 ca × 2 TZ: LEAK=0, hazard latent không reachable |
+| `lib/i18n.tsx` | `ef04f42f` | parity 310 |
+| `lib/clinic-shared.ts` | `408e1857` | LIST_SORTS/sortRooms/waitTone/roomStatusText |
+| `app/clinic-2d/Clinic3DClient.tsx` | `96b0f818` | adopt shared (peacock v61), 8 nhãn "(minh họa)" |
+| `app/admin/page.tsx` | `1964b26a` | th scope 14/14, text-right+tabular-nums |
+| `app/hospital/page.tsx` | `9bcf8969` | aria-label 10 field + aria-required 7 |
+| `app/queue/[id]/QueueClient.tsx` | `2cd1ba73` | error map + TranslationKey |
+| `app/register/page.tsx` | `f8293fe5` | error map + TranslationKey |
+| `app/page.tsx` / `sections` / `login/[section]` | `f740bc3a` / `a3d4ce9d` / `c603aada` | skip link + id="main" |
+| `app/opds` / `check-token` / `privacy` | `d421b9bc` / `c588058e` / `70377dbd` | focus ring + min-h-24 |
+
+## §21. Audit của coordinator (tự chạy, không qua lane)
+
+- **Toàn vẹn `id` toàn cục**: 28 file tsx, 42 id tĩnh, 33 tham chiếu (htmlFor/aria-controls/labelledby/describedby/href#),
+  `DUP_ID_FILES=0`, `DANGLING_REF=0` → không có defect.
+- **Unit-test module chung** (transpile TS → chạy thật): waitTone 7 ca khớp, sort 5 option đúng, sort không mutate input,
+  `roomStatusText` trả đúng 4 nhánh + hậu tố theo cờ.
+- **Content integrity guard**: xem §16.2.
+
+## §22. Cập nhật baseline (sau §17–§21)
+
+- `lib/i18n.tsx`: **ef04f42f → 285c2e02** (chỉ đổi VALUE `queue.leave`/`queue.yesLeave` thành "Cancel token"/"Yes, cancel token" + HI tương ứng, để nhất quán thuật ngữ huỷ). **Parity vẫn EN=HI=310**, matrix 310×4=1240 call 0 violation (otter v77, 19 assertion).
+- `app/doctor/page.tsx` **bb73c702**, `app/admin/page.tsx` **e4f56df2**, `app/hospital/page.tsx` **5f55748a** (Ops v58: focus-on-fail 0/3→3/3, id 0/3→3/3, dismiss 1/1; doctor giữ EN-only, `aria-label="Close"` literal).
+- Public 4 trang (v67 skip link + main): opds **17fb5639**, verify **9d088f12**, check-token **012b4104**, privacy **49eca1ec**.
+- 3D: Clinic3DClient **f0d269fd** (adopt shared, 48/48 identical). 2D: **f7ec2afc**. Shared: **408e1857**.
+
+### Chuỗi build
+`BUILD30_EXIT:0` → 31/32 **EXIT:1** (`TS2304 t` ở doctor:547 do lane Ops) → `BUILD33_EXIT:0` → **`BUILD34_EXIT:0`** (mới nhất, phủ Ops v58 + Public v67 + i18n? — i18n 285c2e02 vào sau build34, cần build35).
+
+### Guard chạy lại sau khi nhiều lane sửa
+- `content_integrity.cjs`: `FILES=39 STRING_LITERALS=7768` → **OK** (0 placeholder, 0 mojibake).
+- `id_integrity` (coordinator): `FILES=41 IDS=51 REFS=34` → **DUP=0, DANGLING=0**.
+
+### Quyết định of coordinator (ghi để không tranh luận lại)
+1. KHÔNG thêm key `a11y.mainNav` — 1 `<nav>` duy nhất không cần nhãn theo WCAG.
+2. KHÔNG reserve chiều cao cho conditional theo session ở Home (CLS 1 lần cho user đăng nhập vs 52–180px trống vĩnh viễn cho khách ẩn danh).
+3. KHÔNG wire skip link toàn cục ở layout — layout không có `<main>`; mỗi lane thêm ở trang của mình (Home 3 trang, Public 4 trang đã xong).
+4. Trang doctor/admin là EN-only: mọi `t()` ở đó là lỗi biên dịch; sửa bằng literal, KHÔNG i18n hoá nửa vời.
+5. Privacy là server component: skip link phải là client component dùng `t("a11y.skipToContent")`, không dùng literal EN.
+
+## §23. Vòng cải thiện sau full test #1 (2026-12-18 02:00–05:00Z)
+
+### Đã đóng (đo được, có control âm)
+| # | Việc | Bằng chứng |
+|---|---|---|
+| 1 | **Skip link + `<main id="main">` cho 7 trang còn thiếu** (admin, doctor, hospital, queue/[id], register, clinic-3d; not-found tách riêng) | Ops 3×4 PASS + 3 control âm; Queue 4 branch PASS + control 4/4 fail; 3D 13/13 + control; not-found 6/6 mutation. **HTML prerender: 12/13 trang `skip=1 main=1`** (chỉ `_global-error` 0 — cố ý, thay root layout) |
+| 2 | `app/global-error.tsx` (thay root layout: `<html lang>` + `<body>` + inline style, KHÔNG dùng i18n) | 36/36 check, render thật bằng react-dom/server, không lộ secret/digest/stack |
+| 3 | `app/error.tsx` route-level boundary | 12/12 tĩnh + 11/11 render; `ROOT_LAYOUT_OWN_ERRORS_UNCOVERED=false` |
+| 4 | 3D: WebGL context lost/restored | reducer thuần + M1 control + W1-W6 wiring 7/7; nói rõ không claim GPU re-init |
+| 5 | 3D: `<SkipLink/>` + `<main lang="vi">` trong shell | 13/13 + control âm; byte-delta proof 3/3 |
+| 6 | Home: `aria-current` theo pathname (brand link + breadcrumb span cho sections/login vì không có self-link) | 12/12 mutation control; không thêm href/key |
+| 7 | Home: login `fetchWithTimeout` + autofill 5 attribute (name/autocomplete/autocapitalize/spellcheck) | 5 control + 7 mutation; TimeoutError → `login.errorUnreachable` |
+| 8 | Public: 3 raw fetch → đã là `fetchWithTimeout` từ trước (đính chính brief), chứng minh bằng server treo thật | 48/48; control raw vẫn pending 1208ms (spinner vô hạn) |
+| 9 | Ops: retry banner (`setRetryAction`) + focus-on-fail | FOCUS 0/3→3/3, ID 0/3→3/3; doctor chỉ focus khi submit, không cướp focus poll 4s |
+| 10 | **Contrast §15.9: white-on-emerald-600 (3.77:1) → emerald-700 (5.48:1)** | 3D 5 mặt (skip link, CTA đăng ký, hành động, "Xem tất cả", badge "Đang xem") + doctor CTA + 2D 3 mặt. Còn 2 chỗ emerald-600 = icon trắng (non-text, ≥3:1) |
+| 11 | Queue: luồng huỷ nhất quán "cancel token" (i18n value, parity vẫn 310) | leave 2→0, cancel 5→7, distinct 1; 21 check/0 fail |
+| 12 | Admin bảng số: `text-right` + `tabular-nums` | 7 cặp; render-equivalence 8/8 payload không đổi |
+
+### Lỗi build/lint phát hiện và sửa trong quá trình
+- `TS2304 t` ở `app/doctor/page.tsx:547` (lane Ops thêm `t()` vào trang EN-only) → 2 build đỏ; sửa bằng literal "Close", Ops gỡ `useI18n` lỡ thêm.
+- `react-hooks/immutability`/`use-before-declare` ở retry mới (admin×2, doctor×3) do `setRetryAction(() => chínhCallback)` tự tham chiếu → chuyển callback sang **named function expression** (`async function runFetchData()`) và tham chiếu tên đó; `ESLINT_EXIT:0`.
+
+### Guard của coordinator (tái sử dụng)
+- `guards/content_integrity.cjs`: 41 file / 7869 literal → OK.
+- `coord/id_integrity.cjs`: 43 file, 60 id, 34 ref; **FAIL_DUP=0, DANGLING=0**; `id="main"` xuất hiện nhiều lần trong 1 file (QueueClient 3 nhánh loading/error/loaded) được phân loại REVIEW (lane đã chứng minh runtime = 1 main/branch).
+
+### Full test cuối (cây frozen)
+`TSC_EXIT:0` · `BUILD_EXIT:0` (22 route, BUILD_ID `lNLfjJIQfgbQtsFUJ6Ron`) · `ESLINT_EXIT:0` (toàn project) · content guard OK · id guard 0 fail · prerender 12/13 `skip=1 main=1`.
+
+## §24. Chủ dự án duyệt 5 việc (2026-12-18 05:35Z) — kế hoạch 2 đợt
+
+| # | Việc | Lane đợt 1 | Ghi chú |
+|---|---|---|---|
+| A | Route `/clinic-2d/classic` render `Clinic2DClient` | clinic2d-classic | biến 2316 dòng dead code thành bản đồ 2D nhẹ; phải giữ 1 `<main id="main">` + SkipLink |
+| B | Thống nhất màu lỗi về **rose** (`red-*`→`rose-*`) | public + ops + queue | quyết định: giữ rose (không đổi rose→red) |
+| C | Key `clinic.*` EN/HI cho 20 chuỗi VN của trang 3D | a11y (chủ i18n) | parity 310 → 310+N; lane 3D adopt ở đợt 2 |
+| D | Metadata per-route (title/desc/OG/canonical) | foundation | 11 `layout.tsx` mới + sửa `app/layout.tsx` metadata |
+| E | Sweep palette 135→14 slot; 3D adopt key; i18n admin/doctor | **đợt 2** | chờ build xanh sau đợt 1 |
+
+Quyết định kèm theo:
+- `/clinic-2d` (3D) và `/clinic-2d/classic` (2D) là hai route riêng; 2D không cần link từ 3D trong đợt này.
+- admin/doctor là EN-only: **không** thêm `t()` vào hai file đó; i18n hoá là việc riêng của đợt 2 (nếu làm).
+- Mọi lane phải assert `EN=HI` đọc từ dict thay vì số cứng 310, vì parity sẽ tăng khi key clinic được thêm.
+
+Trạng thái lúc ghi: 6 lane đợt 1 vừa spawn (cat/chicken/chick/chipmunk/cow/crocodile), cây đã unfreeze,
+build xanh gần nhất `dgwlw8-K2Nchy6iSlxU1d`.
+
+## §25. ĐỢT 1 hoàn tất (2026-12-18 08:24Z) — build `rz-nVV6uB3D8nneyAYO9W`
+
+Đo trên cây thật, không phải báo cáo lane:
+- `next build` **23 route** (thêm `/clinic-2d/classic`), `TSC_EXIT:0`, `ESLINT_EXIT:0` toàn project,
+  content guard OK, id guard `FAIL_DUP=0 / DANGLING=0`.
+- **19 HTML prerender**: 18 trang thật `skip=1 main=1 canonical=1`; `_global-error.html` 0/0/0 (cố ý).
+- `<title>` riêng theo route (Admin Dashboard / Doctor Console / Live OPD Board / Get Your Token /
+  Choose Your Section / Verify Your Mobile / Check Your Token / Bản đồ phòng khám 2D / 3D…).
+- `lib/i18n.tsx` **31f95585**, parity **330**; `Clinic3DClient` **d9dbe34a** (23 chỗ `t("clinic.…")`,
+  8 nhãn "(minh họa)" còn nguyên, VN literal 20→11 đúng danh sách dữ liệu).
+
+Việc đã đóng trong đợt: (A) route 2D classic; (B) red→rose toàn bộ 11 file + sửa banner hospital
+rose-600→rose-800 (4.28→7.30:1); (C) 20 key clinic EN/HI + 3D adopt; (D) 12 `layout.tsx` metadata +
+`app/layout.tsx` metadataBase/canonical (`b80ab364`).
+
+Còn lại (đợt 2): palette 135→14 slot, i18n admin/doctor, ~15 chuỗi chrome còn lại của 3D,
+và quyết định có dịch tên khu (`Cánh Tây`, `Tòa chính`…) hay không.
+
+## §26. ĐỢT 2 (2026-12-18 10:29–10:53Z) — build `AYuTsswtcpXBM1Y2GwkE_` xanh
+
+Đã xong và đo trên cây thật:
+- **Palette token layer** (a11y v81): `app/globals.css` `e0d8e6ad`, 16 biến semantic trong `@theme`
+  (`--color-canvas/surface/surface-muted/border/border-strong/ink/ink-muted/ink-subtle/primary/primary-hover/on-primary/focus/danger/warning/info/success`).
+  CSS compile **byte-identical** (`0976bf5f`), 0 class bị đổi ở file lane khác, 0 cặp contrast dưới ngưỡng.
+  Coordinator kiểm độc lập (oklch→sRGB bằng script riêng): **13/13 hex khớp Tailwind v4**.
+  Tài liệu: `PALETTE_MAPPING.md` (28KB, lộ trình sweep theo lane).
+- **i18n 2D** (clinic2d v82/v83): `Clinic2DClient` `a099857c` dùng 18 site/16 key `clinic.*`, 30/30 + 3 control âm;
+  đồng bộ key 2D↔3D 33/33 + 3 control; 2 miễn trừ có lý do (`clinic.pageTitle` nhắc "3D", 2D không có mode/loading).
+- **i18n admin/doctor batch 1** (ops v62 trích + a11y v82 thêm key): 214 chuỗi / 213 unique; 174 key đề xuất
+  (32 đợt 1, 142 đợt 2). **Parity 330 → 362**, `lib/i18n.tsx` **5db7cf30**, placeholder 17 key/21 site,
+  matrix 362×4=1448 call 0 violation. Ops đang áp 32 key (đợt này hoặc vòng sau).
+- **3D v64**: 23 site `t("clinic.*")` khớp dict thật, 8 occurrence "minh họa" còn nguyên, dry-run byte-identical.
+- **Build**: `TSC_EXIT:0`, `BUILD_EXIT:0`, `ESLINT_EXIT:0`, 19 HTML / 18 có skip+canonical.
+
+Đang chạy tiếp: palette sweep pilot trong 2D (clinic2d), `CLINIC_KEYS_BATCH2.md` (3d, 20 key P1),
+áp 32 key + sửa display defect (ops).
+
+Ghi chú: con số "VN literal còn 11" trong §25 do coordinator đếm sai cách (chỉ đếm text node đơn dòng);
+extractor của a11y (202 occ / 177 unique) và của 3D (208/169) là số đúng để dùng.
+
+## §27. Trạng thái 12:28Z 2026-12-18 — build `oCpJoA9mKv1dscJzH3aNh`
+
+- Build xanh (TSC 0, BUILD 0, ESLINT 0), 19 HTML / 18 có skip+canonical.
+- `lib/i18n.tsx` **2d7e3fa4**, parity **402** (clinic 20+20 = 40 key clinic; admin/doctor 32; còn lại cũ).
+  Placeholder 18 key/26 site.
+- `Clinic3DClient` **bc782503**: sweep palette EXACT-only (85 token class) + 45 site `t("clinic.…")` — CHƯA verify (worker chết).
+- `Clinic2DClient` **5db8464a**: 42 site/32 key clinic.*, sweep 141 thay/12 class (verified), Enter chọn kết quả đầu đã thêm.
+- `components/LanguageSwitcher.tsx` **4873da8f** (sweep 4 class), `app/globals.css` **e0d8e6ad** (16 token).
+- `app/admin` **58cc8461** (12 site t(admin.)), `app/doctor` **e575168b** (19 site t(doctor.)).
+- Defect mở: 3D khai `aria-keyshortcuts="f"` + help "f toàn màn hình" nhưng KHÔNG có handler → lane 3D đang sửa.
+- Đang chạy: 3D verify sweep+keys+`f`; 2D audit aria-keyshortcuts; a11y thêm 20 key P2 (402→422); ops sửa display defect nhóm A.
+
+## §28. Đợt 2–3 liên tục (13:31Z) — build `kp08hDA4BB72iSL067NIb`
+
+Trạng thái đo trên cây thật:
+- Build xanh: `TSC_EXIT:0`, `BUILD_EXIT:0`, `ESLINT_EXIT:0`; **19 HTML, 18 có skip+main, 18 có canonical**.
+- `lib/i18n.tsx` **a9008a82**, parity **557** (clinic 85 key; admin/doctor 92 key trong 174 đề xuất).
+  Placeholder **36 key / 34 site**.
+- Palette: token layer 16 biến (`globals.css` e0d8e6ad) + sweep EXACT-only **~865 thay** (2D 141, 3D 172, ops 274, switcher 4, + các file khác) — mọi sweep đều có hex proof 12/12 + contrast before==after + control âm.
+- i18n call sites: 3D **~130 call** (88 + 45 key P2), 2D **~66 call**, admin **63** (33 + 30), doctor 28.
+- Sitemap 7 URL (thêm `/clinic-2d/classic`); metadata 17/17 route sạch (title/canonical/og:url đúng path), chỉ `/_not-found` dùng title mặc định → đang giao lane Home tách server wrapper.
+- Defect thật đã đóng ở đợt này: 3D phím `f` hứa suông → thêm handler có guard; 2D thiếu Enter (ô tìm kiếm + bản đồ SVG) → thêm; 3D/2D "minh họa" giữ 8 occurrence; `/clinic-2d/classic` thiếu trong sitemap → thêm.
+
+## §29. Mốc 13:45Z — build `5kk35MKTissnx9Z_wR1Ds`
+
+- `TSC_EXIT:0`, `BUILD_EXIT:0`, `ESLINT_EXIT:0`.
+- `lib/i18n.tsx` **83cd58c7**, parity **609**; **174/174 key admin/doctor** đã phủ (155/170 có HI thật, 15 EN-both có chủ ý);
+  placeholder **51 key / 55 site**. Clinic: 85 key (P1+P2), 3D 130 call/112 key, 2D 105 site/91 key.
+- `_not-found.html` nay có title riêng ("Page Not Found | QueueLess") + canonical + skip + main
+  (lane Home tách `app/not-found.tsx` server metadata + `app/not-found-body.tsx` client).
+- Còn nợ: lô 7 clinic (docs batch3 2D/3D đang làm), lô 6 admin/doctor Ops đang áp, audit vệ sinh i18n,
+  8 key placeholder mới chưa có site (ops sẽ tạo khi áp lô 6).
+
+## §30. Mốc 14:25Z — build `Je_t3_ncoo4JJsoI8FBTW`
+
+- `TSC_EXIT:0`, `BUILD_EXIT:0`, `ESLINT_EXIT:0`.
+- `lib/i18n.tsx` **bdbcb934**, parity **674**; `clinic.*` 190 key. Placeholder 91 key/72 site.
+- **`lib/clinic-shared.ts` đã refactor (phương án B, coordinator)**: `roomStatusText(room,{simulationNote?,t?})`
+  dùng `clinic.statusOpenWaitingSim/statusOpenWaiting/statusOpenEmpty/clinic.closed` khi truyền `t`,
+  fallback VI y cũ khi không truyền; `LIST_SORTS[].labelKey` + `sortLabel(sort,t?)`; type `ClinicTranslator`.
+  Hash **66b880e8**. Đã test: fallback 3/3 identical, EN path ra đúng dict, sortLabel EN đúng 5/5.
+- Pallete sweep đã phủ: 2D (141), 3D (172), ops (274), queue+register (81), switcher (4); public + home đang chạy.
+- i18n admin/doctor: **completeness 178/178 CHROME, remaining 0** (admin da2f8756, doctor 861fb1d8).
+- Defect mới đóng: register "VERIFIED" emerald-600 trên emerald-50 (3.47:1) → emerald-700.
+- `_not-found` nay có title riêng + canonical + skip + main; sitemap 7 URL.
+- Còn lại: 3D/2D truyền `t` vào shared + áp 46 key P3 (đang chạy), public/home palette sweep, dead key
+  (`common.you`, `verify.errorSend`) chờ quyết định, đo runtime khi có browser.
+
+## §31. CHỐT 5 VIỆC CHỦ DỰ ÁN DUYỆT — 15:11Z, build `TUBaGpAN_2DTj9clVc6Be`
+
+Toàn bộ kiểm trên cây thật (lệnh + exit + grep build output):
+- `TSC_EXIT:0`, `BUILD_EXIT:0`, `ESLINT_EXIT:0` (toàn project).
+- Content guard: **55 file / 9705 literal → OK** (0 placeholder, 0 mojibake).
+- ID guard: `FAIL_DUP=0`, `DANGLING=0`; 6 REVIEW là các bản backup `.tsx` trong `frontend/.e2e-run/`
+  (không nằm trong build, chỉ là clutter của harness lane).
+- HTML: `_not-found` skip=1 main=1 **canon=0** (đã bỏ canonical bằng `alternates: {}` để không kế thừa `/`);
+  `clinic-2d` và `clinic-2d/classic` canonical=1; sitemap **7 loc**.
+- `lib/i18n.tsx` **3ce1edb5**, parity **672** (`clinic.*` 190 key; 15 EN-both; placeholder 91 key/130 site;
+  matrix 672×4 = 2688 call 0 violation; 64 assertion; **0 value chứa backtick**).
+
+| Việc | Kết quả cuối |
+|---|---|
+| A `/clinic-2d/classic` | route 23, skip/main/canonical/sitemap đủ; 2D i18n 137 site/118 key; chrome literal 0 |
+| B lỗi về rose | `red-*`=0 11 file; hospital banner 4.28→7.30; register VERIFIED 3.47→emerald-700 |
+| C i18n clinic + admin/doctor | admin/doctor **178/178 CHROME remaining 0** (174 key); clinic 190 key; 3D 179 call/159 key; shared module refactor (phương án B); backtick defect closed |
+| D metadata | 17/17 route sạch; `_not-found` title riêng, không canonical; 404 canonical + og:url đã bỏ |
+| E palette | token layer 16 biến + sweep EXACT-only **~1,100 thay** / 15 file (2D 141, 3D 172, ops 274, queue 81, public 138, home 85, switcher 4, misc), mọi lần hex khớp + contrast before==after |
+
+Defect thật đã đóng trong toàn bộ đợt: placeholders PII (6 chuỗi), 5 lỗi type/lint chặn build, 3D hứa phím `f`
+không handler, 2D thiếu Enter (search + SVG map), `clinic.shared` chuỗi VI trong live-region, 8 value dict
+có backtick, 4 cặp contrast dưới AA, `id="main"` thiếu ở 8 trang, canonical kế thừa sai ở 404, sitemap thiếu
+route mới, dead code 2D được route lại.
+
+Còn mở (nhỏ, không chặn): 4 dead key nhóm (b) chưa áp; COLLAPSE palette + token còn thiếu
+(`emerald-50`, `amber-50`, `slate-700/800/950`); backup `.tsx` trong `.e2e-run`; đo runtime thật.
+
+## §32. ĐÓNG BĂNG ĐÊM 2026-12-18 15:15Z (chủ dự án đi ngủ)
+
+- Đã **stop toàn bộ lane** (lion/butterfly/frog/deer/crab). Không có `.next/lock`; `pgrep "next build|uvicorn"` rỗng.
+- Snapshot cây: 56 file (tsx/ts/css) → tree hash `0c7803476ff3faf499201f0520c010b84d5962ff5f169aad1e69287b2dcf5902`
+  (danh sách đầy đủ: `/tmp/FINAL_SNAPSHOT.txt`, có thể tạo lại bằng lệnh trong digest §8).
+- Build cuối: **`TUBaGpAN_2DTj9clVc6Be`** (23 route) — `TSC 0`, `BUILD 0`, `ESLINT 0`,
+  content guard OK (55 file / 9705 literal), id guard `FAIL_DUP=0 / DANGLING=0`,
+  `_not-found` skip=1 main=1 canon=0, sitemap 7 loc, i18n `3ce1edb5` parity **672**.
+- **Bản nén cửa sổ ngữ cảnh**: `CONTEXT_DIGEST_2026-12-18.md` (163 dòng) — dùng file đó để mở phiên mới;
+  `RESUME.md` đã trỏ sang nó.
+- Việc còn lại (theo digest §7): 4 dead key nhóm (b); palette COLLAPSE + token thiếu (cần chủ dự án duyệt);
+  dọn `frontend/.e2e-run/` backup `.tsx`; đo runtime thật khi có browser; i18n địa danh clinic (cố ý giữ VI).

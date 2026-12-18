@@ -1,0 +1,22 @@
+# Path labels applied by .github/workflows/automation.yml (pull_request_target).
+backend:
+  - changed-files:
+      - any-glob-to-any-file: ['backend/**']
+frontend:
+  - changed-files:
+      - any-glob-to-any-file: ['frontend/**']
+rust:
+  - changed-files:
+      - any-glob-to-any-file: ['backend_rust/**']
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/**']
+docs:
+  - changed-files:
+      - any-glob-to-any-file: ['docs/**', '*.md']
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: ['**/package-lock.json', '**/Cargo.lock', '**/requirements*.txt']
+security:
+  - changed-files:
+      - any-glob-to-any-file: ['backend/auth.py', 'backend/main.py', 'backend_rust/src/auth.rs', '**/*security*']

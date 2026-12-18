@@ -156,7 +156,7 @@ const RAW_MAIN: Raw[] = [
 const RAW_WEST: Raw[] = [
   ["p001", "P001", "Tiêm chủng & Phòng ngừa", "Vaccination", ["Tiêm chủng", "& Phòng ngừa"], "west", "dichvu", "ĐD. Phạm Ngọc Ân", "07:30–16:30", ["Tiêm vắc-xin (trẻ em & người lớn)", "Sổ tiêm chủng"], true, 3, 6],
   ["p002", "P002", "Phòng lấy máu", "Blood Collection", ["Phòng", "lấy máu"], "west", "canlam", "KTV. Đỗ Kim Liên", "06:30–11:00", ["Lấy máu xét nghiệm buổi sáng", "Lấy máu đường huyết"], true, 9, 10],
-  ["p003", "P003", "Phòng truyền dịch", "IV Infusion Room", ["Phòng", "truyền dịch"], "west", "dichvu", "ĐD. Trần Mỹ Duyên", "07:00–17:00", ["Truyền dịch theo chỉ định bác sĩ", "Theo dõi dấu sinh tồn"], true, 2, 0],
+  ["p003", "P003", "Phòng truyền dịch", "IV Infusion Room", ["Phòng", "truyền dịch"], "west", "dichvu", "ĐD. Trần Mỹ Duyên", "07:00–17:00", ["Truyền dịch theo chỉ định bác sĩ", "Theo dõi dấu sinh tồn"], true, 2, 5],
   ["p004", "P004", "Bàn thông tin & Hướng dẫn", "Information Desk", ["Bàn thông tin", "& Hướng dẫn"], "west", "hanhchinh", "—", "06:00–21:00", ["Hỏi đường, hướng dẫn khoa phòng", "Hỗ trợ người bệnh mới"], true, 0, 0],
   ["p005", "P005", "Căn-tin bệnh viện", "Hospital Cafeteria", ["Căn-tin"], "west", "dichvu", "—", "06:00–20:00", ["Suất ăn cho bệnh nhân và nhân viên", "Đồ uống, điểm tâm"], true, 12, 5],
   ["p006", "P006", "Tổng đài & Hỗ trợ từ xa", "Call Center & Remote Support", ["Tổng đài", "& Hỗ trợ"], "west", "hanhchinh", "—", "06:00–21:00", ["Tư vấn đặt lịch qua điện thoại", "Hỗ trợ đăng ký khám từ xa"], true, 0, 0],
@@ -197,7 +197,11 @@ export const CLINIC_ROOMS: ClinicRoom[] = [
 export const roomById = (id: string) => CLINIC_ROOMS.find((r) => r.id === id);
 
 export function searchRooms(query: string, zone: ClinicZone | "all", category: ClinicCategory | "all"): ClinicRoom[] {
-  const terms = normalizeVi(query.trim()).split(/\s+/).filter(Boolean);
+  // Split on any non-alphanumeric run so hyphenated queries ("x-quang",
+  // "sieu-am", "tai-mui-hong") tokenize like their spaced forms. Room codes
+  // never contain separators, and empty tokens from leading/trailing
+  // separators are dropped by filter(Boolean).
+  const terms = normalizeVi(query.trim()).split(/[^a-z0-9]+/).filter(Boolean);
   const inScope = CLINIC_ROOMS.filter((r) => {
     if (zone !== "all" && r.zone !== zone) return false;
     if (category !== "all" && r.category !== category) return false;
@@ -206,6 +210,8 @@ export function searchRooms(query: string, zone: ClinicZone | "all", category: C
   if (terms.length === 0) return inScope;
   // Multi-term AND match, ranked: exact room code first, then code prefix,
   // then Vietnamese name, then any other field (English name, doctor, service).
+  // A short term (<3 chars) only counts via code or a whole name word, so e.g.
+  // "nh" cannot match inside "nhan" (staff) and "er" only matches the ER room.
   const scored = inScope
     .map((r) => {
       let score = 0;
@@ -213,14 +219,24 @@ export function searchRooms(query: string, zone: ClinicZone | "all", category: C
         const code = r.code.toLowerCase();
         if (code === term) score += 100;
         else if (code.includes(term)) score += 40;
-        else if (normalizeVi(r.nameVi).includes(term)) score += 20;
-        else if (r.keywords.some((k) => k.includes(term))) score += 5;
+        else if (term.length >= 3
+          ? normalizeVi(r.nameVi).includes(term)
+          : normalizeVi(r.nameVi).split(/[^a-z0-9]+/).includes(term)) score += 20;
+        else if (term.length >= 3 && r.keywords.some((k) => k.includes(term))) score += 5;
+        else if (r.keywords.some((k) => k.split(/[^a-z0-9]+/).includes(term))) score += 5;
         else return null;
+      }
+      // Whole-phrase hit on a name/service (e.g. query "x quang" vs the exact
+      // service "X-quang" of P205) outranks a room merely containing both words.
+      if (terms.length > 1) {
+        const phrase = terms.join(" ");
+        const squashed = (s: string) => s.replace(/[^a-z0-9]+/g, "-");
+        if (r.keywords.some((k) => squashed(k) === squashed(phrase))) score += 10;
       }
       return { r, score };
     })
     .filter((x): x is { r: ClinicRoom; score: number } => x !== null);
-  scored.sort((a, b) => b.score - a.score);
+  scored.sort((a, b) => b.score - a.score || a.r.code.localeCompare(b.r.code));
   return scored.map((x) => x.r);
 }
 
@@ -317,36 +333,15 @@ function dirWord(dx: number, dy: number): string {
   return dy > 0 ? "xuống phía dưới (phía Nam)" : "lên phía trên (phía Bắc)";
 }
 
-function buildSteps(points: Pt[], room: ClinicRoom): string[] {
-  const steps: string[] = [];
-  if (points.length < 2) return [`Đến ${room.nameVi} (${room.code}).`];
-  const segLen = (i: number) => Math.round(dist(points[i], points[i + 1]) * PX_TO_M);
-  const d0x = points[1].x - points[0].x;
-  const d0y = points[1].y - points[0].y;
-  steps.push(
-    `Xuất phát tại ${routeOriginLabel(room)}, đi ${dirWord(d0x, d0y)} khoảng ${segLen(0)} m.`,
-  );
-  for (let i = 1; i < points.length - 1; i++) {
-    const px = points[i].x - points[i - 1].x, py = points[i].y - points[i - 1].y;
-    const cx = points[i + 1].x - points[i].x, cy = points[i + 1].y - points[i].y;
-    const cross = px * cy - py * cx;
-    const dot = px * cx + py * cy;
-    const horiz = Math.abs(py) < 0.5 && Math.abs(cy) < 0.5;
-    const vert = Math.abs(px) < 0.5 && Math.abs(cy) < 0.5;
-    const turn = dot < -1 ? "Quay đầu" : horiz && vert ? (cross > 0 ? "Rẽ phải" : "Rẽ trái") : "Đi tiếp";
-    steps.push(`${turn} tại nút giao, đi tiếp khoảng ${segLen(i)} m.`);
-  }
-  steps.push(`Đến nơi — ${room.nameVi} (${room.code}). Cửa phòng ngay tại điểm dừng trên sơ đồ.`);
-  return steps;
+function minutesFromMeters(meters: number): number {
+  return meters <= 0 ? 0 : Math.max(1, Math.round(meters / WALK_M_PER_MIN));
 }
 
-export function buildRoute(roomId: string): RouteResult | null {
-  const room = roomById(roomId);
-  if (!room) return null;
+/** Shared Dijkstra over the corridor graph between two node ids. */
+function dijkstraPath(start: string, target: string): { rawPoints: Pt[]; pxTotal: number } | null {
   buildGraph();
-  const start = room.category === "capcuu" ? "erOutside" : "entrance";
-  const target = `door-${room.id}`;
-  // Dijkstra
+  if (!nodeCoord.has(start) || !nodeCoord.has(target)) return null;
+  if (start === target) return { rawPoints: [nodeCoord.get(start)!], pxTotal: 0 };
   const best = new Map<string, number>([[start, 0]]);
   const prev = new Map<string, string>();
   const visited = new Set<string>();
@@ -368,13 +363,18 @@ export function buildRoute(roomId: string): RouteResult | null {
       }
     }
   }
-  if (!prev.has(target) && target !== start) return null;
+  if (!prev.has(target)) return null;
   const ids: string[] = [];
   let cur: string | undefined = target;
   while (cur) { ids.push(cur); if (cur === start) break; cur = prev.get(cur); }
   ids.reverse();
   const rawPoints = ids.map((id) => nodeCoord.get(id)!);
-  // Simplify collinear points
+  let pxTotal = 0;
+  for (let i = 0; i < rawPoints.length - 1; i++) pxTotal += dist(rawPoints[i], rawPoints[i + 1]);
+  return { rawPoints, pxTotal };
+}
+
+function simplifyPoints(rawPoints: Pt[]): Pt[] {
   const points: Pt[] = [];
   rawPoints.forEach((p, i) => {
     if (i === 0 || i === rawPoints.length - 1) { points.push(p); return; }
@@ -384,14 +384,397 @@ export function buildRoute(roomId: string): RouteResult | null {
       (Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - p.y) < 0.5);
     if (!collinear) points.push(p);
   });
-  let pxTotal = 0;
-  for (let i = 0; i < rawPoints.length - 1; i++) pxTotal += dist(rawPoints[i], rawPoints[i + 1]);
-  const meters = Math.round(pxTotal * PX_TO_M);
+  return points;
+}
+
+function buildSteps(points: Pt[], room: ClinicRoom, originLabel: string): string[] {
+  const steps: string[] = [];
+  if (points.length < 2) return [`Đến ${room.nameVi} (${room.code}).`];
+  const segLen = (i: number) => Math.round(dist(points[i], points[i + 1]) * PX_TO_M);
+  const d0x = points[1].x - points[0].x;
+  const d0y = points[1].y - points[0].y;
+  steps.push(
+    `Xuất phát tại ${originLabel}, đi ${dirWord(d0x, d0y)} khoảng ${segLen(0)} m.`,
+  );
+  for (let i = 1; i < points.length - 1; i++) {
+    const px = points[i].x - points[i - 1].x, py = points[i].y - points[i - 1].y;
+    const cx = points[i + 1].x - points[i].x, cy = points[i + 1].y - points[i].y;
+    const cross = px * cy - py * cx;
+    const dot = px * cx + py * cy;
+    const horizPrev = Math.abs(py) < 0.5, vertPrev = Math.abs(px) < 0.5;
+    const horizNext = Math.abs(cy) < 0.5, vertNext = Math.abs(cx) < 0.5;
+    const isTurn = (horizPrev && vertNext) || (vertPrev && horizNext);
+    const turn = dot < -1 ? "Quay đầu" : isTurn ? (cross > 0 ? "Rẽ phải" : "Rẽ trái") : "Đi tiếp";
+    if (segLen(i) === 0) continue; // sub-metre hop into the door (east/west rooms)
+    steps.push(`${turn} tại nút giao, đi tiếp khoảng ${segLen(i)} m.`);
+  }
+  steps.push(`Đến nơi — ${room.nameVi} (${room.code}). Cửa phòng ngay tại điểm dừng trên sơ đồ.`);
+  return steps;
+}
+
+export function buildRoute(roomId: string): RouteResult | null {
+  const room = roomById(roomId);
+  if (!room) return null;
+  buildGraph();
+  const start = room.category === "capcuu" ? "erOutside" : "entrance";
+  const found = dijkstraPath(start, `door-${room.id}`);
+  if (!found) return null;
+  const points = simplifyPoints(found.rawPoints);
+  const meters = Math.round(found.pxTotal * PX_TO_M);
   return {
     points,
-    steps: buildSteps(points, room),
+    steps: buildSteps(points, room, routeOriginLabel(room)),
     meters,
-    minutes: Math.max(1, Math.round(meters / WALK_M_PER_MIN)),
+    minutes: minutesFromMeters(meters) || 1,
     originLabel: routeOriginLabel(room),
   };
+}
+
+/** Route from one room's door to another room's door along the corridor graph. */
+export function routeBetweenRooms(fromId: string, toId: string): RouteResult | null {
+  const from = roomById(fromId);
+  const to = roomById(toId);
+  if (!from || !to) return null;
+  buildGraph();
+  const originLabel = `${from.nameVi} (${from.code})`;
+  if (from.id === to.id) {
+    const p = { ...from.door };
+    return {
+      points: [p],
+      steps: [`Bạn đang ở ${originLabel} — đã đến nơi: ${to.nameVi} (${to.code}).`],
+      meters: 0,
+      minutes: 0,
+      originLabel,
+    };
+  }
+  const found = dijkstraPath(`door-${from.id}`, `door-${to.id}`);
+  if (!found) return null;
+  const points = simplifyPoints(found.rawPoints);
+  const meters = Math.round(found.pxTotal * PX_TO_M);
+  return {
+    points,
+    steps: buildSteps(points, to, originLabel),
+    meters,
+    minutes: minutesFromMeters(meters),
+    originLabel,
+  };
+}
+
+/** Corridor walking distance in metres between two rooms (null if unknown/unreachable). */
+export function getRoomDistanceMeters(fromId: string, toId: string): number | null {
+  return routeBetweenRooms(fromId, toId)?.meters ?? null;
+}
+
+function clampLimit(limit: number | undefined, fallback: number): number {
+  if (limit === undefined) return fallback;
+  const n = Math.floor(limit);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+/** Rooms nearest to `roomId` by corridor distance (never straight-line Euclid). */
+export function getNearestRooms(
+  roomId: string,
+  limit = 5,
+): { room: ClinicRoom; meters: number; minutes: number }[] {
+  const room = roomById(roomId);
+  const n = room ? clampLimit(limit, 5) : 0;
+  if (!room || n === 0) return [];
+  return CLINIC_ROOMS.filter((r) => r.id !== room.id)
+    .map((r) => {
+      const meters = getRoomDistanceMeters(room.id, r.id);
+      return meters === null ? null : { room: r, meters, minutes: minutesFromMeters(meters) };
+    })
+    .filter((x): x is { room: ClinicRoom; meters: number; minutes: number } => x !== null)
+    .sort((a, b) => a.meters - b.meters || a.room.code.localeCompare(b.room.code))
+    .slice(0, n);
+}
+
+const CATEGORY_RELATED_REASON: Record<ClinicCategory, string> = {
+  kham: "Cùng nhóm phòng khám chuyên khoa",
+  canlam: "Cùng nhóm cận lâm sàng",
+  capcuu: "Cùng nhóm cấp cứu & phẫu thuật",
+  dichvu: "Cùng nhóm dịch vụ bệnh viện",
+  hanhchinh: "Cùng nhóm tiếp đón & hành chính",
+  daotao: "Cùng nhóm hội trường & đào tạo",
+};
+
+const ZONE_RELATED_REASON: Record<ClinicZone, string> = {
+  west: "Cùng khu vực Cánh Tây",
+  main: "Cùng khu vực Tòa nhà chính",
+  east: "Cùng khu vực Cánh Đông",
+};
+
+/** Generic name words that carry no specialty meaning on their own. */
+const NAME_STOPWORDS = new Set([
+  "phong", "kham", "va", "cua", "dich", "vu", "benh", "vien", "the", "cho", "trong", "ngoai",
+]);
+
+function significantNameTokens(room: ClinicRoom): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const word of room.nameVi.split(/[^\p{L}\p{N}]+/u)) {
+    if (!word) continue;
+    const key = normalizeVi(word);
+    if (key.length < 3 || NAME_STOPWORDS.has(key)) continue;
+    if (!out.has(key)) out.set(key, word);
+  }
+  return out;
+}
+
+/**
+ * Rooms related by real catalog data only, strongest signal first:
+ * same doctor > exact shared service > shared significant name word >
+ * same category > same zone. Sorted by score desc, then room code asc.
+ */
+export function getRelatedRooms(
+  roomId: string,
+  limit = 6,
+): { room: ClinicRoom; reasons: string[]; score: number }[] {
+  const room = roomById(roomId);
+  const n = room ? clampLimit(limit, 6) : 0;
+  if (!room || n === 0) return [];
+  const myServices = new Set(room.services.map(normalizeVi));
+  const myTokens = significantNameTokens(room);
+  const myDoctor = normalizeVi(room.doctor.trim());
+  const scored: { room: ClinicRoom; reasons: string[]; score: number }[] = [];
+  for (const other of CLINIC_ROOMS) {
+    if (other.id === room.id) continue;
+    let score = 0;
+    const reasons: string[] = [];
+    if (myDoctor && myDoctor !== normalizeVi("—") && myDoctor === normalizeVi(other.doctor.trim())) {
+      score += 100;
+      reasons.push(`Cùng bác sĩ phụ trách: ${other.doctor}`);
+    }
+    const sharedServices = other.services.filter((s) => myServices.has(normalizeVi(s)));
+    if (sharedServices.length > 0) {
+      score += 40 + Math.min(20, 10 * (sharedServices.length - 1));
+      reasons.push(`Cùng dịch vụ: ${sharedServices.slice(0, 2).join(", ")}`);
+    }
+    const otherTokens = significantNameTokens(other);
+    const sharedTokens = [...myTokens.keys()].filter((k) => otherTokens.has(k));
+    if (sharedTokens.length > 0) {
+      score += Math.min(30, 15 * sharedTokens.length);
+      const shown = sharedTokens.slice(0, 2).map((k) => otherTokens.get(k)!).join(", ");
+      reasons.push(`Tên phòng có điểm chung: ${shown}`);
+    }
+    if (other.category === room.category) {
+      score += 20;
+      reasons.push(CATEGORY_RELATED_REASON[room.category]);
+    }
+    if (other.zone === room.zone) {
+      score += 5;
+      reasons.push(ZONE_RELATED_REASON[room.zone]);
+    }
+    if (score > 0) scored.push({ room: other, reasons, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.room.code.localeCompare(b.room.code));
+  return scored.slice(0, n);
+}
+
+// --- Patient journeys (lane R2) --------------------------------------------
+// Standard outpatient flow already described in CLINIC-2D-PLAN.md / footer:
+//   Cổng chính P404 -> Tiếp đón P203 -> Bảo hiểm P204 (nếu cần) -> Phòng chờ P303
+//   -> Phòng khám chuyên khoa -> Cận lâm sàng / Xét nghiệm -> Nhà thuốc P405.
+// Emergency care uses the separate EAST ambulance entrance and never passes
+// through the main hall (no P404/P203/P204/P303 in the emergency journey).
+// Pure data + pure lookups only: no RAW/rect/door values are changed.
+
+export type ClinicJourneyStep = { roomId: string; role: string; note?: string };
+
+export type ClinicJourney = { id: string; title: string; description: string; steps: ClinicJourneyStep[] };
+
+export const CLINIC_JOURNEYS: ClinicJourney[] = [
+  {
+    id: "kham-thuong",
+    title: "Khám thường",
+    description: "Luồng khám ngoại trú cơ bản: cổng chính, tiếp đón, phòng chờ, khám chuyên khoa rồi lấy thuốc tại nhà thuốc.",
+    steps: [
+      { roomId: "p404", role: "Cổng chính / sảnh vào" },
+      { roomId: "p203", role: "Tiếp đón & đăng ký khám" },
+      { roomId: "p303", role: "Phòng chờ", note: "Chờ đến lượt vào phòng khám" },
+      { roomId: "p101", role: "Phòng khám chuyên khoa", note: "Ví dụ: Nội tổng quát; thay bằng phòng khám đúng chuyên khoa của người bệnh" },
+      { roomId: "p405", role: "Nhà thuốc", note: "Bước cuối: phát thuốc theo đơn" },
+    ],
+  },
+  {
+    id: "kham-bhyt",
+    title: "Khám có BHYT",
+    description: "Như khám thường nhưng qua quầy Bảo hiểm y tế sau tiếp đón, và có thể làm xét nghiệm trước khi lấy thuốc.",
+    steps: [
+      { roomId: "p404", role: "Cổng chính / sảnh vào" },
+      { roomId: "p203", role: "Tiếp đón & đăng ký khám" },
+      { roomId: "p204", role: "Bảo hiểm y tế (BHYT)", note: "Tiếp nhận thẻ, tra cứu quyền lợi" },
+      { roomId: "p303", role: "Phòng chờ" },
+      { roomId: "p101", role: "Phòng khám chuyên khoa", note: "Ví dụ: Nội tổng quát; thay bằng phòng khám đúng chuyên khoa" },
+      { roomId: "p202", role: "Xét nghiệm (Lab)" },
+      { roomId: "p405", role: "Nhà thuốc", note: "Bước cuối: phát thuốc theo đơn (gồm thuốc BHYT)" },
+    ],
+  },
+  {
+    id: "can-lam-sang-xet-nghiem",
+    title: "Cận lâm sàng / Xét nghiệm",
+    description: "Sau khám, người bệnh đi các phòng cận lâm sàng (xét nghiệm, chẩn đoán hình ảnh, siêu âm/thăm dò) rồi quay lại nhà thuốc.",
+    steps: [
+      { roomId: "p404", role: "Cổng chính / sảnh vào" },
+      { roomId: "p203", role: "Tiếp đón & đăng ký khám" },
+      { roomId: "p303", role: "Phòng chờ" },
+      { roomId: "p101", role: "Phòng khám chuyên khoa", note: "Bác sĩ chỉ định cận lâm sàng" },
+      { roomId: "p202", role: "Xét nghiệm (Lab)" },
+      { roomId: "p205", role: "Chẩn đoán hình ảnh" },
+      { roomId: "p304", role: "Siêu âm & thăm dò chức năng" },
+      { roomId: "p405", role: "Nhà thuốc", note: "Bước cuối nếu có đơn thuốc" },
+    ],
+  },
+  {
+    id: "san-phu-khoa-thai",
+    title: "Khám thai / Sản phụ khoa",
+    description: "Sản phụ khoa (P301) kết hợp siêu âm sản (P304) và xét nghiệm (P202) trong cùng một lượt khám thai.",
+    steps: [
+      { roomId: "p404", role: "Cổng chính / sảnh vào" },
+      { roomId: "p203", role: "Tiếp đón & đăng ký khám" },
+      { roomId: "p303", role: "Phòng chờ" },
+      { roomId: "p301", role: "Sản phụ khoa", note: "Khám thai định kỳ / khám phụ khoa" },
+      { roomId: "p304", role: "Siêu âm & thăm dò chức năng", note: "Siêu âm sản theo chỉ định" },
+      { roomId: "p202", role: "Xét nghiệm (Lab)" },
+      { roomId: "p405", role: "Nhà thuốc", note: "Bước cuối nếu có đơn thuốc" },
+    ],
+  },
+  {
+    id: "cap-cuu-phau-thuat",
+    title: "Cấp cứu / Phẫu thuật",
+    description: "Đi lối xe cứu thương phía Đông thẳng vào Cấp cứu (P604), không qua sảnh chính/tiếp đón; tiếp tục qua phòng sốc, phòng mổ, hồi tỉnh rồi ICU/CCU khi cần.",
+    steps: [
+      { roomId: "p604", role: "Cấp cứu (ER) — lối Đông", note: "Vào thẳng từ bãi xe cứu thương phía Đông" },
+      { roomId: "p606", role: "Phòng sốc & hồi sức cấp cứu" },
+      { roomId: "p602", role: "Phòng mổ / Phẫu thuật" },
+      { roomId: "p603", role: "Hồi tỉnh & hậu phẫu" },
+      { roomId: "p601", role: "Hồi sức tích cực (ICU)" },
+      { roomId: "p605", role: "Hồi sức tim mạch (CCU)", note: "Chuyển tiếp nếu cần theo dõi tim mạch chuyên sâu" },
+    ],
+  },
+  {
+    id: "lay-mau-xet-nghiem",
+    title: "Lấy máu xét nghiệm",
+    description: "Đăng ký rồi lấy máu buổi sáng tại phòng lấy máu cánh Tây (P002), mẫu về Lab (P202), kết quả xong lấy thuốc nếu có đơn.",
+    steps: [
+      { roomId: "p404", role: "Cổng chính / sảnh vào" },
+      { roomId: "p203", role: "Tiếp đón & đăng ký khám" },
+      { roomId: "p303", role: "Phòng chờ" },
+      { roomId: "p002", role: "Phòng lấy máu", note: "Lấy máu xét nghiệm buổi sáng" },
+      { roomId: "p202", role: "Xét nghiệm (Lab)" },
+      { roomId: "p405", role: "Nhà thuốc", note: "Chỉ khi có đơn thuốc" },
+    ],
+  },
+  {
+    id: "truyen-dich",
+    title: "Truyền dịch",
+    description: "Sau khám, truyền dịch tại phòng truyền dịch cánh Tây (P003) hoặc khu truyền dịch mở rộng (P704), rồi lấy thuốc nếu có đơn.",
+    steps: [
+      { roomId: "p404", role: "Cổng chính / sảnh vào" },
+      { roomId: "p203", role: "Tiếp đón & đăng ký khám" },
+      { roomId: "p303", role: "Phòng chờ" },
+      { roomId: "p101", role: "Phòng khám chuyên khoa", note: "Bác sĩ chỉ định truyền dịch; thay bằng phòng khám đúng chuyên khoa" },
+      { roomId: "p003", role: "Phòng truyền dịch" },
+      { roomId: "p704", role: "Phòng truyền dịch mở rộng", note: "Ca truyền dài / theo dõi" },
+      { roomId: "p405", role: "Nhà thuốc", note: "Chỉ khi có đơn thuốc" },
+    ],
+  },
+];
+
+
+/** Tie-break order when several journeys contain a room with equal specificity:
+ *  the plain outpatient journey is the default for shared rooms, then the
+ *  most distinctive clinical pathway (emergency, diagnostics, obstetrics,
+ *  blood draw, infusion, BHYT variant). Deterministic; keep in sync with CLINIC_JOURNEYS ids. */
+const JOURNEY_PRIORITY = [
+  "kham-thuong",
+  "cap-cuu-phau-thuat",
+  "can-lam-sang-xet-nghiem",
+  "san-phu-khoa-thai",
+  "lay-mau-xet-nghiem",
+  "truyen-dich",
+  "kham-bhyt",
+];
+
+/**
+ * Best journey for a room, with its neighbours in that journey.
+ * Specificity logic (documented for root/UI), implemented as the
+ * JOURNEY_PRIORITY tie-break below plus the journey catalogue itself:
+ *   1. Each distinctive room appears as the defining clinical step of its
+ *      own journey (P301 sản phụ khoa, P604 cấp cứu, P002 lấy máu) and in
+ *      few/no other journeys, so that journey wins for it.
+ *   2. Shared infrastructure rooms (P404/P203/P204/P303/P405) appear in
+ *      almost every outpatient journey, so they resolve to the default
+ *      plain journey `kham-thuong` (first in JOURNEY_PRIORITY).
+ *   3. Rooms reused across journeys (e.g. P202 Lab, P304 siêu âm) resolve
+ *      to the highest-priority containing journey (P202 -> cận lâm sàng:
+ *      it outranks sản-phụ-khoa/lấy-máu/BHYT in JOURNEY_PRIORITY).
+ * Returns null when the room is unknown or appears in no journey.
+ */
+export function getRoomJourney(
+  roomId: string,
+): { journey: ClinicJourney; index: number; previousRoomId?: string; nextRoomId?: string } | null {
+  const candidates = CLINIC_JOURNEYS
+    .map((journey) => ({ journey, index: journey.steps.findIndex((s) => s.roomId === roomId) }))
+    .filter((c) => c.index >= 0);
+  if (candidates.length === 0) return null;
+  const priority = (id: string) => {
+    const p = JOURNEY_PRIORITY.indexOf(id);
+    return p < 0 ? JOURNEY_PRIORITY.length : p;
+  };
+  candidates.sort(
+    (a, b) =>
+      priority(a.journey.id) - priority(b.journey.id) ||
+      a.journey.id.localeCompare(b.journey.id),
+  );
+  const { journey, index } = candidates[0];
+  return {
+    journey,
+    index,
+    previousRoomId: index > 0 ? journey.steps[index - 1].roomId : undefined,
+    nextRoomId: index < journey.steps.length - 1 ? journey.steps[index + 1].roomId : undefined,
+  };
+}
+
+export interface JourneyLegRoute {
+  fromRoomId: string;
+  toRoomId: string;
+  points: Pt[];
+  meters: number;
+  /** round(meters / 80m/min); short inter-room hops may be 0 (unlike buildRoute which floors at 1). */
+  minutes: number;
+}
+
+export interface RouteThroughRoomsResult {
+  /** Sum of leg meters (each leg rounded to whole metres). */
+  totalMeters: number;
+  /** round(totalMeters / 80); computed from the total, so it may differ by 1 from the sum of leg minutes. */
+  totalMinutes: number;
+  legs: JourneyLegRoute[];
+}
+
+/**
+ * Route through an ordered list of rooms door-to-door over the existing
+ * corridor graph (shared dijkstraPath core with buildRoute/
+ * routeBetweenRooms). Returns null if the list is empty, any roomId is
+ * unknown, or any leg is unreachable. A single valid room yields zero
+ * totals and no legs.
+ */
+export function routeThroughRooms(roomIds: string[]): RouteThroughRoomsResult | null {
+  if (roomIds.length === 0) return null;
+  if (roomIds.some((id) => !roomById(id))) return null;
+  const legs: JourneyLegRoute[] = [];
+  for (let i = 0; i < roomIds.length - 1; i++) {
+    const found = dijkstraPath(`door-${roomIds[i]}`, `door-${roomIds[i + 1]}`);
+    if (!found) return null;
+    const meters = Math.round(found.pxTotal * PX_TO_M);
+    legs.push({
+      fromRoomId: roomIds[i],
+      toRoomId: roomIds[i + 1],
+      points: simplifyPoints(found.rawPoints),
+      meters,
+      minutes: Math.round(meters / WALK_M_PER_MIN),
+    });
+  }
+  const totalMeters = legs.reduce((sum, leg) => sum + leg.meters, 0);
+  return { totalMeters, totalMinutes: Math.round(totalMeters / WALK_M_PER_MIN), legs };
 }

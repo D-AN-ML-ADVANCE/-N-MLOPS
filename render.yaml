@@ -4,6 +4,10 @@ databases:
     user: queueless
     plan: free
     region: singapore
+    # Pin the major version: omitted = Render's moving default (currently
+    # 18). 16 is the major exercised by the real-PG test suites
+    # (backend/tests_pg). Immutable after creation per Render docs.
+    postgresMajorVersion: "16"
 
 services:
   - type: web
@@ -13,7 +17,10 @@ services:
     region: singapore
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-graceful-shutdown 30 --no-server-header
+    # Explicitly mirrors --timeout-graceful-shutdown 30 above (Render
+    # default is also 30s, but pinning keeps the two from drifting).
+    maxShutdownDelaySeconds: 30
     healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
@@ -27,6 +34,37 @@ services:
           type: web
           name: queueless-web
           property: host
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: OTP_DEBUG
+        value: "false"
+      - key: OTP_REQUEST_IP_LIMIT
+        value: "10"
+      - key: OTP_VERIFY_IP_LIMIT
+        value: "30"
+      - key: TRUST_PROXY_HEADERS
+        # Render edge terminates in front of the API and rewrites/appends
+        # X-Forwarded-For, so honouring it here keeps per-IP OTP buckets
+        # per-client instead of per-proxy. Local dev stays false.
+        value: "true"
+      # Portal PINs: operator enters the real secret in the Render dashboard
+      # at Blueprint sync. Never commit a sample/default PIN here; the API
+      # seeds code+PIN from env only when the login does not exist yet, so
+      # rotate an existing PIN by updating the DB row, not by redeploy.
+      - key: ADMIN_PIN
+        sync: false
+      - key: HOSPITAL_PIN
+        sync: false
+      - key: STAFF_PIN
+        sync: false
+      - key: PATIENT_RETENTION_DAYS
+        value: "90"
+      - key: APP_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: PYTHON_VERSION
+        value: 3.12.3
 
   - type: web
     name: queueless-web
@@ -38,7 +76,15 @@ services:
     startCommand: npm start
     envVars:
       - key: NODE_VERSION
-        value: 22.14.0
+        value: 22.24.0
+      # Same self-host resolution as FRONTEND_ORIGINS: avoids the hard-coded
+      # onrender.com fallback in layout/robots/sitemap when Render assigns
+      # a different subdomain suffix.
+      - key: NEXT_PUBLIC_SITE_URL
+        fromService:
+          type: web
+          name: queueless-web
+          property: host
       # lib/api.ts adds the https:// scheme when only a host is provided.
       - key: NEXT_PUBLIC_API_URL
         fromService:

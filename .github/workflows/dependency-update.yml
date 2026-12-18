@@ -1,0 +1,28 @@
+# QueueLess dependency automation - Dependabot opening PRs, never auto-merging.
+# Grouped, cadence-tiered PRs keep review load sane: npm/python weekly,
+# cargo/rust-toolchain monthly, docker/github-actions weekly.
+name: Dependency updates
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  note:
+    name: Dependabot handles updates via .github/dependabot.yml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - name: Explain
+        run: |
+          echo "Dependency PRs are created by GitHub Dependabot per .github/dependabot.yml."
+          echo "This workflow exists so the automation is discoverable from the Actions tab."
+          echo "Auto-merge is intentionally NOT enabled: a human reviews every dependency PR."

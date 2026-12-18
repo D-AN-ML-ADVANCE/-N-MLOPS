@@ -1,0 +1,7 @@
+# Code owners - edit to your GitHub usernames/teams before enabling branch protection.
+# Until then these lines are inert documentation of intended ownership.
+backend/        @your-org/backend-team
+backend_rust/   @your-org/backend-team
+frontend/       @your-org/frontend-team
+.github/        @your-org/platform-team
+*.md            @your-org/maintainers

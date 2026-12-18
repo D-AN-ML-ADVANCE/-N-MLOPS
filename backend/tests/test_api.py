@@ -230,6 +230,8 @@ def test_tokens_restart_each_hospital_day(client, db):
     yesterday = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=1)
     for row in db.query(main.Patient).all():
         row.created_at = yesterday
+        from database import ist_day_of as _ist_day_of
+        row.token_day = _ist_day_of(yesterday)
     db.commit()
 
     fresh = _register(client, phone="9000000051")
@@ -560,6 +562,9 @@ def _backdate(db, patient_id: int, days: int = 1) -> None:
     )
     assert row is not None
     row.created_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
+    # token_day must move with created_at (unique backstop keys on it).
+    from database import ist_day_of as _ist_day_of
+    row.token_day = _ist_day_of(row.created_at)
     db.commit()
 
 

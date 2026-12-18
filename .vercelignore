@@ -1,0 +1,35 @@
+# QueueLess Vercel ignore - keep upload bundles small and reproducible.
+# Patterns are relative to the repository root (where vercel.json lives).
+node_modules/
+frontend/node_modules/
+.next/
+frontend/.next/
+out/
+frontend/out/
+build/
+frontend/build/
+dist/
+.vercel/
+frontend/.vercel/
+__pycache__/
+.pytest_cache/
+backend/.ci-venv/
+backend/.ci-venv-test/
+backend/queueless.db
+*.sqlite
+*.sqlite3
+backend_rust/target/
+.git/
+.mimosa/
+.e2e/
+frontend/.e2e-run/
+_coverage/
+coverage/
+*.log
+*.tsbuildinfo
+frontend/tsconfig.tsbuildinfo
+.env
+.env.local
+.env.*.local
+backend/.env
+frontend/.env.local

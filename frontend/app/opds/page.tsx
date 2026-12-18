@@ -2,10 +2,11 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
-import { API_BASE_URL, apiUrl } from "@/lib/api";
+import { API_BASE_URL, apiUrl, fetchWithTimeout } from "@/lib/api";
 import { formatClock } from "@/lib/format";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import SkipLink from "@/components/SkipLink";
 
 type OpdData = {
   department: string;
@@ -16,7 +17,7 @@ type OpdData = {
   status: "Available" | "Busy" | "Closed" | string;
   status_code?: "available" | "busy" | "break";
   waiting: number;
-  wait_time: string;
+  wait_time?: string;
   wait_minutes?: number;
   current_token: number | null;
 };
@@ -30,7 +31,6 @@ function OpdCard({
   status_code,
   waiting,
   wait_minutes,
-  wait_time,
   current_token,
   timing,
 }: OpdData) {
@@ -57,18 +57,19 @@ function OpdCard({
   const departmentLabel =
     code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : department;
 
+  // wait_minutes is authoritative (backend: waiting * avg consultation).
+  // Missing/null/0 means no wait; never fall through to the raw English
+  // wait_time string, which renders untranslated (or empty) in Hindi mode.
   const waitLabel =
     (wait_minutes ?? 0) > 0
       ? `${wait_minutes} ${t("common.minutes")}`
-      : wait_time === "No wait" || wait_minutes === 0
-        ? t("wait.noWait")
-        : wait_time;
+      : t("wait.noWait");
 
   const statusBadge = isClosed
-    ? "bg-slate-100 text-slate-500 border-slate-200"
+    ? "bg-surface-muted text-ink-muted border-border"
     : isBusy
     ? "bg-amber-50 text-amber-700 border-amber-200"
-    : "bg-emerald-50 text-emerald-700 border-emerald-200";
+    : "bg-emerald-50 text-success border-emerald-200";
 
   const dotColor = isClosed
     ? "bg-slate-400"
@@ -77,7 +78,7 @@ function OpdCard({
     : "bg-emerald-500";
 
   return (
-    <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:border-blue-200">
+    <div className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-6 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:border-blue-200">
       <div>
         {/* Header: Dept name + Status badge */}
         <div className="flex items-start justify-between gap-4">
@@ -85,7 +86,7 @@ function OpdCard({
             <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
               {t("card.opdDept")}
             </p>
-            <h3 className="mt-1 text-xl font-black text-slate-900 tracking-tight">
+            <h3 className="mt-1 text-xl font-black text-ink tracking-tight">
               {departmentLabel}
             </h3>
           </div>
@@ -99,14 +100,14 @@ function OpdCard({
         </div>
 
         {/* Doctor & Room */}
-        <div className="mt-5 rounded-xl bg-slate-50 p-4 border border-slate-100">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+        <div className="mt-5 rounded-xl bg-canvas p-4 border border-slate-100">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
             {t("card.attending")}
           </p>
           <div className="mt-1.5 flex items-center justify-between">
             <div>
-              <p className="font-bold text-slate-900 text-sm">{doctor}</p>
-              <p className="text-xs text-slate-600 font-semibold mt-0.5">{room}</p>
+              <p className="font-bold text-ink text-sm">{doctor}</p>
+              <p className="text-xs text-ink-muted font-semibold mt-0.5">{room}</p>
             </div>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100/70 text-base shadow-sm">
               👨‍⚕️
@@ -117,13 +118,13 @@ function OpdCard({
         {/* Live Queue Numbers */}
         <div className="mt-4 grid grid-cols-2 gap-3">
           <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
               {t("card.inQueue")}
             </p>
-            <p className="mt-1 text-2xl font-black text-slate-900">
+            <p className="mt-1 text-2xl font-black text-ink">
               {waiting}
             </p>
-            <p className="text-[11px] text-slate-600 font-semibold">
+            <p className="text-[11px] text-ink-muted font-semibold">
               {waiting === 1
                 ? t("card.patientWaiting")
                 : t("card.patientsWaiting")}
@@ -131,13 +132,13 @@ function OpdCard({
           </div>
 
           <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
               {t("card.estWait")}
             </p>
             <p className="mt-1 text-2xl font-black text-blue-600">
               {waitLabel}
             </p>
-            <p className="text-[11px] text-slate-600 font-semibold">
+            <p className="text-[11px] text-ink-muted font-semibold">
               {t("card.approximate")}
             </p>
           </div>
@@ -158,7 +159,7 @@ function OpdCard({
         </div>
 
         <div className="text-right">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
             {t("card.opdHours")}
           </p>
           <p className="mt-0.5 text-xs font-bold text-slate-800">{timing}</p>
@@ -176,9 +177,13 @@ export default function Home() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  // Announced only when the board data really changes, so the live region does
+  // not speak on every 8 s poll.
+  const [announcement, setAnnouncement] = useState("");
 
   const inFlight = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const lastFingerprint = useRef<string | null>(null);
 
   const fetchOpds = useCallback(async () => {
     if (inFlight.current) return;
@@ -189,16 +194,22 @@ export default function Home() {
     abortRef.current = controller;
 
     try {
-      const response = await fetch(apiUrl("/opds"), {
+      const response = await fetchWithTimeout(apiUrl("/opds"), {
         signal: controller.signal,
       });
       if (!response.ok) {
         throw new Error(`Server returned ${response.status}`);
       }
       const data: OpdData[] = await response.json();
+      const fingerprint = JSON.stringify(data);
       setOpds(data);
       setError("");
-      setLastUpdated(new Date());
+      const stamped = new Date();
+      setLastUpdated(stamped);
+      if (lastFingerprint.current !== fingerprint) {
+        lastFingerprint.current = fingerprint;
+        setAnnouncement(t("live.updated", { time: formatClock(stamped) }));
+      }
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       console.error("Error fetching live OPDs:", err);
@@ -252,25 +263,44 @@ export default function Home() {
     };
   }, [fetchOpds]);
 
-  // Aggregate statistics dynamically from live data
+  // Aggregate statistics dynamically from live data. The backend never
+  // sends status "Closed" (its labels are Available/Busy/Doctor on Break,
+  // status_code break/busy/available), so classify by status_code exactly
+  // like OpdCard does. Average wait uses the backend's own wait_minutes
+  // (waiting * AVERAGE_CONSULTATION_TIME) rather than re-deriving it here.
   const totalWaiting = opds.reduce((sum, item) => sum + item.waiting, 0);
-  const activeOpdsCount = opds.filter((o) => o.status !== "Closed").length;
+  const activeOpds = opds.filter(
+    (o) =>
+      o.status_code !== "break" &&
+      !(o.status_code === undefined && o.status === "Closed"),
+  );
+  const activeOpdsCount = activeOpds.length;
   const averageWaitMinutes =
-    activeOpdsCount > 0 ? Math.round((totalWaiting * 8) / activeOpdsCount) : 0;
+    activeOpdsCount > 0
+      ? Math.round(
+          activeOpds.reduce(
+            (sum, item) => sum + Math.max(0, item.wait_minutes ?? 0),
+            0,
+          ) /
+            activeOpdsCount,
+        )
+      : 0;
 
   return (
-    <main className="min-h-screen bg-[#f8fafc] text-slate-900">
+    <>
+      <SkipLink />
+      <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
       {/* HEADER */}
       <header className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
           {/* Logo */}
-          <Link href="/" className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
               Q
             </div>
             <div>
               <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-              <p className="hidden text-[10px] font-semibold uppercase tracking-widest text-slate-400 sm:block">
+              <p className="hidden text-[10px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
                 {t("brand.tagline")}
               </p>
             </div>
@@ -280,31 +310,31 @@ export default function Home() {
           <nav className="hidden items-center gap-8 md:flex">
             <a
               href="#opds"
-              className="text-sm font-semibold text-slate-600 transition hover:text-blue-600"
+              className="inline-flex items-center min-h-[24px] text-sm font-semibold text-ink-muted transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("nav.liveOpds")}
             </a>
             <a
               href="#how-it-works"
-              className="text-sm font-medium text-slate-500 transition hover:text-blue-600"
+              className="inline-flex items-center min-h-[24px] text-sm font-medium text-ink-subtle transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("nav.howItWorks")}
             </a>
             <a
               href="#features"
-              className="text-sm font-medium text-slate-500 transition hover:text-blue-600"
+              className="inline-flex items-center min-h-[24px] text-sm font-medium text-ink-subtle transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("nav.features")}
             </a>
             <Link
               href="/check-token"
-              className="text-sm font-semibold text-blue-600 transition hover:text-blue-700"
+              className="inline-flex items-center min-h-[24px] text-sm font-semibold text-blue-600 transition hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("nav.checkToken")}
             </Link>
             <Link
               href="/sections"
-              className="text-xs font-bold uppercase tracking-wider rounded-lg bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-800 transition shadow-sm"
+              className="text-xs font-bold uppercase tracking-wider rounded-lg bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-800 transition shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               🔐 {t("nav.signIn")}
             </Link>
@@ -314,14 +344,14 @@ export default function Home() {
           <div className="flex items-center gap-3">
             <Link
               href="/sections"
-              className="whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-slate-800 md:hidden"
+              className="whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-slate-800 md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               🔐 {t("nav.signIn")}
             </Link>
 
             <div className="hidden items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 sm:flex border border-emerald-100">
               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-xs font-bold text-emerald-700">
+              <span className="text-xs font-bold text-success">
                 {t("home.systemOnline")}
               </span>
             </div>
@@ -330,7 +360,7 @@ export default function Home() {
 
             <Link
               href="/verify"
-              className="hidden whitespace-nowrap rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 sm:inline-block"
+              className="hidden whitespace-nowrap rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 sm:inline-block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("home.getToken")}
             </Link>
@@ -357,20 +387,20 @@ export default function Home() {
               <span className="block text-blue-600">{t("hero.title2")}</span>
             </h1>
 
-            <p className="mt-6 max-w-2xl text-lg leading-8 text-slate-600 font-normal">
+            <p className="mt-6 max-w-2xl text-lg leading-8 text-ink-muted font-normal">
               {t("hero.subtitle")}
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link
                 href="/verify"
-                className="rounded-xl bg-blue-600 px-7 py-4 text-center text-sm font-bold text-white shadow-xl shadow-blue-200 transition hover:bg-blue-700"
+                className="rounded-xl bg-blue-600 px-7 py-4 text-center text-sm font-bold text-white shadow-xl shadow-blue-200 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("hero.ctaPrimary")}
               </Link>
               <Link
                 href="/check-token"
-                className="rounded-xl border border-slate-200 bg-white px-7 py-4 text-center text-sm font-bold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-600 hover:shadow"
+                className="rounded-xl border border-border bg-surface px-7 py-4 text-center text-sm font-bold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-600 hover:shadow focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("hero.ctaSecondary")}
               </Link>
@@ -379,52 +409,52 @@ export default function Home() {
 
           {/* LIVE AGGREGATED METRICS */}
           <div className="mt-12 grid max-w-4xl grid-cols-2 gap-4 md:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 {t("metrics.activeOpds")}
               </p>
-              <p className="mt-2 text-3xl font-black text-slate-900">
+              <p aria-live="off" className="mt-2 text-3xl font-black text-ink">
                 {loading ? "..." : activeOpdsCount}
               </p>
-              <p className="text-[11px] text-slate-500 font-medium mt-1">
+              <p className="text-[11px] text-ink-subtle font-medium mt-1">
                 {t("metrics.accepting")}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 {t("metrics.specialists")}
               </p>
-              <p className="mt-2 text-3xl font-black text-slate-900">
+              <p aria-live="off" className="mt-2 text-3xl font-black text-ink">
                 {loading ? "..." : opds.length}
               </p>
-              <p className="text-[11px] text-slate-500 font-medium mt-1">
+              <p className="text-[11px] text-ink-subtle font-medium mt-1">
                 {t("metrics.onDuty")}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 {t("metrics.waiting")}
               </p>
-              <p className="mt-2 text-3xl font-black text-slate-900">
+              <p aria-live="off" className="mt-2 text-3xl font-black text-ink">
                 {loading ? "..." : totalWaiting}
               </p>
-              <p className="text-[11px] text-slate-500 font-medium mt-1">
+              <p className="text-[11px] text-ink-subtle font-medium mt-1">
                 {t("metrics.acrossAll")}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
+              <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 {t("metrics.avgWait")}
               </p>
-              <p className="mt-2 text-3xl font-black text-blue-600">
+              <p aria-live="off" className="mt-2 text-3xl font-black text-blue-600">
                 {loading
                   ? "..."
                   : `${averageWaitMinutes} ${t("common.minutes")}`}
               </p>
-              <p className="text-[11px] text-slate-500 font-medium mt-1">
+              <p className="text-[11px] text-ink-subtle font-medium mt-1">
                 {t("metrics.currentAverage")}
               </p>
             </div>
@@ -433,7 +463,7 @@ export default function Home() {
       </section>
 
       {/* LIVE OPD DASHBOARD */}
-      <section id="opds" className="border-y border-slate-200 bg-white">
+      <section id="opds" className="border-y border-border bg-surface">
         <div className="mx-auto max-w-7xl px-6 py-20">
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div className="max-w-2xl">
@@ -446,14 +476,17 @@ export default function Home() {
               <h2 className="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
                 {t("live.title")}
               </h2>
-              <p className="mt-3 text-sm leading-6 text-slate-500">
+              <p className="mt-3 text-sm leading-6 text-ink-subtle">
                 {t("live.description")}
               </p>
             </div>
 
             {/* Refresh control */}
             <div className="flex items-center gap-3">
-              <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-500 font-medium">
+              <div
+                aria-live="off"
+                className="rounded-xl border border-border bg-canvas px-4 py-2 text-xs text-ink-subtle font-medium"
+              >
                 {lastUpdated ? (
                   <span>
                     {t("live.updated", { time: formatClock(lastUpdated) })}
@@ -462,13 +495,18 @@ export default function Home() {
                   <span>{t("live.fetching")}</span>
                 )}
               </div>
+              {/* Single polite status: fires once per real data change, not per poll. */}
+              <p role="status" className="sr-only">
+                {announcement}
+              </p>
               <button
                 onClick={() => {
                   setIsRefreshing(true);
                   fetchOpds();
                 }}
                 disabled={isRefreshing}
-                className="rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm hover:bg-slate-50 transition disabled:opacity-50"
+                aria-live="polite"
+                className="rounded-xl border border-border bg-surface px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm hover:bg-canvas transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 title={t("common.refresh")}
               >
                 {isRefreshing ? t("common.refreshing") : t("common.refresh")}
@@ -478,11 +516,11 @@ export default function Home() {
 
           {/* ERROR NOTICE */}
           {error && (
-            <div className="mt-8 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
+            <div role="alert" className="mt-8 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
               <div className="flex items-center justify-between">
                 <div>
                   <p className="font-bold">{t("error.offlineTitle")}</p>
-                  <p className="mt-1 text-xs text-rose-600">
+                  <p className="mt-1 text-xs text-rose-700">
                     {t("error.offlineDescription", { url: API_BASE_URL })}
                   </p>
                 </div>
@@ -491,7 +529,7 @@ export default function Home() {
                     setIsRefreshing(true);
                     fetchOpds();
                   }}
-                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700"
+                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("common.retry")}
                 </button>
@@ -500,13 +538,17 @@ export default function Home() {
           )}
 
           {/* CARDS GRID */}
-          <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+          <div
+            className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3"
+            aria-busy={loading}
+            role={loading ? "status" : undefined}
+          >
             {loading ? (
               // Skeleton loading cards
               Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-64 animate-pulse rounded-2xl border border-slate-200 bg-slate-100/70 p-6"
+                  className="h-64 animate-pulse rounded-2xl border border-border bg-slate-100/70 p-6"
                 />
               ))
             ) : opds.length > 0 ? (
@@ -522,12 +564,11 @@ export default function Home() {
                   timing={opd.timing}
                   status={opd.status}
                   waiting={opd.waiting}
-                  wait_time={opd.wait_time}
                   current_token={opd.current_token}
                 />
               ))
             ) : (
-              <div className="col-span-3 py-12 text-center text-slate-400">
+              <div className="col-span-3 py-12 text-center text-ink-subtle">
                 {t("card.noOpds")}
               </div>
             )}
@@ -548,41 +589,41 @@ export default function Home() {
           </div>
 
           <div className="mt-12 grid gap-6 md:grid-cols-3">
-            <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm transition hover:shadow-md">
+            <div className="rounded-2xl border border-border bg-surface p-7 shadow-sm transition hover:shadow-md">
               <span className="text-xs font-black text-blue-600 tracking-wider">
                 {t("how.stepLabel", { number: "01" })}
               </span>
               <div className="mt-4 text-3xl">🏥</div>
-              <h3 className="mt-4 text-lg font-bold text-slate-900">
+              <h3 className="mt-4 text-lg font-bold text-ink">
                 {t("how.step1.title")}
               </h3>
-              <p className="mt-2 text-sm leading-6 text-slate-500">
+              <p className="mt-2 text-sm leading-6 text-ink-subtle">
                 {t("how.step1.description")}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm transition hover:shadow-md">
+            <div className="rounded-2xl border border-border bg-surface p-7 shadow-sm transition hover:shadow-md">
               <span className="text-xs font-black text-blue-600 tracking-wider">
                 {t("how.stepLabel", { number: "02" })}
               </span>
               <div className="mt-4 text-3xl">📱</div>
-              <h3 className="mt-4 text-lg font-bold text-slate-900">
+              <h3 className="mt-4 text-lg font-bold text-ink">
                 {t("how.step2.title")}
               </h3>
-              <p className="mt-2 text-sm leading-6 text-slate-500">
+              <p className="mt-2 text-sm leading-6 text-ink-subtle">
                 {t("how.step2.description")}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-7 shadow-sm transition hover:shadow-md">
+            <div className="rounded-2xl border border-border bg-surface p-7 shadow-sm transition hover:shadow-md">
               <span className="text-xs font-black text-blue-600 tracking-wider">
                 {t("how.stepLabel", { number: "03" })}
               </span>
               <div className="mt-4 text-3xl">🎟️</div>
-              <h3 className="mt-4 text-lg font-bold text-slate-900">
+              <h3 className="mt-4 text-lg font-bold text-ink">
                 {t("how.step3.title")}
               </h3>
-              <p className="mt-2 text-sm leading-6 text-slate-500">
+              <p className="mt-2 text-sm leading-6 text-ink-subtle">
                 {t("how.step3.description")}
               </p>
             </div>
@@ -591,7 +632,7 @@ export default function Home() {
       </section>
 
       {/* FEATURES */}
-      <section id="features" className="bg-white border-t border-slate-200">
+      <section id="features" className="bg-surface border-t border-border">
         <div className="mx-auto max-w-7xl px-6 py-20">
           <div className="text-center">
             <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
@@ -600,68 +641,68 @@ export default function Home() {
             <h2 className="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
               {t("features.title")}
             </h2>
-            <p className="mx-auto mt-3 max-w-2xl text-sm leading-7 text-slate-500">
+            <p className="mx-auto mt-3 max-w-2xl text-sm leading-7 text-ink-subtle">
               {t("features.description")}
             </p>
           </div>
 
           <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            <div className="rounded-2xl border border-slate-200 p-6 bg-slate-50/50">
+            <div className="rounded-2xl border border-border p-6 bg-slate-50/50">
               <div className="text-2xl">🎫</div>
-              <h3 className="mt-4 text-base font-bold text-slate-900">
+              <h3 className="mt-4 text-base font-bold text-ink">
                 {t("features.tokens.title")}
               </h3>
-              <p className="mt-2 text-xs leading-6 text-slate-500">
+              <p className="mt-2 text-xs leading-6 text-ink-subtle">
                 {t("features.tokens.description")}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 p-6 bg-slate-50/50">
+            <div className="rounded-2xl border border-border p-6 bg-slate-50/50">
               <div className="text-2xl">⚡</div>
-              <h3 className="mt-4 text-base font-bold text-slate-900">
+              <h3 className="mt-4 text-base font-bold text-ink">
                 {t("features.priority.title")}
               </h3>
-              <p className="mt-2 text-xs leading-6 text-slate-500">
+              <p className="mt-2 text-xs leading-6 text-ink-subtle">
                 {t("features.priority.description")}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 p-6 bg-slate-50/50">
+            <div className="rounded-2xl border border-border p-6 bg-slate-50/50">
               <div className="text-2xl">⏱️</div>
-              <h3 className="mt-4 text-base font-bold text-slate-900">
+              <h3 className="mt-4 text-base font-bold text-ink">
                 {t("features.wait.title")}
               </h3>
-              <p className="mt-2 text-xs leading-6 text-slate-500">
+              <p className="mt-2 text-xs leading-6 text-ink-subtle">
                 {t("features.wait.description")}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 p-6 bg-slate-50/50">
+            <div className="rounded-2xl border border-border p-6 bg-slate-50/50">
               <div className="text-2xl">🔒</div>
-              <h3 className="mt-4 text-base font-bold text-slate-900">
+              <h3 className="mt-4 text-base font-bold text-ink">
                 {t("features.privacy.title")}
               </h3>
-              <p className="mt-2 text-xs leading-6 text-slate-500">
+              <p className="mt-2 text-xs leading-6 text-ink-subtle">
                 {t("features.privacy.description")}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 p-6 bg-slate-50/50">
+            <div className="rounded-2xl border border-border p-6 bg-slate-50/50">
               <div className="text-2xl">🩺</div>
-              <h3 className="mt-4 text-base font-bold text-slate-900">
+              <h3 className="mt-4 text-base font-bold text-ink">
                 {t("features.staff.title")}
               </h3>
-              <p className="mt-2 text-xs leading-6 text-slate-500">
+              <p className="mt-2 text-xs leading-6 text-ink-subtle">
                 {t("features.staff.description")}
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 p-6 bg-slate-50/50">
+            <div className="rounded-2xl border border-border p-6 bg-slate-50/50">
               <div className="text-2xl">📈</div>
-              <h3 className="mt-4 text-base font-bold text-slate-900">
+              <h3 className="mt-4 text-base font-bold text-ink">
                 {t("features.insights.title")}
               </h3>
-              <p className="mt-2 text-xs leading-6 text-slate-500">
+              <p className="mt-2 text-xs leading-6 text-ink-subtle">
                 {t("features.insights.description")}
               </p>
             </div>
@@ -688,13 +729,13 @@ export default function Home() {
             <div className="flex flex-col sm:flex-row gap-3">
               <Link
                 href="/verify"
-                className="shrink-0 rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-lg shadow-blue-500/30 transition hover:bg-blue-500"
+                className="shrink-0 rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-lg shadow-blue-500/30 transition hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("cta.primary")}
               </Link>
               <Link
                 href="/check-token"
-                className="shrink-0 rounded-xl bg-white/10 px-6 py-3.5 text-center text-sm font-bold text-white border border-white/20 transition hover:bg-white/20"
+                className="shrink-0 rounded-xl bg-white/10 px-6 py-3.5 text-center text-sm font-bold text-white border border-white/20 transition hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("cta.secondary")}
               </Link>
@@ -704,34 +745,35 @@ export default function Home() {
       </section>
 
       {/* FOOTER */}
-      <footer className="border-t border-slate-200 bg-white">
+      <footer className="border-t border-border bg-surface">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-6 py-8 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="font-extrabold text-slate-900 text-sm">QueueLess</p>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="font-extrabold text-ink text-sm">QueueLess</p>
+            <p className="text-xs text-ink-subtle mt-0.5">
               {t("footer.tagline")}
             </p>
           </div>
 
-          <div className="flex items-center gap-6 text-xs text-slate-500 font-medium">
-            <Link href="/" className="hover:text-blue-600 transition">
+          <div className="flex items-center gap-6 text-xs text-ink-subtle font-medium">
+            <Link href="/" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.home")}
             </Link>
-            <Link href="/check-token" className="hover:text-blue-600 transition">
+            <Link href="/check-token" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.check")}
             </Link>
-            <Link href="/verify" className="hover:text-blue-600 transition">
+            <Link href="/verify" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.get")}
             </Link>
-            <Link href="/login/staff" className="font-bold text-blue-600 hover:text-blue-700 transition">
+            <Link href="/login/staff" className="font-bold text-blue-600 hover:text-blue-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.doctor")}
             </Link>
-            <Link href="/sections" className="font-bold text-slate-900 hover:text-blue-700 transition">
+            <Link href="/sections" className="font-bold text-ink hover:text-blue-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.sections")}
             </Link>
           </div>
         </div>
       </footer>
-    </main>
+      </main>
+    </>
   );
 }

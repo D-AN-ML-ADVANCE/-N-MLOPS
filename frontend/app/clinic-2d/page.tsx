@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
-import Clinic2DClient from "./Clinic2DClient";
+import Clinic3DClient from "./Clinic3DClient";
 
 export const metadata: Metadata = {
-  title: "Bản đồ phòng khám 2D",
+  title: "Bản đồ phòng khám 3D",
   description:
-    "Sơ đồ mặt bằng 2D tầng 1 bệnh viện: 48 khoa phòng, tìm phòng khám, xem bác sĩ, giờ khám và tìm đường từ cổng chính.",
+    "Bản đồ 3D tương tác tầng 1 bệnh viện: 48 khoa phòng, xem tổng quan, đi bộ trong phòng và tìm đường từ cổng chính.",
 };
 
-export default function Clinic2DPage() {
-  return <Clinic2DClient />;
+export default function Clinic3DPage() {
+  return <Clinic3DClient />;
 }

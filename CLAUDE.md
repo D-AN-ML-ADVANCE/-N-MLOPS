@@ -3,9 +3,9 @@
 ## Tech Stack
 - **Frontend**: Next.js 19 (App Router), React 19, TypeScript 5, Tailwind CSS 4
 - **Backend Python**: FastAPI 0.115+, SQLAlchemy 2.0, Pydantic 2.0, Uvicorn
-- **Backend Rust**: Axum 0.7, Tokio 1.38, SQLx 0.8 (alternative)
+- **Backend Rust**: Axum 0.7, Tokio 1.38, SQLx 0.8 (alternative backend being hardened: auth/guards/response shapes; historical benchmark figures predate hardening and are not re-measured)
 - **Database**: PostgreSQL (production), SQLite (local fallback)
-- **Testing**: pytest 8.0+ (56 tests), TypeScript + Next.js build
+- **Testing**: pytest 8.0+ (182 tests collected, đo ngày 2026-12-13 via `pytest --collect-only`), TypeScript + Next.js build
 - **Deployment**: Render Blueprint (render.yaml), Cloudflare Pages
 
 ## Code Style
@@ -16,7 +16,7 @@
 
 ## Testing
 - **Run tests**: `cd backend && python -m pytest tests -q`
-- **Test pattern**: `test_*.py` in `backend/tests/`, 56 tests covering OTP, tokens, priority, queue, state transitions, doctor availability, analytics
+- **Test pattern**: `test_*.py` in `backend/tests/`, 182 tests (đo ngày 2026-12-13) covering OTP, tokens, priority, queue, state transitions, doctor availability, analytics
 - **Frontend check**: `cd frontend && npx tsc --noEmit && npm run build`
 - **Coverage**: OTP issuance/verification, duplicate registrations, full visit flow, priority dispatch, room-occupancy conflicts, requeue, daily token reset, analytics shape
 
@@ -33,11 +33,11 @@ Hospital-Management/
 ├── backend/           # Python FastAPI (primary)
 │   ├── models/        # SQLAlchemy models
 │   ├── schemas/       # Pydantic schemas
-│   ├── tests/         # 56 pytest tests
+│   ├── tests/         # 182 pytest tests (đo ngày 2026-12-13)
 │   ├── main.py        # API routes & seeding
 │   ├── auth.py        # Auth middleware
 │   └── import_demo_data.py  # Historical data importer
-├── backend_rust/      # Rust Axum (alternative)
+├── backend_rust/      # Rust Axum (alternative backend being hardened)
 ├── frontend/          # Next.js 19 App Router
 │   ├── app/           # Pages (sections, login, register, queue, admin, doctor, hospital, opds, privacy, verify, check-token)
 │   ├── lib/           # api.ts, auth.ts, i18n.tsx, format.ts
@@ -72,11 +72,11 @@ Hospital-Management/
 - **Configure deployment**: `render.yaml`, `DEPLOY_RENDER.md`, `DEPLOY_CLOUDFLARE.md`
 
 ## Verified Status
-- ✅ 56/56 pytest tests passing
+- ✅ 182 tests collected (đo ngày 2026-12-13); full suite green at last full run (coordinator-run: 181 passed / 1 skipped)
 - ✅ Next.js 19 build successful (21 static pages)
 - ✅ 4 use cases functional: Patient, Staff, Hospital, Admin
 - ✅ Bilingual support (English / हिन्दी)
 - ✅ Role-based access control enforced server-side
 - ✅ Visit state machine enforced
 - ✅ Demo dataset: 1,000 visits, 52-week analytics, 110 staff, 6,552 shifts
-- ✅ Dual backend (Python + Rust) compatible
+- ✅ Dual backend (Python primary + Rust alternative being hardened: IST day-boundary parity via `today_start_utc`, tracing warnings on DB read-path fallbacks, composite day indexes in `db.rs`, demo parity — 5 additive `demo_*` tables in `db.rs` and a real-data `demo_overview` mirroring Python incl. the shifts-only availability guard, deduped single `current_token_for_department`, `queue_status` IST ghost guard, 21 cargo tests, `cargo check` 0 warnings; known minor deviation: Rust `round1` is half-away-from-zero vs Python banker's rounding, differing only at exact .05 boundaries. Rust parity/performance figures beyond these remain historical, not re-verified)
