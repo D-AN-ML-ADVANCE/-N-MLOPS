@@ -14,19 +14,25 @@ import asyncio
 import base64
 import hashlib
 import hmac
+import logging
 import os
+import secrets
 import statistics
 import json
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from starlette.responses import StreamingResponse
-from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import Float, case, cast, func, text, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload as _selectinload
 
-from auth import claims_may_access, require_patient_or_role, require_role
+from auth import _secret_is_valid, claims_may_access, require_patient_or_role, require_role
 from database import get_db
+from database import ist_day_of as _ist_day_of_created, is_token_unique_violation as _is_token_violation, phone_intake_lock as _phone_intake_lock
 from models.department import Department
 from models.patient import Patient
 from models.room_twin import Assignment, ClinicalStep, Room, RoomEvent, RoomService, RoomShift, RoomStaffAssignment, RoomState
@@ -40,6 +46,26 @@ PRIORITY_ORDER = {"emergency": 1, "elderly": 2, "pregnant": 2, "follow_up": 3, "
 DEFAULT_AVG_MINUTES = 8.0  # mirrors AVERAGE_CONSULTATION_TIME in main.py
 STAFF = ("staff", "admin")
 
+logger = logging.getLogger(__name__)
+
+# Live-map read model for the clinic 2D/3D views (see docs/research-swarm).
+# Additive only: existing staff endpoints below keep their exact shapes.
+_APP_ENV = os.getenv("APP_ENV", "dev").strip().lower()
+LIVE_OPEN_POSITIONS = ("ready", "busy", "called")
+
+SSE_MAX_FRAMES = 120
+# Body/Query caps on the twin read paths (see MAX_SERVICE_LEN below, defined
+# with the other twin constants). `frames` is validated by FastAPI
+# Query(ge=0, le=SSE_MAX_FRAMES) at the edge, so a negative/huge value is a
+# 422 before any stream is opened.
+def _bounded_service(service: str) -> str:
+    """Normalize + length-cap a `service` value (422 when oversized/control)."""
+    if service is not None and len(service) > 50:
+        raise HTTPException(status_code=422, detail="service is too long.")
+    if service is not None and any((ord(c) < 32 and c not in "\t\n") or ord(c) == 127 for c in service):
+        raise HTTPException(status_code=422, detail="service contains control characters.")
+    return _normalize_service(service)
+
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -51,8 +77,44 @@ def _normalize_service(service) -> str:
 SIGNAL_CADENCE_NORMAL=15
 SIGNAL_CADENCE_URGENT=45
 SIGNAL_FRESH_SECONDS=45
+# Minimum gap between two signal bumps for one room. Signals are a liveness
+# heartbeat (cadence 15s/45s above), never a per-second write: a tighter
+# repeat is acknowledged from the stored timestamp without touching the row
+# or the room version (which every assignment CAS depends on).
+SIGNAL_MIN_INTERVAL_SECONDS = 10.0
+# Floor-plan bounds for the 2D/3D maps (mirror FLOOR_W/FLOOR_H in
+# frontend/lib/clinic2d-data.ts). Coordinates outside the plan are rejected
+# so a bad/admin-typo value cannot strand a room off-map in the twin views
+# or poison distance math downstream; expand both sides together.
+MAP_MAX_X = 1200.0
+MAP_MAX_Y = 856.0
+# Upper bound for the free-form `service` query on snapshot/stream/
+# transfer-suggestions. Service codes are short slugs (validated <=50 chars
+# on write); a longer value is a client bug/attack, not a lookup.
+MAX_SERVICE_LEN = 50
+# QR payloads issued by _qr_encode are a few hundred bytes; cap verification
+# input so an authenticated-but-hostile caller cannot make the server HMAC /
+# base64-decode arbitrarily large blobs on every call.
+MAX_QR_PAYLOAD_LEN = 4096
+MAX_QR_SIGNATURE_LEN = 128
+# Canonical priority vocabulary (mirrors schemas.patient.Priority).
+ALLOWED_PRIORITIES = frozenset(PRIORITY_ORDER)
+# QR secret discipline mirrors auth.py: use AUTH_SECRET only when it is
+# long enough (>=16) and not a known placeholder; otherwise fall back to a
+# single ephemeral per-process secret (generated once at import). No fixed
+# fallback string is ever used, so QR signatures cannot be forged cross-process.
+_MIN_SECRET_LEN = 16
+_PLACEHOLDER_SECRETS = {"change-me-to-a-long-random-string", "change-me", "changeme", "secret"}
+_configured_qr_secret = os.getenv("AUTH_SECRET", "").strip()
+if len(_configured_qr_secret) >= 2 and _configured_qr_secret[0] == _configured_qr_secret[-1] and _configured_qr_secret[0] in "\"'":
+    _configured_qr_secret = _configured_qr_secret[1:-1].strip()
+_QR_SECRET = (
+    _configured_qr_secret
+    if _secret_is_valid(_configured_qr_secret)
+    else secrets.token_hex(32)
+)
 def _qr_secret() -> str:
-    return os.environ.get("AUTH_SECRET") or os.environ.get("JWT_SECRET") or os.environ.get("SECRET_KEY") or "rooms-qr-dev-secret"
+    return _QR_SECRET
 def _qr_sign(payload_str: str) -> str:
     return hmac.new(_qr_secret().encode(), payload_str.encode(), hashlib.sha256).hexdigest()
 def _qr_encode(patient):
@@ -78,15 +140,164 @@ def _iso(value):
     return value.isoformat() if value is not None else None
 
 
-def _bump_room_version(db: Session, room_id: int) -> int:
-    state = db.query(RoomState).filter(RoomState.room_id == room_id).first()
+def _bump_room_version(db: Session, room_id: int, expected_version: int | None = None) -> int:
+    """CAS-increment room version.
+
+    When expected_version is supplied, only bump if the stored version still
+    equals it (UPDATE ... WHERE version=old); rowcount==0 means a concurrent
+    writer already bumped -> caller treats as conflict. When None (non-CAS
+    callers like shift/check-in/event/signal), take the RoomState row lock
+    first (via _lock_room_state) so the version read cannot go stale: under
+    true concurrency bumps serialize instead of spuriously 409ing on a
+    stale read-then-CAS. New state: created under the rooms-row lock.
+    """
+    if expected_version is None:
+        state = _lock_room_state(db, room_id)
+        old = state.version
+    else:
+        state = db.query(RoomState).filter(RoomState.room_id == room_id).first()
+        if state is None:
+            state = _lock_room_state(db, room_id)
+        old = state.version
+    target_old = old if expected_version is None else expected_version
+    # Flush pending ORM changes (e.g. shift.checked_in_at set by caller)
+    # BEFORE the core UPDATE: autoflush does not run before UPDATE, and
+    # expiring would discard those unflushed changes.
+    db.flush()
+    result = db.execute(
+        update(RoomState)
+        .where(RoomState.room_id == room_id, RoomState.version == target_old)
+        .values(version=target_old + 1, updated_at=_utcnow())
+    )
+    # Expire only the RoomState instance we read (now stale after core UPDATE);
+    # expire_all() would discard other pending session state.
+    if state is not None:
+        db.expire(state)
+    if result.rowcount == 0:
+        # Concurrent bump (or expected mismatch). Only CAS callers reach
+        # this; the None path holds the row lock so its read is fresh.
+        raise HTTPException(status_code=409, detail="Room version conflict (concurrent update).")
+    return target_old + 1
+
+
+def _lock_room_state(db: Session, room_id: int) -> RoomState:
+    """Serialize writers for one room within the current transaction.
+
+    Postgres: SELECT ... FOR UPDATE takes the RoomState row lock.
+    SQLite: ``with_for_update`` is a no-op (SQLite has a single writer lock);
+    the CAS-with-expected in :func:`_reserve_room_version` provides the
+    serialization - a competing UPDATE blocks on busy_timeout and then fails
+    its version predicate. Both dialects share this one code path.
+    Ensures a RoomState row exists when the room itself exists.
+    """
+    state = (
+        db.query(RoomState)
+        .filter(RoomState.room_id == room_id)
+        .with_for_update()
+        .first()
+    )
     if state is None:
-        state = RoomState(room_id=room_id, version=0)
-        db.add(state)
-        db.flush()
-    state.version += 1
-    state.updated_at = _utcnow()
-    return state.version
+        # Creation race: a concurrent tx may insert the same room_id row
+        # between our SELECT and flush. Serialize creation on the parent
+        # rooms row (always present), then re-check under its lock.
+        room = db.query(Room).filter(Room.id == room_id).with_for_update().first()
+        if room is not None:
+            state = (
+                db.query(RoomState)
+                .filter(RoomState.room_id == room_id)
+                .with_for_update()
+                .first()
+            )
+        if state is None:
+            # SQLite has no FOR UPDATE row lock, so the parent-row lock above
+            # does not serialize creation: two writers can both reach the
+            # INSERT and the loser hits the room_id UNIQUE. Savepoint-isolate
+            # the insert; on conflict re-read the winner's committed row.
+            try:
+                with db.begin_nested():
+                    state = RoomState(room_id=room_id, version=0)
+                    db.add(state)
+                    db.flush()
+            except IntegrityError:
+                db.expire_all()
+                state = (
+                    db.query(RoomState)
+                    .filter(RoomState.room_id == room_id)
+                    .first()
+                )
+                if state is None:
+                    raise
+    return state
+
+
+def _reserve_room_version(db: Session, room_id: int) -> int:
+    """Lock the room's RoomState row and CAS-bump it; return the expected
+    (pre-bump) version callers must pass to ``_bump_room_version``.
+
+    Acquiring the row lock *and* advancing the version in the same UPDATE is
+    the per-room serialization point: another transaction doing the same can
+    only proceed once the first commits (Postgres row lock / SQLite write
+    lock), after which its pre-read expected version is stale and its CAS
+    fails with 409. Call this BEFORE any check the lock must protect
+    (e.g. shift overlap check), and add the protected row only after it.
+    On failure the caller MUST rollback (the bump is rolled back too, so a
+    rejected overlapping shift does not consume a version).
+    """
+    state = _lock_room_state(db, room_id)
+    old = state.version
+    db.flush()
+    result = db.execute(
+        update(RoomState)
+        .where(RoomState.room_id == room_id, RoomState.version == old)
+        .values(version=old + 1, updated_at=_utcnow())
+    )
+    db.expire(state)
+    if result.rowcount == 0:
+        raise HTTPException(status_code=409, detail="Room version conflict (concurrent update).")
+    return old
+
+
+def _conditional_transition(db: Session, patient_id, allowed, new_status, **values) -> bool:
+    """Conditional patient status transition (Lane A CAS).
+
+    UPDATE ... WHERE id AND status IN (allowed); rowcount 0 means the
+    prior-status guard no longer matches (lost race / already moved on),
+    so return False instead of overwriting. Caller owns the transaction:
+    on False it rolls back and replays (idempotency hit) or raises 409.
+    ``values`` carries extra column writes (called_at, ...); status and
+    visit_step default to ``new_status``. ``patient_id`` may be an id or
+    a Patient instance. ``allowed`` may be a single status or iterable.
+    """
+    pid = getattr(patient_id, "id", patient_id)
+    prior = (allowed,) if isinstance(allowed, str) else tuple(allowed)
+    vals = {"status": new_status, "visit_step": new_status, **values}
+    vals.setdefault("status", new_status)
+    vals.setdefault("visit_step", new_status)
+    result = db.execute(
+        update(Patient)
+        .where(Patient.id == pid, Patient.status.in_(prior))
+        .values(**vals)
+    )
+    return result.rowcount != 0
+
+
+def _seen_event(db: Session, patient_id: int, key: str | None):
+    """Existing RoomEvent for this patient+idempotency_key, else None."""
+    if not key:
+        return None
+    return (
+        db.query(RoomEvent)
+        .filter(RoomEvent.patient_id == patient_id,
+                RoomEvent.idempotency_key == key.strip())
+        .first()
+    )
+
+
+def _replay_assignment_by_key(db: Session, key: str | None):
+    if not key:
+        return None
+    existing = db.query(Assignment).filter(Assignment.idempotency_key == key).first()
+    return existing
 
 
 def _room_version(db: Session, room_id: int) -> int:
@@ -108,25 +319,27 @@ def _active_shift(db: Session, room_id: int, now: datetime) -> RoomShift | None:
     )
 
 
-def _service_minutes(db: Session, room_id: int, service_code: str) -> float | None:
-    row = (
-        db.query(RoomService)
-        .filter(RoomService.room_id == room_id)
-        .all()
-    )
-    _t=_normalize_service(service_code)
-    for svc in row:
+def _room_service_fetch(db: Session, room_id: int, service_code: str):
+    """Single RoomService fetch per room returning (has_service, avg_minutes).
+
+    Lane A hot path: replaces the two separate fetches in the old
+    _has_service/_service_minutes pair (which queried RoomService twice).
+    has_service is True when a service row matches after normalization,
+    even if its avg_minutes is NULL; avg is that row's avg_minutes.
+    """
+    _t = _normalize_service(service_code)
+    for svc in db.query(RoomService).filter(RoomService.room_id == room_id).all():
         if _normalize_service(svc.service_code) == _t:
-            return svc.avg_minutes
-    return None
+            return True, svc.avg_minutes
+    return False, None
+
+
+def _service_minutes(db: Session, room_id: int, service_code: str) -> float | None:
+    return _room_service_fetch(db, room_id, service_code)[1]
 
 
 def _has_service(db: Session, room_id: int, service_code: str) -> bool:
-    _t=_normalize_service(service_code)
-    return _service_minutes(db, room_id, service_code) is not None or any(
-        _normalize_service(svc.service_code) == _t
-        for svc in db.query(RoomService).filter(RoomService.room_id == room_id).all()
-    )
+    return _room_service_fetch(db, room_id, service_code)[0]
 
 
 def _active_assignment(db: Session, patient_id: int) -> Assignment | None:
@@ -139,37 +352,130 @@ def _active_assignment(db: Session, patient_id: int) -> Assignment | None:
 
 
 def _room_patients(db: Session, room_id: int) -> list[Patient]:
-    rows = (
-        db.query(Assignment.patient_id)
+    # Lane DEEP2-4: ONE JOIN query (was: assignment patient_ids, then a
+    # second Patient IN query - two round-trips per room).
+    return (
+        db.query(Patient)
+        .join(Assignment, Assignment.patient_id == Patient.id)
         .filter(Assignment.room_id == room_id, Assignment.status == "active")
         .all()
     )
-    ids = [row[0] for row in rows]
-    if not ids:
-        return []
-    return db.query(Patient).filter(Patient.id.in_(ids)).all()
 
 
-def _room_summary(db: Session, room: Room, service_code: str, now: datetime) -> dict:
+def _summary_context(db: Session, room_ids: list[int], now: datetime) -> dict:
+    """Lane DEEP2-4: batched per-room inputs for _room_summary, fetched with
+    a constant number of IN queries regardless of room count:
+    active shifts, room services, active patients (by room), last-assigned
+    timestamps, and room versions. _room_summary(ctx=...) then adds zero
+    queries per room (snapshot/live went 5-6 queries/room -> constant)."""
+    ctx: dict = {
+        "shifts": {}, "services": {}, "patients": {}, "versions": {},
+        "last_assigned": {}, "active_assigned": {},
+    }
+    if not room_ids:
+        return ctx
+    # Active shift per room: latest open window containing now (same winner
+    # as _active_shift's ORDER BY open_at DESC per room): fetch candidates
+    # ordered, keep first per room.
+    for sh in (
+        db.query(RoomShift)
+        .filter(RoomShift.room_id.in_(room_ids), RoomShift.status == "open",
+                RoomShift.open_at <= now, RoomShift.close_at > now)
+        .order_by(RoomShift.open_at.desc())
+        .all()
+    ):
+        ctx["shifts"].setdefault(sh.room_id, sh)
+    for svc in db.query(RoomService).filter(RoomService.room_id.in_(room_ids)).all():
+        ctx["services"].setdefault(svc.room_id, []).append(svc)
+    # Active assignments + their patients in ONE columns-only join
+    # (was two full-ORM queries hydrating every Assignment/Patient row;
+    # at 200k visits that materialization dominated _summary_context).
+    # Semantics preserved exactly (pinned by test_realistic_rooms_perf2):
+    # rows ordered assigned_at DESC, one entry per active assignment
+    # (duplicate actives for one patient stay duplicated in
+    # patients_by_room), last_assigned = max assigned_at per room.
+    # Only the Patient fields _room_summary reads are fetched
+    # (status/consulted_at/token_number + id); ctx entries are plain
+    # namespaces, not ORM objects.
+    from types import SimpleNamespace
+    for a_rid, a_at, a_pid, p_status, p_token, p_consulted in (
+        db.query(Assignment.room_id, Assignment.assigned_at, Assignment.patient_id,
+                 Patient.status, Patient.token_number, Patient.consulted_at)
+        .join(Patient, Assignment.patient_id == Patient.id)
+        .filter(Assignment.room_id.in_(room_ids), Assignment.status == "active")
+        .order_by(Assignment.assigned_at.desc())
+        .all()
+    ):
+        ctx["active_assigned"].setdefault(a_rid, []).append(
+            SimpleNamespace(room_id=a_rid, patient_id=a_pid, assigned_at=a_at)
+        )
+        prev = ctx["last_assigned"].get(a_rid)
+        if prev is None or a_at > prev:
+            ctx["last_assigned"][a_rid] = a_at
+        if a_pid not in ctx["patients"]:
+            ctx["patients"][a_pid] = SimpleNamespace(
+                id=a_pid, status=p_status, token_number=p_token, consulted_at=p_consulted
+            )
+    # Map patients -> rooms from the active assignments fetched above.
+    by_room: dict[int, list] = {}
+    for rid, alist in ctx["active_assigned"].items():
+        by_room[rid] = [ctx["patients"][a.patient_id] for a in alist if a.patient_id in ctx["patients"]]
+    ctx["patients_by_room"] = by_room
+    for st in db.query(RoomState).filter(RoomState.room_id.in_(room_ids)).all():
+        ctx["versions"][st.room_id] = st.version
+    return ctx
+
+
+def _room_eligible(db: Session, room: Room, service_code: str, now: datetime):
+    """Lane DEEP2-4 lightweight eligibility for assignment/transfer paths:
+    only shift + service fetch (2 queries), NO median/durations/patients
+    computation. Returns (eligible, summary_dict_or_None, shift). On
+    ineligible the caller still needs the summary detail for its 409
+    message - it calls _room_summary itself in that branch only."""
+    shift = _active_shift(db, room.id, now)
+    has_service, _avg = _room_service_fetch(db, room.id, service_code)
+    eligible = bool(
+        room.is_active and shift is not None and has_service and shift.accepts_new
+        and shift.checked_in_at is not None
+    )
+    return eligible, shift
+
+
+def _room_summary(db: Session, room: Room, service_code: str, now: datetime, durations_by_room: dict | None = None, ctx: dict | None = None) -> dict:
     """Eligibility + estimated wait W for one room (spec section 7).
 
     W = remaining time of the visit holding the room position (full expected
     duration if called, time left if consulting) + expected duration of every
     waiting visit ahead in this room. Called visits are NOT counted as waiting.
     """
-    shift = _active_shift(db, room.id, now)
-    service_code=_normalize_service(service_code)
-    has_service = _has_service(db, room.id, service_code)
-    configured_avg = _service_minutes(db, room.id, service_code) or DEFAULT_AVG_MINUTES
+    if ctx is not None:
+        shift = ctx["shifts"].get(room.id)
+        _t = _normalize_service(service_code)
+        has_service, _svc_avg = False, None
+        for _svc in ctx["services"].get(room.id, []):
+            if _normalize_service(_svc.service_code) == _t:
+                has_service, _svc_avg = True, _svc.avg_minutes
+                break
+    else:
+        shift = _active_shift(db, room.id, now)
+        has_service, _svc_avg = _room_service_fetch(db, room.id, service_code)
+    configured_avg = _svc_avg or DEFAULT_AVG_MINUTES
     durations=[]
-    for pat in db.query(Patient).filter(Patient.department==service_code, Patient.completed_at.isnot(None), Patient.consulted_at.isnot(None)).all():
-        if db.query(Assignment).filter(Assignment.patient_id==pat.id, Assignment.room_id==room.id).first():
-            d=(pat.completed_at-pat.consulted_at).total_seconds()/60.0
-            if d>0: durations.append(d)
-    median=statistics.median(durations) if durations else configured_avg
+    median = None
+    if durations_by_room is not None:
+        # Pre-aggregated in SQL (see _durations_by_room): {room_id: median|None}.
+        median = durations_by_room.get(room.id)
+    else:
+        for pat in db.query(Patient).filter(Patient.department==service_code, Patient.completed_at.isnot(None), Patient.consulted_at.isnot(None)).all():
+            if db.query(Assignment).filter(Assignment.patient_id==pat.id, Assignment.room_id==room.id).first():
+                d=(pat.completed_at-pat.consulted_at).total_seconds()/60.0
+                if d>0: durations.append(d)
+        median = statistics.median(durations) if durations else None
+    if median is None:
+        median = configured_avg
     avg=median
 
-    patients = _room_patients(db, room.id)
+    patients = ctx["patients_by_room"].get(room.id, []) if ctx is not None else _room_patients(db, room.id)
     waiting = [p for p in patients if p.status == "waiting"]
     called = [p for p in patients if p.status == "called"]
     consulting = [p for p in patients if p.status == "consulting"]
@@ -186,7 +492,8 @@ def _room_summary(db: Session, room: Room, service_code: str, now: datetime) -> 
         remaining = avg
 
     eligible = (
-        shift is not None
+        room.is_active
+        and shift is not None
         and has_service
         and shift.accepts_new
         and shift.checked_in_at is not None
@@ -205,15 +512,18 @@ def _room_summary(db: Session, room: Room, service_code: str, now: datetime) -> 
     else:
         position = "ready"
 
-    last_assigned = None
-    active_rows = (
-        db.query(Assignment)
-        .filter(Assignment.room_id == room.id, Assignment.status == "active")
-        .order_by(Assignment.assigned_at.desc())
-        .all()
-    )
-    if active_rows:
-        last_assigned = active_rows[0].assigned_at
+    if ctx is not None:
+        last_assigned = ctx["last_assigned"].get(room.id)
+    else:
+        last_assigned = None
+        active_rows = (
+            db.query(Assignment)
+            .filter(Assignment.room_id == room.id, Assignment.status == "active")
+            .order_by(Assignment.assigned_at.desc())
+            .all()
+        )
+        if active_rows:
+            last_assigned = active_rows[0].assigned_at
 
     return {
         "room_id": room.id,
@@ -231,21 +541,80 @@ def _room_summary(db: Session, room: Room, service_code: str, now: datetime) -> 
         "consulting_token": consulting[0].token_number if consulting else None,
         "avg_minutes": avg,
         "estimated_wait_minutes": round(remaining + len(waiting) * avg, 1),
-        "room_version": _room_version(db, room.id),
+        "room_version": (ctx["versions"].get(room.id, 0) if ctx is not None else _room_version(db, room.id)),
         "last_assigned_at": _iso(last_assigned),
         "map_x": getattr(room,"map_x",None), "map_y": getattr(room,"map_y",None),
         "median_consult_minutes": median, "configured_avg_minutes": configured_avg,
         "last_signal_at": _iso(shift.last_signal_at) if shift and shift.last_signal_at else None,
         "signal_age_seconds": ((now-shift.last_signal_at).total_seconds() if shift and shift.last_signal_at else None),
-        "signal_fresh": bool(shift and shift.last_signal_at and (now-shift.last_signal_at).total_seconds()<=SIGNAL_FRESH_SECONDS),
-        "cadence_seconds": (SIGNAL_CADENCE_URGENT if position in ("called","busy") else SIGNAL_CADENCE_NORMAL),
+        "signal_fresh": bool(shift and shift.last_signal_at and -SIGNAL_FRESH_SECONDS <= (now-shift.last_signal_at).total_seconds()<=SIGNAL_FRESH_SECONDS),
+        "cadence_seconds": (SIGNAL_CADENCE_URGENT if (position in ("called","busy") or bool(called or consulting)) else SIGNAL_CADENCE_NORMAL),
         "_last_assigned_ts": last_assigned.timestamp() if last_assigned else 0.0,
     }
 
 
+def _durations_by_room(db: Session, service_code: str | None = None) -> dict:
+    """Median consult duration (minutes) per room, aggregated in SQL.
+
+    Returns {room_id: median_minutes} for rooms with at least one valid
+    duration; rooms absent from the dict fall back to the configured
+    avg in _room_summary (same as the old empty-list case). Semantics
+    preserved exactly (pinned by test_realistic_rooms_perf): JOIN
+    assignments->patients, both timestamps NOT NULL, duration>0,
+    optional department filter, statistics.median (odd: middle row;
+    even: mean of the two middle rows). One row per room is pulled
+    instead of every duration row (173.5k rows at 200k visits).
+    """
+    seconds = func.extract("epoch", Patient.completed_at - Patient.consulted_at)
+    if db.get_bind().dialect.name == "postgresql":
+        agg = func.percentile_cont(0.5).within_group(seconds / 60.0)
+        q = (
+            db.query(Assignment.room_id, agg)
+            .join(Patient, Assignment.patient_id == Patient.id)
+            .filter(
+                Patient.completed_at.isnot(None),
+                Patient.consulted_at.isnot(None),
+                (Patient.completed_at - Patient.consulted_at) > timedelta(0),
+            )
+        )
+        if service_code is not None:
+            q = q.filter(Patient.department == service_code)
+        return {rid: float(med) for rid, med in q.group_by(Assignment.room_id).all() if med is not None}
+    # SQLite (tests/dev): no percentile_cont; middle-row(s) via window
+    # functions, same median definition. extract(epoch) is unsupported,
+    # so epoch seconds via strftime('%s') (exact integer seconds, unlike
+    # julianday float drift) divided by 60 gives minutes.
+    minutes = (cast(func.strftime("%s", Patient.completed_at), Float) - cast(func.strftime("%s", Patient.consulted_at), Float)) / 60.0
+    base = (
+        db.query(Assignment.room_id.label("room_id"), minutes.label("d"))
+        .join(Patient, Assignment.patient_id == Patient.id)
+        .filter(
+            Patient.completed_at.isnot(None),
+            Patient.consulted_at.isnot(None),
+            minutes > 0,
+        )
+    )
+    if service_code is not None:
+        base = base.filter(Patient.department == service_code)
+    ranked = base.subquery()
+    rn = func.row_number().over(partition_by=ranked.c.room_id, order_by=ranked.c.d)
+    n = func.count().over(partition_by=ranked.c.room_id)
+    middle = (
+        db.query(ranked.c.room_id, ranked.c.d, rn.label("rn"), n.label("n"))
+        .subquery()
+    )
+    rows = db.query(middle.c.room_id, func.avg(middle.c.d)).filter(
+        ((middle.c.n % 2 == 1) & (middle.c.rn == (middle.c.n + 1) / 2))
+        | ((middle.c.n % 2 == 0) & middle.c.rn.in_([middle.c.n / 2, middle.c.n / 2 + 1]))
+    ).group_by(middle.c.room_id).all()
+    return {rid: float(med) for rid, med in rows if med is not None}
+
+
 def _snapshot_payload(db: Session, service_code: str, now: datetime) -> dict:
     rooms = db.query(Room).filter(Room.is_active == True).all()  # noqa: E712
-    summaries = [_room_summary(db, room, service_code, now) for room in rooms]
+    durations_by_room = _durations_by_room(db, _normalize_service(service_code))
+    ctx = _summary_context(db, [r.id for r in rooms], now)
+    summaries = [_room_summary(db, room, service_code, now, durations_by_room, ctx=ctx) for room in rooms]
     eligible = [s for s in summaries if s["eligible"]]
     eligible.sort(
         key=lambda s: (
@@ -276,7 +645,9 @@ def _transfer_suggestions_payload(db: Session, service_code: str, now: datetime)
     Never mutates assignments.
     """
     rooms = db.query(Room).filter(Room.is_active == True).all()  # noqa: E712
-    summaries = [_room_summary(db, room, service_code, now) for room in rooms]
+    durations_by_room = _durations_by_room(db, _normalize_service(service_code))
+    ctx = _summary_context(db, [r.id for r in rooms], now)
+    summaries = [_room_summary(db, room, service_code, now, durations_by_room, ctx=ctx) for room in rooms]
     eligible = [s for s in summaries if s["eligible"]]
     eligible.sort(
         key=lambda s: (
@@ -387,6 +758,10 @@ def _conflict_with_snapshot(message: str, db: Session, service_code: str, now: d
 
 
 def _get_patient_or_404(db: Session, patient_id: int) -> Patient:
+    # Route ids beyond SQLite int64 overflow the driver (500) before the
+    # query can miss; no real row can carry such an id, so 404 directly.
+    if not isinstance(patient_id, int) or isinstance(patient_id, bool) or not (-2**63 <= patient_id < 2**63):
+        raise HTTPException(status_code=404, detail="Patient not found")
     patient = db.query(Patient).filter(Patient.id == patient_id).first()
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
@@ -404,45 +779,107 @@ def _get_room_or_404(db: Session, room_id: int) -> Room:
 # Rooms (UC09, minimal)
 # ---------------------------------------------------------------------------
 
+def _has_control(v):
+    return isinstance(v, str) and any((ord(c) < 32 and c not in "\t\n") or ord(c) == 127 for c in v)
+
+
+def _reject_control(v):
+    if _has_control(v) or (isinstance(v, list) and any(_has_control(x) for x in v)):
+        raise ValueError("control characters are not allowed")
+    return v
+
+
 class RoomServiceIn(BaseModel):
-    service_code: str = Field(..., min_length=1)
-    avg_minutes: float | None = None
+    service_code: str = Field(..., min_length=1, max_length=50)
+    avg_minutes: float | None = Field(default=None, gt=0, le=240)
+
+    _ctrl_service_code = field_validator("service_code", mode="before")(lambda cls, v: _reject_control(v))
+
+
+CLINIC_ZONES = ("west", "main", "east")
+CLINIC_CATEGORIES = ("kham", "canlam", "capcuu", "dichvu", "hanhchinh", "daotao")
 
 
 class RoomCreate(BaseModel):
     code: str = Field(..., min_length=1, max_length=20)
-    name: str = Field(..., min_length=1)
-    department_code: str | None = None
-    services: list[RoomServiceIn] = []
-    map_x: float | None = None
-    map_y: float | None = None
+    name: str = Field(..., min_length=1, max_length=120)
+    name_vi: str | None = Field(default=None, max_length=120)
+    name_en: str | None = Field(default=None, max_length=120)
+    zone: str | None = Field(default=None, max_length=20)
+    category: str | None = Field(default=None, max_length=20)
+    doctor_display: str | None = Field(default=None, max_length=120)
+    hours_display: str | None = Field(default=None, max_length=120)
+    services_display: list[str] = Field(default_factory=list, max_length=50)
+    department_code: str | None = Field(default=None, max_length=50)
+    services: list[RoomServiceIn] = Field(default_factory=list, max_length=50)
+    map_x: float | None = Field(default=None, ge=0, le=MAP_MAX_X)
+    map_y: float | None = Field(default=None, ge=0, le=MAP_MAX_Y)
+
+    _ctrl_display = field_validator("name_vi", "name_en", "doctor_display", "hours_display", "department_code", "services_display", mode="before")(lambda cls, v: _reject_control(v))
 
 
 @router.post("", status_code=201, dependencies=[Depends(require_role("admin"))])
 def create_room(payload: RoomCreate, db: Session = Depends(get_db)):
     code = payload.code.strip().upper()
+    if not code or any(ord(c) < 32 or ord(c) == 127 for c in code):
+        raise HTTPException(status_code=422, detail="Room code cannot be empty or contain control characters.")
+    if not payload.name.strip() or any((ord(c) < 32 and c not in "\t") or ord(c) == 127 for c in payload.name):
+        raise HTTPException(status_code=422, detail="Room name cannot be empty or contain control characters.")
     if db.query(Room).filter(Room.code == code).first():
         raise HTTPException(status_code=409, detail=f"Room code '{code}' already exists.")
+    if payload.zone is not None and payload.zone not in CLINIC_ZONES:
+        raise HTTPException(status_code=422, detail="zone must be one of west|main|east.")
+    if payload.category is not None and payload.category not in CLINIC_CATEGORIES:
+        raise HTTPException(status_code=422, detail="category is not a known clinic category.")
     room = Room(
         code=code,
         name=payload.name.strip(),
+        name_vi=payload.name_vi.strip() if payload.name_vi and payload.name_vi.strip() else payload.name.strip(),
+        name_en=payload.name_en.strip() if payload.name_en and payload.name_en.strip() else None,
+        zone=payload.zone,
+        category=payload.category,
+        doctor_display=payload.doctor_display,
+        hours_display=payload.hours_display,
+        services_display=json.dumps(payload.services_display or [], ensure_ascii=False) if payload.services_display else None,
         department_code=(_normalize_service(payload.department_code) if (payload.department_code or "").strip() else None),
         map_x=payload.map_x,
         map_y=payload.map_y,
         is_active=True,
     )
     db.add(room)
-    db.flush()
+    try:
+        db.flush()
+    except IntegrityError:
+        # Concurrent create with same code won between check and flush.
+        db.rollback()
+        if db.query(Room).filter(Room.code == code).first():
+            raise HTTPException(status_code=409, detail=f"Room code '{code}' already exists.")
+        raise
     db.add(RoomState(room_id=room.id, version=0))
+    # DB-DEEP2: dedupe payload.services by normalized code before insert
+    # (first occurrence wins) so this write path can never create the
+    # duplicates uq_room_services_room_service forbids. Seeded/legacy
+    # duplicates are cleanup_duplicate_room_services territory, not here.
+    _seen_service_codes = set()
     for svc in payload.services:
+        _code = _normalize_service(svc.service_code)
+        if not _code or _code in _seen_service_codes:
+            continue
+        _seen_service_codes.add(_code)
         db.add(
             RoomService(
                 room_id=room.id,
-                service_code=_normalize_service(svc.service_code),
+                service_code=_code,
                 avg_minutes=svc.avg_minutes,
             )
         )
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if db.query(Room).filter(Room.code == code).first():
+            raise HTTPException(status_code=409, detail=f"Room code '{code}' already exists.")
+        raise
     db.refresh(room)
     return {
         "id": room.id,
@@ -457,7 +894,14 @@ def create_room(payload: RoomCreate, db: Session = Depends(get_db)):
 
 @router.get("", dependencies=[Depends(require_role(*STAFF))])
 def list_rooms(db: Session = Depends(get_db)):
-    rooms = db.query(Room).filter(Room.is_active == True).all()  # noqa: E712
+    # Lane DEEP2-4: selectinload services in ONE extra query (was room.services
+    # lazy-load per room).
+    rooms = (
+        db.query(Room)
+        .options(_selectinload(Room.services))
+        .filter(Room.is_active == True)  # noqa: E712
+        .all()
+    )
     return [
         {
             "id": room.id,
@@ -479,7 +923,7 @@ def list_rooms(db: Session = Depends(get_db)):
 
 class ShiftCreate(BaseModel):
     room_id: int
-    staff_name: str = Field(..., min_length=1)
+    staff_name: str = Field(..., min_length=1, max_length=120)
     open_at: datetime
     close_at: datetime
     accepts_new: bool = True
@@ -488,39 +932,66 @@ class ShiftCreate(BaseModel):
 @router.post("/shifts", status_code=201, dependencies=[Depends(require_role("admin"))])
 def create_shift(payload: ShiftCreate, db: Session = Depends(get_db)):
     room = _get_room_or_404(db, payload.room_id)
+    if not room.is_active:
+        raise HTTPException(status_code=409, detail="Room is deactivated.")
+    if not payload.staff_name.strip() or any((ord(c) < 32 and c not in "\t") or ord(c) == 127 for c in payload.staff_name):
+        raise HTTPException(status_code=422, detail="staff_name cannot be empty or contain control characters.")
     open_at, close_at = _to_naive_utc(payload.open_at), _to_naive_utc(payload.close_at)
     if close_at <= open_at:
         raise HTTPException(status_code=422, detail="close_at must be after open_at.")
-    overlap = (
-        db.query(RoomShift)
-        .filter(
-            RoomShift.room_id == room.id,
-            RoomShift.status != "closed",
-            RoomShift.open_at < close_at,
-            RoomShift.close_at > open_at,
+    # R1: serialize per room BEFORE the overlap check. Reserve (lock+CAS
+    # bump) the RoomState row; a concurrent shift creator for this room now
+    # blocks (PG row lock / SQLite writer lock) and, once we commit, sees
+    # the committed shift in its overlap check. On overlap we rollback, so
+    # the reserved bump is discarded and no version is consumed. SQLite has
+    # no row lock, so the loser's CAS can fail spuriously instead of
+    # blocking: retry the reserve a few times (re-reading the version each
+    # attempt) - after retry the overlap check runs against committed state,
+    # so a true overlap still yields the detailed 409, while a merely
+    # concurrent non-overlapping shift succeeds.
+    overlap = None
+    shift = None
+    for _attempt in range(5):
+        try:
+            expected_version = _reserve_room_version(db, room.id)
+        except HTTPException:
+            db.rollback()
+            continue
+        overlap = (
+            db.query(RoomShift)
+            .filter(
+                RoomShift.room_id == room.id,
+                RoomShift.status != "closed",
+                RoomShift.open_at < close_at,
+                RoomShift.close_at > open_at,
+            )
+            .first()
         )
-        .first()
-    )
-    if overlap:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Room {room.code} already has shift #{overlap.id} "
-                f"({_iso(overlap.open_at)} .. {_iso(overlap.close_at)})."
-            ),
+        if overlap:
+            db.rollback()
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Room {room.code} already has shift #{overlap.id} "
+                    f"({_iso(overlap.open_at)} .. {_iso(overlap.close_at)})."
+                ),
+            )
+        shift = RoomShift(
+            room_id=room.id,
+            staff_name=payload.staff_name.strip(),
+            open_at=open_at,
+            close_at=close_at,
+            accepts_new=payload.accepts_new,
+            status="open",
+            last_signal_at=_utcnow(),
         )
-    shift = RoomShift(
-        room_id=room.id,
-        staff_name=payload.staff_name.strip(),
-        open_at=open_at,
-        close_at=close_at,
-        accepts_new=payload.accepts_new,
-        status="open",
-        last_signal_at=_utcnow(),
-    )
-    db.add(shift)
-    db.flush()
-    _bump_room_version(db, room.id)
+        db.add(shift)
+        db.flush()
+        break
+    if shift is None:
+        raise HTTPException(status_code=409, detail="Room version conflict (concurrent update).")
+    # The reserve above IS this call's version bump (net +1, as before R1):
+    # committing persists it together with the new shift. No second bump.
     db.commit()
     db.refresh(shift)
     return _shift_out(shift)
@@ -531,11 +1002,38 @@ def check_in_shift(shift_id: int, db: Session = Depends(get_db)):
     shift = db.query(RoomShift).filter(RoomShift.id == shift_id).first()
     if not shift:
         raise HTTPException(status_code=404, detail="Shift not found")
+    if shift.checked_in_at is not None:
+        # Lane A: already checked in -> idempotent no-op ack, no extra bump.
+        return _shift_out(shift)
+    _room = db.query(Room).filter(Room.id == shift.room_id).first()
+    if _room is not None and not _room.is_active:
+        raise HTTPException(status_code=409, detail="Room is deactivated.")
     now = _utcnow()
-    shift.checked_in_at = now
-    shift.last_signal_at = now
-    _bump_room_version(db, shift.room_id)
-    db.commit()
+    # Race fix (race-test lane): conditional UPDATE only while still
+    # unchecked. Concurrent losers' UPDATE matches 0 rows (rowcount==0)
+    # instead of overwriting the winner's checked_in_at with a fresh
+    # timestamp (each loser also bumped RoomState). Loser rolls back its
+    # bump, re-reads the winner's committed shift, and acks it. The room
+    # version bump below happens only on the winning transaction, so a
+    # concurrent check-in burst nets exactly +1 version.
+    _cas = db.execute(
+        update(RoomShift)
+        .where(RoomShift.id == shift.id, RoomShift.checked_in_at.is_(None))
+        .values(checked_in_at=now, last_signal_at=now)
+    )
+    if _cas.rowcount == 0:
+        db.rollback()
+        _fresh = db.query(RoomShift).filter(RoomShift.id == shift_id).first()
+        if _fresh is not None and _fresh.checked_in_at is not None:
+            return _shift_out(_fresh)
+        raise HTTPException(status_code=409, detail="Check-in conflict (concurrent update).")
+    db.expire(shift)
+    try:
+        _bump_room_version(db, shift.room_id)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Check-in conflict (concurrent update).")
     db.refresh(shift)
     return _shift_out(shift)
 
@@ -545,42 +1043,132 @@ def check_in_shift(shift_id: int, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 @router.get("/snapshot", dependencies=[Depends(require_role("staff", "admin", "hospital"))])
-def get_snapshot(service: str, db: Session = Depends(get_db)):
-    return _snapshot_payload(db, _normalize_service(service), _utcnow())
+def get_snapshot(service: str = Query(..., max_length=MAX_SERVICE_LEN), db: Session = Depends(get_db)):
+    return _snapshot_payload(db, _bounded_service(service), _utcnow())
+
+
+def _catalog_services_display(room: Room) -> list:
+    raw = getattr(room, "services_display", None)
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+    except (ValueError, TypeError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+def _live_room_row(db: Session, room: Room, now: datetime, durations_by_room: dict | None = None, ctx: dict | None = None) -> dict:
+    """Aggregate-only live row for clinic maps: no patient-level fields.
+
+    Lane A: durations are passed precomputed globally by get_rooms_live, so
+    _room_summary never falls back to its per-room durations loop.
+    Lane DEEP2-4: ctx (batched summary inputs) is passed too, and
+    service_codes come from ctx services instead of lazy-loading
+    room.services per room.
+    """
+    summary = _room_summary(db, room, room.department_code or "", now, durations_by_room, ctx=ctx)
+    position = summary["position_status"]
+    return {
+        "code": room.code,
+        "room_id": room.id,
+        "name": room.name,
+        "department_code": room.department_code,
+        "name_vi": getattr(room, "name_vi", None) or room.name,
+        "name_en": getattr(room, "name_en", None),
+        "zone": getattr(room, "zone", None),
+        "category": getattr(room, "category", None),
+        "doctor_display": getattr(room, "doctor_display", None),
+        "hours_display": getattr(room, "hours_display", None),
+        "services_display": _catalog_services_display(room),
+        "service_codes": ([s.service_code for s in ctx["services"].get(room.id, [])] if ctx is not None else [s.service_code for s in room.services]),
+        "open": position in LIVE_OPEN_POSITIONS,
+        "position_status": position,
+        "queue_now": summary["waiting_count"] + (1 if summary["called_token"] is not None else 0),
+        "wait_mins": (round(summary["estimated_wait_minutes"]) if position in LIVE_OPEN_POSITIONS else None),
+        "room_version": summary["room_version"],
+        "map_x": getattr(room, "map_x", None),
+        "map_y": getattr(room, "map_y", None),
+    }
+
+
+@router.get("/live", dependencies=[Depends(require_role("staff", "admin", "hospital"))])
+def get_rooms_live(db: Session = Depends(get_db)):
+    """Service-less aggregate snapshot keyed by room code for clinic maps."""
+    now = _utcnow()
+    rooms = db.query(Room).filter(Room.is_active == True).all()  # noqa: E712
+    durations_by_room = _durations_by_room(db)  # global, once for all rooms
+    ctx = _summary_context(db, [r.id for r in rooms], now)
+    return {
+        "generated_at": _iso(now),
+        "rooms": [_live_room_row(db, room, now, durations_by_room, ctx=ctx) for room in rooms],
+    }
 
 
 @router.get("/transfer-suggestions", dependencies=[Depends(require_role(*STAFF))])
-def get_transfer_suggestions(service: str, db: Session = Depends(get_db)):
-    return _transfer_suggestions_payload(db, _normalize_service(service), _utcnow())
+def get_transfer_suggestions(service: str = Query(..., max_length=MAX_SERVICE_LEN), db: Session = Depends(get_db)):
+    return _transfer_suggestions_payload(db, _bounded_service(service), _utcnow())
 
 
 @router.get("/awaiting", dependencies=[Depends(require_role(*STAFF))])
-def list_awaiting(db: Session = Depends(get_db)):
-    rows = (
+def list_awaiting(
+    limit: int | None = Query(None, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: Session = Depends(get_db),
+):
+    # BUILD10 pagination (coordinator-approved BUILD9 proposal):
+    # no limit -> today's plain list byte-identical (no count query).
+    # With limit -> SQL ORDER BY created_at,token,id + LIMIT/OFFSET;
+    # dict {awaiting, awaiting_total} only when truly truncated
+    # (same pattern as /patients BUILD7/8 and journey events_total).
+    if limit is not None and not isinstance(limit, int):
+        limit = None  # direct-call Query sentinel unwrap (BUILD4 pattern)
+    if limit is None:
+        rows = (
+            db.query(Patient)
+            .filter(Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
+            .order_by(Patient.created_at.asc(), Patient.token_number.asc())
+            .all()
+        )
+        return [_visit_out(p) for p in rows]
+    q = (
         db.query(Patient)
         .filter(Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
-        .order_by(Patient.created_at.asc(), Patient.token_number.asc())
-        .all()
+        .order_by(Patient.created_at.asc(), Patient.token_number.asc(), Patient.id.asc())
     )
-    return [_visit_out(p) for p in rows]
+    total = q.count()
+    page = q.limit(limit).offset(offset).all()
+    out = [_visit_out(p) for p in page]
+    if total > offset + len(out) or offset > 0:
+        return {"awaiting": out, "awaiting_total": total}
+    return out
 
 
 @router.get("/{room_id}/queue", dependencies=[Depends(require_role(*STAFF))])
 def room_queue(room_id: int, db: Session = Depends(get_db)):
     _get_room_or_404(db, room_id)
-    patients = [
-        p for p in _room_patients(db, room_id) if p.status in ACTIVE_STATUSES
-    ]
-    patients.sort(
-        key=lambda p: (PRIORITY_ORDER.get(p.priority or "regular", 4), p.token_number)
+    # Lane DEEP2-4: SQL-side priority ordering (emergency<elderly/
+    # pregnant<follow_up<regular<other, then token) + JOIN patients and
+    # their active assignment in ONE query (was: patients JOIN (1) +
+    # Python sort + separate Assignment query re-fetching the same rows).
+    _prio = case(
+        (Patient.priority == "emergency", 1),
+        (Patient.priority.in_(("elderly", "pregnant")), 2),
+        (Patient.priority == "follow_up", 3),
+        else_=4,
     )
-    assignment_by_patient = {
-        a.patient_id: a
-        for a in db.query(Assignment)
-        .filter(Assignment.room_id == room_id, Assignment.status == "active")
+    rows = (
+        db.query(Patient, Assignment)
+        .join(Assignment, Assignment.patient_id == Patient.id)
+        .filter(
+            Assignment.room_id == room_id,
+            Assignment.status == "active",
+            Patient.status.in_(ACTIVE_STATUSES),
+        )
+        .order_by(_prio.asc(), Patient.token_number.asc())
         .all()
-    }
-    return [_visit_out(p, assignment_by_patient.get(p.id)) for p in patients]
+    )
+    return [_visit_out(p, a) for p, a in rows]
 
 
 # ---------------------------------------------------------------------------
@@ -588,17 +1176,28 @@ def room_queue(room_id: int, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 class VisitCreate(BaseModel):
-    name: str = Field(..., min_length=1)
+    name: str = Field(..., min_length=1, max_length=120)
     age: int
     phone: str = Field(..., pattern=r"^[0-9]{10}$")
-    service: str = Field(..., min_length=1)
-    priority: str | None = "regular"
-    symptoms: str | None = None
-    idempotency_key: str = Field(..., min_length=1)
+    service: str = Field(..., min_length=1, max_length=50)
+    priority: Literal["emergency", "elderly", "pregnant", "follow_up", "regular"] | None = Field(default="regular")
+    symptoms: str | None = Field(default=None, max_length=1000)
+    idempotency_key: str = Field(..., min_length=1, max_length=128)
+
+    _ctrl_visit = field_validator("name", "symptoms", "idempotency_key", "service", mode="before")(lambda cls, v: _reject_control(v))
 
 
 @router.post("/visits", dependencies=[Depends(require_role(*STAFF))])
 def create_reception_visit(payload: VisitCreate, db: Session = Depends(get_db)):
+    # Unified phone lock: serialize idempotency check + active-visit check
+    # + token allocation + insert per phone (PG advisory xact lock +
+    # process lock; see database.phone_intake_lock). Without it, two
+    # diff-key intakes for one phone both pass the active check (TOCTOU).
+    with _phone_intake_lock(db, payload.phone):
+        return _create_reception_visit_locked(payload, db)
+
+
+def _create_reception_visit_locked(payload: VisitCreate, db: Session = Depends(get_db)):
     key = payload.idempotency_key.strip()
     existing = db.query(Patient).filter(Patient.intake_key == key).first()
     if existing:
@@ -609,55 +1208,81 @@ def create_reception_visit(payload: VisitCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail="Patient name cannot be empty.")
     if not 1 <= payload.age <= 120:
         raise HTTPException(status_code=422, detail="Age must be between 1 and 120.")
-    service = _normalize_service(payload.service)
-
+    service = _bounded_service(payload.service)
+    # Priority is additionally Literal-validated at the schema edge; this
+    # normalizes case/whitespace defensively before it is persisted.
+    priority = (payload.priority or "regular").strip().lower()
+    if priority not in ALLOWED_PRIORITIES:
+        raise HTTPException(status_code=422, detail=f"Unknown priority '{priority}'.")
     known_service = next((s for s in db.query(RoomService).all() if _normalize_service(s.service_code)==service),None) or next((d for d in db.query(Department).all() if _normalize_service(d.code)==service),None)
     if known_service is None:
         raise HTTPException(status_code=422, detail=f"Unknown service '{service}'.")
 
     today_start = _today_start_utc()
-    active_visit = (
-        db.query(Patient)
-        .filter(
-            Patient.phone == payload.phone,
-            Patient.status.in_(ACTIVE_STATUSES + (AWAITING,)),
-            Patient.created_at >= today_start,
+    created_now = _utcnow()
+    token_day = _ist_day_of_created(created_now)
+    patient = None
+    for _attempt in range(12):
+        # Re-check active visit each attempt (a retry after a token clash
+        # must see the winner's row for this phone and 409, not mint).
+        active_visit = (
+            db.query(Patient)
+            .filter(
+                Patient.phone == payload.phone,
+                Patient.status.in_(ACTIVE_STATUSES + (AWAITING,)),
+                Patient.created_at >= today_start,
+            )
+            .order_by(Patient.id.desc())
+            .first()
         )
-        .order_by(Patient.id.desc())
-        .first()
-    )
-    if active_visit:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "message": (
-                    f"This phone already has token #{active_visit.token_number} "
-                    f"({active_visit.department}, {active_visit.status})."
-                ),
-                "patient_id": active_visit.id,
-            },
+        if active_visit:
+            if getattr(active_visit, "intake_key", None) == key:
+                return _visit_out(active_visit)
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "message": (
+                        f"This phone already has token #{active_visit.token_number} "
+                        f"({active_visit.department}, {active_visit.status})."
+                    ),
+                    "patient_id": active_visit.id,
+                },
+            )
+        last = (
+            db.query(Patient)
+            .filter(Patient.department == service, Patient.created_at >= today_start)
+            .order_by(Patient.token_number.desc())
+            .first()
         )
-
-    last = (
-        db.query(Patient)
-        .filter(Patient.department == service, Patient.created_at >= today_start)
-        .order_by(Patient.token_number.desc())
-        .first()
-    )
-    patient = Patient(
-        name=name,
-        age=payload.age,
-        phone=payload.phone,
-        department=service,
-        token_number=(last.token_number + 1 if last else 1),
-        status=AWAITING,
-        symptoms=(payload.symptoms or "").strip() or None,
-        priority=(payload.priority or "regular").strip().lower(),
-        created_at=_utcnow(),
-        intake_key=key, visit_step="awaiting_assignment",
-    )
-    db.add(patient)
-    db.commit()
+        patient = Patient(
+            name=name,
+            age=payload.age,
+            phone=payload.phone,
+            department=service,
+            token_number=(last.token_number + 1 if last else 1),
+            token_day=token_day,
+            status=AWAITING,
+            symptoms=(payload.symptoms or "").strip() or None,
+            priority=priority,
+            created_at=created_now,
+            intake_key=key, visit_step="awaiting_assignment",
+        )
+        db.add(patient)
+        try:
+            db.commit()
+            break
+        except IntegrityError as _exc:
+            db.rollback()
+            existing2 = db.query(Patient).filter(Patient.intake_key == key).first()
+            if existing2:
+                return _visit_out(existing2)
+            if _is_token_violation(_exc):
+                patient = None
+                time.sleep(0.02 * (_attempt + 1))
+                continue
+            raise
+    if patient is None:
+        raise HTTPException(status_code=409, detail="Token allocation is contended; please retry.")
     db.refresh(patient)
     return _visit_out(patient)
 
@@ -670,7 +1295,9 @@ class AssignmentCreate(BaseModel):
     patient_id: int
     room_id: int
     expected_room_version: int
-    idempotency_key: str = Field(..., min_length=1)
+    idempotency_key: str = Field(..., min_length=1, max_length=128)
+
+    _ctrl_key = field_validator("idempotency_key", mode="before")(lambda cls, v: _reject_control(v))
 
 
 @router.post("/assignments", dependencies=[Depends(require_role(*STAFF))])
@@ -693,8 +1320,11 @@ def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
         )
     room = _get_room_or_404(db, payload.room_id)
     now = _utcnow()
-    summary = _room_summary(db, room, patient.department, now)
-    if not summary["eligible"]:
+    # Lane DEEP2-4: eligibility-only check (shift+service, 2 queries); full
+    # summary (median/waits/patients) computed ONLY for the 409 detail.
+    _eligible, _shift = _room_eligible(db, room, patient.department, now)
+    if not _eligible:
+        summary = _room_summary(db, room, patient.department, now)
         raise HTTPException(
             status_code=409,
             detail={
@@ -720,10 +1350,66 @@ def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
         assigned_at=now,
     )
     db.add(assignment)
-    patient.status = "waiting"
-    _bump_room_version(db, room.id)
-    db.commit()
+    # CAS patient status awaiting->waiting; rowcount 0 = race lost -> replay/409
+    try:
+        cas = db.execute(
+            update(Patient)
+            .where(Patient.id == patient.id, Patient.status == AWAITING)
+            .values(status="waiting")
+        )
+    except IntegrityError:
+        # PG race: autoflush of the pending active assignment (triggered by
+        # the CAS execute) can hit the one-active-per-patient unique index
+        # before the CAS runs -- the winner committed first. Same
+        # replay-or-snapshot-409 semantics as the commit path below.
+        db.rollback()
+        existing2 = _replay_assignment_by_key(db, key)
+        if existing2:
+            return _assignment_out(existing2, db, _get_patient_or_404(db, existing2.patient_id))
+        raise _conflict_with_snapshot(
+            "Visit already has an active room assignment.",
+            db, patient.department, now,
+        )
+    if cas.rowcount == 0:
+        db.rollback()
+        existing2 = _replay_assignment_by_key(db, key)
+        if existing2:
+            return _assignment_out(existing2, db, _get_patient_or_404(db, existing2.patient_id))
+        raise HTTPException(status_code=409, detail=f"Visit #{patient.token_number} is no longer awaiting assignment.")
+    try:
+        _bump_room_version(db, room.id, expected_version=payload.expected_room_version)
+    except HTTPException:
+        db.rollback()
+        raise _conflict_with_snapshot(
+            f"Room {room.code} changed since you looked. Review the fresh snapshot.",
+            db, patient.department, now,
+        )
+    except IntegrityError:
+        # Lane A: bump's internal flush can hit R2/idempotency unique -
+        # treat exactly like the commit-path IntegrityError below.
+        db.rollback()
+        existing2 = _replay_assignment_by_key(db, key)
+        if existing2:
+            return _assignment_out(existing2, db, _get_patient_or_404(db, existing2.patient_id))
+        raise _conflict_with_snapshot(
+            "Visit already has an active room assignment.",
+            db, patient.department, now,
+        )
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing2 = _replay_assignment_by_key(db, key)
+        if existing2:
+            return _assignment_out(existing2, db, _get_patient_or_404(db, existing2.patient_id))
+        # R2: a concurrent active assignment for this patient won (partial
+        # unique index). Replay-or-409 semantics: no key match -> snapshot 409.
+        raise _conflict_with_snapshot(
+            "Visit already has an active room assignment.",
+            db, patient.department, now,
+        )
     db.refresh(assignment)
+    db.refresh(patient)
     return _assignment_out(assignment, db, patient)
 
 
@@ -732,8 +1418,10 @@ class TransferCreate(BaseModel):
     to_room_id: int
     expected_from_version: int
     expected_to_version: int
-    reason: str | None = None
-    idempotency_key: str | None = None
+    reason: str | None = Field(default=None, max_length=500)
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    _ctrl_reason = field_validator("reason", "idempotency_key", mode="before")(lambda cls, v: _reject_control(v))
 
 
 @router.post("/assignments/transfer", dependencies=[Depends(require_role(*STAFF))])
@@ -765,8 +1453,9 @@ def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
         raise HTTPException(status_code=422, detail="Visit is already in that room.")
 
     now = _utcnow()
-    summary = _room_summary(db, target, patient.department, now)
-    if not summary["eligible"]:
+    _eligible, _shift = _room_eligible(db, target, patient.department, now)
+    if not _eligible:
+        summary = _room_summary(db, target, patient.department, now)
         raise HTTPException(
             status_code=409,
             detail={
@@ -787,6 +1476,44 @@ def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
 
     source = _get_room_or_404(db, current.room_id)
     shift = _active_shift(db, target.id, now)
+    # Lane A: lock both RoomStates in increasing room_id order BEFORE the
+    # flush, so the whole flush+bump+commit region below is serialized
+    # against opposite-direction transfers and R2 conflicts surface inside
+    # the integrity region (replay/409), never as a bare 500.
+    for _rid in sorted({source.id, target.id}):
+        _lock_room_state(db, _rid)
+    # Re-read the active assignment UNDER the room locks: a concurrent
+    # transfer may have committed between the unlocked read above and
+    # here, moving the visit to a third room. Without this re-check the
+    # loser closes a stale row, inserts its own active row, and both
+    # transfers succeed as a chain (A->B then B->C) despite both carrying
+    # the pre-race expected_from_version for A. If the active row changed,
+    # treat as a version conflict (payload expectations are stale).
+    # NOTE: the re-read must run with populate_existing -- the session may
+    # already hold the (now-stale) active row in its identity map from the
+    # unlocked read above, and a plain expire() of that instance does not
+    # stop _active_assignment's filtered query from returning the cached
+    # object without re-reading committed columns when the winner's row
+    # was inserted in a separate transaction (PG read-committed: the row
+    # the query matches is the winner's new active row, but identity-map
+    # caching can hand back the stale instance). populate_existing forces
+    # a fresh read of the matched row.
+    db.expire(current)
+    _fresh_current = (
+        db.query(Assignment)
+        .filter(Assignment.patient_id == patient.id,
+                Assignment.status == "active")
+        .order_by(Assignment.assigned_at.desc())
+        .populate_existing()
+        .first()
+    )
+    if _fresh_current is None or _fresh_current.id != current.id:
+        db.rollback()
+        raise _conflict_with_snapshot(
+            "A room changed since you looked. Review the fresh snapshot.",
+            db, patient.department, now,
+        )
+    current = _fresh_current
     current.status = "closed"
     current.closed_at = now
     assignment = Assignment(
@@ -799,11 +1526,55 @@ def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
         assigned_at=now,
     )
     db.add(assignment)
-    db.flush()
-    _bump_room_version(db, source.id)
-    _bump_room_version(db, target.id)
-    db.commit()
+    _tkey = payload.idempotency_key.strip() if payload.idempotency_key else None
+
+    def _transfer_replay_or_409():
+        existing2 = _replay_assignment_by_key(db, _tkey)
+        if existing2:
+            result2 = _assignment_out(existing2, db, _get_patient_or_404(db, existing2.patient_id))
+            result2["from_room_code"] = source.code
+            return result2
+        raise _conflict_with_snapshot(
+            "Visit already has an active room assignment.",
+            db, patient.department, now,
+        )
+
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return _transfer_replay_or_409()
+    # CAS patient must still be waiting; rowcount 0 -> conflict snapshot
+    cas = db.execute(
+        update(Patient)
+        .where(Patient.id == patient.id, Patient.status == "waiting")
+        .values(status="waiting")
+    )
+    if cas.rowcount == 0:
+        db.rollback()
+        raise _conflict_with_snapshot(
+            "A room changed since you looked. Review the fresh snapshot.",
+            db, patient.department, now,
+        )
+    try:
+        _bump_room_version(db, source.id, expected_version=payload.expected_from_version)
+        _bump_room_version(db, target.id, expected_version=payload.expected_to_version)
+    except HTTPException:
+        db.rollback()
+        raise _conflict_with_snapshot(
+            "A room changed since you looked. Review the fresh snapshot.",
+            db, patient.department, now,
+        )
+    except IntegrityError:
+        db.rollback()
+        return _transfer_replay_or_409()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return _transfer_replay_or_409()
     db.refresh(assignment)
+    db.refresh(patient)
     result = _assignment_out(assignment, db, patient)
     result["from_room_code"] = source.code
     return result
@@ -816,7 +1587,9 @@ def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
 class VisitEventCreate(BaseModel):
     type: Literal["call", "consult", "complete", "skip", "cancel", "absent"]
     room_id: int | None = None
-    idempotency_key: str | None = None
+    idempotency_key: str | None = Field(default=None, max_length=128)
+
+    _ctrl_key = field_validator("idempotency_key", mode="before")(lambda cls, v: _reject_control(v))
 
 
 @router.post("/visits/{patient_id}/events", dependencies=[Depends(require_role(*STAFF))])
@@ -840,12 +1613,59 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
     if assignment is None and payload.type == "cancel":
         # Reception can cancel a visit that is still awaiting assignment:
         # no room holds it yet, so there is no assignment to close.
-        if patient.status not in ("waiting", "called", "consulting", AWAITING):
+        # Race fix (assign-vs-cancel): this branch used to decide "no
+        # assignment" from the stale read at the top of record_visit_event
+        # and CAS awaiting->cancelled without re-checking. If
+        # create_assignment committed in between (patient waiting + ACTIVE
+        # assignment), the cancel still won and left an orphan active
+        # assignment holding a room for a cancelled visit. The shared
+        # serialization point with create_assignment is the patient status
+        # CAS (assign: awaiting->waiting, here: awaiting->cancelled) --
+        # exactly one can win. Semantics chosen: the operation whose CAS
+        # commits first wins; the loser gets 409/replay. So restrict the
+        # CAS to AWAITING only (a visit already assigned is 'waiting' and
+        # its cancel belongs to the assignment branch below), and after a
+        # successful CAS re-check for an active assignment under its room's
+        # RoomState lock -- the same lock transfer/event paths use, and
+        # which create_assignment's version bump serializes on -- closing
+        # it in this transaction if one somehow exists. If assign committed
+        # first, the CAS fails (status 'waiting') -> rollback -> 409, and
+        # the active assignment survives with a waiting patient; if cancel
+        # wins, no active assignment can survive beside it.
+        _cas_ok = _conditional_transition(
+            db, patient.id,
+            (AWAITING,), "cancelled",
+        )
+        if not _cas_ok:
+            db.rollback()
+            _seen = _seen_event(db, patient.id, payload.idempotency_key)
+            if _seen:
+                return _visit_out(patient, None, None)
+            _fresh = _get_patient_or_404(db, patient.id)
             raise HTTPException(
-                status_code=409, detail=f"Cannot cancel a visit in status '{patient.status}'."
+                status_code=409, detail=f"Cannot cancel a visit in status '{_fresh.status}'."
             )
-        patient.status = "cancelled"
-        patient.visit_step = "cancelled"
+        # Defensive re-check under the target room's lock: with the CAS
+        # above this should find nothing, but never commit a cancelled
+        # visit alongside an active assignment.
+        _fresh_asg = _active_assignment(db, patient.id)
+        if _fresh_asg is not None:
+            _lock_room_state(db, _fresh_asg.room_id)
+            _fresh_asg = (
+                db.query(Assignment)
+                .filter(Assignment.patient_id == patient.id,
+                        Assignment.status == "active")
+                .order_by(Assignment.assigned_at.desc())
+                .populate_existing()
+                .first()
+            )
+            if _fresh_asg is not None:
+                db.execute(
+                    update(Assignment)
+                    .where(Assignment.id == _fresh_asg.id,
+                           Assignment.status == "active")
+                    .values(status="closed", closed_at=_utcnow())
+                )
         db.add(
             RoomEvent(
                 room_id=None,
@@ -856,7 +1676,14 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
                 created_at=_utcnow(),
             )
         )
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            _seen = _seen_event(db, patient.id, payload.idempotency_key)
+            if _seen:
+                return _visit_out(_get_patient_or_404(db, patient.id), None, None)
+            raise HTTPException(status_code=409, detail="Visit event conflict (concurrent update).")
         db.refresh(patient)
         return _visit_out(patient, None, None)
 
@@ -872,17 +1699,105 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
         )
 
     now = _utcnow()
+    # Race fix (transfer-vs-cancel): serialize close-assignment events
+    # against transfer_visit, which locks both RoomStates (sorted room_ids)
+    # before moving the active row. Without this, a transfer committing
+    # between our unlocked assignment read and the CAS below keeps the
+    # patient 'waiting', so the CAS still passes; the close-assignment
+    # UPDATE then hits the already-closed old row (rowcount 0, previously
+    # unchecked) and both operations report ok, leaving an orphan active
+    # assignment in the transfer target. Locking only this room first
+    # makes the re-read observe any committed transfer (moved assignment
+    # -> 409); a single-room lock cannot invert transfer's sorted pair.
+    _lock_room_state(db, assignment.room_id)
+    db.expire(assignment)
+    # Race fix (legacy-complete x rooms-complete double-200): the
+    # terminal guards below read patient.status/consulted_at, but the
+    # identity-map instance was loaded unlocked at entry. A legacy
+    # transition committed in another transaction (which also closes
+    # this assignment) is invisible until re-read: CAS at :1800 then
+    # fails correctly, but only after the stale guard let the event
+    # through -- and on SQLite the CAS loser can still reach the
+    # close/commit path in some interleavings. Expire + populate_existing
+    # re-read here (same pattern as transfer :1478) so every guard below
+    # sees the committed status; the fresh-assignment check next then
+    # also 409s when legacy already closed the row.
+    db.expire(patient)
+    patient = (
+        db.query(Patient)
+        .filter(Patient.id == patient.id)
+        .populate_existing()
+        .first()
+        or patient
+    )
+    _fresh_asg = (
+        db.query(Assignment)
+        .filter(Assignment.patient_id == patient.id,
+                Assignment.status == "active")
+        .order_by(Assignment.assigned_at.desc())
+        .populate_existing()
+        .first()
+    )
+    if _fresh_asg is None or _fresh_asg.id != assignment.id:
+        _stale_room_id = assignment.room_id
+        db.rollback()
+        if _seen_event(db, patient.id, payload.idempotency_key):
+            _fresh = _get_patient_or_404(db, patient.id)
+            _room = db.query(Room).filter(Room.id == _stale_room_id).first()
+            return _visit_out(_fresh, _active_assignment(db, _fresh.id), _room)
+        raise HTTPException(
+            status_code=409,
+            detail="Visit assignment changed concurrently (concurrent update).",
+        )
+    assignment = _fresh_asg
+    # Lane A: status transition via conditional UPDATE (allowed prior
+    # statuses in WHERE). rowcount==0 -> idempotency replay or 409 with the
+    # SAME messages as the old read-then-write branches. Assignment closing
+    # is a conditional UPDATE too (only while still active).
+    _close_assignment = payload.type in ("complete", "cancel", "absent", "skip")
+    _reserved = False  # call branch already bumped via _reserve_room_version
     if payload.type == "call":
         if patient.status != "waiting":
+            # Race fix (race-test lane): with the same idempotency_key a
+            # concurrent winner may have committed between our load and
+            # here (SQLite reserve serializes so losers reliably land on
+            # this line). Replay the seen event instead of 409ing a retry
+            # of the winner's own call event.
+            if _seen_event(db, patient.id, payload.idempotency_key):
+                _fresh = _get_patient_or_404(db, patient.id)
+                _fresh_asg = _active_assignment(db, _fresh.id)
+                _room = db.query(Room).filter(Room.id == assignment.room_id).first()
+                return _visit_out(_fresh, _fresh_asg, _room)
             raise HTTPException(
                 status_code=409, detail=f"Cannot call a visit in status '{patient.status}'."
             )
+        # Holder check AFTER reserving this room's version (lock + CAS
+        # bump in-txn), so two concurrent calls for different patients
+        # serialize per room on BOTH dialects: the loser's reserve CAS
+        # fails (SQLite) or blocks then sees the committed holder (PG).
+        # The reserve IS this call path's bump - see _reserved flag below.
+        try:
+            _reserve_room_version(db, assignment.room_id)
+            _reserved = True
+        except HTTPException:
+            db.rollback()
+            # Race fix (race-test lane): same-key loser of the reserve CAS
+            # (SQLite path) must replay the winner's committed event, not
+            # 409 - mirrors the early-guard replay above.
+            if _seen_event(db, patient.id, payload.idempotency_key):
+                _fresh = _get_patient_or_404(db, patient.id)
+                _fresh_asg = _active_assignment(db, _fresh.id)
+                _room = db.query(Room).filter(Room.id == assignment.room_id).first()
+                return _visit_out(_fresh, _fresh_asg, _room)
+            _fresh = _get_patient_or_404(db, patient.id)
+            raise HTTPException(status_code=409, detail=f"Cannot call a visit in status '{_fresh.status}'.")
         holder = next(
             (p for p in _room_patients(db, assignment.room_id)
              if p.id != patient.id and p.status in ("called", "consulting")),
             None,
         )
         if holder is not None:
+            db.rollback()
             raise HTTPException(
                 status_code=409,
                 detail=(
@@ -890,16 +1805,14 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
                     "Complete or skip that visit first."
                 ),
             )
-        patient.status = "called"
-        patient.called_at = now
+        _allowed, _new_status, _vals = ("waiting",), "called", {"called_at": now}
     elif payload.type == "consult":
         if patient.status not in ("called", "consulting"):
             raise HTTPException(
                 status_code=409, detail=f"Cannot start consultation from '{patient.status}'."
             )
-        patient.status = "consulting"
-        if patient.consulted_at is None:
-            patient.consulted_at = now
+        _allowed, _new_status = ("called", "consulting"), "consulting"
+        _vals = {} if patient.consulted_at is not None else {"consulted_at": now}
     elif payload.type == "complete":
         if patient.status not in ("called", "consulting"):
             raise HTTPException(
@@ -908,29 +1821,61 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
         _pending=db.query(ClinicalStep).filter(ClinicalStep.patient_id==patient.id, ClinicalStep.status=="pending").all()
         if _pending:
             raise HTTPException(status_code=409, detail={"message":"Clinical steps pending: complete them before completing visit.","pending_step_ids":[s.id for s in _pending]})
-        patient.status = "completed"
-        patient.completed_at = now
-        assignment.status = "closed"
-        assignment.closed_at = now
+        _allowed, _new_status, _vals = ("called", "consulting"), "completed", {"completed_at": now}
     elif payload.type == "cancel":
         if patient.status not in ("waiting","called","consulting","awaiting_assignment"):
             raise HTTPException(status_code=409, detail=f"Cannot cancel a visit in status '{patient.status}'.")
-        patient.status="cancelled"; assignment.status="closed"; assignment.closed_at=now
+        _allowed, _new_status, _vals = ("waiting","called","consulting","awaiting_assignment"), "cancelled", {}
     elif payload.type == "absent":
         if patient.status not in ("waiting","called","consulting"):
             raise HTTPException(status_code=409, detail=f"Cannot mark absent a visit in status '{patient.status}'.")
-        patient.status="absent"; assignment.status="closed"; assignment.closed_at=now
+        _allowed, _new_status, _vals = ("waiting","called","consulting"), "absent", {}
     else:  # skip
         if patient.status not in ("waiting", "called", "consulting"):
             raise HTTPException(
                 status_code=409, detail=f"Cannot skip a visit in status '{patient.status}'."
             )
-        patient.status = "skipped"
-        assignment.status = "closed"
-        assignment.closed_at = now
+        _allowed, _new_status, _vals = ("waiting","called","consulting"), "skipped", {}
 
-    try: patient.visit_step=patient.status
-    except Exception: pass
+    # _vals holds only the extra column writes for this transition;
+    # _conditional_transition adds status/visit_step itself.
+    _cas_ok = _conditional_transition(db, patient.id, _allowed, _new_status, **_vals)
+    if not _cas_ok:
+        db.rollback()
+        # Replay if this exact event already landed, else 409 (fresh status).
+        if _seen_event(db, patient.id, payload.idempotency_key):
+            _fresh = _get_patient_or_404(db, patient.id)
+            _fresh_asg = _active_assignment(db, _fresh.id)
+            _room = db.query(Room).filter(Room.id == assignment.room_id).first()
+            return _visit_out(_fresh, _fresh_asg, _room)
+        _fresh = _get_patient_or_404(db, patient.id)
+        _msgs = {
+            "call": f"Cannot call a visit in status '{_fresh.status}'.",
+            "consult": f"Cannot start consultation from '{_fresh.status}'.",
+            "complete": f"Cannot complete a visit in status '{_fresh.status}'.",
+            "cancel": f"Cannot cancel a visit in status '{_fresh.status}'.",
+            "absent": f"Cannot mark absent a visit in status '{_fresh.status}'.",
+            "skip": f"Cannot skip a visit in status '{_fresh.status}'.",
+        }
+        raise HTTPException(status_code=409, detail=_msgs.get(payload.type, f"Cannot {payload.type} a visit in status '{_fresh.status}'."))
+    if _close_assignment:
+        _closed = db.execute(
+            update(Assignment)
+            .where(Assignment.id == assignment.id, Assignment.status == "active")
+            .values(status="closed", closed_at=now)
+        )
+        if _closed.rowcount == 0:
+            # A concurrent transfer already closed this row and opened a new
+            # active one (possible on SQLite, which has no SELECT FOR UPDATE
+            # row lock). Never commit a terminal event against the stale
+            # assignment: rollback and replay-or-409 like the CAS branches.
+            _stale_room_id = assignment.room_id
+            db.rollback()
+            if _seen_event(db, patient.id, payload.idempotency_key):
+                _fresh = _get_patient_or_404(db, patient.id)
+                _room = db.query(Room).filter(Room.id == _stale_room_id).first()
+                return _visit_out(_fresh, _active_assignment(db, _fresh.id), _room)
+            raise HTTPException(status_code=409, detail="Visit event conflict (concurrent update).")
     db.add(
         RoomEvent(
             room_id=assignment.room_id,
@@ -941,9 +1886,32 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
             created_at=now,
         )
     )
-    _bump_room_version(db, assignment.room_id)
-    db.commit()
+    try:
+        if not _reserved:
+            _bump_room_version(db, assignment.room_id)
+        db.commit()
+    except HTTPException:
+        # Lost the version CAS after our status CAS landed in-txn: rollback
+        # everything and replay-or-409 (never surface a bare bump 409 here).
+        db.rollback()
+        if _seen_event(db, patient.id, payload.idempotency_key):
+            _fresh = _get_patient_or_404(db, patient.id)
+            _fresh_asg = _active_assignment(db, _fresh.id)
+            _room = db.query(Room).filter(Room.id == assignment.room_id).first()
+            return _visit_out(_fresh, _fresh_asg, _room)
+        raise HTTPException(status_code=409, detail="Visit event conflict (concurrent update).")
+    except IntegrityError:
+        db.rollback()
+        if _seen_event(db, patient.id, payload.idempotency_key):
+            _fresh = _get_patient_or_404(db, patient.id)
+            _fresh_asg = _active_assignment(db, _fresh.id)
+            _room = db.query(Room).filter(Room.id == assignment.room_id).first()
+            return _visit_out(_fresh, _fresh_asg, _room)
+        raise HTTPException(status_code=409, detail="Visit event conflict (concurrent update).")
+    db.expire(patient)
     db.refresh(patient)
+    if _close_assignment:
+        db.expire(assignment)
     room = _get_room_or_404(db, assignment.room_id)
     return _visit_out(patient, assignment, room)
 
@@ -958,9 +1926,15 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
 )
 def get_journey(
     patient_id: int,
+    events_limit: int | None = Query(None, ge=0, le=5000),
     claims: dict = Depends(require_patient_or_role("staff", "admin")),
     db: Session = Depends(get_db),
 ):
+    # Direct (non-HTTP) callers bypass FastAPI validation and would see
+    # the Query(...) sentinel as the default; treat any non-int default
+    # as "not provided" (HTTP path always arrives already validated).
+    if not isinstance(events_limit, int) or isinstance(events_limit, bool):
+        events_limit = None
     patient = _get_patient_or_404(db, patient_id)
     if not claims_may_access(claims, patient):
         raise HTTPException(status_code=403, detail="This record belongs to a different patient.")
@@ -971,9 +1945,40 @@ def get_journey(
         .order_by(Assignment.assigned_at.asc())
         .all()
     )
+    events_total = None
+    if events_limit is None:
+        events = (
+            db.query(RoomEvent)
+            .filter(RoomEvent.patient_id == patient.id)
+            .order_by(RoomEvent.created_at.asc())
+            .all()
+        )
+    else:
+        # Coordinator-approved BUILD3 proposal: prefix cut of the
+        # existing oldest-first order (NOT newest-first), id tiebreak
+        # so the cut is stable when timestamps tie at the boundary.
+        # events_total only when the limit actually truncates.
+        events_total = db.query(RoomEvent).filter(RoomEvent.patient_id == patient.id).count()
+        events = (
+            db.query(RoomEvent)
+            .filter(RoomEvent.patient_id == patient.id)
+            .order_by(RoomEvent.created_at.asc(), RoomEvent.id.asc())
+            .limit(events_limit)
+            .all()
+        )
+        if events_total <= len(events):
+            events_total = None
+    # One Room query for assignments + events (+ active) instead of per-row.
+    _room_ids = {a.room_id for a in assignments}
+    _room_ids.update(e.room_id for e in events if e.room_id)
+    # active assignment room added after events query below via same dict
+    _rooms_by_id = (
+        {r.id: r for r in db.query(Room).filter(Room.id.in_(_room_ids)).all()}
+        if _room_ids else {}
+    )
     assignment_rows = []
     for assignment in assignments:
-        room = db.query(Room).filter(Room.id == assignment.room_id).first()
+        room = _rooms_by_id.get(assignment.room_id)
         assignment_rows.append(
             {
                 "room_code": room.code if room else None,
@@ -984,23 +1989,23 @@ def get_journey(
                 "closed_at": _iso(assignment.closed_at),
             }
         )
-    events = (
-        db.query(RoomEvent)
-        .filter(RoomEvent.patient_id == patient.id)
-        .order_by(RoomEvent.created_at.asc())
-        .all()
-    )
     event_rows = []
     for event in events:
-        room = db.query(Room).filter(Room.id == event.room_id).first() if event.room_id else None
+        room = _rooms_by_id.get(event.room_id) if event.room_id else None
         event_rows.append(
             {"type": event.type, "room_code": room.code if room else None, "at": _iso(event.created_at)}
         )
 
-    active = _active_assignment(db, patient.id)
-    active_room = (
-        db.query(Room).filter(Room.id == active.room_id).first() if active else None
-    )
+    # Lane DEEP2-4: active assignment reuses the already-fetched list
+    # (ordered assigned_at asc; R2 guarantees <=1 active after cleanup,
+    # take the newest active if legacy dupes remain) - no extra query.
+    active = None
+    for _a in assignments:
+        if _a.status == "active":
+            active = _a
+    active_room = _rooms_by_id.get(active.room_id) if active else None
+    if active and active_room is None:
+        active_room = db.query(Room).filter(Room.id == active.room_id).first()
     current_room_code = active_room.code if active_room else None
 
     if patient.status == AWAITING:
@@ -1016,27 +2021,36 @@ def get_journey(
     else:
         next_step = f"Your visit is {patient.status}; please see reception if needed."
 
-    return {
+    payload = {
         "visit": _visit_out(patient, active, active_room),
         "current_room_code": current_room_code,
         "assignments": assignment_rows,
         "events": event_rows,
         "next_step": next_step,
     }
+    if events_total is not None:
+        payload["events_total"] = events_total
+    return payload
 
 
 
 # --- Batch B/C endpoints ---
 @router.get("/permission-matrix", dependencies=[Depends(require_role(*STAFF))])
 def permission_matrix(db: Session = Depends(get_db)):
+    # Lane A: one IN query for all rooms' staff assignments, grouped in
+    # Python (was N+1 with a bare except swallowing real DB errors).
+    # Guard only for a pre-migration DB missing the table.
+    from sqlalchemy import inspect as _inspect
+
     rooms = db.query(Room).all()
+    room_ids = [r.id for r in rooms]
+    assigns_by_room: dict[int, list] = {}
+    if room_ids and "room_staff_assignments" in set(_inspect(db.get_bind()).get_table_names()):
+        for a in db.query(RoomStaffAssignment).filter(RoomStaffAssignment.room_id.in_(room_ids)).all():
+            assigns_by_room.setdefault(a.room_id, []).append(a)
     rows = []
     for room in rooms:
-        assigns=[]
-        try:
-            assigns = db.query(RoomStaffAssignment).filter(RoomStaffAssignment.room_id==room.id).all()
-        except Exception:
-            assigns=[]
+        assigns = assigns_by_room.get(room.id, [])
         rows.append({"room_id":room.id,"room_code":room.code,"code":room.code,
             "assignments":[{"id":a.id,"staff_name":a.staff_name,"employee_code":a.employee_code,"role":a.role,"user_id":a.user_id} for a in assigns],
             "roles":{"admin":True,"hospital":True,"staff": bool(assigns) if assigns else True,"patient":False}})
@@ -1044,35 +2058,110 @@ def permission_matrix(db: Session = Depends(get_db)):
 
 @router.post("/seed-demo", dependencies=[Depends(require_role("admin"))])
 def seed_demo(db: Session = Depends(get_db)):
+    if _APP_ENV == "production":
+        raise HTTPException(status_code=403, detail="Demo seeding is disabled in production.")
     now=_utcnow()
     seeded=[]
     for code,svc,x,y in [("P101","general",10.0,10.0),("P102","general",20.0,10.0),("P103","orthopedics",30.0,10.0)]:
         room=db.query(Room).filter(Room.code==code).first()
         if room is None:
-            room=Room(code=code,name=f"Room {code}",department_code=svc,map_x=x,map_y=y,is_active=True)
-            db.add(room); db.flush(); db.add(RoomState(room_id=room.id,version=0))
-            db.add(RoomService(room_id=room.id,service_code=svc,avg_minutes=6.0))
-        else:
-            # ensure service present
-            if not db.query(RoomService).filter(RoomService.room_id==room.id, RoomService.service_code==svc).first():
-                db.add(RoomService(room_id=room.id,service_code=svc,avg_minutes=6.0))
+            # Per-room savepoint: a concurrent seeder inserting the same code
+            # must not poison this transaction (and must not 500).
+            try:
+                with db.begin_nested():
+                    room=Room(code=code,name=f"Room {code}",department_code=svc,map_x=x,map_y=y,is_active=True)
+                    db.add(room); db.flush(); db.add(RoomState(room_id=room.id,version=0))
+                    db.add(RoomService(room_id=room.id,service_code=svc,avg_minutes=6.0))
+                    db.flush()
+            except IntegrityError:
+                room=db.query(Room).filter(Room.code==code).first()
+                if room is None:
+                    raise
+        if room is not None and not db.query(RoomService).filter(RoomService.room_id==room.id, RoomService.service_code==svc).first():
+            # Savepoint so a concurrent service insert cannot poison the seed.
+            try:
+                with db.begin_nested():
+                    db.add(RoomService(room_id=room.id,service_code=svc,avg_minutes=6.0))
+                    db.flush()
+            except IntegrityError:
+                pass
         seeded.append({"id":room.id,"code":room.code})
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Last-resort race at commit: re-read committed winners idempotently.
+        db.rollback()
+        seeded=[{"id":r.id,"code":r.code} for r in db.query(Room).filter(Room.code.in_(["P101","P102","P103"])).order_by(Room.code.asc()).all()]
     return {"seeded":seeded,"rooms":seeded,"codes":[s["code"] for s in seeded]}
 
+def _require_room_scope(db: Session, claims: dict, room_id: int) -> None:
+    """Narrow staff room-scope (signal only this round).
+
+    admin always passes. staff: blocked 403 only if the user (claims sub =
+    User.id as str, see main.staff_login) already has ANY RoomStaffAssignment
+    but none for this room. No assignments at all for the user -> pass (legacy).
+    Match by user_id int if parseable, else employee_code fallback via sub.
+    """
+    role = (claims or {}).get("role")
+    if role == "admin":
+        return
+    if role != "staff":
+        return
+    sub = (claims or {}).get("sub")
+    user_id = None
+    try:
+        user_id = int(sub) if sub is not None else None
+    except (TypeError, ValueError):
+        user_id = None
+    q = db.query(RoomStaffAssignment)
+    if user_id is not None:
+        mine = q.filter(RoomStaffAssignment.user_id == user_id).all()
+    else:
+        mine = q.filter(RoomStaffAssignment.employee_code == str(sub)).all() if sub else []
+    if not mine:
+        return
+    if any(a.room_id == room_id for a in mine):
+        return
+    raise HTTPException(status_code=403, detail="Staff is not assigned to this room.")
+
+
 @router.post("/{room_id}/signal", dependencies=[Depends(require_role(*STAFF))])
-def room_signal(room_id: int, db: Session = Depends(get_db)):
+def room_signal(room_id: int, db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
+    _require_room_scope(db, claims, room_id)
     room=_get_room_or_404(db,room_id); now=_utcnow()
+    if not room.is_active:
+        return {"room_id":room.id,"code":room.code,"last_signal_at":None,"signal_age_seconds":None,"signal_fresh":False,"cadence_seconds":SIGNAL_CADENCE_NORMAL,"shift_id":None}
     shift=_active_shift(db,room.id,now)
     if shift is None:
-        shift=db.query(RoomShift).filter(RoomShift.room_id==room.id, RoomShift.status=="open").order_by(RoomShift.open_at.desc()).first()
-    if shift is None:
+        _holders=[p for p in _room_patients(db,room.id) if p.status in ("called","consulting")]
+        _cad=SIGNAL_CADENCE_URGENT if _holders else SIGNAL_CADENCE_NORMAL
         # No open shift: recording a signal must not fabricate staff presence.
         # The room stays closed/unconfirmed in the snapshot until a real
         # shift is opened and checked in.
-        return {"room_id":room.id,"code":room.code,"last_signal_at":None,"signal_age_seconds":None,"signal_fresh":False,"cadence_seconds":SIGNAL_CADENCE_NORMAL,"shift_id":None}
+        return {"room_id":room.id,"code":room.code,"last_signal_at":None,"signal_age_seconds":None,"signal_fresh":False,"cadence_seconds":_cad,"shift_id":None}
+    # Signal-throttle: a repeat inside SIGNAL_MIN_INTERVAL_SECONDS is a
+    # no-op ack from the stored timestamp (no write, no version bump), so
+    # a looping/buggy client cannot churn RoomState versions and break
+    # every in-flight assignment CAS for this room.
+    if shift.last_signal_at is not None:
+        age = (now - shift.last_signal_at).total_seconds()
+        if age < SIGNAL_MIN_INTERVAL_SECONDS:
+            holders=[p for p in _room_patients(db,room.id) if p.status in ("called","consulting")]
+            cadence=SIGNAL_CADENCE_URGENT if holders else SIGNAL_CADENCE_NORMAL
+            return {"room_id":room.id,"code":room.code,"last_signal_at":_iso(shift.last_signal_at),"signal_age_seconds":age,"signal_fresh":True,"cadence_seconds":cadence,"shift_id":shift.id}
     shift.last_signal_at=now
-    _bump_room_version(db,room.id); db.commit()
+    try:
+        _bump_room_version(db,room.id); db.commit()
+    except (HTTPException, IntegrityError):
+        # Lane A: heartbeat lost the bump CAS (or hit an integrity race) -
+        # rollback and ack fresh from stored state; never 409/500 a signal.
+        db.rollback()
+        _fresh = db.query(RoomShift).filter(RoomShift.id == shift.id).first()
+        _stored = _fresh.last_signal_at if _fresh else None
+        holders=[p for p in _room_patients(db,room.id) if p.status in ("called","consulting")]
+        cadence=SIGNAL_CADENCE_URGENT if holders else SIGNAL_CADENCE_NORMAL
+        _age = (now - _stored).total_seconds() if _stored else 0.0
+        return {"room_id":room.id,"code":room.code,"last_signal_at":_iso(_stored or now),"signal_age_seconds":_age,"signal_fresh":True,"cadence_seconds":cadence,"shift_id":shift.id}
     holders=[p for p in _room_patients(db,room.id) if p.status in ("called","consulting")]
     cadence=SIGNAL_CADENCE_URGENT if holders else SIGNAL_CADENCE_NORMAL
     return {"room_id":room.id,"code":room.code,"last_signal_at":_iso(now),"signal_age_seconds":0.0,"signal_fresh":True,"cadence_seconds":cadence,"shift_id":shift.id}
@@ -1084,8 +2173,8 @@ def visit_qr(patient_id: int, db: Session = Depends(get_db)):
     return {"visit_id":patient.id,"patient_id":patient.id,"payload":payload,"signature":signature,"token_number":patient.token_number,"phone":patient.phone,"service":patient.department}
 
 class QrVerifyIn(BaseModel):
-    payload: str | None = None
-    signature: str | None = None
+    payload: str | None = Field(default=None, max_length=MAX_QR_PAYLOAD_LEN)
+    signature: str | None = Field(default=None, max_length=MAX_QR_SIGNATURE_LEN)
     visit_id: int | None = None
 
 @router.post("/visits/qr/verify", dependencies=[Depends(require_role(*STAFF))])
@@ -1095,7 +2184,10 @@ def verify_qr(payload_in: QrVerifyIn, db: Session = Depends(get_db)):
     if not payload or not signature:
         raise HTTPException(status_code=400, detail="payload and signature required")
     expected=_qr_sign(payload)
-    valid=hmac.compare_digest(expected,signature)
+    try:
+        valid=hmac.compare_digest(expected,signature)
+    except TypeError:
+        valid=False  # non-ASCII signature can never equal a hex digest
     decoded=None
     if valid:
         try:
@@ -1103,11 +2195,28 @@ def verify_qr(payload_in: QrVerifyIn, db: Session = Depends(get_db)):
             decoded=json.loads(base64.urlsafe_b64decode(padded.encode()))
         except Exception:
             valid=False
+        if valid and not isinstance(decoded, dict):
+            # _qr_encode only ever emits a JSON object; a correctly-signed
+            # non-object payload is not a legitimate QR - invalidate instead
+            # of crashing on decoded.get() below.
+            valid=False
+            decoded=None
+        if valid:
+            # _qr_encode always carries visit_id/patient_id as the int patient
+            # id (patient.id); a correctly-signed claim of any other type (or
+            # missing/bool/non-positive) is not an issued QR - reject cleanly
+            # instead of accepting it as valid.
+            _vid=decoded.get("visit_id")
+            if not isinstance(_vid, int) or isinstance(_vid, bool) or _vid <= 0:
+                valid=False
+                decoded=None
     return {"valid":valid,"verified":valid,"visit_id":(decoded.get("visit_id") if decoded else payload_in.visit_id),"payload":decoded}
 
 class ClinicalOrderIn(BaseModel):
-    type: str = Field(..., min_length=1)
-    note: str | None = None
+    type: str = Field(..., pattern=r"^[a-z][a-z0-9_-]{0,49}$")
+    note: str | None = Field(default=None, max_length=1000)
+
+    _ctrl_note = field_validator("note", mode="before")(lambda cls, v: _reject_control(v))
 
 def _clinical_out(s):
     return {"id":s.id,"patient_id":s.patient_id,"visit_id":s.patient_id,"room_id":s.room_id,"type":s.type,"note":s.note,"status":s.status,"created_at":_iso(s.created_at),"completed_at":_iso(s.completed_at),"completed_by":s.completed_by}
@@ -1121,7 +2230,12 @@ def create_clinical_order(patient_id: int, payload: ClinicalOrderIn, db: Session
     step=ClinicalStep(patient_id=patient.id, room_id=(assignment.room_id if assignment else None), assignment_id=(assignment.id if assignment else None), type=payload.type.strip().lower(), note=payload.note, status="pending", created_at=_utcnow())
     db.add(step)
     patient.visit_step="clinical_pending"
-    db.commit(); db.refresh(step)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Clinical order conflict (concurrent update).")
+    db.refresh(step)
     return _clinical_out(step)
 
 @router.post("/clinical/{step_id}/complete", dependencies=[Depends(require_role(*STAFF))])
@@ -1131,13 +2245,33 @@ def complete_clinical(step_id: int, db: Session = Depends(get_db), claims: dict 
     if step.status == "done":
         # Replaying the completion is a no-op, not an error.
         return _clinical_out(step)
-    step.status="done"; step.completed_at=_utcnow(); step.completed_by=claims.get("name") or claims.get("sub")
+    _now=_utcnow()
+    _by=claims.get("name") or claims.get("sub")
+    # Lane A: conditional UPDATE - only the tx that flips pending->done
+    # proceeds to the visit_step bookkeeping; loser replays as no-op.
+    _cas = db.execute(
+        update(ClinicalStep)
+        .where(ClinicalStep.id==step.id, ClinicalStep.status != "done")
+        .values(status="done", completed_at=_now, completed_by=_by)
+    )
+    if _cas.rowcount == 0:
+        db.rollback()
+        _fresh=db.query(ClinicalStep).filter(ClinicalStep.id==step_id).first()
+        return _clinical_out(_fresh)
     patient=db.query(Patient).filter(Patient.id==step.patient_id).first()
-    if patient and (patient.visit_step == "clinical_pending" or patient.visit_step is None):
+    if patient and (getattr(patient, "visit_step", None) == "clinical_pending" or getattr(patient, "visit_step", None) is None):
+        # Pending count excluding this step: our conditional UPDATE is not
+        # yet flushed visible via ORM query in same txn? Core UPDATE already
+        # executed, so a fresh count query sees this row as done.
         still_pending=db.query(ClinicalStep).filter(ClinicalStep.patient_id==patient.id, ClinicalStep.status=="pending").count()
         if still_pending == 0:
             patient.visit_step=patient.status
-    db.commit(); db.refresh(step)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Clinical step conflict (concurrent update).")
+    db.expire(step); db.refresh(step)
     return _clinical_out(step)
 
 @router.get("/visits/{patient_id}/clinical/orders", dependencies=[Depends(require_role(*STAFF))])
@@ -1150,33 +2284,61 @@ def list_clinical_orders(patient_id: int, db: Session = Depends(get_db)):
 # SSE stream (UC08) – gửi snapshot live theo interval 5s, client có thể fallback polling
 # ---------------------------------------------------------------------------
 
-async def snapshot_stream(service: str, max_frames: int):
+async def snapshot_stream(service: str, max_frames: int, request=None):
     """Yield SSE-wrapped snapshot payloads roughly every 5 seconds.
 
-    ``max_frames=0`` streams until the client disconnects.
+    ``max_frames=0`` streams until the client disconnects (hard-capped at
+    SSE_MAX_FRAMES=120 even if the client asks for more). ``request`` is
+    optional (plain function callers / tests may omit it); when given,
+    ``is_disconnected`` is checked each loop.
     """
+    if max_frames and max_frames > SSE_MAX_FRAMES:
+        max_frames = SSE_MAX_FRAMES
     count = 0
     while True:
+        if request is not None:
+            try:
+                if await request.is_disconnected():
+                    break
+            except Exception:  # noqa: BLE001 - disconnect check must not kill stream on odd transports
+                logger.exception("snapshot_stream: is_disconnected check failed")
         db = next(get_db())
         try:
             payload = _snapshot_payload(db, _normalize_service(service), _utcnow())
             data = json.dumps(payload)
         except HTTPException as exc:
             data = json.dumps({"error": str(exc.detail), "service": service})
+        except Exception:  # noqa: BLE001 - never leak raw str(exc) to client
+            logger.exception("snapshot_stream: unexpected error building snapshot")
+            data = json.dumps({"error": "internal error", "service": service})
         finally:
             db.close()
         yield f"data: {data}\n\n"
         count += 1
-        if max_frames and count >= max_frames:
+        if count >= (max_frames or SSE_MAX_FRAMES):
             break
-        await asyncio.sleep(5)
+        # Heartbeat while waiting for next frame (keeps proxies/clients alive)
+        try:
+            await asyncio.wait_for(asyncio.sleep(5), timeout=5)
+        except asyncio.TimeoutError:
+            pass
+        if count < (max_frames or SSE_MAX_FRAMES):
+            yield ": ping\n\n"
+        if request is not None:
+            try:
+                if await request.is_disconnected():
+                    break
+            except Exception:  # noqa: BLE001
+                logger.exception("snapshot_stream: is_disconnected check failed")
 
 
 @router.get("/stream", dependencies=[Depends(require_role("staff", "admin", "hospital"))])
-def get_snapshot_stream(service: str, frames: int = 0):
-    """Live snapshot stream. `frames` caps the stream length (0 = until disconnect)."""
+def get_snapshot_stream(service: str = Query(..., max_length=MAX_SERVICE_LEN), request: Request = None, frames: int = Query(0, ge=0, le=SSE_MAX_FRAMES)):
+    """Live snapshot stream. `frames` caps the stream length (0 = until disconnect, hard cap 120)."""
+    capped = min(max(0, frames), SSE_MAX_FRAMES) if frames else 0
+    service = _bounded_service(service)
     return StreamingResponse(
-        snapshot_stream(service, max(0, frames)),
+        snapshot_stream(service, capped, request=request),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Expires": "0"},
     )

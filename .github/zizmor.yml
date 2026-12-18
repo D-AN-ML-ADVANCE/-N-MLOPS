@@ -1,0 +1,13 @@
+# Zizmor config - persona regular. Two justified ignores; all other findings fail CI.
+rules:
+  # automation.yml uses pull_request_target ONLY to label fork PRs. It never
+  # checks out or executes PR-head code: checkout is pinned to the base SHA
+  # and .github/labeler.yml is read from base. See docs/ci-cd/README.md.
+  dangerous-triggers:
+    ignore:
+      - automation.yml
+  # release.yml intentionally uses softprops/action-gh-release for multi-asset
+  # upload + generated notes. Migrate to `gh release` CLI in a future hardening PR.
+  superfluous-actions:
+    ignore:
+      - release.yml

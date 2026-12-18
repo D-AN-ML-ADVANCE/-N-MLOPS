@@ -2,9 +2,32 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useI18n } from "@/lib/i18n";
+import { useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import SkipLink from "@/components/SkipLink";
 import { clearPatientSession, patientFetch } from "@/lib/auth";
+
+// Pure error mapping: every non-2xx status resolves to a key that already
+// exists in both dictionaries, so no backend `detail` string is ever rendered.
+function registerErrorKey(status: number): TranslationKey {
+  return status === 429 ? "login.errorRateLimited" : "register.errorGeneric";
+}
+
+function registerErrorMessage(
+  error: unknown,
+  t: (key: TranslationKey) => string
+): string {
+  if (error instanceof TypeError) return t("login.errorUnreachable");
+  if (
+    error &&
+    typeof error === "object" &&
+    (error as { name?: string }).name === "TimeoutError"
+  ) {
+    return t("register.errorGeneric");
+  }
+  if (error instanceof Error && error.message) return error.message;
+  return t("register.errorGeneric");
+}
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -69,9 +92,13 @@ export default function RegisterPage() {
     if (!age) {
       newErrors.age = t("register.errorAge");
     } else if (
+      !/^\d+$/.test(age.trim()) ||
       Number(age) < 1 ||
       Number(age) > 120
     ) {
+      // Digits only: Number() alone let "1.5"/"1e2"/"0x1e" through and
+      // "abc" as NaN (both comparisons false), but the API contract is
+      // `age: int` (backend/schemas/patient.py) so those 422'd late.
       newErrors.age = t("register.errorAgeValid");
     }
 
@@ -92,6 +119,11 @@ export default function RegisterPage() {
     e: React.FormEvent<HTMLFormElement>
   ) => {
     e.preventDefault();
+
+    // Re-entry guard beyond the disabled button: a second submit fired
+    // before React re-renders (double-click/Enter) must not POST twice;
+    // the 409 path only rescues a token already committed server-side.
+    if (isSubmitting) return;
 
     const isValid = validateForm();
 
@@ -146,13 +178,12 @@ export default function RegisterPage() {
           return;
         }
 
-        throw new Error(
-          typeof detail === "string"
-            ? detail
-            : t("register.errorGeneric")
-        );
+        throw new Error(t(registerErrorKey(response.status)));
       }
 
+      if (typeof data?.id !== "number") {
+        throw new Error(t("register.errorGeneric"));
+      }
       router.push(`/queue/${data.id}`);
 
     } catch (error) {
@@ -161,11 +192,7 @@ export default function RegisterPage() {
         error
       );
 
-      setServerError(
-        error instanceof Error && error.message
-          ? error.message
-          : t("register.errorGeneric")
-      );
+      setServerError(registerErrorMessage(error, t));
 
     } finally {
       setIsSubmitting(false);
@@ -177,7 +204,9 @@ export default function RegisterPage() {
   // --------------------------------------------------
 
   return (
-    <main className="min-h-screen bg-[#f6f9fc] px-6 py-10">
+    <>
+      <SkipLink />
+      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
 
       <div className="mx-auto max-w-3xl">
 
@@ -193,7 +222,7 @@ export default function RegisterPage() {
             {t("register.title")}
           </h1>
 
-          <p className="mt-3 text-sm font-medium text-slate-600">
+          <p className="mt-3 text-sm font-medium text-ink-muted">
             {t("register.subtitle")}
           </p>
 
@@ -205,7 +234,7 @@ export default function RegisterPage() {
 
         {/* REGISTRATION CARD */}
 
-        <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/50">
+        <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-xl shadow-slate-200/50">
 
           {/* VERIFIED MOBILE */}
 
@@ -219,7 +248,7 @@ export default function RegisterPage() {
 
               <div>
 
-                <p className="text-xs font-bold uppercase tracking-wider text-emerald-600">
+                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
                   {t("register.verified")}
                 </p>
 
@@ -249,14 +278,17 @@ export default function RegisterPage() {
 
               <label
                 htmlFor="name"
-                className="mb-2 block text-sm font-bold text-slate-900"
+                className="mb-2 block text-sm font-bold text-ink"
               >
                 {t("register.nameLabel")}
               </label>
 
               <input
                 id="name"
+                aria-invalid={Boolean(errors.name)}
+                aria-describedby={errors.name ? "name-error" : undefined}
                 type="text"
+                maxLength={120}
                 value={name}
                 onChange={(e) =>
                   setName(e.target.value)
@@ -264,13 +296,17 @@ export default function RegisterPage() {
                 placeholder={t("register.namePlaceholder")}
                 className={`w-full rounded-xl border ${
                   errors.name
-                    ? "border-red-400"
-                    : "border-slate-200"
-                } bg-white px-4 py-3 text-sm font-semibold text-slate-900 placeholder:text-slate-500 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
+                    ? "border-rose-400"
+                    : "border-border"
+                } bg-surface px-4 py-3 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
               />
 
               {errors.name && (
-                <p className="mt-1.5 text-xs font-semibold text-red-600">
+                <p
+                  id="name-error"
+                  role="alert"
+                  className="mt-1.5 text-xs font-semibold text-rose-600"
+                >
                   {errors.name}
                 </p>
               )}
@@ -283,16 +319,20 @@ export default function RegisterPage() {
 
               <label
                 htmlFor="age"
-                className="mb-2 block text-sm font-bold text-slate-900"
+                className="mb-2 block text-sm font-bold text-ink"
               >
                 {t("register.ageLabel")}
               </label>
 
               <input
                 id="age"
+                aria-invalid={Boolean(errors.age)}
+                aria-describedby={errors.age ? "age-error" : undefined}
                 type="number"
                 min="1"
                 max="120"
+                step="1"
+                inputMode="numeric"
                 value={age}
                 onChange={(e) =>
                   setAge(e.target.value)
@@ -300,13 +340,17 @@ export default function RegisterPage() {
                 placeholder={t("register.agePlaceholder")}
                 className={`w-full rounded-xl border ${
                   errors.age
-                    ? "border-red-400"
-                    : "border-slate-200"
-                } bg-white px-4 py-3 text-sm font-semibold text-slate-900 placeholder:text-slate-500 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
+                    ? "border-rose-400"
+                    : "border-border"
+                } bg-surface px-4 py-3 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
               />
 
               {errors.age && (
-                <p className="mt-1.5 text-xs font-semibold text-red-600">
+                <p
+                  id="age-error"
+                  role="alert"
+                  className="mt-1.5 text-xs font-semibold text-rose-600"
+                >
                   {errors.age}
                 </p>
               )}
@@ -319,22 +363,26 @@ export default function RegisterPage() {
 
               <label
                 htmlFor="department"
-                className="mb-2 block text-sm font-bold text-slate-900"
+                className="mb-2 block text-sm font-bold text-ink"
               >
                 {t("register.departmentLabel")}
               </label>
 
               <select
                 id="department"
+                aria-invalid={Boolean(errors.department)}
+                aria-describedby={
+                  errors.department ? "department-error" : undefined
+                }
                 value={department}
                 onChange={(e) =>
                   setDepartment(e.target.value)
                 }
                 className={`w-full rounded-xl border ${
                   errors.department
-                    ? "border-red-400"
-                    : "border-slate-200"
-                } bg-white px-4 py-3 text-sm font-semibold text-slate-900 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
+                    ? "border-rose-400"
+                    : "border-border"
+                } bg-surface px-4 py-3 text-sm font-semibold text-ink outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
               >
 
                 <option value="">
@@ -384,7 +432,11 @@ export default function RegisterPage() {
               </select>
 
               {errors.department && (
-                <p className="mt-1.5 text-xs font-medium text-red-500">
+                <p
+                  id="department-error"
+                  role="alert"
+                  className="mt-1.5 text-xs font-medium text-rose-600"
+                >
                   {errors.department}
                 </p>
               )}
@@ -397,7 +449,7 @@ export default function RegisterPage() {
 
               <label
                 htmlFor="priority"
-                className="mb-2 block text-sm font-bold text-slate-900"
+                className="mb-2 block text-sm font-bold text-ink"
               >
                 {t("register.priorityLabel")}
               </label>
@@ -408,7 +460,7 @@ export default function RegisterPage() {
                 onChange={(e) =>
                   setPriority(e.target.value)
                 }
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold text-ink outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               >
 
                 <option value="regular">
@@ -433,7 +485,7 @@ export default function RegisterPage() {
 
               </select>
 
-              <p className="mt-2 text-xs font-medium leading-5 text-slate-600">
+              <p className="mt-2 text-xs font-medium leading-5 text-ink-muted">
                 {t("register.priorityNote")}
               </p>
 
@@ -445,23 +497,24 @@ export default function RegisterPage() {
 
               <label
                 htmlFor="symptoms"
-                className="mb-2 block text-sm font-bold text-slate-900"
+                className="mb-2 block text-sm font-bold text-ink"
               >
                 {t("register.symptomsLabel")}
-                <span className="ml-1 font-semibold text-slate-500">
+                <span className="ml-1 font-semibold text-ink-subtle">
                   {t("register.optional")}
                 </span>
               </label>
 
               <textarea
                 id="symptoms"
+                maxLength={1000}
                 value={symptoms}
                 onChange={(e) =>
                   setSymptoms(e.target.value)
                 }
                 rows={4}
                 placeholder={t("register.symptomsPlaceholder")}
-                className="w-full resize-none rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 placeholder:text-slate-500 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                className="w-full resize-none rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               />
 
             </div>
@@ -469,9 +522,12 @@ export default function RegisterPage() {
             {/* SERVER ERROR */}
 
             {serverError && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+              <div
+                className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3"
+                role="alert"
+              >
 
-                <p className="text-sm font-medium text-red-600">
+                <p className="text-sm font-medium text-rose-700">
                   {serverError}
                 </p>
 
@@ -485,7 +541,7 @@ export default function RegisterPage() {
               disabled={
                 isSubmitting || !verifiedPhone
               }
-              className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-60"
+              className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white transition hover:bg-blue-700 active:bg-blue-800 focus:outline-none focus:ring-4 focus:ring-blue-200 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
             >
 
               {isSubmitting
@@ -494,16 +550,16 @@ export default function RegisterPage() {
 
             </button>
 
-            <p className="text-center text-xs font-medium text-slate-600">
+            <p className="text-center text-xs font-medium text-ink-muted">
               {t("register.linkNote")}
             </p>
 
             {/* DPDP consent notice: registering is the consent act. */}
-            <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-xs leading-5 text-slate-600">
+            <p className="rounded-xl border border-border bg-canvas px-4 py-3 text-center text-xs leading-5 text-ink-muted">
               {t("register.consent")}{" "}
               <a
                 href="/privacy"
-                className="font-bold text-blue-600 underline hover:text-blue-700"
+                className="font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("register.consentLink")}
               </a>
@@ -515,12 +571,13 @@ export default function RegisterPage() {
 
         {/* FOOTER */}
 
-        <div className="mt-5 text-center text-xs font-medium text-slate-500">
+        <div className="mt-5 text-center text-xs font-medium text-ink-subtle">
           {t("register.security")}
         </div>
 
       </div>
 
-    </main>
+      </main>
+    </>
   );
 }

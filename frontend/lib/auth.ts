@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, fetchWithTimeout } from "@/lib/api";
 
 export type PortalRole = "admin" | "hospital" | "staff";
 
@@ -37,49 +37,134 @@ export const LOGIN_ROUTES: Record<PortalRole, string> = {
 let portalCache: PortalSession | null = null;
 let patientCache: PatientSession | null = null;
 
-function readPortal(): PortalSession | null {
+const PORTAL_ROLES_SET = new Set<string>(["admin", "hospital", "staff"]);
+
+/**
+ * True for a JWT-shaped token that must not be trusted as a session:
+ * exp already past, or exp present but not a finite number. The server
+ * (PyJWT) rejects a non-integer exp outright, so mirror that here instead
+ * of letting a hand-edited string/null exp slip past client validation.
+ * Opaque (non-JWT-shaped) tokens are left to the server.
+ */
+function isExpiredJwt(token: string): boolean {
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
   try {
-    const raw = window.localStorage.getItem(PORTAL_KEY);
-    if (!raw) {
-      portalCache = null;
-      return null;
+    const payload: unknown = JSON.parse(
+      atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))
+    );
+    if (payload && typeof payload === "object" && "exp" in payload) {
+      const exp = (payload as { exp: unknown }).exp;
+      return typeof exp !== "number" || !Number.isFinite(exp) || exp * 1000 <= Date.now();
     }
-    const parsed = JSON.parse(raw) as PortalSession;
-    if (
-      portalCache &&
-      portalCache.token === parsed.token &&
-      portalCache.role === parsed.role &&
-      portalCache.name === parsed.name
-    ) {
-      return portalCache;
-    }
-    portalCache = parsed;
-    return portalCache;
   } catch {
+    return false;
+  }
+  return false;
+}
+
+function isValidPortalSession(v: unknown): v is PortalSession {
+  if (!v || typeof v !== "object") return false;
+  const s = v as Record<string, unknown>;
+  return (
+    typeof s.token === "string" &&
+    s.token.length > 0 &&
+    typeof s.name === "string" &&
+    s.name.trim().length > 0 &&
+    typeof s.role === "string" &&
+    PORTAL_ROLES_SET.has(s.role) &&
+    !isExpiredJwt(s.token)
+  );
+}
+
+function isValidPatientSession(v: unknown): v is PatientSession {
+  if (!v || typeof v !== "object") return false;
+  const s = v as Record<string, unknown>;
+  return (
+    typeof s.token === "string" &&
+    s.token.length > 0 &&
+    typeof s.phone === "string" &&
+    s.phone.trim().length > 0 &&
+    !isExpiredJwt(s.token)
+  );
+}
+
+function dropCorruptPortal(): null {
+  portalCache = null;
+  try { window.localStorage.removeItem(PORTAL_KEY); } catch { /* ignore */ }
+  return null;
+}
+
+function dropCorruptPatient(): null {
+  patientCache = null;
+  try { window.localStorage.removeItem(PATIENT_KEY); } catch { /* ignore */ }
+  return null;
+}
+
+function readPortal(): PortalSession | null {
+  let raw: string | null;
+  try {
+    raw = window.localStorage.getItem(PORTAL_KEY);
+  } catch {
+    return portalCache; // storage itself unavailable (privacy mode): in-memory fallback
+  }
+  if (!raw) {
+    portalCache = null;
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return dropCorruptPortal();
+  }
+  if (!isValidPortalSession(parsed)) return dropCorruptPortal();
+  if (
+    portalCache &&
+    portalCache.token === parsed.token &&
+    portalCache.role === parsed.role &&
+    portalCache.name === parsed.name
+  ) {
     return portalCache;
   }
+  portalCache = parsed;
+  return portalCache;
 }
 
 function readPatient(): PatientSession | null {
+  let raw: string | null;
   try {
-    const raw = window.localStorage.getItem(PATIENT_KEY);
-    if (!raw) {
-      patientCache = null;
-      return null;
-    }
-    const parsed = JSON.parse(raw) as PatientSession;
-    if (patientCache && patientCache.token === parsed.token && patientCache.phone === parsed.phone) {
-      return patientCache;
-    }
-    patientCache = parsed;
-    return patientCache;
+    raw = window.localStorage.getItem(PATIENT_KEY);
   } catch {
     return patientCache;
   }
+  if (!raw) {
+    patientCache = null;
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return dropCorruptPatient();
+  }
+  if (!isValidPatientSession(parsed)) return dropCorruptPatient();
+  if (patientCache && patientCache.token === parsed.token && patientCache.phone === parsed.phone) {
+    return patientCache;
+  }
+  patientCache = parsed;
+  return patientCache;
 }
 
 function subscribe(onStoreChange: () => void, storageKey: string, eventName: string): () => void {
-  const handler = () => onStoreChange();
+  const handler = (e: Event) => {
+    // Cross-tab storage events fire for every key; only react to ours (or a full clear, key === null).
+    if (e.type === "storage") {
+      const se = e as StorageEvent;
+      if (se.key !== null && se.key !== storageKey) return;
+    }
+    onStoreChange();
+  };
   window.addEventListener("storage", handler);
   window.addEventListener(eventName, handler);
   return () => {
@@ -157,11 +242,7 @@ export function useHydrated(): boolean {
   );
 }
 
-/** Non-hook accessors for fetch call sites. */
-export function getPortalSession(): PortalSession | null {
-  return readPortal();
-}
-
+/** Non-hook accessor for fetch call sites. */
 export function getPatientSession(): PatientSession | null {
   return readPatient();
 }
@@ -180,18 +261,30 @@ export function patientHeaders(): Record<string, string> {
 
 /** fetch() with the portal (staff) Authorization header attached. */
 export async function portalFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(apiUrl(path), {
+  // new Headers() handles plain objects, Headers instances, and tuples;
+  // spreading init.headers dropped every header when it was a Headers instance.
+  const headers = new Headers(init.headers);
+  const auth = portalHeaders();
+  if (auth.Authorization) headers.set("Authorization", auth.Authorization);
+  const response = await fetchWithTimeout(apiUrl(path), {
     ...init,
-    headers: { ...(init.headers || {}), ...portalHeaders() },
+    headers,
   });
+  if (response.status === 401) clearPortalSession();
+  return response;
 }
 
 /** fetch() with the patient OTP-session Authorization header attached. */
 export async function patientFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(apiUrl(path), {
+  const headers = new Headers(init.headers);
+  const auth = patientHeaders();
+  if (auth.Authorization) headers.set("Authorization", auth.Authorization);
+  const response = await fetchWithTimeout(apiUrl(path), {
     ...init,
-    headers: { ...(init.headers || {}), ...patientHeaders() },
+    headers,
   });
+  if (response.status === 401) clearPatientSession();
+  return response;
 }
 
 /**

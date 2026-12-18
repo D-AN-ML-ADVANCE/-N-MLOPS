@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import SkipLink from "@/components/SkipLink";
+import { useI18n } from "@/lib/i18n";
 import {
   ArrowDownWideNarrow, ArrowLeft, Check, Clock3, DoorOpen, Link2, MapPin, Maximize2, Minus, Navigation, Plus,
   Route, Scan, Search, Shrink, Stethoscope, TriangleAlert, Users, X,
@@ -9,9 +11,11 @@ import {
 import {
   CATEGORY_LABELS, CLINIC_ROOMS, ENTRANCE_POINT, FLOOR_H, FLOOR_W, ZONE_LABELS,
   buildRoute, roomById, routeOriginLabel, searchRooms, ROOM_FURNITURE,
+  getNearestRooms, getRelatedRooms, getRoomJourney,
   type ClinicFurniture,
   type ClinicCategory, type ClinicZone,
 } from "@/lib/clinic2d-data";
+import { LIST_SORTS, roomStatusText, sortLabel, sortRooms, waitTone, type ListSort } from "@/lib/clinic-shared";
 
 // `stroke` is the SVG cell border (non-text, 3:1+ on white). `solid` backs
 // white icons/text, so it uses the darker 700 step that reaches 4.5:1.
@@ -26,56 +30,41 @@ const CAT_STYLE: Record<ClinicCategory, { fill: string; stroke: string; solid: s
 
 interface ViewBox { x: number; y: number; w: number; h: number }
 const FULL_VIEW: ViewBox = { x: -8, y: -8, w: FLOOR_W + 16, h: FLOOR_H + 16 };
+// Zoom limits used by clampView/zoomAt/pinch; named so zoom buttons can
+// report (aria-disabled) when the view is truly at a limit.
+const MIN_VIEW_W = 240;
+const MAX_VIEW_W = FLOOR_W + 200;
 
 function clampView(v: ViewBox): ViewBox {
-  const w = Math.min(FLOOR_W + 200, Math.max(240, v.w));
+  const w = Math.min(MAX_VIEW_W, Math.max(MIN_VIEW_W, v.w));
   const h = w * (FLOOR_H / FLOOR_W);
+  // Size-aware clamp: at deep zoom the old fixed bounds (x<=1140, y<=816)
+  // left up to 180 units of empty canvas on screen. Keep the viewport
+  // inside floor +/- 40 margin; centre on an axis when it cannot fit.
+  const axis = (pos: number, size: number, total: number) => {
+    const lo = -40;
+    const hi = total + 40 - size;
+    return hi < lo ? (total - size) / 2 : Math.min(hi, Math.max(lo, pos));
+  };
   return {
     w, h,
-    x: Math.min(FLOOR_W - 60, Math.max(-260, v.x)),
-    y: Math.min(FLOOR_H - 40, Math.max(-160, v.y)),
+    x: axis(v.x, w, FLOOR_W),
+    y: axis(v.y, h, FLOOR_H),
   };
 }
 
 
-type ListSort = "relevance" | "code" | "waitAsc" | "waitDesc" | "queueDesc";
 
-const LIST_SORTS: { value: ListSort; label: string }[] = [
-  { value: "relevance", label: "Liên [ADDRESS] nhất" },
-  { value: "code", label: "Mã phòng A-Z" },
-  { value: "waitAsc", label: "Chờ ít nhất trước" },
-  { value: "waitDesc", label: "Chờ lâu nhất trước" },
-  { value: "queueDesc", label: "Đông người chờ nhất" },
-];
-
-/** Sort a copy of the search result; "relevance" keeps the searchRooms
- *  ranking (catalogue order when unfiltered). Ties break by code so the
- *  order never shuffles between renders. */
-function sortRooms(rooms: typeof CLINIC_ROOMS, sort: ListSort): typeof CLINIC_ROOMS {
-  if (sort === "relevance") return rooms;
-  const byCode = (a: (typeof CLINIC_ROOMS)[number], b: (typeof CLINIC_ROOMS)[number]) =>
-    a.code.localeCompare(b.code);
-  return [...rooms].sort((a, b) => {
-    let d = 0;
-    if (sort === "code") d = byCode(a, b);
-    else if (sort === "waitAsc") d = a.waitMins - b.waitMins || b.queueNow - a.queueNow;
-    else if (sort === "waitDesc") d = b.waitMins - a.waitMins || b.queueNow - a.queueNow;
-    else if (sort === "queueDesc") d = b.queueNow - a.queueNow || a.waitMins - b.waitMins;
-    return d || byCode(a, b);
-  });
-}
-
-function roomStatusText(r: (typeof CLINIC_ROOMS)[number]): string {
-  if (!r.open) return "Ngưng tiếp nhận";
-  if (r.queueNow > 0) return `[ADDRESS] mở cửa · ~${r.queueNow} đang chờ`;
-  return "Đang mở cửa · không [PERSON_NAME] chờ";
-}
-
-function waitTone(waitMins: number, queueNow: number): "none" | "ok" | "warn" | "busy" {
-  if (queueNow <= 0) return "none";
-  if (waitMins >= 20) return "busy";
-  if (waitMins >= 10) return "warn";
-  return "ok";
+// BN-1 (permission matrix §5): rooms that must not offer a generic
+// "Đăng ký khám" deep-link. Non-registration rooms (training, insurance,
+// waiting hall, entrance, pharmacy, records, sterile supply, on-call,
+// info desk, canteen, call center) + restricted critical-care rooms where
+// the patient does not self-register into ICU/theatre (p601/p602/p603/p605).
+// ER/resuscitation (p604/p606) keep the CTA (priority=emergency route).
+const NON_REGISTER_ROOM_IDS = new Set(["p106", "p204", "p303", "p404", "p405", "p702", "p703", "p705", "p004", "p005", "p006"]);
+const RESTRICTED_ROOM_IDS = new Set(["p601", "p602", "p603", "p605"]);
+function canRegisterOnline(room: { id: string; open: boolean }): boolean {
+  return room.open && !NON_REGISTER_ROOM_IDS.has(room.id) && !RESTRICTED_ROOM_IDS.has(room.id);
 }
 
 function furnitureFor(room: { id: string; category: ClinicCategory }): ClinicFurniture {
@@ -479,21 +468,6 @@ function furnSink(px: number, py: number) {
   );
 }
 
-function furnProbes(px: number, py: number) {
-  return (
-    <g>
-      <rect x={px} y={py} width={30} height={16} rx={2} fill="#f8fafc" stroke="#334155" strokeWidth={1.1} />
-      {[0, 1, 2].map((i) => (
-        <g key={i}>
-          <rect x={px + 3 + i * 9} y={py + 3} width={4} height={9} rx={1.5} fill="#334155" />
-          <path d={`M ${px + 5 + i * 9} ${py + 12} L ${px + 5 + i * 9} ${py + 14}`} stroke="#64748b" strokeWidth={1.6} />
-          <path d={`M ${px + 5 + i * 9} ${py + 14} Q ${px + 8 + i * 9} ${py + 15} ${px + 10 + i * 9} ${py + 13}`} fill="none" stroke="#64748b" strokeWidth={1.2} />
-        </g>
-      ))}
-    </g>
-  );
-}
-
 function furnDoor(room: { zone: string; rect: { x: number; y: number; w: number; h: number } }) {
   const { x, y, w, h } = room.rect;
   if (room.zone === "west") {
@@ -688,7 +662,7 @@ function RoomFurniture({ room }: { room: (typeof CLINIC_ROOMS)[number] }) {
             <circle cx={x + w - 18} cy={y + h - 27} r={5} fill="none" stroke={mid} strokeWidth={1} strokeDasharray="3 2" />
           </g>
         )}
-        {furnMonitor(x + w - 32, y + 20, 22, kind !== "ent")}
+        {furnMonitor(x + w - 32, y + 8, 16, kind !== "ent")}
         {kind === "eye" && (
           <g>
             <rect x={x + 8} y={y + 21} width={17} height={25} rx={1.5} fill="#ffffff" stroke={mid} strokeWidth={1} />
@@ -904,23 +878,46 @@ function RoomFurniture({ room }: { room: (typeof CLINIC_ROOMS)[number] }) {
     if (kind === "lab") return (<g>{furnCentrifuge(x + 8, y + 20)}{furnBiohazard(x + w - 26, y + 20)}</g>);
     if (kind === "bloodbank") return (<g>{furnCentrifuge(x + 8, y + 20)}{furnSink(x + w - 36, y + 20)}</g>);
     if (kind === "sterile") return (<g>{furnSink(x + w - 36, y + 20)}{furnBiohazard(x + 8, y + 20)}</g>);
-    if (kind === "imaging" || kind === "echo" || kind === "endo") return (<g>{furnProbes(x + 8, y + 20)}</g>);
-    if (kind === "dental") return (<g>{furnSink(x + w - 36, y + 20)}</g>);
-    if (kind === "pharmacy") return (<g>{furnFridge(x + 8, y + 18)}</g>);
-    if (kind === "consult") return (<g>{furnScale(x + 8, y + 40)}</g>);
+    if (kind === "imaging") return (<g><g opacity={0.75}><path d={`M ${x + w / 2 - 6} ${y + 14} L ${x + w / 2} ${y + 19} L ${x + w / 2 + 6} ${y + 14}`} fill="none" stroke={mid} strokeWidth={1.2} /><rect x={x + w / 2 - 6} y={y + 19} width={12} height={6} rx={2} fill="#ffffff" stroke={dark} strokeWidth={1.1} /><path d={`M ${x + w / 2 - 6} ${y + 21.5} L ${x + w / 2 + 6} ${y + 21.5} M ${x + w / 2 - 6} ${y + 23.5} L ${x + w / 2 + 2} ${y + 23.5}`} stroke={mid} strokeWidth={1} /></g></g>);
+    if (kind === "echo") return (<g><g><rect x={x + 48} y={y + 19} width={20} height={6} rx={1.5} fill="#ffffff" stroke={mid} strokeWidth={1} /><rect x={x + 52} y={y + 15} width={4} height={5} rx={1} fill="#38bdf8" /><rect x={x + 59} y={y + 15} width={4} height={5} rx={1} fill="#f472b6" /></g></g>);
+    if (kind === "endo") return (<g><g opacity={0.75}><rect x={x + 48} y={y + 12} width={20} height={6} rx={1.5} fill="#ffffff" stroke={mid} strokeWidth={1} /><rect x={x + 52} y={y + 12} width={4} height={5} rx={1} fill="#38bdf8" /><rect x={x + 59} y={y + 12} width={4} height={5} rx={1} fill="#f472b6" /></g></g>);
+    if (kind === "dental") return (<g>{furnSink(x + w - 36, y + 20)}<g><rect x={x + 48} y={y + 18} width={22} height={8} rx={2} fill="#f1f5f9" stroke={dark} strokeWidth={1.1} /><circle cx={x + 55} cy={y + 22} r={2} fill="#22c55e" /><circle cx={x + 63} cy={y + 22} r={2} fill="#38bdf8" /><path d={`M ${x + 51} ${y + 24} L ${x + 67} ${y + 24}`} stroke={mid} strokeWidth={1} /></g></g>);
+    if (kind === "pharmacy") return (<g>{furnFridge(x + 8, y + 18)}<g><rect x={x + 38} y={y + 19} width={w - 48} height={7} rx={1.5} fill="#ffffff" stroke={dark} strokeWidth={1.1} />{[0, 1, 2, 3, 4].map((i) => (<rect key={i} x={x + 42 + i * ((w - 56) / 5)} y={y + 13} width={6} height={6} rx={1} fill={["#f87171", "#38bdf8", "#facc15", "#4ade80", "#f472b6"][i]} opacity={0.9} stroke={mid} strokeWidth={0.6} />))}</g></g>);
+    if (kind === "consult") return (<g>{furnScale(x + 8, y + 40)}<g><rect x={x + 52} y={y + 18} width={30} height={6} rx={3} fill="#ffffff" stroke={dark} strokeWidth={1.2} /><rect x={x + 55} y={y + 20} width={10} height={3} rx={1.5} fill={accent} opacity={0.55} /><path d={`M ${x + 56} ${y + 24} L ${x + 56} ${y + 27} M ${x + 78} ${y + 24} L ${x + 78} ${y + 27}`} stroke={mid} strokeWidth={1.2} /></g></g>);
     if (kind === "waiting" || kind === "reception") return (<g>{furnWheelchair(x + 8, y + 20)}</g>);
-    if (kind === "ortho" || kind === "rehab") return (<g>{furnWheelchair(x + w - 28, y + 20)}</g>);
     if (kind === "cafe") return (<g>{furnFridge(x + w - 32, y + 20)}</g>);
+    if (kind === "ortho") return (<g>{furnWheelchair(x + w - 28, y + 20)}<g><path d={`M ${x + 10} ${y + 18} L ${x + 13} ${y + 27} M ${x + 17} ${y + 18} L ${x + 20} ${y + 27} M ${x + 9} ${y + 21} L ${x + 14} ${y + 20} M ${x + 16} ${y + 21} L ${x + 21} ${y + 20}`} fill="none" stroke={mid} strokeWidth={1.4} /></g></g>);
+    if (kind === "rehab") return (<g>{furnWheelchair(x + w - 28, y + 20)}<g><rect x={x + 10} y={y + 27} width={24} height={4} rx={2} fill="#e2e8f0" stroke={dark} strokeWidth={1} /><rect x={x + 14} y={y + 31} width={16} height={3} rx={1} fill={accent} opacity={0.5} /><circle cx={x + 22} cy={y + 26} r={3.5} fill="#f87171" opacity={0.65} stroke={mid} strokeWidth={0.8} /></g></g>);
     if (kind === "infusion") return (<g>{furnTrolley(x + 8, y + 20)}{furnOxygen(x + w - 24, y + 20)}</g>);
+    if (kind === "vaccination") return (<g>{furnFridge(x + 8, y + 18)}<g><rect x={x + 38} y={y + 21} width={34} height={7} rx={1.5} fill="#ffffff" stroke={dark} strokeWidth={1.1} />{[0, 1, 2].map((i) => (<g key={i}><rect x={x + 43 + i * 11} y={y + 16} width={6} height={6} rx={1.5} fill="#bae6fd" stroke={mid} strokeWidth={0.7} /><rect x={x + 43 + i * 11} y={y + 14} width={6} height={2.5} fill={dark} /></g>))}</g></g>);
+    if (kind === "blood") return (<g><g><rect x={x + 10} y={y + 20} width={28} height={10} rx={2} fill="#fef2f2" stroke={dark} strokeWidth={1.1} />{[0, 1, 2].map((i) => (<rect key={i} x={x + 14 + i * 9} y={y + 22} width={6} height={6} rx={2} fill="#dc2626" opacity={0.85} />))}<path d={`M ${x + 14} ${y + 30} L ${x + 34} ${y + 30}`} stroke={mid} strokeWidth={1} /></g></g>);
+    if (kind === "eye") return (<g><g><rect x={x + 38} y={y + 23} width={28} height={7} rx={1.5} fill="#ffffff" stroke={mid} strokeWidth={1} /><circle cx={x + 45} cy={y + 20} r={2} fill="#334155" /><rect x={x + 52} y={y + 18} width={10} height={4} rx={1} fill="#fde047" stroke="#a16207" strokeWidth={0.8} /></g></g>);
+    if (kind === "ent") return (<g><g><rect x={x + 8} y={y + 18} width={22} height={7} rx={1.5} fill="#f1f5f9" stroke={dark} strokeWidth={1.1} /><path d={`M ${x + 12} ${y + 25} L ${x + 12} ${y + 28} M ${x + 26} ${y + 25} L ${x + 26} ${y + 28} M ${x + 10} ${y + 21} L ${x + 28} ${y + 21}`} stroke={mid} strokeWidth={1.2} /></g></g>);
+    if (kind === "obgyn") return (<g>{furnScale(x + 10, y + 44)}<g><rect x={x + 42} y={y + 19} width={26} height={7} rx={1.5} fill="#ffffff" stroke={mid} strokeWidth={1} /><rect x={x + 48} y={y + 15} width={5} height={5} fill="#fda4af" /><rect x={x + 57} y={y + 15} width={5} height={5} fill="#bae6fd" /></g></g>);
+    if (kind === "oncall") return (<g><g><path d={`M ${x + 18} ${y + 28} L ${x + 18} ${y + 21} L ${x + 26} ${y + 19}`} fill="none" stroke={dark} strokeWidth={1.2} /><path d={`M ${x + 12} ${y + 20} L ${x + 30} ${y + 20} L ${x + 31} ${y + 24} L ${x + 11} ${y + 24} Z`} fill="#fde047" stroke="#a16207" strokeWidth={0.9} /><rect x={x + 38} y={y + 21} width={20} height={7} rx={1.5} fill="#ffffff" stroke={mid} strokeWidth={1} /><rect x={x + 43} y={y + 24} width={10} height={3} rx={1} fill={dark} /></g></g>);
+    if (kind === "psych") return (<g><g><rect x={x + 12} y={y + 25} width={18} height={4} rx={1.5} fill="#e2e8f0" stroke={dark} strokeWidth={1.1} /><rect x={x + 16} y={y + 20} width={10} height={5} rx={1} fill="#ffffff" stroke={mid} strokeWidth={0.9} /><path d={`M ${x + 18} ${y + 22} L ${x + 24} ${y + 22}`} stroke={accent} strokeWidth={1.4} /></g></g>);
+    if (kind === "nutrition") return (<g><g><path d={`M ${x + 42} ${y + 27} L ${x + 42} ${y + 21} L ${x + 49} ${y + 21} L ${x + 49} ${y + 27} Z`} fill="#e0f2fe" stroke={dark} strokeWidth={1} /><path d={`M ${x + 43.5} ${y + 24} L ${x + 47.5} ${y + 24}`} stroke={accent} strokeWidth={1.4} /></g></g>);
+    if (kind === "kids") return (<g><g>{[0, 1, 2, 3].map((i) => (<circle key={i} cx={x + 52 + i * 11} cy={y + 21} r={4.5} fill={["#f87171", "#38bdf8", "#facc15", "#4ade80"][i]} opacity={0.8} stroke={mid} strokeWidth={0.8} />))}<path d={`M ${x + 47} ${y + 26} L ${x + 92} ${y + 26}`} stroke={mid} strokeWidth={1.2} /></g></g>);
+    if (kind === "retail") return (<g><g><rect x={x + 10} y={y + 18} width={28} height={8} rx={2} fill="#f1f5f9" stroke={dark} strokeWidth={1.1} /><path d={`M ${x + 52} ${y + 28} L ${x + 56} ${y + 18} L ${x + 66} ${y + 18} L ${x + 70} ${y + 28} Z`} fill="#ffffff" stroke={mid} strokeWidth={1} /><path d={`M ${x + 57} ${y + 18} A 4 4 0 0 1 ${x + 65} ${y + 18}`} fill="none" stroke={dark} strokeWidth={1.2} /></g></g>);
+    if (kind === "archive") return (<g><g><rect x={x + 10} y={y + 22} width={16} height={7} rx={1} fill="#e2e8f0" stroke={dark} strokeWidth={1} /><rect x={x + 14} y={y + 15} width={16} height={7} rx={1} fill="#f1f5f9" stroke={dark} strokeWidth={1} /><rect x={x + 32} y={y + 21} width={14} height={8} rx={1} fill="#e2e8f0" stroke={mid} strokeWidth={1} /><path d={`M ${x + 14} ${y + 18} L ${x + 30} ${y + 18} M ${x + 32} ${y + 25} L ${x + 46} ${y + 25}`} stroke={mid} strokeWidth={1} /></g></g>);
+    if (kind === "office") return (<g><g><rect x={x + 52} y={y + 19} width={24} height={6} rx={1.5} fill="#f1f5f9" stroke={dark} strokeWidth={1.1} /><rect x={x + 58} y={y + 15} width={12} height={5} rx={1} fill="#ffffff" stroke={mid} strokeWidth={0.8} /><circle cx={x + 72} cy={y + 22} r={1.4} fill="#22c55e" /></g></g>);
+    if (kind === "info") return (<g><g><rect x={x + w - 34} y={y + 18} width={24} height={10} rx={1.5} fill="#ffffff" stroke={mid} strokeWidth={1.1} /><path d={`M ${x + w - 29} ${y + 21} L ${x + w - 29} ${y + 26} M ${x + w - 22} ${y + 19} L ${x + w - 22} ${y + 26} M ${x + w - 15} ${y + 21} L ${x + w - 15} ${y + 26}`} stroke={accent} strokeWidth={1.4} /></g></g>);
+    if (kind === "atm") return (<g>{furnPlant(x + w - 14, y + 32)}<g><rect x={x + w - 38} y={y + 22} width={3} height={16} fill={mid} /><rect x={x + w - 44} y={y + 18} width={15} height={9} rx={1.5} fill="#ffffff" stroke={dark} strokeWidth={1} /><path d={`M ${x + w - 41} ${y + 22} L ${x + w - 32} ${y + 22}`} stroke={accent} strokeWidth={1.6} /></g></g>);
+    if (kind === "phoneshop") return (<g><g><rect x={x + 10} y={y + 20} width={28} height={8} rx={2} fill="#f1f5f9" stroke={dark} strokeWidth={1.1} /><rect x={x + 16} y={y + 15} width={6} height={6} rx={1} fill="#334155" /><rect x={x + 27} y={y + 15} width={6} height={6} rx={1} fill="#0ea5e9" opacity={0.8} /></g></g>);
+    if (kind === "classroom") return (<g><g><path d={`M ${x + 62} ${y + 28} L ${x + 62} ${y + 21}`} stroke={dark} strokeWidth={1.4} /><circle cx={x + 62} cy={y + 19} r={4.5} fill="#bae6fd" stroke={dark} strokeWidth={1} /><path d={`M ${x + 58} ${y + 19} A 4.5 4.5 0 0 1 ${x + 66} ${y + 19} M ${x + 62} ${y + 15} L ${x + 62} ${y + 23}`} fill="none" stroke={accent} strokeWidth={0.9} /></g></g>);
     { const e5 = extra5(x, y, w, h, kind); const e6 = extra6(x, y, w, h, kind); return (e5 || e6) ? (<g>{e5}{e6}</g>) : null; }
   })();
   return <g aria-hidden="true" pointerEvents="none">{body}{extra}</g>;
 }
 const PROP_LIGHTS = [
-  { x: 245, y: 792 }, { x: 460, y: 792 }, { x: 880, y: 792 }, { x: 1120, y: 792 },
+  // SE light moved south-east of the east-exit lane (was 1120,792 whose glow
+  // sat on the egress path); head now at x1196..1206 y826..842, clear of the
+  // "Loi thoat hiem Dong" label (anchor end x1170, baseline 838, top ~826).
+  { x: 245, y: 792 }, { x: 460, y: 792 }, { x: 880, y: 792 }, { x: 1190, y: 840 },
 ] as const;
 
 export default function Clinic2DClient() {
+  const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string>("p404");
   const [query, setQuery] = useState("");
   const [zone, setZone] = useState<ClinicZone | "all">("all");
@@ -933,6 +930,7 @@ export default function Clinic2DClient() {
   const [listSort, setListSort] = useState<ListSort>("relevance");
   const selectedRowRef = useRef<HTMLButtonElement>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isCompact, setIsCompact] = useState(false);
 
   const svgRef = useRef<SVGSVGElement>(null);
   const mapSectionRef = useRef<HTMLElement>(null);
@@ -980,6 +978,18 @@ export default function Clinic2DClient() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Batch20: on narrow screens collapse the sticky header to one title row +
+  // search (short placeholder, single-row hint hidden, chips scroll in one
+  // row) so the map is not pushed half a screen down. Filtering behaviour,
+  // counts, disabled states and 44px targets are unchanged; sm+ is untouched.
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 639px)");
+    const onChange = () => setIsCompact(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
   const selected = roomById(selectedId) ?? CLINIC_ROOMS[0];
   const matches = useMemo(
     () => searchRooms(query, zone, category).filter((r) => !openOnly || r.open),
@@ -1013,20 +1023,36 @@ export default function Clinic2DClient() {
   }, [query, zone, openOnly]);
   const clearFilters = () => { setQuery(""); setZone("all"); setCategory("all"); setOpenOnly(false); };
   const activeFilterSummary = [
-    query.trim() ? `Từ khóa “${query.trim()}”` : null,
-    zone !== "all" ? `Khu vực: ${ZONE_LABELS[zone]}` : null,
-    category !== "all" ? `Nhóm: ${CATEGORY_LABELS[category]}` : null,
-    openOnly ? "Chỉ phòng đang mở" : null,
+    query.trim() ? t("clinic.filterQuery", { q: query.trim() }) : null,
+    zone !== "all" ? `${t("clinic.zoneLabel")} ${ZONE_LABELS[zone]}` : null,
+    category !== "all" ? `${t("clinic.categoryLabel")} ${CATEGORY_LABELS[category]}` : null,
+    openOnly ? t("clinic.onlyOpen") : null,
   ].filter(Boolean).join(" · ");
   // ("/" and Ctrl/Cmd+K focus-search handled by the effect above.)
   const route = useMemo(() => (showRoute ? buildRoute(selected.id) : null), [selected.id, showRoute]);
+  // R3 relations (no extra state): recompute only when the selected room changes.
+  // Selecting any entry below calls the existing selectRoom(), so the map flies
+  // there and the main route stays entrance/east-bay -> newly selected room.
+  const roomJourneyInfo = useMemo(() => getRoomJourney(selectedId), [selectedId]);
+  const roomJourney = useMemo(() => {
+    if (!roomJourneyInfo) return null;
+    return {
+      journey: roomJourneyInfo.journey,
+      index: roomJourneyInfo.index,
+      current: roomById(selectedId) ?? CLINIC_ROOMS[0],
+      prev: roomJourneyInfo.previousRoomId ? roomById(roomJourneyInfo.previousRoomId) : undefined,
+      next: roomJourneyInfo.nextRoomId ? roomById(roomJourneyInfo.nextRoomId) : undefined,
+    };
+  }, [roomJourneyInfo, selectedId]);
+  const nearestRooms = useMemo(() => getNearestRooms(selectedId, 5), [selectedId]);
+  const relatedRooms = useMemo(() => getRelatedRooms(selectedId, 6), [selectedId]);
 
   // Keep the selected row visible in the list when selection comes from the
   // map, keyboard, a deep link or a filter change (not only from list clicks).
   const firstListEffect = useRef(true);
   useEffect(() => {
     if (firstListEffect.current) { firstListEffect.current = false; return; }
-    selectedRowRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    selectedRowRef.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [selectedId, sortedMatches]);
   const openCount = CLINIC_ROOMS.filter((r) => r.open).length;
 
@@ -1047,14 +1073,28 @@ export default function Clinic2DClient() {
   function svgPoint(svg: SVGSVGElement, cx: number, cy: number) {
     const r = svg.getBoundingClientRect();
     const vb = svg.viewBox.baseVal;
+    // preserveAspectRatio defaults to "meet": the viewBox is centred with
+    // letterbox bars, so map client px through the rendered (scaled,
+    // centred) rect, not the element rect. The old proportional mapping
+    // mis-anchored wheel/pinch zoom everywhere off-centre.
+    const scale = Math.min(r.width / Math.max(vb.width, 1), r.height / Math.max(vb.height, 1));
+    const ox = (r.width - vb.width * scale) / 2;
+    const oy = (r.height - vb.height * scale) / 2;
     return {
-      x: vb.x + ((cx - r.left) / Math.max(r.width, 1)) * vb.width,
-      y: vb.y + ((cy - r.top) / Math.max(r.height, 1)) * vb.height,
+      x: vb.x + (cx - r.left - ox) / Math.max(scale, 1e-6),
+      y: vb.y + (cy - r.top - oy) / Math.max(scale, 1e-6),
     };
   }
 
+  function vbScale(svg: SVGSVGElement): number {
+    const r = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    const s = Math.min(r.width / Math.max(vb.width, 1), r.height / Math.max(vb.height, 1));
+    return 1 / Math.max(s, 1e-6);
+  }
+
   function zoomAt(v: ViewBox, px: number, py: number, factor: number): ViewBox {
-    const w = Math.min(FLOOR_W + 200, Math.max(240, v.w * factor));
+    const w = Math.min(MAX_VIEW_W, Math.max(MIN_VIEW_W, v.w * factor));
     const h = w * (FLOOR_H / FLOOR_W);
     const rx = (px - v.x) / v.w;
     const ry = (py - v.y) / v.h;
@@ -1114,7 +1154,9 @@ export default function Clinic2DClient() {
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => {});
     } else {
-      mapSectionRef.current?.requestFullscreen?.().catch(() => {});
+      mapSectionRef.current?.requestFullscreen?.()
+        .then(() => svgRef.current?.focus({ preventScroll: true }))
+        .catch(() => {});
     }
   }
 
@@ -1128,6 +1170,9 @@ export default function Clinic2DClient() {
 
   // Keyboard pan/zoom for the map (zoom buttons + room list remain the alternative path).
   const handleSvgKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    // f/Home/Enter bubble up from a focused room cell; only act when the svg
+    // itself has focus so Tabbing through rooms never triggers them.
+    if ((e.key === "f" || e.key === "F" || e.key === "Home" || e.key === "Enter") && (e.target as Element).tagName !== "svg") return;
     const stepX = view.w * 0.15;
     const stepY = view.h * 0.15;
     switch (e.key) {
@@ -1137,13 +1182,35 @@ export default function Clinic2DClient() {
       case "ArrowDown": e.preventDefault(); panBy(0, stepY); break;
       case "+": case "=": e.preventDefault(); zoomCentered(0.75); break;
       case "-": case "_": e.preventDefault(); zoomCentered(1.33); break;
-      case "0": e.preventDefault(); setView(FULL_VIEW); break;
+      case "0": case "Home": e.preventDefault(); setView(FULL_VIEW); break;
+      case "f": case "F": e.preventDefault(); toggleFullscreen(); break;
+      // v87: aria-label + clinic.hint2d promise "Enter selects a room when the
+      // map is focused". Same convention as Enter in the search field: pick the
+      // first matching room (no-op when nothing matches).
+      case "Enter": if (sortedMatches[0]) { e.preventDefault(); selectRoom(sortedMatches[0].id); } break;
       default: break;
     }
   };
 
   const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{ dist: number; view: ViewBox; cx: number; cy: number } | null>(null);
+  // Last touch tap (client px + time) for double-tap zoom; null after a zoom/pinch.
+  const lastTapRef = useRef<{ t: number; x: number; y: number } | null>(null);
+  const lastTouchZoomRef = useRef(0);
+
+  // Mouse double-click zoom into the clicked point (0.6 = one step in,
+  // same anchoring as wheel zoomAt). Room clicks already fired on the two
+  // preceding clicks (selectRoom without fly), so selection is preserved;
+  // a drag never produces dblclick in browsers, and dragRef.moved still
+  // guards room onClick. Touch double-tap is handled in onPointerUp.
+  const onDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!svgRef.current) return;
+    // Some browsers synthesize a compat dblclick right after a touch
+    // double-tap that already zoomed in onPointerUp; don't zoom twice.
+    if (performance.now() - lastTouchZoomRef.current < 600) return;
+    const pt = svgPoint(svgRef.current, e.clientX, e.clientY);
+    setView((v) => zoomAt(v, pt.x, pt.y, 0.6));
+  };
 
   const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
     (e.target as Element).setPointerCapture?.(e.pointerId);
@@ -1157,7 +1224,10 @@ export default function Clinic2DClient() {
       const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       const mid = svgPoint(svgRef.current, (pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
       pinchStartRef.current = { dist: d, view: { ...view }, cx: mid.x, cy: mid.y };
-      dragRef.current = null;
+      lastTapRef.current = null; // a pinch must not count as a double-tap
+      // Sentinel: blocks the room onClick (guarded by dragRef.moved) when
+      // fingers lift after a pinch, instead of selecting the room beneath.
+      dragRef.current = { sx: pts[0].x, sy: pts[0].y, vx: view.x, vy: view.y, moved: true };
     }
   };
   const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -1171,7 +1241,7 @@ export default function Clinic2DClient() {
       if (curDist > 10 && pinchStartRef.current.dist > 10) {
         const factor = pinchStartRef.current.dist / curDist;
         const initial = pinchStartRef.current.view;
-        const targetW = Math.min(FLOOR_W + 200, Math.max(240, initial.w * factor));
+        const targetW = Math.min(MAX_VIEW_W, Math.max(MIN_VIEW_W, initial.w * factor));
         const targetH = targetW * (FLOOR_H / FLOOR_W);
         const rx = (pinchStartRef.current.cx - initial.x) / initial.w;
         const ry = (pinchStartRef.current.cy - initial.y) / initial.h;
@@ -1188,19 +1258,47 @@ export default function Clinic2DClient() {
     // Single-finger pan
     const d = dragRef.current;
     if (!d) return;
-    const rect = svgRef.current.getBoundingClientRect();
     const dx = e.clientX - d.sx;
     const dy = e.clientY - d.sy;
     if (Math.hypot(dx, dy) > 4) d.moved = true;
     if (!d.moved) return;
-    const scaleX = view.w / Math.max(rect.width, 1);
-    const scaleY = view.h / Math.max(rect.height, 1);
+    // Match svgPoint: px->unit scale is the "meet" rendering scale, so the
+    // map follows the finger 1:1 even with letterbox bars present.
+    const mpp = vbScale(svgRef.current);
+    const scaleX = mpp;
+    const scaleY = mpp;
     setView((v) => clampView({ ...v, x: d.vx - dx * scaleX, y: d.vy - dy * scaleY }));
   };
   const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
     pointersRef.current.delete(e.pointerId);
     if (pointersRef.current.size < 2) pinchStartRef.current = null;
+    if (pointersRef.current.size === 1 && dragRef.current?.moved) {
+      // Re-anchor the sentinel to the remaining finger so a continuing
+      // drag pans from here (no jump) yet its release still suppresses click.
+      const rest = Array.from(pointersRef.current.values())[0];
+      dragRef.current = { sx: rest.x, sy: rest.y, vx: view.x, vy: view.y, moved: true };
+    }
     const d = dragRef.current;
+    // Touch double-tap zoom: only a clean single tap (not a pan/pinch,
+    // which set moved / leave a finger down) within 300ms & 40px of the
+    // previous tap zooms, once, at the tap point. The following click
+    // still selects the room (fly=false) and does not undo the view.
+    if (e.pointerType === "touch" && pointersRef.current.size === 0) {
+      if (d?.moved) {
+        lastTapRef.current = null;
+      } else if (svgRef.current) {
+        const prev = lastTapRef.current;
+        const now = performance.now();
+        if (prev && now - prev.t < 300 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 40) {
+          lastTapRef.current = null;
+          lastTouchZoomRef.current = now;
+          const pt = svgPoint(svgRef.current, e.clientX, e.clientY);
+          setView((v) => zoomAt(v, pt.x, pt.y, 0.6));
+        } else {
+          lastTapRef.current = { t: now, x: e.clientX, y: e.clientY };
+        }
+      }
+    }
     if (d) {
       if (d.moved) window.setTimeout(() => { dragRef.current = null; }, 80);
       else dragRef.current = null;
@@ -1221,15 +1319,22 @@ export default function Clinic2DClient() {
   };
 
   const polyline = route ? route.points.map((p) => `${p.x},${p.y}`).join(" ") : "";
+  // aria-only limit signalling for the zoom buttons: never the `disabled`
+  // attribute, so repeated clicks at a limit stay harmless no-ops (clamped
+  // by zoomAt) and the proven zoom chain is unaffected.
+  const atZoomInLimit = view.w <= MIN_VIEW_W + 1;
+  const atZoomOutLimit = view.w >= MAX_VIEW_W - 1;
 
   return (
-    <main lang="vi" className="min-h-screen overflow-x-clip bg-[#eef3f8] text-slate-900">
-      <a href="#clinic-room-list" className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-emerald-600 px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">Bỏ qua đến danh sách phòng</a>
+    <>
+      <SkipLink />
+      <main id="main" lang="vi" className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
+      <a href="#clinic-room-list" className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">{t("clinic.skipRoomList")}</a>
       <style>{`
-        @keyframes dashmove { to { stroke-dashoffset: -34; } }
+        @keyframes dashmove { to { stroke-dashoffset: -38; } }
         .route-line { animation: dashmove 1.1s linear infinite; }
         @media (prefers-reduced-motion: reduce) {
-          .route-line { animation: none !important; }
+          .route-line { animation: none !important; } .skip-link { transition: none !important; }
         }
         .skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 50; transition: top .15s ease-in-out; }
         .skip-link:focus-visible { top: 1rem; }
@@ -1237,31 +1342,48 @@ export default function Clinic2DClient() {
           outline: 3px solid #059669;
           outline-offset: 2px;
         }
+        @media (max-width: 639px) {
+          html { scroll-padding-top: 220px; }
+          .clinic-chip-row {
+            -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+            mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+            scroll-padding-left: 12px;
+            scroll-padding-right: 12px;
+            scroll-padding-block: 4px;
+            padding-block: 4px;
+            margin-block: -4px;
+            overscroll-behavior-x: contain;
+          }
+          .clinic-chip-row:focus-within {
+            -webkit-mask-image: none;
+            mask-image: none;
+          }
+        }
       `}</style>
 
       {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-3 sm:px-4">
-          <Link href="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 active:bg-slate-100 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">
-            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> Trang chủ
+      <header className="sticky top-0 z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 sm:py-3">
+          <Link href="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">
+            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.home")}
           </Link>
           <div className="flex min-w-0 items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-200">
               <MapPin className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-base font-extrabold leading-tight tracking-tight sm:text-lg">Bản đồ phòng khám 2D — Tầng 1</h1>
-              <p className="hidden text-xs font-medium text-slate-600 sm:block">
-                {CLINIC_ROOMS.length} khoa phòng · {openCount} đang mở · Bấm vào phòng để xem chi tiết &amp; tìm đường từ cổng chính
+              <h1 className="truncate text-base font-extrabold leading-tight tracking-tight sm:text-lg">{t("clinic.pageTitle2d")}</h1>
+              <p className="hidden text-xs font-medium text-ink-muted sm:block">
+                {t("clinic.headerMeta2d", { rooms: CLINIC_ROOMS.length, open: openCount })}
               </p>
-              <p className="text-[11px] font-medium leading-snug text-slate-600 sm:hidden" aria-hidden="true">
-                {CLINIC_ROOMS.length} {"\u006bhoa ph\u00f2ng \u00b7"} {openCount} {"\u0111ang m\u1edf"}
+              <p className="truncate text-[11px] font-medium leading-snug text-ink-muted sm:hidden" aria-hidden="true">
+                {t("clinic.headerMetaShort", { rooms: CLINIC_ROOMS.length, open: openCount })}
               </p>
             </div>
           </div>
           <div className="relative ml-auto w-full shrink-0 sm:w-72 lg:w-80">
-            <label htmlFor="clinic-room-search" className="sr-only">Tìm kiếm phòng khám theo tên hoặc mã</label>
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-600" />
+            <label htmlFor="clinic-room-search" className="sr-only">{t("clinic.searchLabel")}</label>
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input
               id="clinic-room-search"
               ref={searchRef}
@@ -1269,27 +1391,28 @@ export default function Clinic2DClient() {
               inputMode="search" spellCheck={false} maxLength={80}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              aria-describedby="clinic-room-result-count" placeholder={"\u0054\u00ecm ph\u00f2ng\u2026 tim mach, P205, ER"}
-              className="w-full rounded-full border border-slate-300 bg-white py-2 pl-9 pr-[104px] min-h-[44px] text-base sm:text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 placeholder:text-slate-500"
+              onKeyDown={(e) => { if (e.key === "Enter" && sortedMatches[0]) { e.preventDefault(); selectRoom(sortedMatches[0].id); } }}
+              aria-describedby="clinic-room-result-count" placeholder={t("clinic.searchPlaceholder")}
+              className={`w-full rounded-full border border-border-strong bg-surface py-2 pl-9 ${isCompact ? "pr-12" : "pr-[104px]"} min-h-[44px] text-base sm:text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 placeholder:text-ink-subtle`}
             />
             {query && (
               <button
                 type="button" onClick={() => setQuery("")}
-                className="absolute right-12 top-1/2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-slate-600 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-                aria-label="Xóa từ khóa tìm kiếm"
+                className="absolute right-12 top-1/2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
+                aria-label={t("clinic.clearSearch")}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
               </button>
             )}
             {!query && !filtering && (
-              <kbd aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-slate-300 bg-slate-50 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 sm:block" title="Nhấn / để tìm phòng">/</kbd>
+              <kbd aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-border-strong bg-canvas px-1.5 py-0.5 text-[11px] font-bold text-slate-700 sm:block" title={t("clinic.searchShortcutTitle")}>/</kbd>
             )}
             {filtering && (
               <button
                 type="button" onClick={clearFilters}
-                className="absolute right-1 top-1/2 flex h-[44px] w-[44px] items-center justify-center rounded-full text-slate-600 hover:bg-slate-100 hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-                aria-label="Xóa toàn bộ tìm kiếm và bộ lọc"
-                title="Xóa toàn bộ tìm kiếm và bộ lọc"
+                className={`absolute right-1 top-1/2 ${isCompact ? "hidden" : "flex"} h-[44px] w-[44px] items-center justify-center rounded-full text-ink-muted hover:bg-surface-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
+                aria-label={t("clinic.clearFilters")}
+                title={t("clinic.clearFilters")}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
                 
@@ -1298,96 +1421,100 @@ export default function Clinic2DClient() {
           </div>
         </div>
         {/* Filters */}
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-2 gap-y-1.5 px-3 pb-3 sm:px-4">
-          <div role="group" aria-label="Lọc theo khu vực" className="flex flex-wrap items-center gap-1.5">
-          <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-slate-600 sm:inline">Khu vực:</span>
-          {([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map(([v, label, srLabel]) => (
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-2 gap-y-1.5 px-3 pb-2 sm:px-4 sm:pb-3">
+          <div className="clinic-chip-row -mr-3 flex min-w-0 basis-full flex-nowrap items-center gap-x-2 gap-y-1.5 overflow-x-auto pr-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:contents sm:mr-0 sm:pr-0">
+          <div role="group" aria-label={t("clinic.filterZone")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
+          <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-ink-muted sm:inline">{t("clinic.zoneLabel")}</span>
+          {([['all', t("clinic.allLabel"), t("clinic.allZones")], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map(([v, label, srLabel]) => (
             <button
               key={v}
               type="button" onClick={() => setZone(v)}
               disabled={zoneCounts[v] === 0 && zone !== v}
               aria-pressed={zone === v}
-              title={zoneCounts[v] === 0 && zone !== v ? "Không có phòng nào khớp bộ lọc hiện tại" : srLabel}
-              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${zone === v ? "bg-emerald-700 text-white shadow-sm ring-1 ring-emerald-700" : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 active:bg-slate-100"}`}
+              title={zoneCounts[v] === 0 && zone !== v ? t("clinic.filterNoneTitle") : srLabel}
+              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${zone === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{zone === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${zone === v ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"}`}>{zoneCounts[v]}</span></span><span className="sr-only">{srLabel} ({zoneCounts[v]} phòng)</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{zone === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${zone === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{zoneCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: zoneCounts[v] })}</span>
             </button>
           ))}
           </div>
-          <div role="group" aria-label="Lọc theo nhóm chuyên khoa" className="flex flex-wrap items-center gap-1.5">
-          <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-slate-600 sm:inline">Nhóm:</span>
-          {([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map(([v, label, srLabel]) => (
+          <div role="group" aria-label={t("clinic.filterCategory")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
+          <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-ink-muted sm:inline">{t("clinic.categoryLabel")}</span>
+          {([['all', t("clinic.allLabel"), t("clinic.allCategories")], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map(([v, label, srLabel]) => (
             <button
               key={v}
               type="button" onClick={() => setCategory(v)}
               disabled={categoryCounts[v] === 0 && category !== v}
               aria-pressed={category === v}
-              title={categoryCounts[v] === 0 && category !== v ? "Không có phòng nào khớp bộ lọc hiện tại" : srLabel}
-              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${category === v ? "bg-emerald-700 text-white shadow-sm ring-1 ring-emerald-700" : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 active:bg-slate-100"}`}
+              title={categoryCounts[v] === 0 && category !== v ? t("clinic.filterNoneTitle") : srLabel}
+              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${category === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{category === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${category === v ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"}`}>{categoryCounts[v]}</span></span><span className="sr-only">{srLabel} ({categoryCounts[v]} phòng)</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{category === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${category === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{categoryCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: categoryCounts[v] })}</span>
             </button>
           ))}
           </div>
-          <div role="group" aria-label="Lọc trạng thái mở cửa" className="flex flex-wrap items-center gap-1.5">
+          <div role="group" aria-label={t("clinic.filterOpen")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
             <button
               type="button" onClick={() => setOpenOnly((v) => !v)}
               aria-pressed={openOnly}
-              aria-label="Chỉ hiện phòng đang mở cửa"
-              title="Chỉ hiện phòng đang mở cửa"
-              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs ${openOnly ? "bg-emerald-700 text-white shadow-sm ring-1 ring-emerald-700" : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 active:bg-slate-100"}`}
+              aria-label={t("clinic.onlyOpen")}
+              title={t("clinic.onlyOpen")}
+              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs ${openOnly ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}Đang mở cửa<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-slate-100 text-slate-700"}`}>{openCount}</span></span><span className="sr-only">Chỉ hiện phòng đang mở cửa ({openCount} phòng)</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{openCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openCount })}</span>
             </button>
           </div>
-          <span className="basis-full text-[11px] font-semibold leading-snug text-slate-600 sm:hidden">{"\u0043h\u1ea1m ph\u00f2ng \u0111\u1ec3 xem \u00b7 Hai ng\u00f3n \u0111\u1ec3 ph\u00f3ng to"}</span>
-          <span className="hidden min-w-0 flex-1 basis-full text-xs font-semibold leading-snug text-slate-600 md:block lg:basis-auto">Chạm phòng để xem · Hai ngón hoặc cuộn chuột để phóng to · Phím mũi tên di chuyển, Enter chọn phòng khi bản đồ được chọn</span>
-          <span className="ml-auto shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900 ring-1 ring-emerald-200" id="clinic-room-result-count" role="status" aria-live="polite" title={filtering ? activeFilterSummary : undefined}>{matches.length} {"\u0070h\u00f2ng ph\u00f9 h\u1ee3p"}{filtering ? ` · ${activeFilterSummary}` : ""}</span>
+          </div>
+          <span className="hidden shrink-0 basis-full truncate text-[11px] font-semibold leading-snug text-ink-muted sm:hidden">{t("clinic.hintTouchShort")}</span>
+          <span className="hidden min-w-0 flex-1 basis-full text-xs font-semibold leading-snug text-ink-muted md:block lg:basis-auto">{t("clinic.hint2d")}</span>
+          <div className="flex min-w-0 basis-full items-center gap-2 sm:contents">
+          <span className="ml-auto min-w-0 flex-1 truncate whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900 ring-1 ring-emerald-200 sm:max-w-none sm:flex-none" id="clinic-room-result-count" role="status" aria-live="polite" title={filtering ? activeFilterSummary : undefined}>{t("clinic.resultsCount", { n: matches.length })}{filtering ? ` · ${activeFilterSummary}` : ""}</span>
           {/* zoom controls */}
-          <div role="group" aria-label="Điều khiển phóng to" className="flex shrink-0 items-center gap-1.5">
+          <div role="group" aria-label={t("clinic.zoomControls")} className="flex shrink-0 items-center gap-1.5">
             <button
               type="button" onClick={() => zoomCentered(0.75)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-300 bg-white shadow hover:bg-slate-50 active:bg-slate-100 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-              aria-label="Phóng to sơ đồ" aria-keyshortcuts="+" title="Phóng to sơ đồ (+)"
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
+              aria-label={t("clinic.zoomIn")} aria-keyshortcuts="+" aria-disabled={atZoomInLimit || undefined} title={atZoomInLimit ? t("clinic.zoomAtMax") : t("clinic.zoomInTitle")}
             >
               <Plus className="h-5 w-5" aria-hidden="true" />
             </button>
             <button
               type="button" onClick={() => zoomCentered(1.33)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-300 bg-white shadow hover:bg-slate-50 active:bg-slate-100 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-              aria-label="Thu nhỏ sơ đồ" aria-keyshortcuts="-" title="Thu nhỏ sơ đồ (-)"
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
+              aria-label={t("clinic.zoomOut")} aria-keyshortcuts="-" aria-disabled={atZoomOutLimit || undefined} title={atZoomOutLimit ? t("clinic.zoomAtMin") : t("clinic.zoomOutTitle")}
             >
               <Minus className="h-5 w-5" aria-hidden="true" />
             </button>
             <button
               type="button" onClick={toggleFullscreen}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-300 bg-white shadow hover:bg-slate-50 active:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-              aria-label={isFullscreen ? "Thoát toàn màn hình" : "Phóng toàn màn hình bản đồ"}
-              title={isFullscreen ? "Thoát toàn màn hình (Esc)" : "Phóng toàn màn hình bản đồ (Esc để thoát)"}
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              aria-label={isFullscreen ? t("clinic.fullscreenExit") : t("clinic.fullscreenEnter")} aria-keyshortcuts="f"
+              title={isFullscreen ? t("clinic.fullscreenExitTitle") : t("clinic.fullscreenEnterTitle")}
             >
               {isFullscreen ? <Shrink className="h-5 w-5" aria-hidden="true" /> : <Scan className="h-5 w-5" aria-hidden="true" />}
             </button>
             <button
               type="button" onClick={() => setView(FULL_VIEW)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-slate-300 bg-white shadow hover:bg-slate-50 active:bg-slate-100 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-              aria-label="Xem toàn cảnh sơ đồ" aria-keyshortcuts="0" title="Xem toàn cảnh sơ đồ (0)"
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
+              aria-label={t("clinic.homeView")} aria-keyshortcuts="0" title={t("clinic.homeViewTitle")}
             >
               <Maximize2 className="h-4 w-4" aria-hidden="true" />
             </button>
+          </div>
           </div>
         </div>
       </header>
 
       <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Map */}
-        <section ref={mapSectionRef} aria-label="Sơ đồ mặt bằng tầng 1" className="relative min-w-0 overflow-hidden rounded-2xl border border-slate-300 bg-[#dfe9f2] shadow-sm">
-          <p id="clinic2d-kb-help" className="sr-only">Bàn phím: chọn bản đồ, dùng phím mũi tên để di chuyển, phím cộng trừ để phóng to thu nhỏ, phím 0 để xem toàn cảnh. Tab đến một phòng rồi nhấn Enter để xem chi tiết. Danh sách phòng bên dưới cũng chọn được phòng bằng bàn phím.</p>
+        <section ref={mapSectionRef} aria-label={t("clinic.map2dLabel")} className="relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dfe9f2] shadow-sm">
+          <p id="clinic2d-kb-help" className="sr-only">{t("clinic.kbHelp2d")}</p>
           {isFullscreen && (
             <button
               type="button" onClick={toggleFullscreen}
-              className="absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center rounded-lg border border-slate-300 bg-white shadow hover:bg-slate-50 active:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-              aria-label="Thoát toàn màn hình"
-              title="Thoát toàn màn hình (Esc)"
+              className="absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              aria-label={t("clinic.fullscreenExit")}
+              title={t("clinic.fullscreenExitTitle")}
             >
               <Shrink className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -1395,16 +1522,17 @@ export default function Clinic2DClient() {
           <svg
             ref={svgRef}
             viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-            className="block h-[62vh] w-full cursor-grab touch-none select-none active:cursor-grabbing lg:h-[calc(100vh-240px)]"
+            className={`block aspect-[1216/812] max-h-[62vh] min-h-[240px] w-full cursor-grab touch-none select-none focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:cursor-grabbing lg:aspect-auto lg:h-[calc(100vh-240px)] lg:max-h-none lg:min-h-0 ${isFullscreen ? "!h-full !max-h-none !min-h-0 !aspect-auto" : ""}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
             onPointerCancel={onPointerCancel}
+            onDoubleClick={onDoubleClick}
             tabIndex={0}
             onKeyDown={handleSvgKeyDown}
             aria-describedby="clinic2d-kb-help"
             role="group"
-            aria-label={`Sơ đồ mặt bằng 2D tầng 1 bệnh viện, gồm ${CLINIC_ROOMS.length} khoa phòng. Dùng phím mũi tên để di chuyển, phím cộng trừ để phóng to, Enter để chọn phòng.`}
+            aria-label={t("clinic.map2dDesc", { n: CLINIC_ROOMS.length })}
           >
             {/* ground */}
             <rect x={-300} y={-200} width={1800} height={1260} fill="#cbd8e4" />
@@ -1425,7 +1553,7 @@ export default function Clinic2DClient() {
             {/* zone labels */}
             <text x={117} y={58} textAnchor="middle" fontSize={13} fontWeight={800} fill="#713f12" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">CÁNH TÂY — DỊCH VỤ KHÁM</text>
             <text x={632} y={58} textAnchor="middle" fontSize={13} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">TÒA NHÀ CHÍNH</text>
-            <text x={1101} y={58} textAnchor="middle" fontSize={13} fontWeight={800} fill="#7f1d1d" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">CẤP CỨU &amp; PHẪU THUẬT</text>
+            <text x={1040} y={58} textAnchor="middle" fontSize={13} fontWeight={800} fill="#7f1d1d" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">CẤP CỨU &amp; PHẪU THUẬT</text>
 
             {/* entrance steps + road */}
             <rect x={560} y={796} width={275} height={40} fill="#94a3b8" />
@@ -1485,12 +1613,12 @@ export default function Clinic2DClient() {
                 <text x={410} y={800} textAnchor="middle" fontSize={11} fontWeight={700} fill="#334155">{"B\u00c3I XE M\u00c1Y"}</text>
               </g>
               <g>
-                <rect x={880} y={804} width={270} height={36} rx={6} fill="#cbd5e1" opacity={0.9} />
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <rect key={i} x={932 + i * 50} y={808} width={2} height={28} fill="#f8fafc" opacity={0.85} />
+                <rect x={852} y={812} width={136} height={32} rx={6} fill="#cbd5e1" opacity={0.9} />
+                {[0, 1].map((i) => (
+                  <rect key={i} x={898 + i * 44} y={816} width={2} height={24} fill="#f8fafc" opacity={0.85} />
                 ))}
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <g key={i} transform={`translate(${907 + i * 50} 822)`}>
+                {[0, 1, 2].map((i) => (
+                  <g key={i} transform={`translate(${876 + i * 44} 828)`}>
                     <rect x={-16} y={-9} width={32} height={18} rx={5} fill="#64748b" stroke="#334155" strokeWidth={1} />
                     <rect x={-9} y={-6} width={16} height={12} rx={3} fill="#cbd5e1" />
                     <rect x={-6} y={-6} width={12} height={4} fill="#7dd3fc" opacity={0.85} />
@@ -1500,9 +1628,9 @@ export default function Clinic2DClient() {
                     <rect x={9} y={8} width={6} height={3} rx={1} fill="#0f172a" />
                   </g>
                 ))}
-                <text x={1015} y={796} textAnchor="middle" fontSize={11} fontWeight={700} fill="#1e293b" stroke="#cbd5e1" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{"B\u00c3I XE \u00d4 T\u00d4"}</text>
+                <text x={920} y={808} textAnchor="middle" fontSize={11} fontWeight={700} fill="#1e293b" stroke="#cbd5e1" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{"B\u00c3I XE \u00d4 T\u00d4"}</text>
               </g>
-              {[{ x: 250, y: 822 }, { x: 855, y: 822 }].map((t, i) => (
+              {[{ x: 250, y: 822 }, { x: 838, y: 798 }].map((t, i) => (
                 <g key={i} transform={`translate(${t.x} ${t.y})`}>
                   <rect x={-14} y={-2} width={28} height={18} rx={3} fill="#dcfce7" stroke="#16a34a" strokeWidth={1.2} opacity={0.85} />
                   <rect x={-2} y={2} width={4} height={9} fill="#92400e" />
@@ -1520,7 +1648,7 @@ export default function Clinic2DClient() {
                   <circle cx={11} cy={-10} r={8} fill="#fde047" opacity={0.25} />
                 </g>
               ))}
-              {[{ x: 375, y: 848 }, { x: 1015, y: 848 }].map((b, i) => (
+              {[{ x: 375, y: 848 }, { x: 1142, y: 804 }].map((b, i) => (
                 <g key={i} transform={`translate(${b.x} ${b.y})`}>
                   <rect x={-18} y={-7} width={36} height={3} rx={1.5} fill="#b45309" />
                   <rect x={-18} y={-2} width={36} height={3} rx={1.5} fill="#92400e" />
@@ -1545,9 +1673,9 @@ export default function Clinic2DClient() {
                 {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
                   <circle key={i} cx={50 + i * 26} cy={848} r={2.2} fill={i % 3 === 0 ? "#f472b6" : i % 3 === 1 ? "#fde047" : "#ffffff"} stroke="#15803d" strokeWidth={0.6} />
                 ))}
-                <rect x={950} y={842} width={210} height={12} rx={6} fill="#86efac" stroke="#16a34a" strokeWidth={1.4} />
+                <rect x={852} y={848} width={136} height={8} rx={4} fill="#86efac" stroke="#16a34a" strokeWidth={1.2} />
                 {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-                  <circle key={i} cx={964 + i * 26} cy={848} r={2.2} fill={i % 3 === 0 ? "#ffffff" : i % 3 === 1 ? "#f472b6" : "#fde047"} stroke="#15803d" strokeWidth={0.6} />
+                  <circle key={i} cx={866 + i * 16} cy={852} r={2.2} fill={i % 3 === 0 ? "#ffffff" : i % 3 === 1 ? "#f472b6" : "#fde047"} stroke="#15803d" strokeWidth={0.6} />
                 ))}
               </g>
               <g transform="translate(862 814)">
@@ -1580,7 +1708,7 @@ export default function Clinic2DClient() {
                 <rect x={0} y={-10} width={20} height={3} fill="#bfdbfe" opacity={0.75} />
                 <rect x={0} y={-5} width={14} height={3} fill="#bfdbfe" opacity={0.55} />
               </g>
-              <g transform="translate(1028 828)">
+              <g transform="translate(1178 800)">
                 <rect x={-1.5} y={-12} width={3} height={12} fill="#475569" />
                 <g transform="rotate(16)">
                   <rect x={0} y={-17} width={13} height={6} rx={2} fill="#0f172a" />
@@ -1664,14 +1792,14 @@ export default function Clinic2DClient() {
               </g>
               <g>
                 <ellipse cx={250} cy={806} rx={22} ry={6} fill="#14532d" opacity={0.18} />
-                <ellipse cx={855} cy={806} rx={22} ry={6} fill="#14532d" opacity={0.18} />
+                <ellipse cx={838} cy={782} rx={22} ry={6} fill="#14532d" opacity={0.18} />
               </g>
               <g transform="translate(312 812)">
                 <path d="M -8 -3 A 8 7 0 0 1 8 -3 L 6 3 L -6 3 Z" fill="#f8fafc" stroke="#334155" strokeWidth={1} />
                 <rect x={-8} y={-1} width={16} height={2} fill="#0284c7" />
                 <rect x={-2} y={2} width={4} height={2.4} rx={1} fill="#334155" />
               </g>
-              <g transform="translate(992 828)">
+              <g transform="translate(976 828)">
                 <rect x={-12} y={-6} width={24} height={9} rx={1.5} fill="#f8fafc" stroke="#334155" strokeWidth={1} />
                 <circle cx={-7} cy={0} r={1.6} fill="#0f172a" />
                 <circle cx={-1} cy={0} r={1.6} fill="#0f172a" />
@@ -1729,6 +1857,35 @@ export default function Clinic2DClient() {
                 <path d="M -30 -4 L 30 -4 M -30 0 L 30 0 M -30 4 L 30 4" stroke="#cbd5e1" strokeWidth={1.4} />
                 <rect x={-34} y={5} width={68} height={3} fill="#94a3b8" opacity={0.8} />
               </g>
+              <g transform="translate(216 726)">
+                <rect x={-22} y={-2} width={44} height={5} rx={2.5} fill="#334155" />
+                <rect x={-20} y={3} width={40} height={3} rx={1.5} fill="#64748b" />
+                <rect x={-18} y={6} width={4} height={10} fill="#475569" />
+                <rect x={14} y={6} width={4} height={10} fill="#475569" />
+                <circle cx={-22} cy={9} r={2.4} fill="#0f172a" /><circle cx={22} cy={9} r={2.4} fill="#0f172a" />
+                <path d="M -24 -2 L -32 -7" stroke="#64748b" strokeWidth={1.6} />
+              </g>
+              <g transform="translate(1012 500)">
+                <rect x={-14} y={-6} width={9} height={14} rx={2} fill="#334155" />
+                <rect x={4} y={-6} width={9} height={14} rx={2} fill="#ffffff" stroke="#334155" strokeWidth={1} />
+                <rect x={-16} y={8} width={30} height={4} rx={2} fill="#64748b" />
+                <path d="M -12 -10 L -12 -6 M -8 -10 L -8 -6" stroke="#94a3b8" strokeWidth={1.4} />
+              </g>
+              <g>
+                {[0, 1, 2, 3].map((i) => (<rect key={i} x={1024 + i * 36} y={506} width={18} height={3} rx={1.5} fill="#ffffff" opacity={0.85} />))}
+              </g>
+              <g transform="translate(36 560)">
+                <rect x={-1.5} y={-9} width={3} height={9} fill="#475569" />
+                <ellipse cx={0} cy={-12} rx={6} ry={4} fill="#0f172a" />
+                <circle cx={4} cy={-12} r={2.2} fill="#38bdf8" />
+                <path d="M 5 -10 L 12 -6" stroke="#64748b" strokeWidth={1.4} />
+              </g>
+              <g transform="translate(1058 430)">
+                <rect x={-1.5} y={-10} width={3} height={10} fill="#475569" />
+                <rect x={-9} y={-18} width={18} height={9} rx={2} fill="#f8fafc" stroke="#64748b" strokeWidth={0.9} />
+                <text textAnchor="middle" dy={-2} fontSize={6} fontWeight={700} fill="#475569">30</text>
+                <path d="M 0 -9 L 0 -4" stroke="#64748b" strokeWidth={1.2} />
+              </g>
             </g>
 
 {/* rooms */}
@@ -1740,20 +1897,30 @@ export default function Clinic2DClient() {
               const lineCount = room.labelLines.length;
               // Reserve the code row at the top (baseline y+16) and the status
               // strip at the bottom (baseline y+h-6); shrink fs by height too,
-              // otherwise multi-line labels spill into both strips.
-              const availH = Math.max(18, room.rect.h - 20 - 15);
+              // otherwise multi-line labels spill into both strips. Rooms with
+              // the "Cho lau" badge (wait >= 20, e.g. P201/P305) also reserve
+              // its 14px row above the status line so it never sits on the
+              // last name line (P305 is 2-line: badge overlapped line 2).
+              const hasLongWaitBadge = room.open && room.queueNow > 0 && room.waitMins >= 20;
+              const bottomReserve = hasLongWaitBadge ? 32 : 15;
+              const availH = Math.max(18, room.rect.h - 20 - bottomReserve);
               const fsByHeight = lineCount > 0
                 ? (availH - (lineCount - 1) * 3) / lineCount
                 : 15;
-              const fs = Math.max(7.5, Math.min(15, (room.rect.w - 12) / (maxLen * 0.60), fsByHeight));
+              const fs = Math.max(7.5, Math.min(15, (room.rect.w - 14) / (maxLen * 0.63), fsByHeight)); // 0.60 let P706 name label overflow 0.6u w/ halo (measured stroke bbox)
               const cy = room.rect.y + 20 + availH / 2;
+              const statusLabel = room.open ? t("clinic.openNow") : t("clinic.closed");
               return (
                 <g
                   key={room.id}
                   className="svg-room cursor-pointer"
                   tabIndex={dim ? -1 : 0}
                   role="button"
-                  aria-label={`${room.code} — ${room.nameVi}, ${room.open ? "đang mở cửa" : "ngưng tiếp nhận"}${room.queueNow > 0 ? `, khoảng ${room.queueNow} người đang chờ, ${room.waitMins >= 20 ? `dự kiến chờ lâu ~${room.waitMins} phút` : `dự kiến chờ ~${room.waitMins} phút`}` : ", không có hàng chờ"}`}
+                  aria-label={room.queueNow > 0
+                    ? (room.waitMins >= 20
+                      ? t("clinic.roomAriaBusy", { code: room.code, name: room.nameVi, status: statusLabel, n: room.queueNow, mins: room.waitMins })
+                      : t("clinic.roomAriaWait", { code: room.code, name: room.nameVi, status: statusLabel, n: room.queueNow, mins: room.waitMins }))
+                    : t("clinic.roomAriaNoQueue", { code: room.code, name: room.nameVi, status: statusLabel })}
                   aria-pressed={isSel}
                   aria-hidden={dim}
                   opacity={dim ? 0.22 : 1}
@@ -1775,10 +1942,10 @@ export default function Clinic2DClient() {
                   <rect x={room.rect.x} y={room.rect.y} width={room.rect.w} height={room.rect.h} rx={8}
                     fill={st.fill} stroke={isSel ? "#059669" : st.stroke} strokeWidth={isSel ? 3.5 : 2} />
                   <RoomFurniture room={room} />
-                  {room.open && room.queueNow > 0 && room.waitMins >= 20 && (
+                  {hasLongWaitBadge && (
                     <g pointerEvents="none">
                       <rect x={room.rect.x + room.rect.w - 56} y={room.rect.y + room.rect.h - 34} width={52} height={14} rx={7} fill="#b45309" stroke="#ffffff" strokeWidth={1} />
-                      <text x={room.rect.x + room.rect.w - 30} y={room.rect.y + room.rect.h - 23.5} textAnchor="middle" fontSize={8.5} fontWeight={800} fill="#ffffff">Chờ lâu</text>
+                      <text x={room.rect.x + room.rect.w - 30} y={room.rect.y + room.rect.h - 23.5} textAnchor="middle" fontSize={8.5} fontWeight={800} fill="#ffffff">{t("clinic.longWait")}</text>
                     </g>
                   )}
                   <text x={room.rect.x + 8} y={room.rect.y + 16} fontSize={11} fontWeight={800} fill="#334155">{room.code}</text>
@@ -1792,17 +1959,38 @@ export default function Clinic2DClient() {
                     );
                   })}
                   {(() => {
-                    const statusText = room.open
-                      ? (room.queueNow > 0 ? `Đang mở cửa · ~${room.queueNow} đang chờ` : "Đang mở cửa")
-                      : "Ngưng tiếp nhận";
+                    // Batch20 mobile: at full-overview zoom the 25-26 char
+                    // status forced stFs down to ~6.7 SVG units in 114px
+                    // rooms (measured overflow 2.2px right / 2.5px left on
+                    // mobile). Only in overview (view.w >= 900, FULL_VIEW is
+                    // 1216) AND narrow rooms, shrink the visible text to the
+                    // wait count so stFs can hit the 11 cap; zooming in
+                    // (view.w < 900) restores the full wording unchanged.
+                    // aria-label above keeps the full counts/times.
+                    const isOverview = view.w >= 900;
+                    const compact = isOverview && room.rect.w < 140;
+                    const statusText = compact
+                      ? (room.open ? (room.queueNow > 0 ? `~${room.queueNow} ${t("clinic.2dWaitShort")}` : t("clinic.2dBadgeOpenShort")) : t("clinic.2dBadgeClosedShort"))
+                      : (room.open
+                        ? (room.queueNow > 0 ? `${t("clinic.openNow")} · ${t("clinic.2dWaitingInline", { n: room.queueNow })}` : t("clinic.openNow"))
+                        : t("clinic.closed"));
                     // Floor was 7.5: a 26-char status in a 114px room needs
                     // ~6.4px, so the floor alone overflowed by ~17px. Drop
                     // the floor (cap at 11 only) and pin textLength to the
                     // inner width so rendered text never spills past border.
-                    const stFs = Math.min(11, (room.rect.w - 2) / (statusText.length * 0.66 + 0.25));
-                    const estW = stFs * (statusText.length * 0.66 + 0.25);
+                    const stFs = Math.min(11, (room.rect.w - 8) / (statusText.length * 0.70 + 0.5)); // 0.70 glyph avg + halo reserve: 0.66 overflowed west (180px) 1.2-1.4u measured w/ stroke bbox
+                    const estW = stFs * (statusText.length * 0.70 + 0.5) + stFs * 0.25;
+                    // Batch21: estW is identically w-2 whenever stFs is
+                    // uncapped, and it ignores the halo stroke
+                    // (strokeWidth = stFs*0.25, ~1.3px per side here) plus
+                    // first/last glyph bearings that the mobile Edge bbox
+                    // showed (~2.4px left / ~2px right past the border on
+                    // the w=180 west rooms despite textLength=w-4). Reserve
+                    // w-10 (5px per side) only when estW+halo is near the
+                    // w-4 limit; short/capped strings are untouched.
+                    const stTargetW = room.rect.w - 10;
                     return (
-                      <text x={room.rect.x + room.rect.w / 2} y={room.rect.y + room.rect.h - 6} textAnchor="middle" fontSize={stFs} fontWeight={700} fill="#1e293b" stroke="#ffffff" strokeWidth={stFs * 0.25} paintOrder="stroke" strokeLinejoin="round" {...(estW > room.rect.w - 4 ? { textLength: room.rect.w - 4, lengthAdjust: "spacingAndGlyphs" as const } : {})}>
+                      <text x={room.rect.x + room.rect.w / 2} y={room.rect.y + room.rect.h - 6} textAnchor="middle" fontSize={stFs} fontWeight={700} fill="#1e293b" stroke="#ffffff" strokeWidth={stFs * 0.25} paintOrder="stroke" strokeLinejoin="round" {...(estW + stFs * 0.25 > room.rect.w - 4 ? { textLength: stTargetW, lengthAdjust: "spacingAndGlyphs" as const } : {})}>
                         {statusText}
                       </text>
                     );
@@ -1812,28 +2000,28 @@ export default function Clinic2DClient() {
             })}
 
             {/* route */}
-            {route && (
+            {(() => {
+              const ks = Math.max(0.28, view.w / FULL_VIEW.w); // screen-constant route when zoomed
+              const mkR = 11 * ks, mkFs = 12 * ks;
+              return route ? (
               <g aria-hidden="true">
-                <polyline points={polyline} fill="none" stroke="#ffffff" strokeWidth={10} strokeLinejoin="round" strokeLinecap="round" opacity={0.75} />
-                <polyline className="route-line" points={polyline} fill="none" stroke="#059669" strokeWidth={5}
-                  strokeDasharray="12 7" strokeLinejoin="round" strokeLinecap="round" />
-                <circle cx={route.points[0].x} cy={route.points[0].y} r={11} fill="#059669" stroke="#ffffff" strokeWidth={3} />
-                <text x={route.points[0].x} y={route.points[0].y + 4.5} textAnchor="middle" fontSize={12} fontWeight={900} fill="#ffffff">A</text>
-                <circle cx={selected.door.x} cy={selected.door.y} r={11} fill="#dc2626" stroke="#ffffff" strokeWidth={3} />
-                <text x={selected.door.x} y={selected.door.y + 4.5} textAnchor="middle" fontSize={12} fontWeight={900} fill="#ffffff">B</text>
-              </g>
-            )}
-            {!route && (
+                <polyline points={polyline} fill="none" stroke="#ffffff" strokeWidth={10 * ks} strokeLinejoin="round" strokeLinecap="round" opacity={0.75} />
+                <polyline className="route-line" points={polyline} fill="none" stroke="#059669" strokeWidth={5 * ks} strokeDasharray={`${12 * ks} ${7 * ks}`} strokeLinejoin="round" strokeLinecap="round" />
+                <circle cx={route.points[0].x} cy={route.points[0].y} r={mkR} fill="#059669" stroke="#ffffff" strokeWidth={3 * ks} />
+                <text x={route.points[0].x} y={route.points[0].y + mkFs * 0.38} textAnchor="middle" fontSize={mkFs} fontWeight={900} fill="#ffffff">A</text>
+                <circle cx={selected.door.x} cy={selected.door.y} r={mkR} fill="#dc2626" stroke="#ffffff" strokeWidth={3 * ks} />
+                <text x={selected.door.x} y={selected.door.y + mkFs * 0.38} textAnchor="middle" fontSize={mkFs} fontWeight={900} fill="#ffffff">B</text>
+              </g>) : (
               <g aria-hidden="true">
-                <circle cx={ENTRANCE_POINT.x} cy={ENTRANCE_POINT.y} r={11} fill="#059669" stroke="#ffffff" strokeWidth={3} />
-                <text x={ENTRANCE_POINT.x} y={ENTRANCE_POINT.y + 4.5} textAnchor="middle" fontSize={12} fontWeight={900} fill="#ffffff">A</text>
-              </g>
-            )}
+                <circle cx={ENTRANCE_POINT.x} cy={ENTRANCE_POINT.y} r={mkR} fill="#059669" stroke="#ffffff" strokeWidth={3 * ks} />
+                <text x={ENTRANCE_POINT.x} y={ENTRANCE_POINT.y + mkFs * 0.38} textAnchor="middle" fontSize={mkFs} fontWeight={900} fill="#ffffff">A</text>
+              </g>);
+            })()}
           </svg>
 
           {/* legend */}
-          <div className="m-3 rounded-xl border border-slate-300 bg-white/95 px-3 py-2 shadow sm:absolute sm:bottom-3 sm:left-3 sm:m-0">
-            <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-slate-600">Chú thích khu vực</p>
+          <div className="m-3 rounded-xl border border-border-strong bg-white/95 px-3 py-2 shadow sm:absolute sm:bottom-3 sm:left-3 sm:m-0">
+            <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-ink-muted">{t("clinic.legendTitle")}</p>
             <div className="flex flex-wrap gap-x-3 gap-y-1">
               {(Object.keys(CAT_STYLE) as ClinicCategory[]).map((c) => (
                 <span key={c} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
@@ -1842,21 +2030,21 @@ export default function Clinic2DClient() {
                 </span>
               ))}
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-500" /> Đang mở cửa
-                <span className="ml-2 inline-block h-2.5 w-2.5 rounded-full bg-slate-500" /> Ngưng tiếp nhận
+                <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-500" /> {t("clinic.openNow")}
+                <span className="ml-2 inline-block h-2.5 w-2.5 rounded-full bg-slate-500" /> {t("clinic.closed")}
               </span>
             </div>
           </div>
 
-          <div title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={`Điểm A: ${routeOriginLabel(selected)} · Điểm B: ${selected.code} — ${selected.nameVi}`} className="absolute bottom-3 right-3 max-w-[55%] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
+          <div role="img" title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={t("clinic.pointsAria", { a: routeOriginLabel(selected), b: `${selected.code} — ${selected.nameVi}` })} className="absolute bottom-3 right-3 max-w-[55%] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
             A: {routeOriginLabel(selected).charAt(0).toUpperCase() + routeOriginLabel(selected).slice(1)} · B: {selected.code} — {selected.nameVi}
           </div>
         </section>
 
         {/* Side panel */}
-        <aside aria-label="Chi tiết phòng và danh sách phòng" className="flex min-h-0 min-w-0 flex-col gap-4">
+        <aside aria-label={t("clinic.detailPanelLabel")} className="flex min-h-0 min-w-0 flex-col gap-4">
           {/* Detail */}
-          <section aria-labelledby="clinic-room-title" className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <section aria-labelledby="clinic-room-title" className="rounded-2xl border border-border bg-surface p-4 shadow-sm">
             <div className="flex items-start gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white" style={{ background: CAT_STYLE[selected.category].solid }}>
                 {selected.category === "capcuu" ? <Navigation className="h-5 w-5" aria-hidden="true" /> : <DoorOpen className="h-5 w-5" aria-hidden="true" />}
@@ -1864,79 +2052,151 @@ export default function Clinic2DClient() {
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="rounded-md bg-slate-900 px-2 py-0.5 text-xs font-extrabold text-white">{selected.code}</span>
-                  <span className={`rounded-md px-2 py-0.5 text-xs font-extrabold ${selected.open ? "bg-green-100 text-green-800" : "bg-slate-200 text-slate-600"}`}>
-                    {roomStatusText(selected)}
+                  <span className={`rounded-md px-2 py-0.5 text-xs font-extrabold ${selected.open ? "bg-green-100 text-green-800" : "bg-slate-200 text-ink-muted"}`}>
+                    {roomStatusText(selected, { simulationNote: true, t })}
                   </span>
-                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">{ZONE_LABELS[selected.zone]}</span>
+                  {selected.open && waitTone(selected.waitMins, selected.queueNow) === "busy" ? <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-900 ring-1 ring-amber-300"><TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t("clinic.waitBusyBadge", { mins: selected.waitMins })}</span> : null}
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{ZONE_LABELS[selected.zone]}</span>
                 </div>
                 <h2 id="clinic-room-title" className="mt-1.5 text-xl font-extrabold leading-snug">{selected.nameVi}</h2>
-                <p className="text-sm text-slate-600"><span lang="en">{selected.nameEn}</span> · {CATEGORY_LABELS[selected.category]}</p>
+                <p className="text-sm text-ink-muted"><span lang="en">{selected.nameEn}</span> · {CATEGORY_LABELS[selected.category]}</p>
               </div>
             </div>
 
             <dl className="mt-4 grid grid-cols-2 gap-2.5 text-sm">
-              <div className="rounded-xl bg-slate-50 px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600"><Stethoscope className="h-3.5 w-3.5" aria-hidden="true" /> Phụ trách</dt>
-                <dd className="mt-0.5 font-bold text-slate-800">{selected.doctor === "—" ? "Phòng chức năng" : selected.doctor}</dd>
+              <div className="rounded-xl bg-canvas px-3 py-2.5">
+                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Stethoscope className="h-3.5 w-3.5" aria-hidden="true" /> {t("clinic.detailDoctor")}</dt>
+                <dd className="mt-0.5 font-bold text-slate-800">{selected.doctor === "—" ? t("clinic.roomFunction") : selected.doctor}</dd>
               </div>
-              <div className="rounded-xl bg-slate-50 px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" /> Giờ khám</dt>
-                <dd className="mt-0.5 font-bold text-slate-800">{selected.hours}{!selected.open ? <span className="block text-xs font-semibold text-slate-500">Ngoài giờ tiếp nhận</span> : null}</dd>
+              <div className="rounded-xl bg-canvas px-3 py-2.5">
+                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" /> {t("clinic.detailHours")}</dt>
+                <dd className="mt-0.5 font-bold text-slate-800">{selected.hours}{!selected.open ? <span className="block text-xs font-semibold text-ink-subtle">{t("clinic.detailOffHours")}</span> : null}</dd>
               </div>
-              <div className="rounded-xl bg-slate-50 px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600"><Users className="h-3.5 w-3.5" aria-hidden="true" /> Đang chờ</dt>
-                <dd className={`mt-0.5 font-bold ${waitTone(selected.waitMins, selected.queueNow) === "busy" ? "text-red-700" : waitTone(selected.waitMins, selected.queueNow) === "warn" ? "text-amber-700" : "text-slate-800"}`}>{selected.queueNow > 0 ? selected.waitMins >= 20
-                        ? `~${selected.queueNow} người · dự kiến chờ lâu ~${selected.waitMins} phút`
-                        : `~${selected.queueNow} người · dự kiến chờ ~${selected.waitMins} phút` : "Không có người chờ"}</dd>
+              <div className="rounded-xl bg-canvas px-3 py-2.5">
+                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Users className="h-3.5 w-3.5" aria-hidden="true" /> {t("clinic.waitingSim")}</dt>
+                <dd className={`mt-0.5 font-bold ${waitTone(selected.waitMins, selected.queueNow) === "busy" ? "text-red-700" : waitTone(selected.waitMins, selected.queueNow) === "warn" ? "text-amber-700" : "text-slate-800"}`}>{selected.queueNow > 0
+                        ? t("clinic.waitPanelLine", { n: selected.queueNow, mins: selected.waitMins })
+                        : t("clinic.noWaitingPerson")}</dd>
               </div>
-              <div className="rounded-xl bg-slate-50 px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-600"><MapPin className="h-3.5 w-3.5" aria-hidden="true" /> Vị trí</dt>
+              <div className="rounded-xl bg-canvas px-3 py-2.5">
+                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><MapPin className="h-3.5 w-3.5" aria-hidden="true" /> {t("clinic.detailLocation")}</dt>
                 <dd className="mt-0.5 font-bold text-slate-800">{ZONE_LABELS[selected.zone]} · Tầng 1</dd>
               </div>
             </dl>
 
+            {selected.open && !canRegisterOnline(selected) && (
+              <div id="clinic-no-register-note" className="mt-3 flex items-start gap-2 rounded-xl border border-border bg-canvas px-3 py-2.5 text-sm text-slate-700" role="note">
+                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <p>{t("clinic.2dBookingNotice")}</p>
+              </div>
+            )}
+
             {!selected.open && (
               <div id="clinic-closed-note" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" role="note">
                 <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p>Phòng hiện <strong>ngưng tiếp nhận</strong> ({selected.hours}). Vẫn xem được đường đi và dịch vụ; chỉ đặt khám trước khi phòng mở cửa lại.</p>
+                <p>{t("clinic.2dClosedNotice", { hours: selected.hours })}</p>
               </div>
             )}
 
             <div className="mt-3">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-600">Dịch vụ tại phòng</p>
+              <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">{t("clinic.detailServices")}</p>
               <ul className="mt-1.5 flex flex-wrap gap-1.5">
                 {selected.services.map((s) => (
-                  <li key={s} className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700">{s}</li>
+                  <li key={s} className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-slate-700">{s}</li>
                 ))}
               </ul>
             </div>
 
+            {/* R3 relations: journey / nearest / related. Clicking calls selectRoom() (fly + deep-link), main route origin unchanged. */}
+            {roomJourney && (
+              <section aria-label={t("clinic.journeySectionAria", { title: roomJourney.journey.title })} className="mt-4 rounded-xl border border-violet-200 bg-violet-50/70 p-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-violet-900">{t("clinic.journeyNextTitle")}</p>
+                <p className="mt-1 text-sm font-bold leading-snug text-slate-800">
+                  {roomJourney.journey.title}
+                  <span className="block text-xs font-semibold text-ink-muted">{t("clinic.journeyProgress", { n: roomJourney.index + 1, total: roomJourney.journey.steps.length })} <span aria-current="step">{roomJourney.current.code} — {roomJourney.current.nameVi}</span></span>
+                </p>
+                {roomJourney.journey.description ? <p className="mt-1 text-xs leading-5 text-ink-muted">{roomJourney.journey.description}</p> : null}
+                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                  {roomJourney.prev ? (
+                    <button type="button" onClick={() => selectRoom(roomJourney.prev!.id)} aria-label={t("clinic.journeyPrevAria", { title: roomJourney.journey.title, code: roomJourney.prev.code, name: roomJourney.prev.nameVi })} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
+                      {t("clinic.journeyPrevLabel")} <span className="min-w-0 truncate">{roomJourney.prev.code} — {roomJourney.prev.nameVi}</span>
+                    </button>
+                  ) : <span className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyFirstStepLabel")}>{t("clinic.journeyFirstStep")}</span>}
+                  {roomJourney.next ? (
+                    <button type="button" onClick={() => selectRoom(roomJourney.next!.id)} aria-label={t("clinic.journeyNextAria", { title: roomJourney.journey.title, code: roomJourney.next.code, name: roomJourney.next.nameVi })} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-violet-600 bg-violet-700 px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
+                      {t("clinic.journeyNextLabel")} <span className="min-w-0 truncate">{roomJourney.next.code} — {roomJourney.next.nameVi}</span> →
+                    </button>
+                  ) : <span className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyLastStepLabel")}>{t("clinic.journeyLastStep")}</span>}
+                </div>
+              </section>
+            )}
+
+            {nearestRooms.length > 0 && (
+              <section aria-label={t("clinic.nearestRoomsAria", { code: selected.code })} className="mt-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">{t("clinic.nearestRooms")}</p>
+                <ul className="mt-1.5 space-y-1.5">
+                  {nearestRooms.map(({ room, meters, minutes }) => (
+                    <li key={room.id}>
+                      <button type="button" onClick={() => selectRoom(room.id)} aria-label={t("clinic.viewNearestAria", { code: room.code, name: room.nameVi, meters, minutes })} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                        <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{room.code}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
+                        <span className="shrink-0 text-xs font-semibold text-ink-muted">{t("clinic.walkDistance", { meters, minutes })}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
+            {relatedRooms.length > 0 && (
+              <section aria-label={t("clinic.relatedRoomsAria", { code: selected.code })} className="mt-3">
+                <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">{t("clinic.relatedRooms")}</p>
+                <ul className="mt-1.5 space-y-1.5">
+                  {relatedRooms.map(({ room, reasons }) => (
+                    <li key={room.id}>
+                      <button type="button" onClick={() => selectRoom(room.id)} aria-label={t("clinic.viewRelatedAria", { code: room.code, name: `${room.nameVi}${reasons.length ? `: ${reasons.join("; ")}` : ""}` })} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                        <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{room.code}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
+                          {reasons.length ? <span className="block truncate text-xs font-medium text-ink-muted">{reasons.join(" · ")}</span> : null}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             <div className="mt-4 grid grid-cols-2 gap-2">
-              {selected.open ? (
-                <Link href="/register" title={`Đăng ký khám: ${selected.code} — ${selected.nameVi}`} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-emerald-600 px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow hover:bg-emerald-700 active:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
-                  Đăng ký khám
+              {canRegisterOnline(selected) ? (
+                <Link href="/register" title={`${t("clinic.registerTitle")} ${selected.code} — ${selected.nameVi}`} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-primary px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                  {t("clinic.registerNow")}
                 </Link>
+              ) : selected.open ? (
+                <button type="button" onClick={() => selectRoom("p203")} title={`${t("clinic.2dReceptionTitle")} ${selected.code} — ${selected.nameVi} ${t("clinic.2dNoOnline")}`} aria-describedby="clinic-no-register-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-800 shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                  {t("clinic.2dReceptionNote")}
+                </button>
               ) : (
-                <Link href="/register" title={`Đặt lịch khám trước: ${selected.code} — ${selected.nameVi}`} aria-describedby="clinic-closed-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-center text-sm font-extrabold leading-snug text-amber-900 shadow-sm hover:bg-amber-100 active:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
-                  Đặt lịch trước
+                <Link href="/register" title={`${t("clinic.bookAheadTitle")} ${selected.code} — ${selected.nameVi}`} aria-describedby="clinic-closed-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-center text-sm font-extrabold leading-snug text-amber-900 shadow-sm hover:bg-amber-100 active:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
+                  {t("clinic.bookAhead")}
                 </Link>
               )}
               <button
                 type="button" onClick={() => setShowRoute((v) => !v)}
                 aria-pressed={showRoute}
-                className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-center text-sm font-extrabold leading-snug shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${showRoute ? "border-slate-700 bg-slate-700 text-white" : "border-emerald-600 bg-white text-emerald-800 hover:bg-emerald-50 active:bg-emerald-100"}`}
+                className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-center text-sm font-extrabold leading-snug shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${showRoute ? "border-slate-700 bg-slate-700 text-white" : "border-emerald-600 bg-surface text-emerald-800 hover:bg-emerald-50 active:bg-emerald-100"}`}
               >
-                <Route className="h-4 w-4 shrink-0" aria-hidden="true" /> <span className="min-w-0">{showRoute ? "Ẩn đường đi" : selected.category === "capcuu" ? "Tìm đường từ bãi xe cứu thương" : "Tìm đường từ cổng chính"}</span>
+                <Route className="h-4 w-4 shrink-0" aria-hidden="true" /> <span className="min-w-0">{showRoute ? t("clinic.hideRoute") : selected.category === "capcuu" ? t("clinic.routeFromAmbulance") : t("clinic.routeFromGate")}</span>
               </button>
-              <Link href="/opds" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-700 hover:bg-slate-50 active:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
-                Hàng chờ OPD
+              <Link href="/opds" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                {t("clinic.opdQueue")}
               </Link>
               <button
                 type="button" onClick={copyRoomLink}
-                title={`Sao chép liên kết tới ${selected.code} — ${selected.nameVi}`}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-700 hover:bg-slate-50 active:bg-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
+                title={t("clinic.copyLinkTitle", { code: selected.code, name: selected.nameVi })}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
               >
-                {linkCopied ? <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> : <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />} <span className="min-w-0">{linkCopied ? "Đã sao chép liên kết" : "Sao chép liên kết"}</span>
+                {linkCopied ? <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> : <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />} <span className="min-w-0">{linkCopied ? t("clinic.linkCopied") : t("clinic.copyLink")}</span>
               </button>
             </div>
 
@@ -1944,9 +2204,9 @@ export default function Clinic2DClient() {
               <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3.5">
                 <p className="flex items-center gap-2 text-sm font-extrabold leading-snug text-emerald-900">
                   <Navigation className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  Từ {route.originLabel} đến {selected.code}: ~{route.meters} m · đi bộ ~{route.minutes} phút
+                  {t("clinic.routeSummary", { origin: route.originLabel, code: selected.code, meters: route.meters, minutes: route.minutes })}
                 </p>
-                <ol id="clinic-route-steps" aria-label={`Các bước đi từ ${route.originLabel} đến ${selected.code}`} className="mt-2.5 list-decimal space-y-1.5 pl-5 pr-1 text-[15px] leading-6 text-slate-700 marker:font-bold marker:text-emerald-700">
+                <ol id="clinic-route-steps" aria-label={t("clinic.routeStepsAria", { from: route.originLabel, to: selected.code })} className="mt-2.5 max-h-48 list-decimal space-y-1.5 overflow-y-auto pl-5 pr-1 text-[15px] leading-6 text-slate-700 [scrollbar-width:thin] marker:font-bold marker:text-success sm:max-h-none sm:overflow-visible">
                   {route.steps.map((s, i) => <li key={i}>{s}</li>)}
                 </ol>
               </div>
@@ -1954,57 +2214,57 @@ export default function Clinic2DClient() {
           </section>
 
           {/* Room list */}
-          <section id="clinic-room-list" tabIndex={-1} className="flex min-h-0 flex-1 flex-col rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <section id="clinic-room-list" aria-label={t("clinic.roomListTitle")} tabIndex={-1} className="flex min-h-0 flex-1 scroll-mt-[220px] flex-col rounded-2xl border border-border bg-surface shadow-sm sm:scroll-mt-0">
             <div className="border-b border-slate-100 px-4 py-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="min-w-0 truncate text-sm font-extrabold uppercase tracking-wide text-slate-600">
-                  Danh sách phòng ({sortedMatches.length}{sortedMatches.length !== matches.length ? `/${matches.length}` : ""})
+                <h3 className="min-w-0 truncate text-sm font-extrabold uppercase tracking-wide text-ink-muted">
+                  {t("clinic.listCount", { n: sortedMatches.length !== matches.length ? `${sortedMatches.length}/${matches.length}` : sortedMatches.length })}
                 </h3>
                 <div className="flex shrink-0 items-center gap-1.5">
                   
                   {filtering && (
                     <button
                       type="button" onClick={clearFilters}
-                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-emerald-600 px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-emerald-700 active:bg-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-primary px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
                     >
-                      Xem tất cả
+                      {t("clinic.viewAll")}
                     </button>
                   )}
                 </div>
               </div>
               <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                <label htmlFor="clinic-room-sort" className="inline-flex items-center gap-1 text-xs font-bold text-slate-600">
-                  <ArrowDownWideNarrow className="h-3.5 w-3.5" aria-hidden="true" /> Sắp xếp
+                <label htmlFor="clinic-room-sort" className="inline-flex items-center gap-1 text-xs font-bold text-ink-muted">
+                  <ArrowDownWideNarrow className="h-3.5 w-3.5" aria-hidden="true" /> {t("clinic.listSort")}
                 </label>
                 <select
                   id="clinic-room-sort"
                   value={listSort}
                   onChange={(e) => setListSort(e.target.value as ListSort)}
-                  className="min-h-[36px] rounded-full border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 sm:text-[13px]"
+                  className="min-h-[44px] rounded-full border border-border-strong bg-surface px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-canvas focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 text-[13px]"
                 >
                   {LIST_SORTS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                    <option key={opt.value} value={opt.value}>{sortLabel(opt.value, t)}</option>
                   ))}
                 </select>
-                <span className="text-xs text-slate-500" aria-live="polite">
+                <span className="text-xs text-ink-subtle" aria-live="polite">
                   {sortedMatches.length === 0
-                    ? "Không có phòng khớp"
+                    ? t("clinic.listEmpty")
                     : listSort === "relevance"
-                      ? (filtering ? "Theo mức liên quan" : "Theo thứ tự sơ đồ")
-                      : `Đang sắp: ${LIST_SORTS.find((o) => o.value === listSort)?.label ?? ""}`}
+                      ? (filtering ? t("clinic.sortRelevance") : t("clinic.sortMapOrder"))
+                      : t("clinic.sortStatus", { label: sortLabel(listSort, t) })}
                 </span>
               </div>
               {(() => {
                 const tone = waitTone(selected.waitMins, selected.queueNow);
                 return (
-                  <p className={`mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${!selected.open ? "bg-slate-100 text-slate-600" : tone === "busy" ? "bg-red-50 text-red-800" : tone === "warn" ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900"}`} aria-live="polite">
+                  <p className={`mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${!selected.open ? "bg-surface-muted text-ink-muted" : tone === "busy" ? "bg-red-50 text-red-800" : tone === "warn" ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900"}`} aria-live="polite">
                     {tone === "busy" ? <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-                    <span className="min-w-0 truncate">{selected.code} · {roomStatusText(selected)}{selected.open && selected.queueNow > 0 ? ` · chờ ~${selected.waitMins} phút` : ""}</span>
+                    <span className="min-w-0 truncate">{selected.code} · {roomStatusText(selected, { simulationNote: true, t })}{selected.open && selected.queueNow > 0 ? ` ${t("clinic.waitInline", { mins: selected.waitMins })}` : ""}</span>
                   </p>
                 );
               })()}
             </div>
-            <ul className="max-h-[340px] flex-1 divide-y divide-slate-100 overflow-y-auto lg:max-h-none" aria-label={`Danh sách phòng: ${sortedMatches.length} phòng`}>
+            <ul className="max-h-[340px] flex-1 divide-y divide-slate-100 overflow-y-auto lg:max-h-none" aria-label={t("clinic.listCount", { n: sortedMatches.length })}>
               {sortedMatches.map((room) => {
                 const isSel = room.id === selected.id;
                 const tone = waitTone(room.waitMins, room.queueNow);
@@ -2014,8 +2274,8 @@ export default function Clinic2DClient() {
                       type="button" onClick={() => selectRoom(room.id)}
                       ref={isSel ? selectedRowRef : undefined}
                       aria-current={isSel ? "true" : undefined}
-                      aria-label={`${room.code} — ${room.nameVi}, ${roomStatusText(room)}`}
-                      className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-emerald-50 pl-3" : "hover:bg-slate-50 active:bg-slate-100"} ${!room.open ? "opacity-70" : ""}`}
+                      // Accessible name = the row's visible text, so queue/wait units and the simulated-data note are read out.
+                      className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-emerald-50 pl-3" : "hover:bg-canvas active:bg-surface-muted"} ${!room.open ? "opacity-70" : ""}`}
                     >
                       <span className="h-8 w-2 shrink-0 rounded-full" style={{ background: CAT_STYLE[room.category].stroke }} />
                       <span className="min-w-0 flex-1">
@@ -2026,32 +2286,32 @@ export default function Clinic2DClient() {
                             aria-hidden="true"
                           />
                           <span title={room.nameVi} className="min-w-0 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
-                          {isSel ? <span className="shrink-0 rounded-full bg-emerald-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">Đang xem</span> : null}
+                          {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
                         </span>
-                        <span title={`${ZONE_LABELS[room.zone]} · ${room.hours}`} className="block truncate text-xs text-slate-600">
+                        <span title={`${ZONE_LABELS[room.zone]} · ${room.hours}`} className="block truncate text-xs text-ink-muted">
                           {ZONE_LABELS[room.zone]} · {room.hours}
                         </span>
-                        <span className={`block truncate text-xs font-semibold ${!room.open ? "text-slate-500" : tone === "busy" ? "text-red-700" : tone === "warn" ? "text-amber-800" : "text-slate-600"}`}>
+                        <span className={`block truncate text-xs font-semibold ${!room.open ? "text-ink-subtle" : tone === "busy" ? "text-red-700" : tone === "warn" ? "text-warning" : "text-ink-muted"}`}>
                           {!room.open
-                            ? "Ngưng tiếp nhận"
+                            ? t("clinic.closed")
                             : room.queueNow > 0
-                              ? `~${room.queueNow} người đang chờ · dự kiến ~${room.waitMins} phút`
-                              : "Không có hàng chờ"}
-                          {room.doctor !== "—" ? <span className="font-normal text-slate-500"> · {room.doctor}</span> : null}
+                              ? t("clinic.waitCardLine", { n: room.queueNow, mins: room.waitMins })
+                              : t("clinic.noQueue")}
+                          {room.doctor !== "—" ? <span className="font-normal text-ink-subtle"> · {room.doctor}</span> : null}
                         </span>
                       </span>
-                      {tone === "busy" && room.open ? <TriangleAlert className="h-4 w-4 shrink-0 text-red-600" aria-label="Hàng chờ lâu" role="img" /> : null}
-                      <MapPin className={`h-4 w-4 shrink-0 ${isSel ? "text-emerald-600" : "text-slate-500"}`} aria-hidden="true" />
+                      {tone === "busy" && room.open ? <TriangleAlert className="h-4 w-4 shrink-0 text-red-600" aria-label={t("clinic.queueBusy")} role="img" /> : null}
+                      <MapPin className={`h-4 w-4 shrink-0 ${isSel ? "text-emerald-600" : "text-ink-subtle"}`} aria-hidden="true" />
                     </button>
                   </li>
                 );
               })}
               {sortedMatches.length === 0 && (
-                <li className="px-4 py-8 text-center text-sm font-semibold text-slate-600">
+                <li className="px-4 py-8 text-center text-sm font-semibold text-ink-muted">
                   {openOnly && matches.length > 0
-                    ? "Không có phòng đang mở nào khớp bộ lọc hiện tại."
-                    : "Không tìm thấy phòng nào. Thử từ khóa khác, ví dụ “tim”, “nhi”, “mắt”."}
-                  <button type="button" onClick={clearFilters} className="mx-auto mt-3 block rounded-full bg-emerald-600 px-4 py-2 min-h-[44px] text-sm font-bold text-white hover:bg-emerald-700 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">Xem tất cả phòng</button>
+                    ? t("clinic.emptyOpen")
+                    : t("clinic.emptySearch")}
+                  <button type="button" onClick={clearFilters} className="mx-auto mt-3 block rounded-full bg-primary px-4 py-2 min-h-[44px] text-sm font-bold text-white hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">{t("clinic.showAllRooms")}</button>
                 </li>
               )}
             </ul>
@@ -2059,13 +2319,12 @@ export default function Clinic2DClient() {
         </aside>
       </div>
 
-      <footer className="mx-auto max-w-[1500px] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-1 text-xs leading-relaxed text-slate-600">
+      <footer className="mx-auto max-w-[1500px] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-1 text-xs leading-relaxed text-ink-muted">
         <p>
-          Ghi chú đi lại: Cổng chính (phía Nam) vào Sảnh P404 → Tiếp đón P203 để đăng ký → Phòng chờ P303 → Phòng khám theo khoa.
-          Cánh Tây có Tiêm chủng, lấy máu, truyền dịch. Cấp cứu (ER), ICU và Phòng mổ nằm ở Cánh Đông — xe cứu thương vào lối riêng phía Đông, không đi qua cổng chính.
-          Số người chờ trên sơ đồ là số liệu mô phỏng để minh họa; hàng chờ thực tế xem tại <Link href="/opds" className="font-bold text-emerald-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-sm">Hàng chờ OPD</Link>.
+          {t("clinic.footerNote")} <Link href="/opds" className="font-bold text-success hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-sm">{t("clinic.opdQueue")}</Link>.
         </p>
       </footer>
-    </main>
+      </main>
+    </>
   );
 }

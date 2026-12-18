@@ -26,6 +26,13 @@ Usage::
     python import_demo_data.py --reset         # wipe the imported dataset first
     python import_demo_data.py --no-live-queue # history only
     python import_demo_data.py --live-per-service 10
+
+Safety guard: entrypoints (``main`` / ``import_dataset`` / ``reset_demo_dataset``)
+refuse to run when ``APP_ENV=production``, or when the target DB looks
+production-like (Postgres name without test/demo, or the operational
+``queueless.db`` SQLite path), unless the disposable DB is explicitly marked
+safe for demo via ``--i-know-this-is-a-demo-db`` on the CLI (tests pass
+``allow_demo_db=True`` / ``QL_DEMO_ALLOW=1`` for scratch DBs).
 """
 
 from __future__ import annotations
@@ -33,14 +40,18 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Iterable
+from urllib.parse import unquote, urlparse
 
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from database import Base, SessionLocal, engine
+from database import Base, DATABASE_URL, SessionLocal, engine, ensure_indexes
 from models import (
     Department,
     DemoImportMeta,
@@ -92,21 +103,143 @@ class DemoDataError(RuntimeError):
     """Raised when a CSV cannot be imported safely."""
 
 
+def _db_looks_production_like(url: str | None = None) -> bool:
+    """Conservative heuristic: does this DB target look like production?
+
+    Postgres: DB name without test/demo/scratch/tmp marker. SQLite: the
+    operational ``queueless.db`` filename (any path). In-memory and
+    scratch/test/demo-named SQLite files are not production-like.
+    """
+    candidate = (url if url is not None else DATABASE_URL) or ""
+    parsed = urlparse(candidate)
+    scheme = parsed.scheme.split("+")[0].lower()
+    if scheme in {"postgres", "postgresql"}:
+        db_name = unquote(parsed.path or "").strip("/").lower()
+        safe_markers = ("test", "demo", "scratch", "tmp")
+        return not any(marker in db_name for marker in safe_markers)
+    if scheme == "sqlite":
+        path_name = (parsed.path or "").strip("/").lower()
+        if path_name in {"", ":memory:"}:
+            return False
+        filename = Path(path_name).name
+        return filename == "queueless.db"
+    # Unknown scheme: be conservative only when it is not clearly scratch.
+    lowered = candidate.lower()
+    return "queueless.db" in lowered
+
+
+def assert_demo_db_allowed(allow_demo_db: bool = False, url: str | None = None) -> None:
+    """Refuse demo import/reset against production-like targets.
+
+    Raises DemoDataError when APP_ENV=production (never overridable -- a
+    demo flag must not resurrect demo seeding in production), or when the
+    target DB looks production-like and no explicit safe-demo override was
+    given (``allow_demo_db=True`` or env ``QL_DEMO_ALLOW=1``).
+    """
+    if os.getenv("APP_ENV", "").strip().lower() == "production":
+        raise DemoDataError(
+            "Refusing demo import/reset: APP_ENV=production. "
+            "Point DATABASE_URL at a disposable demo/test DB instead."
+        )
+    if allow_demo_db or os.getenv("QL_DEMO_ALLOW", "").strip().lower() in {"1", "true", "yes"}:
+        return
+    if _db_looks_production_like(url):
+        raise DemoDataError(
+            "Refusing demo import/reset: target database looks production-like "
+            "(Postgres DB without test/demo marker, or queueless.db). "
+            "Use a disposable demo/test DB, or pass --i-know-this-is-a-demo-db "
+            "only if you have verified this really is a disposable DB."
+        )
+
+
+def enable_sqlite_foreign_keys(db: Session) -> bool:
+    """Enable FK enforcement on SQLite; no-op on other dialects.
+
+    ``PRAGMA foreign_keys=ON`` is SQLite-only syntax and errors on
+    PostgreSQL (Render). Guarded by the session's dialect so the sqlite
+    branch keeps exact prior behaviour and postgres/mysql never see it.
+    Returns True when the pragma was issued.
+    """
+    dialect = db.get_bind().dialect.name
+    if dialect != "sqlite":
+        return False
+    db.execute(text("PRAGMA foreign_keys=ON"))
+    return True
+
+
 # ---------------------------------------------------------------------------
 # LOADING & VALIDATION
 # ---------------------------------------------------------------------------
+
+REQUIRED_COLUMNS = {
+    "patients.csv": {"patient_id", "name", "age", "arrival_date", "departure_date", "service", "satisfaction"},
+    "services_weekly.csv": {"week", "month", "service", "available_beds", "patients_request", "patients_admitted", "patients_refused", "patient_satisfaction", "staff_morale", "event"},
+    "staff.csv": {"staff_id", "staff_name", "role", "service"},
+    "staff_schedule.csv": {"week", "staff_id", "staff_name", "role", "service", "present"},
+}
+
 
 def _load_rows(path: Path) -> list[dict[str, str]]:
     if not path.exists():
         raise DemoDataError(f"Missing dataset file: {path}")
     with path.open(newline="", encoding="utf-8-sig") as handle:
-        return list(csv.DictReader(handle))
+        reader = csv.DictReader(handle, strict=True)
+        rows = []
+        try:
+            expected = REQUIRED_COLUMNS.get(path.name)
+            fieldnames = reader.fieldnames or []
+            # DictReader silently collapses duplicate header names
+            # (last column wins), which would import shifted/swallowed
+            # values with no error. Reject duplicates up front; the
+            # stripped-name check below only covers the required set.
+            seen_headers: set[str] = set()
+            for _name in fieldnames:
+                _key = (_name or "").strip()
+                if _key and _key in seen_headers:
+                    raise DemoDataError(f"{path.name}: duplicate column {_key!r} in header {fieldnames!r}")
+                seen_headers.add(_key)
+            if expected is not None:
+                actual = {name.strip() for name in fieldnames if name}
+                missing = sorted(expected - actual)
+                if missing:
+                    raise DemoDataError(f"{path.name}: missing column(s) {missing}; header is {sorted(actual)}")
+            for row in reader:
+                if row.get(None):
+                    raise DemoDataError(f"{path.name}: row has extra field(s) beyond header: {row[None]!r} in {row!r}")
+                # (strict=True above makes an unterminated quoted field
+                # raise csv.Error at EOF instead of silently swallowing
+                # the rest of the file into one cell.)
+                # NUL is legal in a Python str and storable in SQLite but
+                # rejected by PostgreSQL text at flush time with a raw
+                # ValueError that poisons the import transaction; reject
+                # it as a clean DemoDataError during validation instead.
+                if any("\x00" in (value or "") for value in row.values()):
+                    raise DemoDataError(f"{path.name}: row contains NUL character in {row!r}")
+                rows.append({k.strip(): ("" if v is None else v) for k, v in row.items() if k is not None})
+        except DemoDataError:
+            raise
+        except (csv.Error, UnicodeDecodeError) as exc:
+            # Oversized fields (csv.field_size_limit) and invalid UTF-8
+            # surface here as raw errors; the import contract is a
+            # deterministic DemoDataError with no partial rows inserted.
+            raise DemoDataError(f"{path.name}: unreadable CSV ({exc})") from exc
+        return rows
 
 
 def _require_int(value: str | None, field: str, context: str) -> int:
     try:
         return int(str(value).strip())
     except (TypeError, ValueError):
+        raise DemoDataError(f"{context}: {field} is not an integer ({value!r})")
+
+
+def _optional_int(value: str | None, field: str, context: str) -> int | None:
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    try:
+        return int(raw)
+    except ValueError:
         raise DemoDataError(f"{context}: {field} is not an integer ({value!r})")
 
 
@@ -159,8 +292,7 @@ def validate_patients(rows: Iterable[dict[str, str]]) -> list[dict]:
             problems.append(f"{context}: departure before arrival")
             continue
 
-        satisfaction_raw = (row.get("satisfaction") or "").strip()
-        satisfaction = int(satisfaction_raw) if satisfaction_raw else None
+        satisfaction = _optional_int(row.get("satisfaction"), "satisfaction", context)
         if satisfaction is not None and not 0 <= satisfaction <= 100:
             problems.append(f"{context}: satisfaction {satisfaction} out of range")
             continue
@@ -198,6 +330,9 @@ def validate_weekly(rows: Iterable[dict[str, str]]) -> list[dict]:
 
         week = _require_int(row.get("week"), "week", context)
         month = _require_int(row.get("month"), "month", context)
+        if week < 1:
+            problems.append(f"{context}: week {week} out of range")
+            continue
         if (week, service) in seen:
             problems.append(f"{context}: duplicate week {week} for {service}")
             continue
@@ -298,10 +433,18 @@ def resolve_schedule(
     rejected_names: Counter[str] = Counter()
     rejected_rows = 0
     conflict_names: set[str] = set()
+    seen_shifts: set[tuple[str, int]] = set()
+    problems: list[str] = []
 
-    for row in rows:
+    for index, row in enumerate(rows, start=2):
         name = (row.get("staff_name") or "").strip()
-        week = _require_int(row.get("week"), "week", f"staff_schedule.csv ({name})")
+        if not name:
+            problems.append(f"staff_schedule.csv line {index}: missing staff_name")
+            continue
+        week = _require_int(row.get("week"), "week", f"staff_schedule.csv line {index} ({name})")
+        if week < 1:
+            problems.append(f"staff_schedule.csv line {index}: week {week} out of range")
+            continue
         present_raw = (row.get("present") or "").strip()
         if present_raw not in {"0", "1"}:
             raise DemoDataError(
@@ -313,6 +456,10 @@ def resolve_schedule(
             rejected_names[name] += 1
             rejected_rows += 1
             continue
+        if any((c["staff_ref"], week) in seen_shifts for c in roster_rows):
+            raise DemoDataError(
+                f"staff_schedule.csv line {index}: duplicate shift for {name} week {week}"
+            )
 
         schedule_role = (row.get("role") or "").strip()
         schedule_service = _normalize_service(row.get("service")) or ""
@@ -338,7 +485,10 @@ def resolve_schedule(
                 "present": present_raw == "1",
             }
         )
+        seen_shifts.add((member["staff_ref"], week))
 
+    if problems:
+        raise DemoDataError("Schedule dataset failed validation:\n" + "\n".join(problems[:20]))
     report = {
         "rows": len(accepted) + rejected_rows,
         "accepted": len(accepted),
@@ -361,15 +511,25 @@ def _ensure_departments(db: Session) -> dict[str, Department]:
     for code, meta in SERVICES.items():
         department = db.query(Department).filter(Department.code == code).first()
         if department is None:
-            department = Department(
-                code=code,
-                name=meta["name"],
-                description=meta["description"],
-                is_active=True,
-            )
-            db.add(department)
-            db.flush()
-            created += 1
+            # Per-row savepoint: a concurrent importer inserting the same
+            # code must not poison this transaction. On the unique race,
+            # re-read the winner (expired by savepoint rollback) instead
+            # of failing the whole import (4xx-class, now idempotent).
+            try:
+                with db.begin_nested():
+                    department = Department(
+                        code=code,
+                        name=meta["name"],
+                        description=meta["description"],
+                        is_active=True,
+                    )
+                    db.add(department)
+                    db.flush()
+                created += 1
+            except IntegrityError:
+                department = db.query(Department).filter(Department.code == code).first()
+                if department is None:
+                    raise
         departments[code] = department
 
     return {"departments": departments, "created": created}
@@ -404,17 +564,22 @@ def _import_doctors(db: Session, staff: list[dict], departments: dict[str, Depar
             is_available=True,
             department_id=department.id,
         )
-        db.add(doctor)
-        db.flush()
-
-        db.add(
-            OPDSchedule(
-                department_id=department.id,
-                doctor_id=doctor.id,
-                timing=SERVICES[service]["timing"],
-                is_active=True,
-            )
-        )
+        try:
+            with db.begin_nested():
+                db.add(doctor)
+                db.flush()
+                db.add(
+                    OPDSchedule(
+                        department_id=department.id,
+                        doctor_id=doctor.id,
+                        timing=SERVICES[service]["timing"],
+                        is_active=True,
+                    )
+                )
+        except IntegrityError:
+            # Concurrent importer created this doctor/schedule first;
+            # skip instead of poisoning the whole transaction.
+            continue
         imported += 1
 
     return imported
@@ -427,7 +592,13 @@ def _import_visits(db: Session, visits: list[dict]) -> int:
     for visit in visits:
         if visit["patient_ref"] in existing:
             continue
-        db.add(DemoVisit(**visit))
+        try:
+            with db.begin_nested():
+                db.add(DemoVisit(**visit))
+                db.flush()
+        except IntegrityError:
+            continue  # concurrent importer won this patient_ref
+        existing.add(visit["patient_ref"])
         added += 1
 
     return added
@@ -440,7 +611,13 @@ def _import_weekly(db: Session, weekly: list[dict]) -> int:
     for record in weekly:
         if (record["week"], record["service"]) in existing:
             continue
-        db.add(ServiceWeekly(**record))
+        try:
+            with db.begin_nested():
+                db.add(ServiceWeekly(**record))
+                db.flush()
+        except IntegrityError:
+            continue  # concurrent importer won (week, service)
+        existing.add((record["week"], record["service"]))
         added += 1
 
     return added
@@ -462,8 +639,17 @@ def _import_staff(
             service=member["service"],
             department_id=departments[member["service"]].id,
         )
-        db.add(row)
-        db.flush()
+        try:
+            with db.begin_nested():
+                db.add(row)
+                db.flush()
+        except IntegrityError:
+            # Concurrent importer won this staff_ref; adopt its row.
+            winner = db.query(StaffMember).filter(StaffMember.staff_ref == member["staff_ref"]).first()
+            if winner is None:
+                raise
+            existing[member["staff_ref"]] = winner
+            continue
         existing[member["staff_ref"]] = row
         added += 1
 
@@ -484,7 +670,12 @@ def _import_shifts(db: Session, accepted: list[dict], staff_by_ref: dict[str, St
         key = (member.id, shift["week"])
         if key in existing:
             continue
-        db.add(StaffShift(staff_id=member.id, week=shift["week"], present=shift["present"]))
+        try:
+            with db.begin_nested():
+                db.add(StaffShift(staff_id=member.id, week=shift["week"], present=shift["present"]))
+                db.flush()
+        except IntegrityError:
+            continue  # concurrent importer won (staff_id, week)
         existing.add(key)
         added += 1
 
@@ -567,8 +758,13 @@ def seed_live_queue(db: Session, per_service: int = 6) -> int:
     return serial
 
 
-def reset_demo_dataset(db: Session) -> None:
+def reset_demo_dataset(db: Session, *, allow_demo_db: bool = False) -> None:
     """Remove imported demo rows without touching operational real data."""
+    assert_demo_db_allowed(allow_demo_db=allow_demo_db)
+    # FK-safe on both dialects: child-first deletes below satisfy Postgres
+    # (FKs always enforced), and enabling the pragma on SQLite makes a
+    # wrong order fail loudly there too instead of silently dangling.
+    enable_sqlite_foreign_keys(db)
     demo_departments = (
         db.query(Department).filter(Department.code.in_(list(SERVICES))).all()
     )
@@ -592,6 +788,13 @@ def reset_demo_dataset(db: Session) -> None:
             db.query(Doctor).filter(Doctor.id.in_(demo_doctor_ids)).delete(
                 synchronize_session=False
             )
+        # demo_staff.department_id FK (loop16-D catalog): staff rows
+        # must go before their departments or PG FK blocks the delete
+        # (SQLite hid this until FK pragma is honoured by the test).
+        db.query(StaffShift).delete(synchronize_session=False)
+        db.query(StaffMember).filter(
+            StaffMember.department_id.in_(department_ids)
+        ).delete(synchronize_session=False)
         db.query(Department).filter(Department.id.in_(department_ids)).delete(
             synchronize_session=False
         )
@@ -611,8 +814,14 @@ def import_dataset(
     seed_live: bool = True,
     per_service: int = 6,
     reset: bool = False,
+    allow_demo_db: bool = False,
 ) -> dict:
-    """Import the dataset and return a machine-readable report."""
+    """Import the dataset and return a machine-readable report.
+
+    Guarded by ``assert_demo_db_allowed``: refuses production-like targets
+    unless ``allow_demo_db=True`` (scratch/test/demo DBs pass by heuristic).
+    """
+    assert_demo_db_allowed(allow_demo_db=allow_demo_db)
     data_dir = Path(data_dir)
 
     patient_rows = _load_rows(data_dir / "patients.csv")
@@ -626,7 +835,7 @@ def import_dataset(
     accepted_shifts, schedule_report = resolve_schedule(schedule_rows, staff)
 
     if reset:
-        reset_demo_dataset(db)
+        reset_demo_dataset(db, allow_demo_db=allow_demo_db)
         db.flush()
 
     departments_info = _ensure_departments(db)
@@ -696,7 +905,17 @@ def import_dataset(
 
     meta = db.query(DemoImportMeta).filter(DemoImportMeta.key == "report").first()
     if meta is None:
-        db.add(DemoImportMeta(key="report", value=json.dumps(report, ensure_ascii=False)))
+        try:
+            with db.begin_nested():
+                db.add(DemoImportMeta(key="report", value=json.dumps(report, ensure_ascii=False)))
+                db.flush()
+        except IntegrityError:
+            # Concurrent importer created the report row first; update its
+            # row instead of failing the whole import at commit.
+            meta = db.query(DemoImportMeta).filter(DemoImportMeta.key == "report").first()
+            if meta is None:
+                raise
+            meta.value = json.dumps(report, ensure_ascii=False)
     else:
         meta.value = json.dumps(report, ensure_ascii=False)
 
@@ -718,9 +937,19 @@ def main() -> int:
         default=6,
         help="waiting tokens to create per service for today (default: 6)",
     )
+    parser.add_argument(
+        "--i-know-this-is-a-demo-db",
+        action="store_true",
+        help="explicitly confirm the target is a disposable demo/test DB "
+        "(still refused when APP_ENV=production)",
+    )
     args = parser.parse_args()
 
+    # Guard BEFORE any DDL/import so a production-like target is untouched.
+    assert_demo_db_allowed(allow_demo_db=args.i_know_this_is_a_demo_db)
+
     Base.metadata.create_all(bind=engine)
+    ensure_indexes()
 
     session = SessionLocal()
     try:
@@ -729,6 +958,7 @@ def main() -> int:
             seed_live=not args.no_live_queue,
             per_service=max(0, args.live_per_service),
             reset=args.reset,
+            allow_demo_db=args.i_know_this_is_a_demo_db,
         )
     finally:
         session.close()

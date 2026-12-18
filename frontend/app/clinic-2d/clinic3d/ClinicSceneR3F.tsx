@@ -1,0 +1,535 @@
+"use client";
+
+/**
+ * ClinicSceneR3F.tsx — bản R3F của ClinicScene (lane scene-r3f-wrapper).
+ *
+ * Cùng hợp đồng props/handle với ./ClinicScene (imperative thuần Three),
+ * chỉ đổi renderer bên trong: @react-three/fiber <Canvas> + CameraRig
+ * (bọc controls.ts) + ClinicScenery + ClinicFurniture. SparkLayer tắt
+ * mặc định và nạp lười từ ./sparkLayer (chunk spark ~983KB gzip, xem
+ * _clinic2d_safe/lane25/spark/SPARK.md) — chưa bật vì chưa có file splat.
+ *
+ * File này KHÔNG tự tạo controls: CameraRig tạo ClinicControls một lần
+ * và giữ instance trong `controlsRef` dưới đây; handle chuyển thẳng
+ * xuống controlsRef. Mapping đầy đủ + logic spawn/flyNonce/onReady:
+ * _clinic2d_safe/lane25/wrapper/WRAPPER.md (theo API-CONTRACT.md của
+ * lane integration).
+ */
+
+import {
+  Component,
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { Canvas, useFrame } from "@react-three/fiber";
+import {
+  CLINIC_ROOMS,
+  ENTRANCE_POINT,
+  ER_ENTRANCE_POINT,
+  roomById,
+} from "@/lib/clinic2d-data";
+import { CameraRig } from "./cameraRig";
+import { SparkLayer } from "./sparkLayer";
+import { ClinicScenery } from "./scenery";
+import { ClinicFurniture } from "./furniture3d";
+import { rectToWorld, toWorld } from "./sceneSpec";
+import type { ClinicControls, ClinicMode, WalkSpawn } from "./controls";
+import type {
+  ClinicSceneHandle,
+  ClinicSceneProps,
+} from "./ClinicScene";
+
+// Re-export để shell đổi import từ ./ClinicScene sang file này dễ dàng:
+//   import ClinicSceneR3F, { type ClinicSceneHandle } from "./clinic3d/ClinicSceneR3F"
+export type {
+  ClinicSceneHandle,
+  ClinicSceneProps,
+  ClinicSceneMode,
+  ModeRequestReason,
+} from "./ClinicScene";
+
+/**
+ * SparkLayer ở ./sparkLayer tự dynamic-import @sparkjsdev/spark trong
+ * effect và render null khi enabled=false — import tĩnh component này
+ * không kéo chunk spark (~983KB gzip, xem SPARK.md mục 5.2).
+ * Hiện giữ enabled=false tuyệt đối: không fetch .spz, không tạo object.
+ * Khi có file splat thật ở public/clinic3d/splats.spz: đặt SPARK_ENABLED = true.
+ */
+const SPARK_ENABLED = false;
+
+/** Hạ tường khi overview — hằng số thật ClinicScene.tsx:55 (WALL_GROUP_OVERVIEW_SCALE_Y). */
+const WALL_GROUP_OVERVIEW_SCALE_Y = 0.42;
+/** Khoảng cách double-click zoom bản cũ (ClinicScene.tsx:554). */
+const ZOOM_ROOM_DISTANCE_M = 5;
+
+type Center = { x: number; z: number };
+
+/** Tâm hình học rect phòng theo mét world — selectedCenter cho CameraRig (không phải door). */
+function roomCenter(roomId: string): Center | null {
+  const room = roomById(roomId);
+  if (!room) return null;
+  const w = rectToWorld(room.rect);
+  return { x: w.cx, z: w.cz };
+}
+
+/** yawDeg quy ước controls.ts: 0 = hướng -z (bắc), tăng về +x. Port ClinicScene.tsx `yawToward` (369-373). */
+function yawToward(from: Center, to: Center): number {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  if (Math.hypot(dx, dz) < 1e-6) return 0;
+  return ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
+}
+
+/**
+ * Điểm spawn walk — đúng `spawnForSelected()` cũ (ClinicScene.tsx:374-383):
+ *   origin = route.points[0] ?? (phòng chọn thuộc capcuu ? ER_ENTRANCE_POINT : ENTRANCE_POINT)
+ *   aim    = route.points[1] ?? room.door của phòng chọn
+ *   yawDeg = yawToward(origin, aim) chuẩn hoá [0,360)
+ * `routeFromRoomId` là prop chết ở bản cũ (không dòng nào đọc) — KHÔNG dùng.
+ */
+function computeWalkSpawn(props: ClinicSceneProps): WalkSpawn {
+  const room = roomById(props.selectedId) ?? CLINIC_ROOMS[0];
+  const pts = props.route?.points;
+  const originPx = pts?.[0] ?? (room.category === "capcuu" ? ER_ENTRANCE_POINT : ENTRANCE_POINT);
+  const origin = toWorld(originPx.x, originPx.y);
+  const aimPx = pts?.[1] ?? room.door;
+  const aim = toWorld(aimPx.x, aimPx.y);
+  // Ảnh proof walk-entry: spawn ở cổng (697,818) chỉ cách tường nam hàng
+  // phòng cuối (y=782) 1.8m; yaw xiên lên-trái tới (635,794) vẫn nhìn thẳng
+  // vào tường. Nhìn dọc lối đi thật về nút giao phía đông (760,794) — đoạn
+  // này nằm hoàn toàn dưới tường (y>=794>782) nên thấy hành lang mở.
+  // Nhưng proof 03 (yaw 69.15° tới (760,794)): tia trung tâm vẫn cắt đường
+  // tường y=782 tại x≈792px (trong phòng cột 765–879, cửa 813–831 nên
+  // trượt), cách mắt ~5.1m — tường xám ép trái >60% khung hình. Aim xa
+  // nhất về phía đông dọc lane5 tới nút giao g5-6 (1002,794) cùng data
+  // GAP_X: yaw 85.50°, tia trung tâm cắt y=782 tại x≈1154px (ngoài dãy
+  // phòng tới x=1004) nên hành lang mở thẳng trước mặt; raycast 2D che
+  // tường giảm 62.5% → 41.0% HFOV (vFOV 50°). Chỉ đổi aim — pos spawn,
+  // route và nhánh ER giữ nguyên.
+  const isMainEntrance = originPx === ENTRANCE_POINT || (originPx.x === 697 && originPx.y === 818);
+  if (isMainEntrance) {
+    const laneJunction = toWorld(1002, 794);
+    return {
+      pos: { x: origin.x, z: origin.z },
+      yawDeg: yawToward({ x: origin.x, z: origin.z }, laneJunction),
+    };
+  }
+  // HIDDEN28-ERVIEW (lane er-view27, thu hẹp aim): spawn ER (1188,484) aim
+  // mặc định tới erCorner (1188,542) cho yaw 180° nhìn dọc tường đông
+  // (x=1180px, tâm spawn cách tường 0.4m về phía đông) nên tường hồng ép
+  // nửa phải khung đầu. Bản trước chếch 27.35° đông (aim (1218,542),
+  // yaw 152.65°) chỉ cách bearing góc tây-nam xe cứu thương (1200,500)
+  // yaw 143.13° có 9.52° (tia chỉ trượt mép tây xe 3.7px=0.19m tại y=500)
+  // — quá sát thân xe. Thu hẹp về aim (1204,542): yaw 164.58°, lệch
+  // 15.42° đông của nam, cách bearing góc tây-nam xe 21.45° và tia trượt
+  // mép tây xe 7.6px=0.38m tại y=500; tường đông (1180,542) ở bearing
+  // 187.85° nên lệch phải 23.27° khỏi trục nhìn (thay vì 7.85° ở aim mặc
+  // định) và tia trung tâm không bao giờ cắt tường x=1180. Chỉ đổi aim —
+  // pos spawn/route giữ nguyên.
+  const isErEntrance = originPx === ER_ENTRANCE_POINT || (originPx.x === 1188 && originPx.y === 484);
+  if (isErEntrance) {
+    const yardAim = toWorld(1204, 542);
+    return {
+      pos: { x: origin.x, z: origin.z },
+      yawDeg: yawToward({ x: origin.x, z: origin.z }, yardAim),
+    };
+  }
+  return {
+    pos: { x: origin.x, z: origin.z },
+    yawDeg: yawToward({ x: origin.x, z: origin.z }, { x: aim.x, z: aim.z }),
+  };
+}
+
+/**
+ * Canvas của @react-three/fiber v9 không có prop onError/onReady trong
+ * types (chỉ `fallback`); lỗi mount/render của Canvas và cây con được
+ * bắt bằng boundary nội bộ này rồi chuyển props.onError (đã latch ở cha).
+ */
+class ClinicSceneErrorBoundary extends Component<
+  { onError: (error: unknown) => void; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown): void {
+    this.props.onError(error);
+  }
+
+  render(): ReactNode {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/**
+ * Cổng sẵn sàng trong Canvas: ở frame đầu (controls của CameraRig đã có),
+ * tự bay instant tới initialRoomId (deep-link) rồi phát onReady đúng một
+ * lần. CameraRig bỏ qua flyNonce khởi tạo nên deep-link không đi qua nonce.
+ */
+function ReadyGate({
+  controlsRef,
+  initialRoomId,
+  initialMode,
+  onReadyOnce,
+}: {
+  controlsRef: RefObject<ClinicControls | null>;
+  initialRoomId: string | null;
+  initialMode: ClinicMode;
+  onReadyOnce: () => void;
+}) {
+  const doneRef = useRef(false);
+  useFrame(() => {
+    if (doneRef.current) return;
+    const controls = controlsRef.current;
+    if (!controls) return;
+    doneRef.current = true;
+    const center = initialRoomId ? roomCenter(initialRoomId) : null;
+    if (center && initialMode === "overview") {
+      controls.flyToRoom(center, { instant: true });
+    }
+    onReadyOnce();
+  });
+  return null;
+}
+
+/**
+ * Ghi draw calls/triangles lên dataset của wrapper shell — parity với
+ * ClinicScene imperative cũ để QA đo hiệu năng bằng data-draw-calls trên host.
+ * D5 (PERF-OPT §4.2): dưới frameloop="demand" nhịp frame về ~0 lúc idle nên
+ * đếm theo frame mất tác dụng; reporter đọc gl.info.render theo interval
+ * 500ms thay thế. Chỉ ghi khi số vừa render khác 0 (gl.info reset sau mỗi
+ * render; đọc lúc idle cho 0 và sẽ ghi đè số thật cuối cùng) — giữ số của
+ * frame render gần nhất.
+ */
+function DrawStatsReporter() {
+  const glRef = useRef<{ info: { render: { calls: number; triangles: number } }; domElement: HTMLElement } | null>(null);
+  // gl được gắn qua useFrame một lần (frame đầu luôn chạy khi demand mount).
+  useFrame(({ gl }) => {
+    glRef.current = gl as unknown as typeof glRef.current;
+  });
+  useEffect(() => {
+    const id = setInterval(() => {
+      const gl = glRef.current;
+      if (!gl) return;
+      const calls = gl.info.render.calls;
+      if (!calls) return; // idle: giữ số của frame render gần nhất
+      const host = gl.domElement.closest<HTMLElement>("[data-testid='clinic3d-canvas-host']");
+      if (!host) return;
+      host.dataset.drawCalls = String(calls);
+      host.dataset.triangles = String(gl.info.render.triangles);
+    }, 500);
+    return () => clearInterval(id);
+  }, []);
+  return null;
+}
+
+export interface WebglContextState {
+  lost: boolean;
+  mounted: boolean;
+}
+
+/**
+ * Pure reducer for `webglcontextlost`. `preventDefault()` tells the browser the
+ * canvas intends to recover; the first loss per mounted canvas notifies the shell
+ * once (idempotent), so a burst of lost events cannot stack banners. The actual
+ * GPU restoration is done by three/R3F; this layer only tracks UI state.
+ */
+export function applyWebglContextLost(
+  event: { preventDefault: () => void },
+  state: WebglContextState,
+  notify: () => void,
+): void {
+  event.preventDefault();
+  if (!state.mounted || state.lost) return;
+  state.lost = true;
+  notify();
+}
+
+/** Pure reducer for `webglcontextrestored`: clears the latch and notifies once. */
+export function applyWebglContextRestored(
+  state: WebglContextState,
+  notify: () => void,
+): void {
+  if (!state.mounted || !state.lost) return;
+  state.lost = false;
+  notify();
+}
+
+export const ClinicSceneR3F = forwardRef<ClinicSceneHandle, ClinicSceneProps>(
+  function ClinicSceneR3F(props, ref) {
+    const propsRef = useRef(props);
+    useEffect(() => { propsRef.current = props; });
+
+    const controlsRef = useRef<ClinicControls | null>(null);
+    const glRef = useRef<WebGLRendererLike | null>(null);
+    const mountedRef = useRef(false);
+    const readyReportedRef = useRef(false);
+    const errorReportedRef = useRef(false);
+    const createdRef = useRef(false);
+    const suppressNextNonceForRef = useRef<string | null>(null);
+    const prevSelectedRef = useRef<string | null>(null);
+    // Latch shared by both WebGL context handlers; `mounted` gates notifications
+    // after unmount. A ref (not state) because the handlers run outside React.
+    const contextStateRef = useRef<WebglContextState>({ lost: false, mounted: false });
+    const [flyNonce, setFlyNonce] = useState(0);
+    const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
+    // Tâm phòng "override" cho handle flyToRoom / double-click zoom tới
+    // phòng chưa (hoặc không) qua selectedId của shell; xoá khi selectedId đổi.
+    const [overrideCenter, setOverrideCenter] = useState<Center | null>(null);
+    const bumpFly = useCallback(() => setFlyNonce((n) => n + 1), []);
+
+    // Snapshot lúc mount cho deep-link (ReadyGate đọc giá trị này, không
+    // đọc props sau này — initialRoomId chỉ có ý nghĩa ở lần đầu).
+    const [initialSnapshot] = useState(() => ({
+      roomId: props.initialRoomId,
+      mode: props.mode,
+    }));
+
+    useEffect(() => {
+      const contextState = contextStateRef.current;
+      mountedRef.current = true;
+      contextState.mounted = true;
+      return () => {
+        mountedRef.current = false;
+        contextState.mounted = false;
+      };
+    }, []);
+
+
+    // onError latch 1 lần toàn cục; onReady không bao giờ phát sau onError
+    // và không phát lần hai. Cả hai đều im lặng sau unmount.
+    const reportErrorOnce = useCallback((error: unknown) => {
+      if (!mountedRef.current || errorReportedRef.current) return;
+      errorReportedRef.current = true;
+      propsRef.current.onError(error);
+    }, []);
+    const reportReadyOnce = useCallback(() => {
+      if (!mountedRef.current || readyReportedRef.current || errorReportedRef.current) return;
+      readyReportedRef.current = true;
+      propsRef.current.onReady();
+    }, []);
+
+    // Context loss is recoverable, so it must NOT consume the one-shot error
+    // latch used by real render failures. preventDefault() asks the browser to
+    // keep the canvas alive; the shell shows a transient "recovering" banner.
+    const onContextLost = useCallback((event: Event) => {
+      applyWebglContextLost(event, contextStateRef.current, () => propsRef.current.onContextLost?.());
+    }, []);
+    const onContextRestored = useCallback(() => {
+      applyWebglContextRestored(contextStateRef.current, () => propsRef.current.onContextRestored?.());
+    }, []);
+
+    // Both listeners attach/gỡ theo canvasEl do onCreated set (effect chạy sau
+    // onCreated khi state đổi). Idempotent ở mức DOM: đúng 1 listener mỗi loại.
+    useEffect(() => {
+      if (!canvasEl) return;
+      canvasEl.addEventListener("webglcontextlost", onContextLost);
+      canvasEl.addEventListener("webglcontextrestored", onContextRestored);
+      return () => {
+        canvasEl.removeEventListener("webglcontextlost", onContextLost);
+        canvasEl.removeEventListener("webglcontextrestored", onContextRestored);
+      };
+    }, [canvasEl, onContextLost, onContextRestored]);
+
+    // walkSpawn theo đúng spawnForSelected cũ; giữ bản "hiện tại" cho respawnAtOrigin().
+    const walkSpawn = useMemo(
+      () => computeWalkSpawn(props),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [props.selectedId, props.route],
+    );
+    const walkSpawnRef = useRef(walkSpawn);
+    useEffect(() => { walkSpawnRef.current = walkSpawn; });
+
+    // selectedCenter = tâm rect phòng đang chọn; override (fly/zoom thủ
+    // công) thắng cho tới lần selectedId đổi kế tiếp.
+    const selectedCenter: Center | null = overrideCenter ?? roomCenter(props.selectedId);
+
+    // Điểm aim đầu leg cho journey-walk: điểm thứ hai của route hiện tại
+    // (đúng bản cũ aim về route.points[1] từ vị trí đi bộ hiện tại).
+    const legAimPoint: Center | null = props.route?.points[1]
+      ? (() => { const p = toWorld(props.route!.points[1].x, props.route!.points[1].y); return { x: p.x, z: p.z }; })()
+      : null;
+
+    // Chọn phòng mới -> tăng flyNonce (CameraRig fly ở overview / aim-only
+    // ở journey-walk theo legAimPoint). Lần đầu (prev null) không tăng: deep-link do ReadyGate
+    // xử lý instant. Chọn lại cùng phòng: không tăng (giữ hành vi cũ S:616;
+    // nonce của CameraRig tự phản ứng kể cả cùng phòng nếu nơi khác tăng).
+    useEffect(() => {
+      const prev = prevSelectedRef.current;
+      prevSelectedRef.current = props.selectedId;
+      if (prev === null || prev === props.selectedId) return;
+      setOverrideCenter(null);
+      if (suppressNextNonceForRef.current === props.selectedId) {
+        // Đã bay thẳng (instant/5m) cho đúng phòng này — không cộng dồn nonce mặc định.
+        suppressNextNonceForRef.current = null;
+        return;
+      }
+      suppressNextNonceForRef.current = null;
+      bumpFly();
+    }, [props.selectedId, bumpFly]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        flyToRoom(roomId, opts) {
+          const center = roomCenter(roomId);
+          if (!center) return;
+          setOverrideCenter(center);
+          if (opts?.instant) {
+            // Bay thẳng tức thì, không tăng nonce nối tiếp (tránh chuyến bay
+            // animated của CameraRig ghi đè lên instant). Chỉ có tác dụng ở
+            // overview — flyToRoom của controls tự no-op ở walk.
+            controlsRef.current?.flyToRoom(center, { instant: true });
+            if (propsRef.current.mode === "overview") suppressNextNonceForRef.current = roomId;
+          } else {
+            bumpFly();
+          }
+        },
+        enterWalk() {
+          // Vào walk luôn áp spawn hiện tại đồng bộ: setMode của CameraRig
+          // chạy sau render có thể giữ yaw cũ của walk pose trước đó.
+          propsRef.current.onModeChange("walk", "button");
+          controlsRef.current?.respawn(walkSpawnRef.current);
+        },
+        respawnAtOrigin() {
+          // Vào walk qua handle này cũng phải áp spawn hiện tại: nếu đang
+          // overview, gọi onModeChange trước rồi respawn ngay (controls có
+          // thể vẫn overview trong cùng tick — khi đó CameraRig setMode sau
+          // render sẽ áp walkSpawn mới nhất; respawn trực tiếp ở đây đảm bảo
+          // yaw cổng chính không bị pose cũ ghi đè khi đã ở walk).
+          if (propsRef.current.mode !== "walk") {
+            propsRef.current.onModeChange("walk", "button");
+          }
+          controlsRef.current?.respawn(walkSpawnRef.current);
+        },
+        goHomeOverview() {
+          const controls = controlsRef.current;
+          if (!controls) return;
+          // Khớp bản cũ: setMode overview trước vì flyHome tự no-op khi walk;
+          // trùng với CameraRig setMode theo prop sau đó là idempotent.
+          controls.setMode("overview");
+          controls.flyHome({ instant: propsRef.current.reducedMotion });
+          propsRef.current.onModeChange("overview", "home");
+        },
+        orbitStep(deltaDeg) {
+          controlsRef.current?.orbitStep(deltaDeg);
+        },
+        dollyBy(factor) {
+          controlsRef.current?.dollyBy(factor);
+        },
+        setTouchMove(v) {
+          controlsRef.current?.setTouchMove(v);
+        },
+        setTouchTurn(v) {
+          controlsRef.current?.setTouchTurn(v);
+        },
+        focusWrapper() {
+          propsRef.current.wrapperRef.current?.focus({ preventScroll: true });
+        },
+      }),
+      [bumpFly],
+    );
+
+    // Double-click phòng (scenery onZoomRoom): chọn phòng qua shell + bay
+    // thẳng đúng 5m như bản cũ (S:554), không dựa nonce mặc định 7.5m.
+    const handleZoomRoom = useCallback((id: string) => {
+      const center = roomCenter(id);
+      propsRef.current.onSelectRoom(id, "mesh");
+      if (!center) return;
+      setOverrideCenter(center);
+      if (propsRef.current.mode === "overview") {
+        suppressNextNonceForRef.current = id;
+        controlsRef.current?.flyToRoom(center, { distanceM: ZOOM_ROOM_DISTANCE_M });
+      }
+    }, []);
+
+    return (
+      <div
+        data-testid="clinic3d-canvas-host"
+        className="absolute inset-0 h-full w-full"
+        aria-hidden="true"
+      >
+        <ClinicSceneErrorBoundary onError={reportErrorOnce}>
+          <Canvas
+            shadows={false}
+            dpr={[1, 1.75]}
+            gl={{ antialias: false, powerPreference: "high-performance" }}
+            frameloop="demand" // demand + D1-D5 (PERF-OPT §4): idle 0 frame/giây, chỉ vẽ khi có tương tác/state đổi
+            camera={{ fov: 50, position: [0, 34, 44], near: 0.1, far: 500 }}
+            onCreated={({ gl, camera }) => {
+              camera.lookAt(0, 0, 0);
+              glRef.current = { canvas: gl.domElement };
+              setCanvasEl(gl.domElement);
+              // Canvas thô không lọt tab order (QA 3.7): wrapper của shell mới là focus target.
+              gl.domElement.setAttribute("aria-hidden", "true");
+              gl.domElement.tabIndex = -1;
+              createdRef.current = true;
+            }}
+          >
+            <color attach="background" args={["#dbeafe"]} />
+            <fog attach="fog" args={["#dbeafe", 85, 220]} />
+            <ClinicSceneErrorBoundary onError={reportErrorOnce}>
+              <CameraRig
+                mode={props.mode}
+                reducedMotion={props.reducedMotion}
+                selectedCenter={selectedCenter}
+                journeyWalkActive={props.journeyWalkActive}
+                legAimPoint={legAimPoint}
+                walkSpawn={walkSpawn}
+                controlsRef={controlsRef}
+                onModeRequest={(mode, reason) => propsRef.current.onModeChange(mode, reason)}
+                onZoomLimitChange={(limits) => propsRef.current.onZoomLimitChange(limits)}
+                onAnnounce={(msg) => propsRef.current.announce(msg)}
+                flyNonce={flyNonce}
+                containerEl={props.wrapperRef}
+              />
+              <ClinicScenery
+                selectedId={props.selectedId}
+                matchIds={props.matchIds}
+                filtering={props.filtering}
+                route={props.route}
+                showRoute={props.showRoute}
+                onSelectRoom={(id, source) => propsRef.current.onSelectRoom(id, source)}
+                onZoomRoom={handleZoomRoom}
+                wallHeightScale={props.mode === "walk" ? 1 : WALL_GROUP_OVERVIEW_SCALE_Y}
+                labelCulling={props.mode === "walk"}
+              />
+              <ClinicFurniture />
+              {SPARK_ENABLED ? (
+                <SparkLayer
+                  enabled
+                  onError={(error) =>
+                    propsRef.current.announce(
+                      `Lớp splat 3D không tải được: ${error instanceof Error ? error.message : String(error)}`,
+                    )
+                  }
+                />
+              ) : null}
+              <ReadyGate
+                controlsRef={controlsRef}
+                initialRoomId={initialSnapshot.roomId}
+                initialMode={initialSnapshot.mode}
+                onReadyOnce={reportReadyOnce}
+              />
+              <DrawStatsReporter />
+            </ClinicSceneErrorBoundary>
+          </Canvas>
+        </ClinicSceneErrorBoundary>
+      </div>
+    );
+  },
+);
+
+type WebGLRendererLike = { canvas: HTMLCanvasElement };
+
+export default ClinicSceneR3F;

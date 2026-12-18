@@ -20,7 +20,9 @@ html {
 body {
   background-color: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  /* Geist is loaded in app/layout.tsx as --font-geist-sans; the previous
+     Arial stack silently overrode it, so the theme font never applied. */
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -62,7 +64,32 @@ input:-webkit-autofill:active {
   transition: background-color 5000s ease-in-out 0s;
 }
 
-/* Accessibility enhancement: ensure text-slate-400 meets WCAG AA readability standards across the entire app */
-.text-slate-400 {
-  color: #64748b !important;
+/* NOTE: `text-slate-400` used to be forced to slate-500 (#64748b) with
+ * !important so it could meet WCAG AA (4.76:1 on white). The class name lied
+ * about the colour and the override broke specificity/dark-mode intent, so the
+ * 36 call sites now use `text-slate-500` directly and this block is gone. */
+
+/* Semantic palette token layer (A11Y v81).
+ * Values are the sRGB equivalents of the Tailwind v4 palette swatches already
+ * installed in node_modules/tailwindcss/theme.css; adding them here changes
+ * no existing utility's colour. Utilities (bg-canvas, text-ink, ...) become
+ * available for lanes to adopt file by file.
+ * Mapping + adoption order: HANDOFF_SWARM_RESET_2026-12-16/PALETTE_MAPPING.md */
+@theme {
+  --color-canvas: #f8fafc;        /* slate-50  */
+  --color-surface: #ffffff;       /* white     */
+  --color-surface-muted: #f1f5f9; /* slate-100 */
+  --color-border: #e2e8f0;        /* slate-200 */
+  --color-border-strong: #cad5e2; /* slate-300 */
+  --color-ink: #0f172b;           /* slate-900 */
+  --color-ink-muted: #45556c;     /* slate-600 */
+  --color-ink-subtle: #62748e;    /* slate-500 */
+  --color-primary: #007a55;       /* emerald-700 */
+  --color-primary-hover: #006045; /* emerald-800 */
+  --color-on-primary: #ffffff;    /* white */
+  --color-focus: #155dfc;         /* blue-600 */
+  --color-danger: #c70036;        /* rose-700 */
+  --color-warning: #973c00;       /* amber-800 */
+  --color-info: #1447e6;          /* blue-700 (alias: links / info) */
+  --color-success: #007a55;       /* emerald-700 (alias of primary) */
 }

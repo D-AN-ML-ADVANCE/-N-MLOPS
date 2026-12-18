@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, fetchWithTimeout } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import {
@@ -36,8 +36,23 @@ const SUBTITLE_KEYS = {
   patient: "login.patientSubtitle",
 } as const;
 
+const SECTION_NAV_KEYS = {
+  admin: "nav.admin",
+  hospital: "nav.hospital",
+  staff: "nav.staff",
+  patient: "nav.signIn",
+} as const;
+
+const SECTION_LOGIN_ROUTES = {
+  admin: "/login/admin",
+  hospital: "/login/hospital",
+  staff: "/login/staff",
+  patient: "/login/patient",
+} as const;
+
 export default function SectionLoginClient() {
   const router = useRouter();
+  const pathname = usePathname();
   const params = useParams<{ section?: string }>();
   const { t } = useI18n();
 
@@ -55,6 +70,16 @@ export default function SectionLoginClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [mismatchRole, setMismatchRole] = useState<PortalRole | null>(null);
+
+  // Same client component is reused when navigating between sections
+  // (e.g. the role-mismatch link /login/admin -> /login/staff); without
+  // this reset the previous section's PIN/error/mismatch box (linking
+  // to itself) would leak into the new section's form.
+  useEffect(() => {
+    setPin("");
+    setError("");
+    setMismatchRole(null);
+  }, [section]);
 
   useEffect(() => {
     if (!isValid) {
@@ -86,17 +111,21 @@ export default function SectionLoginClient() {
     setError("");
     setMismatchRole(null);
 
-    if (!code.trim() || pin.length < 4) {
+    const trimmedCode = code.trim();
+    // Mirror backend StaffLoginRequest bounds (min_length=4, max_length=40)
+    // so out-of-range codes fail locally with the same generic error
+    // instead of a guaranteed-reject round trip.
+    if (!trimmedCode || trimmedCode.length < 4 || trimmedCode.length > 40 || pin.length < 4) {
       setError(t("login.errorInvalid"));
       return;
     }
 
     setBusy(true);
     try {
-      const response = await fetch(apiUrl("/auth/staff-login"), {
+      const response = await fetchWithTimeout(apiUrl("/auth/staff-login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ employee_code: code.trim(), pin }),
+        body: JSON.stringify({ employee_code: trimmedCode, pin }),
       });
 
       const data = await response.json().catch(() => null);
@@ -112,6 +141,11 @@ export default function SectionLoginClient() {
       }
 
       const role = data?.role as PortalRole;
+      const validRoles: readonly string[] = PORTAL_SECTIONS;
+      if (!validRoles.includes(role) || typeof data?.access_token !== "string" || !data.access_token) {
+        setError(t("login.errorInvalid"));
+        return;
+      }
 
       if (role !== section) {
         setMismatchRole(role);
@@ -131,141 +165,167 @@ export default function SectionLoginClient() {
     }
   }
 
-  return (
-    <main className="min-h-screen bg-[#f6f9fc] px-6 py-10">
-      <div className="mx-auto max-w-md">
-        <div className="mb-6 flex items-center justify-between">
-          <Link href="/" className="text-sm font-semibold text-slate-600 transition hover:text-blue-600">
-            {t("common.backHome")}
-          </Link>
-          <LanguageSwitcher />
-        </div>
+  if (!isValid) {
+    return (
+      <main className="min-h-screen bg-background px-6 py-10">
+        <p className="mx-auto max-w-md text-sm text-ink-subtle" role="status">{t("common.loading")}</p>
+      </main>
+    );
+  }
 
-        <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/50">
-          <div className="border-b border-slate-100 bg-blue-50/60 px-8 py-8 text-center">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600 text-xl font-black text-white shadow-lg shadow-blue-200">
-              Q
+  return (
+    <>
+      <a
+        href="#main"
+        className="absolute left-4 top-4 z-50 -translate-y-24 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 shadow-lg transition motion-reduce:transition-none focus:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+      >
+        {t("a11y.skipToContent")}
+      </a>
+      <main id="main" className="min-h-screen bg-background px-6 py-10">
+        <div className="mx-auto max-w-md">
+          <nav className="mb-6 flex items-center justify-between">
+            <Link href="/" className="text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+              {t("common.backHome")}
+            </Link>
+            <span
+              aria-current={pathname === SECTION_LOGIN_ROUTES[section] ? "page" : undefined}
+              className="sr-only"
+            >
+              {t(SECTION_NAV_KEYS[section])}
+            </span>
+            <LanguageSwitcher />
+          </nav>
+
+          <div className="overflow-hidden rounded-[1.75rem] border border-border bg-surface shadow-xl shadow-slate-200/50">
+            <div className="border-b border-slate-100 bg-blue-50/60 px-8 py-8 text-center">
+              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600 text-xl font-black text-white shadow-lg shadow-blue-200">
+                Q
+              </div>
+              <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
+                {t("login.kicker")}
+              </p>
+              <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-950">
+                {t(TITLE_KEYS[section])}
+              </h1>
+              <p className="mt-2 text-sm text-ink-subtle">{t(SUBTITLE_KEYS[section])}</p>
             </div>
-            <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
-              {t("login.kicker")}
-            </p>
-            <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-950">
-              {t(TITLE_KEYS[section])}
-            </h1>
-            <p className="mt-2 text-sm text-slate-500">{t(SUBTITLE_KEYS[section])}</p>
+
+            {section === "patient" ? (
+              <div className="px-8 py-8">
+                {patientSession && (
+                  <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-emerald-900">
+                    <p className="text-sm font-bold">
+                      {t("login.patientSignedIn", { phone: patientSession.phone })}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={continueAsPatient}
+                      disabled={busy}
+                      className="mt-3 w-full rounded-xl bg-primary px-4 py-3 text-sm font-bold text-white transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {busy ? t("common.loading") : t("login.continueToken")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={signOutPatient}
+                      className="mt-2 w-full rounded-xl border border-emerald-200 bg-surface px-4 py-2.5 text-xs font-bold text-success transition motion-reduce:transition-none hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                    >
+                      {t("login.signOut")}
+                    </button>
+                  </div>
+                )}
+
+                <p className="text-sm leading-6 text-ink-muted">{t("login.patientHint")}</p>
+                <Link
+                  href="/verify"
+                  className="mt-6 block w-full rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-lg shadow-blue-200 transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {t("login.patientCta")}
+                </Link>
+                <Link
+                  href="/check-token"
+                  className="mt-3 block w-full rounded-xl border border-border px-6 py-3.5 text-center text-sm font-bold text-slate-700 transition motion-reduce:transition-none hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {t("nav.checkToken")}
+                </Link>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-5 px-8 py-8">
+                <div>
+                  <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
+                    {t("login.employeeCode")}
+                  </label>
+                  <input
+                    id="employee-code"
+                    name="employee_code"
+                    type="text"
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    placeholder={t("login.codePlaceholder")}
+                    disabled={busy}
+                    className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold uppercase tracking-wide text-ink outline-none transition motion-reduce:transition-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                    autoFocus
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="pin" className="mb-2 block text-sm font-semibold text-slate-700">
+                    {t("login.pin")}
+                  </label>
+                  <input
+                    id="pin"
+                    name="pin"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="current-password"
+                    maxLength={8}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                    placeholder={t("login.pinPlaceholder")}
+                    disabled={busy}
+                    className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm tracking-[0.4em] text-ink outline-none transition motion-reduce:transition-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+
+                {error && (
+                  <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
+                    {error}
+                  </div>
+                )}
+
+                {mismatchRole && (
+                  <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-warning">
+                    <p>
+                      {t("login.roleMismatch", { role: t(`login.role.${mismatchRole}`) })}
+                    </p>
+                    <Link
+                      href={LOGIN_ROUTES[mismatchRole]}
+                      className="mt-2 inline-block font-bold text-blue-600 underline hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      {t("login.openSection", { section: t(`login.role.${mismatchRole}`) })}
+                    </Link>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-200 transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {busy ? t("login.signingIn") : t("login.submit")}
+                </button>
+              </form>
+            )}
           </div>
 
-          {section === "patient" ? (
-            <div className="px-8 py-8">
-              {patientSession && (
-                <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-emerald-900">
-                  <p className="text-sm font-bold">
-                    {t("login.patientSignedIn", { phone: patientSession.phone })}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={continueAsPatient}
-                    disabled={busy}
-                    className="mt-3 w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white transition hover:bg-emerald-700 disabled:opacity-60"
-                  >
-                    {busy ? t("common.loading") : t("login.continueToken")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={signOutPatient}
-                    className="mt-2 w-full rounded-xl border border-emerald-200 bg-white px-4 py-2.5 text-xs font-bold text-emerald-700 transition hover:bg-emerald-50"
-                  >
-                    {t("login.signOut")}
-                  </button>
-                </div>
-              )}
-
-              <p className="text-sm leading-6 text-slate-600">{t("login.patientHint")}</p>
-              <Link
-                href="/verify"
-                className="mt-6 block w-full rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700"
-              >
-                {t("login.patientCta")}
-              </Link>
-              <Link
-                href="/check-token"
-                className="mt-3 block w-full rounded-xl border border-slate-200 px-6 py-3.5 text-center text-sm font-bold text-slate-700 transition hover:border-blue-300 hover:text-blue-600"
-              >
-                {t("nav.checkToken")}
-              </Link>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-5 px-8 py-8">
-              <div>
-                <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
-                  {t("login.employeeCode")}
-                </label>
-                <input
-                  id="employee-code"
-                  type="text"
-                  autoComplete="username"
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.toUpperCase())}
-                  placeholder={t("login.codePlaceholder")}
-                  disabled={busy}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold uppercase tracking-wide text-slate-900 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
-                  autoFocus
-                />
-              </div>
-
-              <div>
-                <label htmlFor="pin" className="mb-2 block text-sm font-semibold text-slate-700">
-                  {t("login.pin")}
-                </label>
-                <input
-                  id="pin"
-                  type="password"
-                  inputMode="numeric"
-                  autoComplete="current-password"
-                  maxLength={8}
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-                  placeholder={t("login.pinPlaceholder")}
-                  disabled={busy}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm tracking-[0.4em] text-slate-900 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
-                />
-              </div>
-
-              {error && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-600">
-                  {error}
-                </div>
-              )}
-
-              {mismatchRole && (
-                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                  <p>
-                    {t("login.roleMismatch", { role: t(`login.role.${mismatchRole}`) })}
-                  </p>
-                  <Link
-                    href={LOGIN_ROUTES[mismatchRole]}
-                    className="mt-2 inline-block font-bold text-blue-600 underline hover:text-blue-700"
-                  >
-                    {t("login.openSection", { section: t(`login.role.${mismatchRole}`) })}
-                  </Link>
-                </div>
-              )}
-
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {busy ? t("login.signingIn") : t("login.submit")}
-              </button>
-            </form>
-          )}
+          <div className="mt-5 text-center text-xs text-ink-subtle">
+            {t(section === "patient" ? "login.patientSecurity" : "login.security")}
+          </div>
         </div>
-
-        <div className="mt-5 text-center text-xs text-slate-400">
-          {t(section === "patient" ? "login.patientSecurity" : "login.security")}
-        </div>
-      </div>
-    </main>
+      </main>
+    </>
   );
 }

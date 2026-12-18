@@ -10,6 +10,7 @@ from sqlalchemy import (
     Column,
     Date,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -21,6 +22,11 @@ from database import Base
 
 class DemoVisit(Base):
     __tablename__ = "demo_visits"
+    # import_demo_data selects the most recent visits per service:
+    # WHERE service = ? ORDER BY arrival_date DESC (see _seed_live_visits).
+    __table_args__ = (
+        Index("ix_demo_visits_service_arrival", "service", "arrival_date"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     patient_ref = Column(String, nullable=False, unique=True, index=True)
