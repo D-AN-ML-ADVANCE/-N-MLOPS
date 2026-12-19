@@ -157,8 +157,7 @@ export default function RoomShifts() {
       <div>
         <h2 className="text-base font-black text-slate-950">{t("roomShifts.heading")}</h2>
         <p className="mt-1 text-xs text-ink-subtle">
-          Rooms here are logical dispatch rooms (P101, P102, …). Overlapping shift windows on the same room are
-          rejected by the server.
+          {t("roomShifts.intro")}
         </p>
       </div>
 
@@ -180,7 +179,7 @@ export default function RoomShifts() {
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="room-code" className="text-xs font-bold text-slate-700">
-              Room code
+              {t("roomShifts.roomCode")}
             </label>
             <input
               id="room-code"
@@ -193,7 +192,7 @@ export default function RoomShifts() {
           </div>
           <div>
             <label htmlFor="room-name" className="text-xs font-bold text-slate-700">
-              Room name
+              {t("roomShifts.roomName")}
             </label>
             <input
               id="room-name"
@@ -222,7 +221,7 @@ export default function RoomShifts() {
           </div>
           <div>
             <label htmlFor="room-avg" className="text-xs font-bold text-slate-700">
-              Avg minutes / visit
+              {t("roomShifts.avgMinutes")}
             </label>
             <input
               id="room-avg"
@@ -249,7 +248,7 @@ export default function RoomShifts() {
         {loadingRooms ? (
           <p className="text-xs text-ink-subtle">{t("rooms.loadingRooms")}</p>
         ) : rooms.length === 0 ? (
-          <p className="text-xs text-ink-subtle">Create a room first, then open its shift.</p>
+          <p className="text-xs text-ink-subtle">{t("roomShifts.createFirst")}</p>
         ) : (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -273,7 +272,7 @@ export default function RoomShifts() {
               </div>
               <div>
                 <label htmlFor="shift-staff" className="text-xs font-bold text-slate-700">
-                  Staff on duty
+                  {t("roomShifts.staffOnDuty")}
                 </label>
                 <input
                   id="shift-staff"
@@ -285,7 +284,7 @@ export default function RoomShifts() {
               </div>
               <div>
                 <label htmlFor="shift-open" className="text-xs font-bold text-slate-700">
-                  Opens at
+                  {t("roomShifts.opensAt")}
                 </label>
                 <input
                   id="shift-open"
@@ -298,7 +297,7 @@ export default function RoomShifts() {
               </div>
               <div>
                 <label htmlFor="shift-close" className="text-xs font-bold text-slate-700">
-                  Closes at
+                  {t("roomShifts.closesAt")}
                 </label>
                 <input
                   id="shift-close"
@@ -317,7 +316,7 @@ export default function RoomShifts() {
                 onChange={(e) => setAcceptsNew(e.target.checked)}
                 className="h-4 w-4 rounded border-border-strong"
               />
-              Accepting new visits in this shift
+              {t("roomShifts.acceptingNew")}
             </label>
             <div className="flex flex-wrap gap-2">
               <button
@@ -338,8 +337,16 @@ export default function RoomShifts() {
             </div>
             {lastShift && (
               <p className="text-xs text-ink-subtle">
-                Latest: shift #{lastShift.id} for room #{lastShift.room_id} · {lastShift.staff_name} ·{" "}
-                {lastShift.checked_in_at ? "checked in" : "not checked in yet"}
+                {t(
+                  lastShift.checked_in_at
+                    ? "roomShifts.latestChecked"
+                    : "roomShifts.latestNotChecked",
+                  {
+                    id: lastShift.id,
+                    room: lastShift.room_id,
+                    staff: lastShift.staff_name,
+                  }
+                )}
               </p>
             )}
           </>

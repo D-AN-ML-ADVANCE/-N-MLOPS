@@ -13,7 +13,7 @@ import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
 import { formatClock } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
+import { PRIORITY_KEYS, useI18n, VISIT_STATUS_KEYS, type TranslationKey } from "@/lib/i18n";
 import {
   completeClinicalStep,
   createClinicalOrder,
@@ -27,11 +27,34 @@ import {
 
 type Banner = { text: string; kind: "success" | "error" | "info" };
 
+const POSITION_STATUS_KEYS: Record<string, TranslationKey> = {
+  ready: "rooms.status.ready",
+  busy: "rooms.status.busy",
+  called: "rooms.status.called",
+  paused: "rooms.status.paused",
+  unconfirmed: "rooms.status.unconfirmed",
+  closed: "rooms.status.closed",
+};
+
 export default function DoctorRoomPage() {
   const router = useRouter();
   const session = usePortalSession();
   const hydrated = useHydrated();
   const { t } = useI18n();
+
+  const priorityLabel = (value?: string | null) => {
+    const raw = value ?? "regular";
+    const key = PRIORITY_KEYS[raw];
+    return key ? t(key) : raw;
+  };
+  const statusLabel = (value: string) => {
+    const key = VISIT_STATUS_KEYS[value];
+    return key ? t(key) : value;
+  };
+  const positionStatusLabel = (value: string) => {
+    const key = POSITION_STATUS_KEYS[value];
+    return key ? t(key) : value;
+  };
 
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [roomId, setRoomId] = useState<number | null>(null);
@@ -133,7 +156,10 @@ export default function DoctorRoomPage() {
     try {
       const updated = await recordVisitEvent(patientId, type);
       setBanner({
-        text: t("doctorRoom.tokenNow", { token: updated.token_number, status: updated.status }),
+        text: t("doctorRoom.tokenNow", {
+          token: updated.token_number,
+          status: statusLabel(updated.status),
+        }),
         kind: "success",
       });
       await refresh();
@@ -162,7 +188,7 @@ export default function DoctorRoomPage() {
           </div>
           <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
             <span className="hidden sm:inline">
-              Live (refreshed {formatClock(lastRefreshed) || "—"})
+              {t("doctorRoom.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
             </span>
             <Link href="/reception/twin" className="hover:text-blue-600">
               {t("rooms.navTwin")}
@@ -193,7 +219,7 @@ export default function DoctorRoomPage() {
             }`}
           >
             <span>{banner.text}</span>
-            <button onClick={() => setBanner(null)} className="text-ink-muted hover:text-slate-600 font-bold" aria-label="Dismiss">
+            <button onClick={() => setBanner(null)} className="text-ink-muted hover:text-slate-600 font-bold" aria-label={t("common.dismiss")}>
               ✕
             </button>
           </div>
@@ -201,7 +227,7 @@ export default function DoctorRoomPage() {
 
         <div>
           <label htmlFor="doctor-room-select" className="text-xs font-bold text-slate-700">
-            My room
+            {t("doctorRoom.myRoom")}
           </label>
           <select
             id="doctor-room-select"
@@ -214,15 +240,20 @@ export default function DoctorRoomPage() {
             }}
             className="mt-2 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm font-semibold focus:border-blue-500 focus:outline-none"
           >
-            <option value="">Select a room…</option>
+            <option value="">{t("doctorRoom.selectRoom")}</option>
             {(snapshot?.rooms ?? []).map((room) => (
               <option key={room.room_id} value={room.room_id}>
-                {room.code} — {room.name} ({room.position_status}, {room.waiting_count} waiting)
+                {t("doctorRoom.roomOption", {
+                  code: room.code,
+                  name: room.name,
+                  status: positionStatusLabel(room.position_status),
+                  n: room.waiting_count,
+                })}
               </option>
             ))}
           </select>
           {!loading && (snapshot?.rooms.length ?? 0) === 0 && (
-            <p className="mt-2 text-xs text-ink-subtle">No dispatch rooms configured yet.</p>
+            <p className="mt-2 text-xs text-ink-subtle">{t("doctorRoom.noRooms")}</p>
           )}
         </div>
 
@@ -231,16 +262,16 @@ export default function DoctorRoomPage() {
         ) : (
           <div className="grid gap-6 lg:grid-cols-12">
             <section className="lg:col-span-5 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
-              <h2 className="text-sm font-black text-slate-950">In this room now</h2>
+              <h2 className="text-sm font-black text-slate-950">{t("doctorRoom.inRoomNow")}</h2>
               {activeVisit ? (
                 <div className="mt-4 space-y-4">
                   <div className="rounded-2xl bg-blue-50/80 p-5 border border-blue-100">
                     <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
-                      Token #{activeVisit.token_number}
+                      {t("doctorRoom.tokenHeading", { token: activeVisit.token_number })}
                     </p>
                     <p className="mt-1 text-lg font-black text-slate-950">{activeVisit.name}</p>
                     <p className="text-xs text-ink-muted">
-                      {activeVisit.priority ?? "regular"} · {activeVisit.status}
+                      {priorityLabel(activeVisit.priority)} · {statusLabel(activeVisit.status)}
                       {activeVisit.symptoms ? ` · ${activeVisit.symptoms}` : ""}
                     </p>
                   </div>
@@ -273,24 +304,24 @@ export default function DoctorRoomPage() {
                     </button>
                   </div>
                   <div className="rounded-2xl border border-border p-4">
-                    <p className="text-xs font-black text-ink">Clinical steps</p>
-                    <p className="mt-1 text-[11px] text-ink-subtle">Orders must be completed before the visit can complete.</p>
+                    <p className="text-xs font-black text-ink">{t("doctorRoom.clinicalSteps")}</p>
+                    <p className="mt-1 text-[11px] text-ink-subtle">{t("doctorRoom.clinicalHint")}</p>
                     {clinicalSteps.length > 0 && (
                       <ul className="mt-2 space-y-1.5 text-xs">
                         {clinicalSteps.map((s) => (
                           <li key={s.id} className="flex items-center justify-between gap-2">
-                            <span>#{s.id} {s.type ?? "lab"}{s.note ? ` · ${s.note}` : ""} · {s.status ?? "pending"}</span>
+                            <span>#{s.id} {s.type ?? "lab"}{s.note ? ` · ${s.note}` : ""} · {s.status ?? t("doctorRoom.stepPending")}</span>
                             {s.status !== "done" && s.status !== "completed" && (
                               <button type="button" disabled={busy} onClick={() => void handleCompleteClinical(s.id)}
                                 className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-bold text-success disabled:opacity-50">{t("doctorRoom.completeStep")}</button>
                             )}
-                            <span>{s.completed_by ? ` · by ${s.completed_by}` : ""}</span>
+                            <span>{s.completed_by ? t("doctorRoom.by", { who: s.completed_by }) : ""}</span>
                           </li>
                         ))}
                       </ul>
                     )}
                     <div className="mt-3 flex gap-2">
-                      <input value={clinicalNote} onChange={(e) => setClinicalNote(e.target.value)} placeholder="Note (optional)"
+                      <input value={clinicalNote} onChange={(e) => setClinicalNote(e.target.value)} placeholder={t("doctorRoom.notePlaceholder")}
                         className="min-w-0 flex-1 rounded-lg border border-border px-2 py-1.5 text-xs" />
                       <button type="button" disabled={busy} onClick={() => void handleCreateClinical(activeVisit.id)}
                         className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{t("doctorRoom.addLabOrder")}</button>
@@ -300,21 +331,21 @@ export default function DoctorRoomPage() {
               ) : (
                 <p className="mt-4 text-xs text-ink-subtle">
                   {roomId === null
-                    ? "Pick your room above to see who is here."
-                    : "No patient is called or consulting in this room right now."}
+                    ? t("doctorRoom.pickRoomFirst")
+                    : t("doctorRoom.noActive")}
                 </p>
               )}
             </section>
 
             <section className="lg:col-span-7 rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <h2 className="text-sm font-black text-slate-950">
-                Waiting in this room ({waitingVisits.length})
+                {t("doctorRoom.waitingTitle", { n: waitingVisits.length })}
               </h2>
               <p className="mt-1 text-xs text-ink-subtle">
-                Only one visit can be called at a time per room — the server blocks a second call while one is active.
+                {t("doctorRoom.waitingHint")}
               </p>
               {waitingVisits.length === 0 ? (
-                <p className="py-10 text-center text-xs text-ink-subtle">Nobody is waiting in this room.</p>
+                <p className="py-10 text-center text-xs text-ink-subtle">{t("doctorRoom.waitingEmpty")}</p>
               ) : (
                 <ul className="mt-5 divide-y divide-slate-100">
                   {waitingVisits.map((visit) => (
@@ -322,7 +353,7 @@ export default function DoctorRoomPage() {
                       <span className="text-sm font-bold text-slate-800">
                         #{visit.token_number} {visit.name}
                         <span className="ml-2 text-xs font-semibold text-ink-subtle">
-                          {visit.priority ?? "regular"}
+                          {priorityLabel(visit.priority)}
                           {visit.symptoms ? ` · ${visit.symptoms}` : ""}
                         </span>
                       </span>
@@ -332,7 +363,7 @@ export default function DoctorRoomPage() {
                         onClick={() => void handleEvent(visit.id, "call")}
                         className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-info hover:bg-blue-100 disabled:opacity-50"
                       >
-                        Call now
+                        {t("doctor.btnCallNow")}
                       </button>
                     </li>
                   ))}

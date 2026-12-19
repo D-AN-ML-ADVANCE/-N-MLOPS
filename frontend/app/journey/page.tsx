@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
-import { useI18n } from "@/lib/i18n";
+import { VISIT_STATUS_KEYS, useI18n } from "@/lib/i18n";
 import { useHydrated, usePatientSession, usePortalSession } from "@/lib/auth";
 import { formatClock, formatDateTime } from "@/lib/format";
 import { getJourney, type VisitJourney } from "@/lib/rooms";
@@ -97,6 +97,12 @@ export default function JourneyPage() {
     : portalSession
       ? `${portalSession.role} ${portalSession.name}`
       : null;
+  const visitStatusKey = journey ? VISIT_STATUS_KEYS[journey.visit.status] : undefined;
+  const visitStatusLabel = journey
+    ? visitStatusKey
+      ? t(visitStatusKey)
+      : journey.visit.status
+    : "";
 
   return (
     <>
@@ -125,7 +131,7 @@ export default function JourneyPage() {
           className="rounded-3xl border border-border bg-surface p-6 shadow-sm"
         >
           <label htmlFor="journey-visit" className="text-xs font-bold text-slate-700">
-            Visit id (from reception)
+            {t("journey.visitIdLabel")}
           </label>
           <div className="mt-2 flex flex-wrap gap-2">
             <input
@@ -133,7 +139,7 @@ export default function JourneyPage() {
               inputMode="numeric"
               value={visitInput}
               onChange={(e) => setVisitInput(e.target.value)}
-              placeholder="e.g. 42"
+              placeholder={t("journey.visitIdPlaceholder")}
               className="w-40 rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
             />
             <button
@@ -141,11 +147,11 @@ export default function JourneyPage() {
               disabled={loading}
               className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              {loading ? "Loading…" : t("journey.showJourney")}
+              {loading ? t("common.loadingEllipsis") : t("journey.showJourney")}
             </button>
           </div>
           <p className="mt-2 text-[11px] text-ink-subtle">
-            Sign in with your patient phone (OTP) to see your own visit. Staff can open any visit.
+            {t("journey.otpHint")}
           </p>
         </form>
 
@@ -160,7 +166,7 @@ export default function JourneyPage() {
 
         {visitId === null && !error && (
           <p className="py-10 text-center text-xs text-ink-subtle">
-            Enter a visit id above, or open a link like /journey?visit=42 from reception.
+            {t("journey.emptyPrompt")}
           </p>
         )}
 
@@ -178,12 +184,15 @@ export default function JourneyPage() {
                     {t("journey.tokenHeader", { token: journey.visit.token_number, name: journey.visit.name })}
                   </h2>
                   <p className="mt-1 text-xs font-semibold text-ink-subtle">
-                    Status: {journey.visit.status} · entered {formatDateTime(journey.visit.created_at) || "—"}
-                    {lastRefreshed ? ` · refreshed ${formatClock(lastRefreshed)}` : ""}
+                    {t("journey.statusLine", {
+                      status: visitStatusLabel,
+                      time: formatDateTime(journey.visit.created_at) || "—",
+                    })}
+                    {lastRefreshed ? ` ${t("journey.refreshed", { time: formatClock(lastRefreshed) })}` : ""}
                   </p>
                 </div>
                 <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-black uppercase text-info">
-                  {journey.visit.status}
+                  {visitStatusLabel}
                 </span>
               </div>
               <p className="mt-4 rounded-2xl bg-blue-50/80 p-4 text-sm font-semibold text-blue-900" aria-live="polite">
@@ -195,7 +204,7 @@ export default function JourneyPage() {
               <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
                 <h3 className="text-sm font-black text-slate-950">{t("journey.roomHistory")}</h3>
                 {journey.assignments.length === 0 ? (
-                  <p className="mt-3 text-xs text-ink-subtle">No room assigned yet — waiting at reception.</p>
+                  <p className="mt-3 text-xs text-ink-subtle">{t("journey.roomHistoryEmpty")}</p>
                 ) : (
                   <ul className="mt-4 space-y-3">
                     {journey.assignments.map((row, index) => (
@@ -205,9 +214,9 @@ export default function JourneyPage() {
                         </p>
                         <p className="mt-1 text-ink-subtle">
                           {row.status}
-                          {row.reason ? ` · ${row.reason}` : ""} · from{" "}
-                          {formatDateTime(row.assigned_at) || "—"}
-                          {row.closed_at ? ` · until ${formatDateTime(row.closed_at)}` : ""}
+                          {row.reason ? ` · ${row.reason}` : ""}{" "}
+                          {t("journey.from", { time: formatDateTime(row.assigned_at) || "—" })}
+                          {row.closed_at ? ` ${t("journey.until", { time: formatDateTime(row.closed_at) })}` : ""}
                         </p>
                       </li>
                     ))}
@@ -216,9 +225,9 @@ export default function JourneyPage() {
               </section>
 
               <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
-                <h3 className="text-sm font-black text-slate-950">Milestones</h3>
+                <h3 className="text-sm font-black text-slate-950">{t("journey.milestones")}</h3>
                 {journey.events.length === 0 ? (
-                  <p className="mt-3 text-xs text-ink-subtle">No call/consult events yet.</p>
+                  <p className="mt-3 text-xs text-ink-subtle">{t("journey.milestonesEmpty")}</p>
                 ) : (
                   <ul className="mt-4 space-y-3">
                     {journey.events.map((event, index) => (

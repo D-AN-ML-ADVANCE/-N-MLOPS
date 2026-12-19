@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
-import { useI18n } from "@/lib/i18n";
+import { PRIORITY_KEYS, useI18n } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
 import { formatClock } from "@/lib/format";
 import {
@@ -24,21 +25,30 @@ import {
 } from "@/lib/rooms";
 
 const SERVICE_OPTIONS = [
-  { code: "general", label: "General Medicine" },
-  { code: "orthopedics", label: "Orthopedics" },
-  { code: "cardiology", label: "Cardiology" },
-  { code: "dental", label: "Dental" },
-  { code: "neurology", label: "Neurology" },
-  { code: "gastro", label: "Gastroenterology" },
-];
+  { code: "general", labelKey: "dept.general" },
+  { code: "orthopedics", labelKey: "dept.orthopedics" },
+  { code: "cardiology", labelKey: "dept.cardiology" },
+  { code: "dental", labelKey: "dept.dental" },
+  { code: "neurology", labelKey: "dept.neurology" },
+  { code: "gastro", labelKey: "dept.gastro" },
+] as const;
 
 const PRIORITY_OPTIONS = [
-  { code: "regular", label: "Regular" },
-  { code: "follow_up", label: "Follow-up" },
-  { code: "elderly", label: "Elderly" },
-  { code: "pregnant", label: "Pregnant" },
-  { code: "emergency", label: "Emergency" },
-];
+  { code: "regular", labelKey: "priority.regular" },
+  { code: "follow_up", labelKey: "priority.follow_up" },
+  { code: "elderly", labelKey: "priority.elderly" },
+  { code: "pregnant", labelKey: "priority.pregnant" },
+  { code: "emergency", labelKey: "priority.emergency" },
+] as const;
+
+const ROOM_STATUS_KEYS: Record<string, TranslationKey> = {
+  ready: "rooms.status.ready",
+  busy: "rooms.status.busy",
+  called: "rooms.status.called",
+  paused: "rooms.status.paused",
+  unconfirmed: "rooms.status.unconfirmed",
+  closed: "rooms.status.closed",
+};
 
 type Banner = { text: string; kind: "success" | "error" | "info" };
 
@@ -245,7 +255,11 @@ export default function ReceptionPage() {
     setTransferVisitRow(null);
     setSelectedVisitId(null);
     setBanner({
-      text: `Suggestion: move a waiting visit from ${suggestion.source_room_code} to ${suggestion.target_room_code} (~${suggestion.saved_minutes} min saved). Pick the visit in "Transfer a waiting visit" below, then confirm with "Move here" on ${suggestion.target_room_code}.`,
+      text: t("reception.suggestionBanner", {
+        source: suggestion.source_room_code,
+        target: suggestion.target_room_code,
+        mins: suggestion.saved_minutes,
+      }),
       kind: "info",
     });
   }
@@ -267,7 +281,7 @@ export default function ReceptionPage() {
           </div>
           <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
             <span className="hidden sm:inline">
-              Live (refreshed {formatClock(lastRefreshed) || "—"})
+              {t("reception.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
             </span>
             <Link href="/reception/twin" className="text-blue-600 hover:text-info font-bold">
               {t("rooms.navTwin")}
@@ -282,7 +296,7 @@ export default function ReceptionPage() {
               }}
               className="hover:text-rose-600"
             >
-              Sign out
+              {t("login.signOut")}
             </button>
           </div>
         </div>
@@ -301,7 +315,7 @@ export default function ReceptionPage() {
             }`}
           >
             <span>{banner.text}</span>
-            <button onClick={() => setBanner(null)} className="text-ink-muted hover:text-ink font-bold" aria-label="Dismiss">
+            <button onClick={() => setBanner(null)} className="text-ink-muted hover:text-ink font-bold" aria-label={t("common.dismiss")}>
               ✕
             </button>
           </div>
@@ -311,12 +325,12 @@ export default function ReceptionPage() {
           <section className="lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
             <h2 className="text-sm font-black text-slate-950">{t("reception.issueToken")}</h2>
             <p className="mt-1 text-xs text-ink-subtle">
-              New visits start as awaiting assignment. Picking a room sends the patient there.
+              {t("reception.issueHint")}
             </p>
             <form onSubmit={handleIntake} className="mt-5 space-y-4">
               <div>
                 <label htmlFor="reception-name" className="text-xs font-bold text-slate-700">
-                  Patient name
+                  {t("reception.patientName")}
                 </label>
                 <input
                   id="reception-name"
@@ -329,7 +343,7 @@ export default function ReceptionPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="reception-age" className="text-xs font-bold text-slate-700">
-                    Age
+                    {t("queue.age")}
                   </label>
                   <input
                     id="reception-age"
@@ -344,7 +358,7 @@ export default function ReceptionPage() {
                 </div>
                 <div>
                   <label htmlFor="reception-priority" className="text-xs font-bold text-slate-700">
-                    Priority
+                    {t("queue.priority")}
                   </label>
                   <select
                     id="reception-priority"
@@ -354,7 +368,7 @@ export default function ReceptionPage() {
                   >
                     {PRIORITY_OPTIONS.map((o) => (
                       <option key={o.code} value={o.code}>
-                        {o.label}
+                        {t(o.labelKey)}
                       </option>
                     ))}
                   </select>
@@ -362,13 +376,13 @@ export default function ReceptionPage() {
               </div>
               <div>
                 <label htmlFor="reception-phone" className="text-xs font-bold text-slate-700">
-                  Phone (10 digits)
+                  {t("reception.phoneLabel")}
                 </label>
                 <input
                   id="reception-phone"
                   inputMode="numeric"
                   pattern="[0-9]{10}"
-                  title="Phone must be exactly 10 digits"
+                  title={t("reception.phoneTitle")}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   required
@@ -377,7 +391,7 @@ export default function ReceptionPage() {
               </div>
               <div>
                 <label htmlFor="reception-service" className="text-xs font-bold text-slate-700">
-                  Service
+                  {t("admin.colService")}
                 </label>
                 <select
                   id="reception-service"
@@ -387,7 +401,7 @@ export default function ReceptionPage() {
                 >
                   {SERVICE_OPTIONS.map((o) => (
                     <option key={o.code} value={o.code}>
-                      {o.label}
+                      {t(o.labelKey)}
                     </option>
                   ))}
                 </select>
@@ -410,20 +424,20 @@ export default function ReceptionPage() {
                     {t("reception.awaitingTitle", { n: awaiting.length })}
                   </h2>
                   <p className="mt-1 text-xs text-ink-subtle">
-                    Select a visit, then choose a room on the right. Rooms are ranked by estimated wait.
+                    {t("reception.awaitingHint")}
                   </p>
                 </div>
                 <label className="text-xs font-bold text-slate-700">
-                  Service{" "}
+                  {t("admin.colService")}{" "}
                   <select
-                    aria-label="Service filter"
+                    aria-label={t("reception.serviceFilterAria")}
                     value={service}
                     onChange={(e) => setService(e.target.value)}
                     className="ml-2 rounded-lg border border-border px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
                   >
                     {SERVICE_OPTIONS.map((o) => (
                       <option key={o.code} value={o.code}>
-                        {o.label}
+                        {t(o.labelKey)}
                       </option>
                     ))}
                   </select>
@@ -434,11 +448,14 @@ export default function ReceptionPage() {
                 <p className="py-10 text-center text-xs text-ink-subtle">{t("reception.loadingQueue")}</p>
               ) : awaiting.length === 0 ? (
                 <p className="py-10 text-center text-xs text-ink-subtle">
-                  Nobody is waiting for a room right now.
+                  {t("reception.awaitingEmpty")}
                 </p>
               ) : (
                 <ul className="mt-5 divide-y divide-slate-100">
-                  {awaiting.map((visit) => (
+                  {awaiting.map((visit) => {
+                    const priorityKey = PRIORITY_KEYS[visit.priority ?? "regular"];
+                    const priorityLabel = priorityKey ? t(priorityKey) : visit.priority ?? "regular";
+                    return (
                     <li key={visit.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                       <button
                         type="button"
@@ -457,39 +474,45 @@ export default function ReceptionPage() {
                         </span>
                       </button>
                       <span className="flex items-center gap-2 text-xs text-ink-subtle">
-                        {visit.priority ?? "regular"} · entered {formatClock(visit.created_at) || "—"}
+                        {t("reception.visitMeta", {
+                          priority: priorityLabel,
+                          time: formatClock(visit.created_at) || "—",
+                        })}
                         <button type="button" disabled={busy} onClick={() => void handleCancel(visit)}
                           className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 font-bold text-danger hover:bg-rose-100 disabled:opacity-50">
-                          Cancel
+                          {t("hospital.cancel")}
                         </button>
                       </span>
                     </li>
-                  ))}
+                    );
+                  })}
                 </ul>
               )}
             </div>
 
             <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <h2 className="text-sm font-black text-slate-950">
-                {transferVisitRow ? "Choose destination room" : "Choose a room"}
+                {transferVisitRow ? t("reception.chooseDestRoom") : t("reception.chooseRoom")}
               </h2>
               <p className="mt-1 text-xs text-ink-subtle">
                 {selectedVisit
-                  ? `For token #${selectedVisit.token_number} (${selectedVisit.name}).`
-                  : "Select an awaiting visit above first."}{" "}
+                  ? t("reception.forToken", { token: selectedVisit.token_number, name: selectedVisit.name })
+                  : t("reception.selectVisitFirst")}{" "}
                 {snapshot?.recommended_room_code &&
-                  `Recommended now: ${snapshot.recommended_room_code}.`}
+                  t("reception.recommendedNow", { code: snapshot.recommended_room_code })}
               </p>
 
               {allRooms.length === 0 ? (
                 <p className="py-8 text-center text-xs text-ink-subtle">
-                  No rooms configured yet. An admin can create rooms and open shifts.
+                  {t("reception.noRooms")}
                 </p>
               ) : (
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   {allRooms.map((room) => {
                     const isRecommended = snapshot?.recommended_room_code === room.code;
                     const isSource = transferFrom?.room_id === room.room_id;
+                    const statusKey = ROOM_STATUS_KEYS[room.position_status];
+                    const statusLabel = statusKey ? t(statusKey) : room.position_status;
                     return (
                       <div
                         key={room.room_id}
@@ -502,14 +525,14 @@ export default function ReceptionPage() {
                         <div className="flex items-center justify-between">
                           <p className="font-black text-ink">
                             {room.code}
-                            {isRecommended && <span className="ml-2 text-xs font-bold text-blue-600">recommended</span>}
+                            {isRecommended && <span className="ml-2 text-xs font-bold text-blue-600">{t("rooms.recommended")}</span>}
                           </p>
                           <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-black uppercase text-ink-muted">
-                            {room.position_status}
+                            {statusLabel}
                           </span>
                         </div>
                         <p className="mt-1 text-xs text-ink-subtle">
-                          {room.name} · {room.waiting_count} waiting · ~{room.estimated_wait_minutes} min
+                          {t("reception.roomMeta", { name: room.name, n: room.waiting_count, mins: room.estimated_wait_minutes })}
                         </p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
@@ -522,7 +545,7 @@ export default function ReceptionPage() {
                           </button>
                           {!room.eligible && (
                             <span className="self-center text-[11px] font-semibold text-ink-subtle">
-                              not ready (shift / service / check-in)
+                              {t("reception.notReady")}
                             </span>
                           )}
                         </div>
@@ -533,51 +556,68 @@ export default function ReceptionPage() {
               )}
 
               {eligibleRooms.length > 0 && rooms.length === 0 && (
-                <p className="mt-4 text-[11px] text-ink-subtle">Eligible rooms: {eligibleRooms.length}</p>
+                <p className="mt-4 text-[11px] text-ink-subtle">{t("reception.eligibleRooms", { n: eligibleRooms.length })}</p>
               )}
             </div>
           </section>
         </div>
 
         <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
-          <h2 className="text-sm font-black text-slate-950">Suggested transfers</h2>
+          <h2 className="text-sm font-black text-slate-950">{t("reception.suggestedTransfers")}</h2>
           <p className="mt-1 text-xs text-ink-subtle">
-            Advisory only — nothing moves automatically. Suggestions pair a loaded room with a ready room
-            that would lower the estimated wait for the same service.
+            {t("reception.suggestedHint")}
           </p>
           {loading ? (
-            <p className="mt-4 text-xs text-ink-subtle">Loading suggestions…</p>
+            <p className="mt-4 text-xs text-ink-subtle">{t("reception.loadingSuggestions")}</p>
           ) : suggestions.length === 0 ? (
-            <p className="mt-4 text-xs text-ink-subtle">No transfer is worth suggesting right now.</p>
+            <p className="mt-4 text-xs text-ink-subtle">{t("reception.noSuggestion")}</p>
           ) : (
             <ul className="mt-4 space-y-2">
-              {suggestions.map((s) => (
+              {suggestions.map((s) => {
+                const line = t("reception.suggestionLine", {
+                  source: s.source_room_code,
+                  n: s.source_waiting_count,
+                  mins: s.source_estimated_wait_minutes,
+                  target: s.target_room_code,
+                  tN: s.target_waiting_count,
+                  tMins: s.target_estimated_wait_minutes,
+                  saved: s.saved_minutes,
+                });
+                const targetIndex = line.indexOf(s.target_room_code);
+                return (
                 <li
                   key={`${s.source_room_code}->${s.target_room_code}`}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-xs"
                 >
                   <span className="font-semibold text-slate-800">
-                    {s.source_room_code} ({s.source_waiting_count} waiting, ~{s.source_estimated_wait_minutes} min) →{" "}
-                    <span className="font-black">{s.target_room_code}</span> ({s.target_waiting_count} waiting, ~{s.target_estimated_wait_minutes} min) · saves ~{s.saved_minutes} min
+                    {targetIndex < 0 ? (
+                      line
+                    ) : (
+                      <>
+                        {line.slice(0, targetIndex)}
+                        <span className="font-black">{s.target_room_code}</span>
+                        {line.slice(targetIndex + s.target_room_code.length)}
+                      </>
+                    )}
                   </span>
                   <button
                     type="button"
                     onClick={() => applySuggestion(s)}
                     className="rounded-lg border border-blue-200 bg-surface px-2 py-1 font-bold text-info hover:bg-blue-100"
                   >
-                    Use this suggestion
+                    {t("reception.useSuggestion")}
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </section>
 
         <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
-          <h2 className="text-sm font-black text-slate-950">Transfer a waiting visit</h2>
+          <h2 className="text-sm font-black text-slate-950">{t("reception.transferWaitingTitle")}</h2>
           <p className="mt-1 text-xs text-ink-subtle">
-            Only visits still waiting (not yet called) can move. The token number and entry time stay the same.
-            Current waiting visits are listed per room below.
+            {t("reception.transferWaitingHint")}
           </p>
           <WaitingTransfers snapshot={snapshot} onTransfer={startTransfer} onCancel={(v) => void handleCancel(v)} />
         </section>
@@ -631,7 +671,7 @@ function WaitingTransfers({
   const withWaiting = snapshot.rooms.filter((room) => (queues[room.room_id] ?? []).some((v) => v.status === "waiting"));
 
   if (withWaiting.length === 0) {
-    return <p className="mt-4 text-xs text-ink-subtle">No waiting visits in any room right now.</p>;
+    return <p className="mt-4 text-xs text-ink-subtle">{t("reception.noWaitingAnywhere")}</p>;
   }
 
   return (
@@ -639,7 +679,10 @@ function WaitingTransfers({
       {withWaiting.map((room) => (
         <div key={room.room_id} className="rounded-2xl border border-border p-4">
           <p className="text-xs font-black text-ink">
-            {room.code} · {(queues[room.room_id] ?? []).filter((v) => v.status === "waiting").length} waiting
+            {t("reception.roomWaitingHeader", {
+              code: room.code,
+              n: (queues[room.room_id] ?? []).filter((v) => v.status === "waiting").length,
+            })}
           </p>
           <ul className="mt-2 space-y-1.5">
             {(queues[room.room_id] ?? [])
@@ -652,11 +695,11 @@ function WaitingTransfers({
                   <span className="flex gap-1.5">
                     <button type="button" onClick={() => onTransfer(visit)}
                       className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-bold text-info hover:bg-blue-100">
-                      Transfer…
+                      {t("reception.transferAction")}
                     </button>
                     <button type="button" onClick={() => onCancel(visit)}
                       className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 font-bold text-danger hover:bg-rose-100">
-                      Cancel
+                      {t("hospital.cancel")}
                     </button>
                   </span>
                 </li>

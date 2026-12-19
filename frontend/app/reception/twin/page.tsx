@@ -11,6 +11,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
 import { formatClock, formatDateTime } from "@/lib/format";
 import {
@@ -21,13 +22,22 @@ import {
 } from "@/lib/rooms";
 
 const SERVICE_OPTIONS = [
-  { code: "general", label: "General Medicine" },
-  { code: "orthopedics", label: "Orthopedics" },
-  { code: "cardiology", label: "Cardiology" },
-  { code: "dental", label: "Dental" },
-  { code: "neurology", label: "Neurology" },
-  { code: "gastro", label: "Gastroenterology" },
-];
+  { code: "general", labelKey: "dept.general" },
+  { code: "orthopedics", labelKey: "dept.orthopedics" },
+  { code: "cardiology", labelKey: "dept.cardiology" },
+  { code: "dental", labelKey: "dept.dental" },
+  { code: "neurology", labelKey: "dept.neurology" },
+  { code: "gastro", labelKey: "dept.gastro" },
+] as const;
+
+const ROOM_STATUS_KEYS: Record<string, TranslationKey> = {
+  ready: "rooms.status.ready",
+  busy: "rooms.status.busy",
+  called: "rooms.status.called",
+  paused: "rooms.status.paused",
+  unconfirmed: "rooms.status.unconfirmed",
+  closed: "rooms.status.closed",
+};
 
 const POSITION_STYLES: Record<string, string> = {
   ready: "border-emerald-200 bg-emerald-50 text-emerald-800",
@@ -144,7 +154,7 @@ export default function ReceptionTwinPage() {
           </div>
           <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
             <span className="hidden sm:inline">
-              {streaming ? t("twin.streaming") : t("twin.polling")} · updated {formatClock(lastRefreshed) || "—"}
+              {streaming ? t("twin.streaming") : t("twin.polling")} {t("twin.updated", { time: formatClock(lastRefreshed) || "—" })}
             </span>
             <Link href="/reception" className="text-blue-600 hover:text-info font-bold">
               {t("rooms.navReception")}
@@ -156,7 +166,7 @@ export default function ReceptionTwinPage() {
               }}
               className="hover:text-rose-600"
             >
-              Sign out
+              {t("login.signOut")}
             </button>
           </div>
         </div>
@@ -166,7 +176,7 @@ export default function ReceptionTwinPage() {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <label htmlFor="twin-service" className="text-xs font-bold text-slate-700">
-              Service
+              {t("admin.colService")}
             </label>
             <select
               id="twin-service"
@@ -176,18 +186,18 @@ export default function ReceptionTwinPage() {
             >
               {SERVICE_OPTIONS.map((o) => (
                 <option key={o.code} value={o.code}>
-                  {o.label}
+                  {t(o.labelKey)}
                 </option>
               ))}
             </select>
           </div>
           {snapshot && (
             <p className="text-xs text-ink-subtle" aria-live="polite">
-              Snapshot {formatDateTime(snapshot.generated_at) || "—"}
+              {t("twin.snapshot", { time: formatDateTime(snapshot.generated_at) || "—" })}
               {snapshot.recommended_room_code && (
                 <>
                   {" "}
-                  · recommended: <strong className="text-slate-800">{snapshot.recommended_room_code}</strong>
+                  {t("twin.recommendedPrefix")} <strong className="text-slate-800">{snapshot.recommended_room_code}</strong>
                 </>
               )}
             </p>
@@ -204,7 +214,7 @@ export default function ReceptionTwinPage() {
           <p className="py-16 text-center text-xs text-ink-subtle">{t("twin.loading")}</p>
         ) : !snapshot || snapshot.rooms.length === 0 ? (
           <p className="py-16 text-center text-xs text-ink-subtle">
-            No dispatch rooms yet. Create rooms and open checked-in shifts to see load here.
+            {t("twin.empty")}
           </p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -222,53 +232,66 @@ export default function ReceptionTwinPage() {
 function RoomCard({ room, recommended }: { room: RoomSummary; recommended: boolean }) {
   const { t } = useI18n();
   const style = POSITION_STYLES[room.position_status] ?? POSITION_STYLES.closed;
+  const statusKey = ROOM_STATUS_KEYS[room.position_status];
+  const statusLabel = statusKey ? t(statusKey) : room.position_status;
+  const ageSeconds = room.signal_age_seconds == null ? null : Math.round(room.signal_age_seconds);
+  const agoLabel = ageSeconds == null ? null : t("twin.signalAgo", { n: ageSeconds });
+  const signalState =
+    room.signal_fresh == null
+      ? ageSeconds == null
+        ? t("twin.signalNone")
+        : agoLabel ?? ""
+      : room.signal_fresh
+        ? t("twin.signalFresh", { age: ageSeconds == null ? t("twin.signalJustNow") : agoLabel ?? "" })
+        : t("twin.signalStale", { age: ageSeconds == null ? "—" : agoLabel ?? "" });
   return (
     <article className="rounded-3xl border border-border bg-surface p-5 shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-black text-slate-950">
             {room.code}
-            {recommended && <span className="ml-2 align-middle text-[11px] font-bold text-blue-600">recommended</span>}
+            {recommended && <span className="ml-2 align-middle text-[11px] font-bold text-blue-600">{t("rooms.recommended")}</span>}
           </h2>
           <p className="mt-0.5 text-xs text-ink-subtle">{room.name}</p>
         </div>
         <span className={`rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${style}`}>
-          {room.position_status}
+          {statusLabel}
         </span>
       </div>
 
       <dl className="mt-5 grid grid-cols-3 gap-3 text-center">
         <div className="rounded-2xl bg-canvas p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">Waiting</dt>
+          <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">{t("admin.colWaiting")}</dt>
           <dd className="mt-1 text-2xl font-black text-ink">{room.waiting_count}</dd>
         </div>
         <div className="rounded-2xl bg-canvas p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">Est. wait</dt>
+          <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">{t("card.estWait")}</dt>
           <dd className="mt-1 text-2xl font-black text-ink">
             {room.estimated_wait_minutes}
-            <span className="text-xs font-bold text-ink-subtle"> min</span>
+            <span className="text-xs font-bold text-ink-subtle"> {t("common.minutes")}</span>
           </dd>
         </div>
         <div className="rounded-2xl bg-canvas p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">Version</dt>
+          <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">{t("twin.version")}</dt>
           <dd className="mt-1 text-2xl font-black text-ink">{room.room_version}</dd>
         </div>
       </dl>
 
       <p className="mt-3 text-[11px] font-semibold text-ink-subtle">
-        Signal: {room.signal_fresh == null ? (room.signal_age_seconds == null ? "no signal yet" : `${Math.round(room.signal_age_seconds)}s ago`) : room.signal_fresh ? `fresh (${room.signal_age_seconds == null ? "just now" : `${Math.round(room.signal_age_seconds)}s ago`})` : `stale (${room.signal_age_seconds == null ? "—" : `${Math.round(room.signal_age_seconds)}s ago`})`}
-        {room.median_consult_minutes != null && <> · median consult {room.median_consult_minutes} min</>}
+        {t("twin.signalLabel", { state: signalState })}
+        {room.median_consult_minutes != null && <>{" "}{t("twin.medianConsult", { n: room.median_consult_minutes })}</>}
         {room.map_x != null && room.map_y != null && <> · map ({room.map_x}, {room.map_y})</>}
       </p>
       <p className="mt-4 text-xs font-semibold text-ink-muted">
         {room.eligible ? t("twin.accepting") : t("twin.notAccepting")}
-        {room.called_token !== null && <> · calling #{room.called_token}</>}
-        {room.consulting_token !== null && <> · consulting #{room.consulting_token}</>}
+        {room.called_token !== null && <>{" "}{t("twin.calling", { n: room.called_token })}</>}
+        {room.consulting_token !== null && <>{" "}{t("twin.consulting", { n: room.consulting_token })}</>}
       </p>
       <p className="mt-1 text-[11px] text-ink-subtle">
-        Shift {room.has_active_shift ? "open" : "closed"} · check-in {room.staff_checked_in ? "yes" : "no"} ·
-        avg {room.avg_minutes} min/visit
-        {room.last_assigned_at ? ` · last assigned ${formatClock(room.last_assigned_at)}` : ""}
+        {room.has_active_shift ? t("twin.shiftOpen") : t("twin.shiftClosed")} ·{" "}
+        {room.staff_checked_in ? t("twin.checkInYes") : t("twin.checkInNo")} ·{" "}
+        {t("twin.avgPerVisit", { n: room.avg_minutes })}
+        {room.last_assigned_at ? <>{" "}{t("twin.lastAssigned", { time: formatClock(room.last_assigned_at) })}</> : ""}
       </p>
     </article>
   );
