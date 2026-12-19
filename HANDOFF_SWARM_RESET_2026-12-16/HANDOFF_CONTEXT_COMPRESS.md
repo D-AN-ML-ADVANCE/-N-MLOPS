@@ -1806,3 +1806,10 @@ Chủ dự án: "TEST TOÀN BỘ NHƯ 1 USER BÌNH THƯỜNG RỒI SELF-IMPROVE 
   v74 **22/22**, pages checks v77 **89/89**, ops v76 gate **EXIT 0**, 1090 site `t()` **0 key thiếu**, dict 837 EN=HI.
 - Commit **`57b1bb8`** (19 file: 15 code + 4 report), push `54a7189..57b1bb8` lên `tien-feature`.
 - Report: `3D_VONG77_REPORT.md`, `NEWROUTES_VONG9_REPORT.md`, `OPS_VONG76_REPORT.md`, `PAGES_VONG77_REPORT.md`.
+
+## §40. NÉN NGỮ CẢNH + HANDOFF (2026-12-19 08:08Z)
+
+- Tạo `CONTEXT_DIGEST_2026-12-19.md` (85 dòng, tự chứa) + viết lại `RESUME.md` trỏ vào nó.
+- Trạng thái chốt: nhánh `tien-feature`, commit `acc007a`; build `wRME8fhkQwGcz514OCbm8`;
+  `lib/i18n.tsx` `f1951207` (837/837); todo 0 pending; port 3000/8010/8081 đã dừng.
+- Bước tiếp theo: test sâu hơn nữa bằng browser thật (xem §6 của digest) rồi gọi swarm sửa.

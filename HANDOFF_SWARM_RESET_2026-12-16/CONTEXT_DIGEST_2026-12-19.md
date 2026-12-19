@@ -1,0 +1,85 @@
+# CONTEXT CAPSULE — QueueLess (nén cửa sổ ngữ cảnh, 2026-12-19 08:05Z)
+
+Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết lịch sử: `HANDOFF_CONTEXT_COMPRESS.md` §33–§40.
+
+## 0. Vị trí & lệnh chuẩn
+- Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
+  backend = FastAPI, **FROZEN**, không sửa code backend).
+- Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
+  Commit mới nhất: **`acc007a`** (handoff §39) trên `57b1bb8` (round 77) trên `54a7189` (round 76).
+- `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
+- Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
+- Build xanh hiện tại: **`wRME8fhkQwGcz514OCbm8`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
+  (chỉ `_global-error` builtin không), title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
+
+## 1. Baseline (sha256 16 ký tự)
+| File | Hash |
+|---|---|
+| `lib/i18n.tsx` | `f1951207e62b415c` (EN=HI=**837**, 15 key EN==HI cố ý, placeholder 106 key/130 site) |
+| `app/clinic-2d/Clinic3DClient.tsx` | `7f301a1f729934a9` |
+| `app/clinic-2d/Clinic2DClient.tsx` | `028b9c265ff0452a` |
+| `app/journey/page.tsx` | `2d188aa0e46f3f24` |
+| `app/reception/page.tsx` | `70b87eb75e02f905` |
+| `app/reception/twin/page.tsx` | `e6b7de1d6f93c5cd` |
+| `app/admin/rooms/page.tsx` | `e224bb431ab75943` |
+| `app/admin/RoomShifts.tsx` | `ad5f9faf5fcfd833` |
+| `app/doctor/room/page.tsx` | `004176b1d0518111` |
+| `app/opds/page.tsx` | `1c8d148432ecd7e2` |
+| `lib/format.ts` | `e59ed22178473a31` (Intl formatter cache, 81.3µs → 1.6µs/call) |
+| `components/LanguageSwitcher.tsx` | `4873da8f6deb3a91` |
+
+## 2. Test như người dùng thật (CÓ browser) — công thức
+- venv có fastapi/uvicorn/playwright + chromium: `/home/vuduytien/.jcode/scratch/usertest/venv`
+  (`./venv/bin/python`, `./venv/bin/python -m playwright install chromium` nếu thiếu).
+- DB **copy** (không ghi repo DB): `cp backend/queueless.db $USERTEST/queueless_test.db`.
+- Backend: `cd backend && APP_ENV=development DATABASE_URL=sqlite:////…/queueless_test.db \
+  AUTH_SECRET=dev-secret-for-user-testing-1234567890 OTP_DEBUG=true \
+  FRONTEND_ORIGINS=http://127.0.0.1:3000,http://localhost:3000 \
+  $USERTEST/venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8010 &`
+  (`OTP_DEBUG=true` → response `/auth/request-otp` có `dev_code`; cổng 8000 của máy bị container Docker chiếm).
+- Frontend test: `NEXT_PUBLIC_API_URL=http://127.0.0.1:8010 ./node_modules/.bin/next build` rồi
+  `NEXT_PUBLIC_API_URL=http://127.0.0.1:8010 ./node_modules/.bin/next start -p 3000 -H 127.0.0.1 &`.
+  **Build delivery cuối cùng phải build lại KHÔNG env** (nếu không API URL 8010 bị nhúng vào bundle).
+- Tài khoản: `ADM-001/123456`, `HOSP-001/123456`, `DR-101/123456`; OTP patient: xem `dev_code`.
+- Kịch bản đã có: `$USERTEST/explore.py`, `flow1..18.py`, `verify77.py`, `verify77m.py`, `overflow.py`
+  (ghi text + screenshot vào `$USERTEST/shots/`).
+
+## 3. Chuẩn chất lượng đang áp (mọi lane phải giữ)
+- A11y: `<SkipLink />` là phần tử focusable đầu tiên, đúng 1 `<main id="main">`, heading không nhảy cấp,
+  `type="button"` cho nút không submit, `htmlFor`/`id` khớp, `aria-live` chỉ khi cần, vùng chạm ≥44px.
+- Palette: chỉ dùng token (`text-ink`, `text-ink-subtle` 4.76:1, `text-ink-muted`, `bg-primary`…);
+  cấm `text-slate-400` (2.63:1), `bg-emerald-600 text-white` (3.65:1); contrast text ≥4.5, non-text ≥3.
+- i18n: mọi chuỗi hiển thị qua `t("…")`; khoá phải có EN+HI; placeholder EN==HI==vars; KHÔNG tự thêm key
+  (`lib/i18n.tsx` là của coordinator). 1090 site `t()` hiện resolve 100%.
+- Metadata: mỗi route có layout server metadata riêng (title/canonical/og), robots disallow 9 mục.
+- Mobile: `document.documentElement.scrollWidth === clientWidth` ở 390px cho cả EN và HI.
+- Content guard: 0 `[PERSON_NAME]`/`[HOSPITAL_NAME]`.
+
+## 4. Swarm rule cũ (bắt buộc khi gọi lane)
+- File-separated ownership, lane không chạm file lane khác; lane KHÔNG build/commit/push/xoá `.next`.
+- Mỗi fix phải có **control âm** (mutation → gate FAIL exit 1 → khôi phục + sha khớp).
+- Báo cáo bằng số: lệnh, exit code, số trước/sau, sha256. Không `.bak/.orig`.
+- Giao tiếp tiếng Việt. Scratch mỗi lane: `$JCODE_SCRATCH_DIR/<tên>`.
+- Lane bị lỗi provider (`stream interrupted`) → coordinator kiểm `git status` + `tsc`, tự chạy lại gate,
+  viết report thay lane (đã xảy ra 2 lần: ops-77, pages-77b).
+- Gate nền của coordinator: `/home/vuduytien/.jcode/scratch/uifound111/{v130_metadata,v131_robots,v132_build_audit}.cjs`
+  (v132 pin BUILD_ID — nhớ cập nhật khi build mới), `/home/vuduytien/.jcode/scratch/v74_consistency_audit.cjs`
+  (chạy từ `frontend/`), `/home/vuduytien/.jcode/scratch/pages76/checks_v77.mjs`,
+  `/home/vuduytien/.jcode/scratch/uiops76/v76_gate.cjs`, `/home/vuduytien/.jcode/scratch/newroutes/v9_hidden_check.mjs`.
+
+## 5. Đã xong tới vòng 77 (đừng làm lại)
+- i18n đủ 837 key cho 5 route khôi phục (P1 72 + P2 91 + P3 6) + 186 site `t()`; P3 map enum qua
+  `ROOM_STATUS_KEYS` / `VISIT_STATUS_KEYS` / `PRIORITY_KEYS`.
+- Round 76: 8 lỗi 3D + 8 lỗi 2D + 14 newroutes + 14 ops + 14 pages (xem report `*_VONG7[67]_REPORT.md`).
+- Round 77 (test browser thật): `/opds` mobile overflow, Complete guard khi pending step, reception auto filter,
+  journey badge completed, LanguageSwitcher 7 staff console, privacy `lang="en"`, `/queue/active`, `name` attrs.
+- 3D: `THREE.Clock` warning từ nội bộ `@react-three/fiber` 9.8.2 (three 0.186) — không phải code mình;
+  `ReadPixels` warning chỉ do Chromium headless chụp ảnh.
+
+## 6. Việc còn mở / gợi ý vòng sau
+- Test sâu hơn: form validation xấu (SĐT 9 số/chữ, OTP sai/quá hạn, age âm), double-submit thật (click 2 lần),
+  `/queue/999999` & `/queue/abc`, transfer giữa 2 phòng, Cancel visit từ reception, doctor Skip,
+  admin: trùng room code, shift close < open, shift chồng lấn; backend down → error/retry; mạng chậm;
+  keyboard-only toàn luồng; 320px/360px/414px; Hindi trên staff console (nay đã có switcher).
+- `/clinic-2d/classic` + `/clinic-2d` chưa test keyboard-only/aria-live sâu.
+- `/reception/twin` hiển thị "Signal: stale (…)" — cân nhắc copy dễ hiểu hơn (cần key mới → xin coordinator).
