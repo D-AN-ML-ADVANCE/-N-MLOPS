@@ -1940,3 +1940,17 @@ khó: tạo visit thật `name = "Nguyễn Thị " + "A"*55` (55 chữ A liền 
   1115 site `t()` 0 thiếu; dict 843.
 - Commit **`a713876`** (6 file: admin, journey, reception, twin, i18n, NEWROUTES_VONG11_REPORT.md), push
   `882c94c..a713876` lên `tien-feature`. Port 3000/8010 đã dừng.
+
+## §44. CHỐT PHIÊN — TEST BIÊN CÒN LẠI & BÀN GIAO (2026-12-19 15:20Z)
+
+- Test thêm: đăng ký bệnh nhân thật qua OTP → `/register` với `name = "X"*100` (100 ký tự không khoảng trắng) →
+  `/queue/19`; đo `scrollWidth` ở 390 và 1280: **390/390 và 1280/1280 = OK**, không lỗi JS.
+- Không còn thay đổi code nào chưa commit: cây track **sạch** (chỉ còn untracked noise như trước:
+  `frontend/.e2e-run`, `frontend/nul`, `pid.txt`, `scr_path.txt`, `_clinic2d_safe`, `_header_filters_handoff`, `docs/*` mới).
+- Server test đã **dừng** (`stopnext.py` + `stopback.py`); port 3000/8010 không còn nghe (8081 là container Docker của máy).
+- Trạng thái bàn giao: nhánh **`tien-feature`**, commit cuối **`96b61d9`** (docs) trên **`a713876`** (code phase 3),
+  build delivery **`MXc-YcL3GhcjBf6DaI9MK`** (tsc 0, next build 0, eslint 0, 24 HTML), v130 83/83 · v131 42/42 ·
+  v132 46/46, dict **843** EN=HI (`6ac75579`), 1115 site `t()` resolve, `window.confirm` = 0, todo 0 pending,
+  không lane nào còn chạy.
+- Gợi ý phiên sau (chưa làm): cập nhật tài liệu/CLAUDE.md; empty-state khi service chưa có phòng; break-ui các trang
+  còn lại (opds/check-token); test i18n toàn bộ dialog mới; đo hiệu năng thực (LCP/INP) khi có browser thật.

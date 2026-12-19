@@ -86,8 +86,9 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
   sửa `/hospital` tràn 320/360 và bỏ nốt `window.confirm` (0 còn lại), dict 841 (hash `1e38e4e6`), commit `407113b`.
 - Đã xong phase 3 (§43): tên dài không tràn `/reception` 390 + `/journey` 390/1280 (+twin phòng thủ),
   twin signal age theo phút (`twin.signalAgoMin`), `/admin` 'Flow data unavailable' (`admin.flowUnavailable`), dict 843.
-- Còn gợi ý: cập nhật tài liệu/CLAUDE.md, empty-state service chưa có phòng, test i18n HN toàn bộ dialog mới,
-  kiểm `/queue/<id>` với tên dài (cần OTP), rà `break-ui` cho các trang còn lại (opds/check-token/queue).
+- Đã test thêm (§44): `/queue/<id>` với tên 100 ký tự không khoảng trắng → OK ở 390/1280. Cây track sạch, server đã dừng.
+- Còn gợi ý: cập nhật tài liệu/CLAUDE.md, empty-state service chưa có phòng, test i18n toàn bộ dialog mới,
+  rà `break-ui` cho opds/check-token, đo LCP/INP khi có browser thật.
 - Bài học: dùng `git status --short | grep '^??'` để bắt file nguồn mới (PrivacyContent.tsx đã bị bỏ sót 1 vòng);
   đừng viết inline python chứa chuỗi 'uvicorn main:app' rồi ps|grep (tự giết shell) — dùng `$USERTEST/stop*.py`;
   build có thể ENOMEM → `NODE_OPTIONS=--max-old-space-size=1536` + tắt server test trước khi build;
