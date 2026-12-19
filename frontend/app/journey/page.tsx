@@ -142,15 +142,15 @@ export default function JourneyPage() {
       <SkipLink />
       <main id="main" className="min-h-screen scroll-mt-24 bg-[#f8fafc] text-ink">
       <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-          <div>
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-6 py-3.5">
+          <div className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
               {t("journey.kicker")}
             </p>
             <h1 className="text-lg font-black text-slate-950">{t("journey.title")}</h1>
           </div>
-          <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
-            {signedInAs && <span className="hidden sm:inline">{t("journey.signedIn", { who: signedInAs })}</span>}
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-4 text-xs font-semibold text-ink-subtle">
+            {signedInAs && <span className="hidden min-w-0 [overflow-wrap:anywhere] sm:inline">{t("journey.signedIn", { who: signedInAs })}</span>}
             <Link href="/reception/twin" className="hover:text-blue-600">
               {t("rooms.navTwin")}
             </Link>
@@ -197,7 +197,7 @@ export default function JourneyPage() {
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
           >
-            <span>{inputError ?? error}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{inputError ?? error}</span>
             {error && visitId !== null && (
               <button
                 type="button"
@@ -225,9 +225,9 @@ export default function JourneyPage() {
 
         {journey && (
           <>
-            <section className="rounded-3xl border-2 border-blue-600/20 bg-surface p-6 shadow-xl shadow-blue-500/5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
+            <section className="min-w-0 rounded-3xl border-2 border-blue-600/20 bg-surface p-6 shadow-xl shadow-blue-500/5">
+              <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
                   {journey.current_room_code ? (
                     <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
                       {t("journey.atRoom", { code: journey.current_room_code })}
@@ -237,10 +237,10 @@ export default function JourneyPage() {
                       {t("journey.noRoom")}
                     </p>
                   )}
-                  <h2 className="mt-1 text-2xl font-black text-slate-950">
+                  <h2 className="mt-1 min-w-0 text-2xl font-black text-slate-950 [overflow-wrap:anywhere]">
                     {t("journey.tokenHeader", { token: journey.visit.token_number, name: journey.visit.name })}
                   </h2>
-                  <p className="mt-1 text-xs font-semibold text-ink-subtle">
+                  <p className="mt-1 min-w-0 text-xs font-semibold text-ink-subtle [overflow-wrap:anywhere]">
                     {t("journey.statusLine", {
                       status: visitStatusLabel,
                       time: formatDateTime(journey.visit.created_at) || "—",
@@ -248,17 +248,17 @@ export default function JourneyPage() {
                     {lastRefreshed ? ` ${t("journey.refreshed", { time: formatClock(lastRefreshed) })}` : ""}
                   </p>
                 </div>
-                <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-black uppercase text-info">
+                <span className="shrink-0 rounded-full bg-blue-50 px-3 py-1 text-xs font-black uppercase text-info">
                   {visitStatusLabel}
                 </span>
               </div>
-              <p className="mt-4 rounded-2xl bg-blue-50/80 p-4 text-sm font-semibold text-blue-900" aria-live="polite">
+              <p className="mt-4 min-w-0 rounded-2xl bg-blue-50/80 p-4 text-sm font-semibold text-blue-900 [overflow-wrap:anywhere]" aria-live="polite">
                 {journey.next_step}
               </p>
             </section>
 
             <div className="grid gap-6 md:grid-cols-2">
-              <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+              <section className="min-w-0 rounded-3xl border border-border bg-surface p-6 shadow-sm">
                 <h3 className="text-sm font-black text-slate-950">{t("journey.roomHistory")}</h3>
                 {journey.assignments.length === 0 ? (
                   visitIsTerminal ? null : (
@@ -267,11 +267,11 @@ export default function JourneyPage() {
                 ) : (
                   <ul className="mt-4 space-y-3">
                     {journey.assignments.map((row, index) => (
-                      <li key={`${row.room_code ?? "room"}-${row.assigned_at ?? ""}-${index}`} className="rounded-2xl border border-slate-100 bg-canvas/70 p-3 text-xs">
-                        <p className="font-black text-ink">
+                      <li key={`${row.room_code ?? "room"}-${row.assigned_at ?? ""}-${index}`} className="min-w-0 rounded-2xl border border-slate-100 bg-canvas/70 p-3 text-xs [overflow-wrap:anywhere]">
+                        <p className="min-w-0 font-black text-ink [overflow-wrap:anywhere]">
                           {row.room_code ?? "—"} {row.room_name ? `· ${row.room_name}` : ""}
                         </p>
-                        <p className="mt-1 text-ink-subtle">
+                        <p className="mt-1 min-w-0 text-ink-subtle [overflow-wrap:anywhere]">
                           {row.status}
                           {row.reason ? ` · ${row.reason}` : ""}{" "}
                           {t("journey.from", { time: formatDateTime(row.assigned_at) || "—" })}
@@ -283,19 +283,19 @@ export default function JourneyPage() {
                 )}
               </section>
 
-              <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+              <section className="min-w-0 rounded-3xl border border-border bg-surface p-6 shadow-sm">
                 <h3 className="text-sm font-black text-slate-950">{t("journey.milestones")}</h3>
                 {journey.events.length === 0 ? (
                   <p className="mt-3 text-xs text-ink-subtle">{t("journey.milestonesEmpty")}</p>
                 ) : (
                   <ul className="mt-4 space-y-3">
                     {journey.events.map((event, index) => (
-                      <li key={`${event.type}-${event.at ?? ""}-${index}`} className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold capitalize text-slate-800">
+                      <li key={`${event.type}-${event.at ?? ""}-${index}`} className="flex min-w-0 items-center justify-between gap-2 text-xs">
+                        <span className="min-w-0 font-bold capitalize text-slate-800 [overflow-wrap:anywhere]">
                           {event.type}
                           {event.room_code ? ` · ${event.room_code}` : ""}
                         </span>
-                        <span className="text-ink-subtle">{formatClock(event.at) || "—"}</span>
+                        <span className="shrink-0 text-ink-subtle">{formatClock(event.at) || "—"}</span>
                       </li>
                     ))}
                   </ul>

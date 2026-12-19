@@ -352,7 +352,7 @@ export default function ReceptionPage() {
         {banner && (
           <div
             role={banner.kind === "error" ? "alert" : "status"}
-            className={`flex items-center justify-between rounded-2xl border p-4 text-xs font-semibold ${
+            className={`flex items-center justify-between gap-2 rounded-2xl border p-4 text-xs font-semibold ${
               banner.kind === "success"
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                 : banner.kind === "error"
@@ -360,7 +360,7 @@ export default function ReceptionPage() {
                   : "border-blue-200 bg-blue-50 text-blue-800"
             }`}
           >
-            <span>{banner.text}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{banner.text}</span>
             <button
               type="button"
               onClick={() => setBanner(null)}
@@ -377,7 +377,7 @@ export default function ReceptionPage() {
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
           >
-            <span>{loadError}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{loadError}</span>
             <button
               type="button"
               disabled={busy || loading}
@@ -390,7 +390,7 @@ export default function ReceptionPage() {
         )}
 
         <div className="grid gap-8 lg:grid-cols-12">
-          <section className="lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
+          <section className="min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
             <h2 className="text-sm font-black text-slate-950">{t("reception.issueToken")}</h2>
             <p className="mt-1 text-xs text-ink-subtle">
               {t("reception.issueHint")}
@@ -489,7 +489,7 @@ export default function ReceptionPage() {
             </form>
           </section>
 
-          <section className="lg:col-span-8 space-y-6">
+          <section className="min-w-0 lg:col-span-8 space-y-6">
             <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -529,7 +529,7 @@ export default function ReceptionPage() {
                     const priorityKey = PRIORITY_KEYS[visit.priority ?? "regular"];
                     const priorityLabel = priorityKey ? t(priorityKey) : visit.priority ?? "regular";
                     return (
-                    <li key={visit.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <li key={visit.id} className="flex min-w-0 flex-wrap items-center justify-between gap-3 py-3">
                       <button
                         type="button"
                         onClick={() => {
@@ -537,7 +537,7 @@ export default function ReceptionPage() {
                           if (isKnownService(visit.service)) setService(visit.service);
                         }}
                         aria-pressed={selectedVisitId === visit.id}
-                        className={`min-h-11 rounded-xl px-3 py-2 text-left text-sm font-bold ${
+                        className={`min-h-11 min-w-0 max-w-full rounded-xl px-3 py-2 text-left text-sm font-bold [overflow-wrap:anywhere] ${
                           selectedVisitId === visit.id
                             ? "bg-blue-600 text-white"
                             : "bg-canvas text-slate-800 hover:bg-blue-50"
@@ -549,7 +549,7 @@ export default function ReceptionPage() {
                           · {visit.service ?? service}
                         </span>
                       </button>
-                      <span className="flex items-center gap-2 text-xs text-ink-subtle">
+                      <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-ink-subtle">
                         {t("reception.visitMeta", {
                           priority: priorityLabel,
                           time: formatClock(visit.created_at) || "—",
@@ -567,7 +567,7 @@ export default function ReceptionPage() {
               <h2 className="text-sm font-black text-slate-950">
                 {transferVisitRow ? t("reception.chooseDestRoom") : t("reception.chooseRoom")}
               </h2>
-              <p className="mt-1 text-xs text-ink-subtle">
+              <p className="mt-1 min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">
                 {selectedVisit
                   ? t("reception.forToken", { token: selectedVisit.token_number, name: selectedVisit.name })
                   : t("reception.selectVisitFirst")}{" "}
@@ -593,22 +593,22 @@ export default function ReceptionPage() {
                     return (
                       <div
                         key={room.room_id}
-                        className={`rounded-2xl border p-4 ${
+                        className={`min-w-0 rounded-2xl border p-4 ${
                           room.eligible
                             ? "border-border bg-surface"
                             : "border-slate-100 bg-canvas"
                         }`}
                       >
-                        <div className="flex items-center justify-between">
-                          <p className="font-black text-ink">
+                        <div className="flex min-w-0 items-center justify-between gap-2">
+                          <p className="min-w-0 font-black text-ink [overflow-wrap:anywhere]">
                             {room.code}
                             {isRecommended && <span className="ml-2 text-xs font-bold text-blue-600">{t("rooms.recommended")}</span>}
                           </p>
-                          <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-black uppercase text-ink-muted">
+                          <span className="shrink-0 rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-black uppercase text-ink-muted">
                             {statusLabel}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-ink-subtle">
+                        <p className="mt-1 min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">
                           {t("reception.roomMeta", { name: room.name, n: room.waiting_count, mins: room.estimated_wait_minutes })}
                         </p>
                         <div className="mt-3 flex flex-wrap gap-2">
@@ -666,7 +666,7 @@ export default function ReceptionPage() {
                   key={`${s.source_room_code}->${s.target_room_code}`}
                   className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-100 bg-blue-50 px-4 py-3 text-xs"
                 >
-                  <span className="font-semibold text-slate-800">
+                  <span className="min-w-0 font-semibold text-slate-800 [overflow-wrap:anywhere]">
                     {targetIndex < 0 ? (
                       line
                     ) : (
@@ -806,7 +806,7 @@ function WaitingTransfers({
   return (
     <div className="mt-5 grid gap-3 sm:grid-cols-2">
       {withWaiting.map((room) => (
-        <div key={room.room_id} className="rounded-2xl border border-border p-4">
+        <div key={room.room_id} className="min-w-0 rounded-2xl border border-border p-4">
           <p className="text-xs font-black text-ink">
             {t("reception.roomWaitingHeader", {
               code: room.code,
@@ -817,11 +817,11 @@ function WaitingTransfers({
             {(queues[room.room_id] ?? [])
               .filter((v) => v.status === "waiting")
               .map((visit) => (
-                <li key={visit.id} className="flex items-center justify-between gap-2 text-xs">
-                  <span className="font-semibold text-slate-700">
+                <li key={visit.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="min-w-0 font-semibold text-slate-700 [overflow-wrap:anywhere]">
                     #{visit.token_number} {visit.name}
                   </span>
-                  <span className="flex gap-1.5">
+                  <span className="flex shrink-0 gap-1.5">
                     <button type="button" disabled={busy} onClick={() => onTransfer(visit)}
                       className="min-h-11 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-bold text-info hover:bg-blue-100 disabled:opacity-50">
                       {t("reception.transferAction")}
@@ -865,8 +865,8 @@ function CancelControl({
   }
 
   return (
-    <span role="group" className="flex flex-wrap items-center gap-2">
-      <span className="font-semibold text-ink">
+    <span role="group" className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">
         {t("reception.cancelConfirm", { token: visit.token_number, name: visit.name })}
       </span>
       <button

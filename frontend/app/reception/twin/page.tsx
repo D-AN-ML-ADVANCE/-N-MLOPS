@@ -227,7 +227,7 @@ export default function ReceptionTwinPage() {
             </select>
           </div>
           {snapshot && (
-            <p className="text-xs text-ink-subtle">
+            <p className="min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">
               {t("twin.snapshot", { time: formatDateTime(snapshot.generated_at) || "—" })}
               {snapshot.recommended_room_code && (
                 <>
@@ -244,7 +244,7 @@ export default function ReceptionTwinPage() {
             role="alert"
             className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
           >
-            <span>{error}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
             <button
               type="button"
               disabled={loading}
@@ -282,7 +282,12 @@ function RoomCard({ room, recommended }: { room: RoomSummary; recommended: boole
   const statusKey = ROOM_STATUS_KEYS[room.position_status];
   const statusLabel = statusKey ? t(statusKey) : room.position_status;
   const ageSeconds = room.signal_age_seconds == null ? null : Math.round(room.signal_age_seconds);
-  const agoLabel = ageSeconds == null ? null : t("twin.signalAgo", { n: ageSeconds });
+  // Long outages read better in minutes than "653s ago"; under a minute keeps seconds.
+  const agoLabel = ageSeconds == null
+    ? null
+    : ageSeconds >= 60
+      ? t("twin.signalAgoMin", { n: Math.round(ageSeconds / 60) })
+      : t("twin.signalAgo", { n: ageSeconds });
   const signalState =
     room.signal_fresh == null
       ? ageSeconds == null
@@ -292,49 +297,49 @@ function RoomCard({ room, recommended }: { room: RoomSummary; recommended: boole
         ? t("twin.signalFresh", { age: ageSeconds == null ? t("twin.signalJustNow") : agoLabel ?? "" })
         : t("twin.signalStale", { age: ageSeconds == null ? "—" : agoLabel ?? "" });
   return (
-    <article className="rounded-3xl border border-border bg-surface p-5 shadow-sm">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-black text-slate-950">
+    <article className="min-w-0 rounded-3xl border border-border bg-surface p-5 shadow-sm">
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="min-w-0 text-xl font-black text-slate-950 [overflow-wrap:anywhere]">
             {room.code}
             {recommended && <span className="ml-2 align-middle text-[11px] font-bold text-blue-600">{t("rooms.recommended")}</span>}
           </h2>
-          <p className="mt-0.5 text-xs text-ink-subtle">{room.name}</p>
+          <p className="mt-0.5 min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">{room.name}</p>
         </div>
-        <span className={`rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${style}`}>
+        <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${style}`}>
           {statusLabel}
         </span>
       </div>
 
       <dl className="mt-5 grid grid-cols-3 gap-3 text-center">
-        <div className="rounded-2xl bg-canvas p-3">
+        <div className="min-w-0 rounded-2xl bg-canvas p-3">
           <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">{t("admin.colWaiting")}</dt>
           <dd className="mt-1 text-2xl font-black text-ink">{room.waiting_count}</dd>
         </div>
-        <div className="rounded-2xl bg-canvas p-3">
+        <div className="min-w-0 rounded-2xl bg-canvas p-3">
           <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">{t("card.estWait")}</dt>
           <dd className="mt-1 text-2xl font-black text-ink">
             {room.estimated_wait_minutes}
             <span className="text-xs font-bold text-ink-subtle"> {t("common.minutes")}</span>
           </dd>
         </div>
-        <div className="rounded-2xl bg-canvas p-3">
+        <div className="min-w-0 rounded-2xl bg-canvas p-3">
           <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">{t("twin.version")}</dt>
           <dd className="mt-1 text-2xl font-black text-ink">{room.room_version}</dd>
         </div>
       </dl>
 
-      <p className="mt-3 text-[11px] font-semibold text-ink-subtle">
+      <p className="mt-3 min-w-0 text-[11px] font-semibold text-ink-subtle [overflow-wrap:anywhere]">
         {t("twin.signalLabel", { state: signalState })}
         {room.median_consult_minutes != null && <>{" "}{t("twin.medianConsult", { n: room.median_consult_minutes })}</>}
         {room.map_x != null && room.map_y != null && <> · map ({room.map_x}, {room.map_y})</>}
       </p>
-      <p className="mt-4 text-xs font-semibold text-ink-muted">
+      <p className="mt-4 min-w-0 text-xs font-semibold text-ink-muted [overflow-wrap:anywhere]">
         {room.eligible ? t("twin.accepting") : t("twin.notAccepting")}
         {room.called_token !== null && <>{" "}{t("twin.calling", { n: room.called_token })}</>}
         {room.consulting_token !== null && <>{" "}{t("twin.consulting", { n: room.consulting_token })}</>}
       </p>
-      <p className="mt-1 text-[11px] text-ink-subtle">
+      <p className="mt-1 min-w-0 text-[11px] text-ink-subtle [overflow-wrap:anywhere]">
         {room.has_active_shift ? t("twin.shiftOpen") : t("twin.shiftClosed")} ·{" "}
         {room.staff_checked_in ? t("twin.checkInYes") : t("twin.checkInNo")} ·{" "}
         {t("twin.avgPerVisit", { n: room.avg_minutes })}

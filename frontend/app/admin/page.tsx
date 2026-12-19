@@ -465,14 +465,20 @@ export default function AdminDashboardPage() {
             <div className="hidden items-center gap-2 rounded-full border border-border bg-canvas px-3 py-1 text-xs font-semibold text-slate-700 sm:flex">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  activeBottlenecks.length > 0 ? "bg-amber-500 animate-ping" : "bg-emerald-500"
+                  activeBottlenecks.length > 0
+                    ? "bg-amber-500 animate-ping"
+                    : error && !dataReady
+                      ? "bg-rose-500"
+                      : "bg-emerald-500"
                 }`}
               />
               {activeBottlenecks.length > 0
                 ? t("admin.alertBottlenecks", { n: fmtMetric(activeBottlenecks.length) })
                 : dataReady
                   ? t("admin.flowNominal")
-                  : t("admin.flowChecking")}
+                  : error
+                    ? t("admin.flowUnavailable")
+                    : t("admin.flowChecking")}
             </div>
           </div>
 
