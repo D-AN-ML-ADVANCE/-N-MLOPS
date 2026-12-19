@@ -1553,3 +1553,61 @@ Còn mở (nhỏ, không chặn): 4 dead key nhóm (b) chưa áp; COLLAPSE palet
   `RESUME.md` đã trỏ sang nó.
 - Việc còn lại (theo digest §7): 4 dead key nhóm (b); palette COLLAPSE + token thiếu (cần chủ dự án duyệt);
   dọn `frontend/.e2e-run/` backup `.tsx`; đo runtime thật khi có browser; i18n địa danh clinic (cố ý giữ VI).
+
+## §33. PUSH LÊN `tien-feature` (2026-12-18 23:47Z)
+
+- Chủ dự án cấp quyền push **chỉ** nhánh `tien-feature` của `D-AN-ML-ADVANCE/-N-MLOPS`.
+- Repo local trước đó **không có `.git`** → đã `git init`, thêm remote, fetch `refs/heads/tien-feature`
+  (tip `7fa6c8c9`), tạo nhánh local `tien-feature` trỏ đúng tip đó rồi commit lên trên (fast-forward).
+- **Phát hiện quan trọng trước khi commit**: remote có **59 file mà local không có**
+  (`app/journey`, `app/reception`, `app/reception/twin`, `app/admin/rooms`, `app/doctor/room`, `lib/rooms.ts`,
+  `admin/RoomShifts.tsx`, docs/, tests/ ảnh…). Push thẳng sẽ XOÁ chúng → đã `git checkout --` khôi phục
+  đủ 59 file, rồi **`tsc --noEmit` 0** và **`next build` 0** (route: 23+ gồm cả `/journey`, `/reception`,
+  `/reception/twin`, `/admin/rooms`, `/doctor/room`, `/clinic-2d/classic`) trước khi commit.
+- Commit **`a2754d3`** (288 file: 62 modified + 226 new; 58142 insert, 3130 delete) trên tip `7fa6c8c`.
+  Push `HEAD:refs/heads/tien-feature` → `7fa6c8c..a2754d3`, `PUSH_EXIT:0`.
+  Kiểm lại `ls-remote`: `tien-feature` = `a2754d3…`; các nhánh khác (main `72271ec`, develop `b6a61b4`,
+  stagging `3fe2d4e`, codex/*) **không bị đụng**.
+- **Không push** (cố ý, giữ untracked): `backend/tests` 128MB untracked, `frontend/.e2e-run` 3MB (backup .tsx),
+  `frontend/nul`, `scr_path.txt`, `pid.txt`, `_clinic2d_safe`, `_header_filters_handoff`, `$JCODE_SCRATCH_DIR`.
+- Xác thực dùng credential helper của Windows: `!\"/mnt/c/Program Files/GitHub CLI/gh.exe\" auth git-credential`
+  (đặt trong `git config --local credential.https://github.com.helper`); tài khoản `vuduytien01` (scope repo).
+- **Từ giờ repo đã có `.git`** (nhánh local `tien-feature`, remote `origin`). Có thể dùng `git diff/status`
+  thay cho hash tay; baseline cây vẫn là `TUBaGpAN_2DTj9clVc6Be` trước khi restore 59 file remote.
+
+## §34. SWARM TIẾP (2026-12-19 00:10–00:55Z) — chuẩn hoá 5 route vừa khôi phục
+
+Bối cảnh: §33 khôi phục 59 file remote-only → 5 route mới (`/journey`, `/reception`, `/reception/twin`,
+`/admin/rooms`, `/doctor/room`) chưa đạt chuẩn chung. Swarm 4 lane (file-separated) đã đưa chúng lên chuẩn.
+
+**Lane UI-NEWROUTES** (`app/journey/page.tsx`, `app/reception/page.tsx`, `app/reception/twin/page.tsx`):
+- Thêm `<SkipLink />` đầu trang + `<main id="main">`; AST 4-check PASS cả 3, control âm 4/4 fail đúng.
+- Sửa `text-slate-400` 2.63:1 và `text-blue-100`/blue-600 4.30:1; sweep palette exact → residual 0.
+- Contrast token-aware v5: 147 rows, sau fix TEXT_BELOW=0, NON_TEXT_BELOW=0, MIN 4.55 (focus ring 3.76 PASS).
+  3 cặp fail tìm thêm đã sửa: reception:443/500/513 ink-subtle on f8fafc 4.55; twin/reception tương tự.
+- Hash: journey `dcaeac85`, reception `3b32814f`, twin `e1489c7c`.
+
+**Lane UI-OPS** (`app/admin/rooms/page.tsx`, `app/admin/RoomShifts.tsx`, `app/doctor/room/page.tsx`, `lib/rooms.ts`):
+- SkipLink + `<main id="main">` cho 2 page (RoomShifts là component con → không main).
+- Sửa `text-slate-400` 2.63 → `text-ink-subtle` 4.76/4.55; `bg-emerald-600 text-white` 3.65 → `bg-primary` 5.36;
+  41 thay palette exact. PII `[PERSON_NAME]` ở `RoomShifts.tsx:29` → `"Neurology"`.
+- Contrast audit v72 (90 cặp, mở rộng branch conditional): 3 cặp <4.5 ở doctor/room (:240 4.46, :194 4.34/4.38)
+  → `text-ink-muted` 6.90–7.10; sau fix TEXT_BELOW=0 NON_TEXT_BELOW=0 UNRESOLVED=0 MIN 4.55, TOKEN_BG_MIN 4.76.
+- Hash: admin/rooms `650e7eec`, RoomShifts `d9d7ab6f`, doctor/room `1340558a`, lib/rooms `a55cd726`.
+
+**Lane UI-FOUNDATION**: 5 layout server metadata cho 5 route (journey `84f4e0cf`, reception `df847bf2`,
+twin `fcf07327`, admin/rooms `556b78b4`, doctor/room `494832f0`); `app/robots.ts` Disallow 7 → 9 (thêm
+`/journey`, `/reception`), sitemap giữ 7 URL. Audit build: 24 HTML, 24 title unique, canonical 22/22 đúng path.
+
+**Lane I18N/UX**: xoá 4 dead clinic key → parity 672; đề xuất `NEWROUTES_KEYS_PROPOSAL.md` (~216 chrome,
+169 key); chủ dự án duyệt **P1** (72 key) → thêm 3 lần 24 key → parity **740**, `lib/i18n.tsx` **`9c6deaad`**,
+placeholder 106 key/130 site, matrix 740×4 = 2960 call 0 violation. `clinic.*` giữ 186. P2 91 / P3 6 chưa duyệt.
+
+**Lane SCENE-3D**: xoá 10 dead export (7 named + 3 default) ở `clinic3d/*` → `ClinicScene.tsx` 672→43 dòng
+(giữ contract type); v74 sửa 2 cặp lệch chuỗi giữa 3D và 2D (`Clinic3DClient.tsx` `6ad0f97b` → `f0dca454`,
+chip lọc literal → `allLabel/allZones/allCategories`, `waitBadge` → `waitInline`), kèm chứng minh 22/22 + 2 control âm.
+
+- Build xanh sau (trước lane áp P1 vào 5 file): `BUILD_ID=2KQpdYjHH8ROjXVRtIQAH`, 24 HTML, robots 9 Disallow,
+  `tsc --noEmit` 0, `eslint app components lib` 0.
+- Content guard toàn repo: 67 file / 10628 literal, 0 placeholder, 0 mojibake.
+- Việc còn lại: áp 72 key P1 vào 5 route (`useI18n`), xin duyệt P2/P3, build+commit+push tiếp lên `tien-feature`.

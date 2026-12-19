@@ -12,6 +12,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import {
   checkInShift,
   createRoom,
@@ -22,13 +23,13 @@ import {
 } from "@/lib/rooms";
 
 const SERVICE_OPTIONS = [
-  { code: "general", label: "General Medicine" },
-  { code: "orthopedics", label: "Orthopedics" },
-  { code: "cardiology", label: "Cardiology" },
-  { code: "dental", label: "Dental" },
-  { code: "neurology", label: "[PERSON_NAME]" },
-  { code: "gastro", label: "Gastroenterology" },
-];
+  { code: "general", labelKey: "dept.general" },
+  { code: "orthopedics", labelKey: "dept.orthopedics" },
+  { code: "cardiology", labelKey: "dept.cardiology" },
+  { code: "dental", labelKey: "dept.dental" },
+  { code: "neurology", labelKey: "dept.neurology" },
+  { code: "gastro", labelKey: "dept.gastro" },
+] as const;
 
 function localInputValue(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -36,6 +37,7 @@ function localInputValue(date: Date): string {
 }
 
 export default function RoomShifts() {
+  const { t } = useI18n();
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -62,13 +64,13 @@ export default function RoomShifts() {
       if (!shiftRoomId && list[0]) setShiftRoomId(String(list[0].id));
     } catch (err) {
       setMessage({
-        text: err instanceof Error ? err.message : "Could not load rooms.",
+        text: err instanceof Error ? err.message : t("roomShifts.errorLoad"),
         kind: "error",
       });
     } finally {
       setLoadingRooms(false);
     }
-  }, [shiftRoomId]);
+  }, [shiftRoomId, t]);
 
   useEffect(() => {
     void loadRooms();
@@ -86,14 +88,14 @@ export default function RoomShifts() {
         department_code: roomService,
         services: [{ service_code: roomService, avg_minutes: avg }],
       });
-      setMessage({ text: `Room ${created.code} created.`, kind: "success" });
+      setMessage({ text: t("roomShifts.created", { code: created.code }), kind: "success" });
       setRoomCode("");
       setRoomName("");
       setShiftRoomId(String(created.id));
       await loadRooms();
     } catch (err) {
       setMessage({
-        text: err instanceof Error ? err.message : "Could not create the room.",
+        text: err instanceof Error ? err.message : t("roomShifts.errorCreate"),
         kind: "error",
       });
     } finally {
@@ -116,12 +118,12 @@ export default function RoomShifts() {
       });
       setLastShift(created);
       setMessage({
-        text: `Shift #${created.id} opened. Check in to make the room eligible.`,
+        text: t("roomShifts.shiftOpened", { id: created.id }),
         kind: "success",
       });
     } catch (err) {
       setMessage({
-        text: err instanceof Error ? err.message : "Could not open this shift.",
+        text: err instanceof Error ? err.message : t("roomShifts.errorOpenShift"),
         kind: "error",
       });
     } finally {
@@ -136,10 +138,10 @@ export default function RoomShifts() {
     try {
       const checked = await checkInShift(lastShift.id);
       setLastShift(checked);
-      setMessage({ text: `Shift #${checked.id} checked in — room is ready.`, kind: "success" });
+      setMessage({ text: t("roomShifts.checkedIn", { id: checked.id }), kind: "success" });
     } catch (err) {
       setMessage({
-        text: err instanceof Error ? err.message : "Could not check in this shift.",
+        text: err instanceof Error ? err.message : t("roomShifts.errorCheckIn"),
         kind: "error",
       });
     } finally {
@@ -148,13 +150,13 @@ export default function RoomShifts() {
   }
 
   const inputClass =
-    "mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none";
+    "mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none";
 
   return (
-    <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-8">
+    <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm space-y-8">
       <div>
-        <h2 className="text-base font-black text-slate-950">Dispatch rooms & shifts</h2>
-        <p className="mt-1 text-xs text-slate-500">
+        <h2 className="text-base font-black text-slate-950">{t("roomShifts.heading")}</h2>
+        <p className="mt-1 text-xs text-ink-subtle">
           Rooms here are logical dispatch rooms (P101, P102, …). Overlapping shift windows on the same room are
           rejected by the server.
         </p>
@@ -174,7 +176,7 @@ export default function RoomShifts() {
       )}
 
       <form onSubmit={handleCreateRoom} className="space-y-4">
-        <h3 className="text-sm font-black text-slate-900">Create a room</h3>
+        <h3 className="text-sm font-black text-ink">{t("roomShifts.createTitle")}</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="room-code" className="text-xs font-bold text-slate-700">
@@ -203,7 +205,7 @@ export default function RoomShifts() {
           </div>
           <div>
             <label htmlFor="room-service" className="text-xs font-bold text-slate-700">
-              Service
+              {t("admin.colService")}
             </label>
             <select
               id="room-service"
@@ -213,7 +215,7 @@ export default function RoomShifts() {
             >
               {SERVICE_OPTIONS.map((o) => (
                 <option key={o.code} value={o.code}>
-                  {o.label}
+                  {t(o.labelKey)}
                 </option>
               ))}
             </select>
@@ -238,22 +240,22 @@ export default function RoomShifts() {
           disabled={busy}
           className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
         >
-          Create room
+          {t("roomShifts.createButton")}
         </button>
       </form>
 
       <form onSubmit={handleCreateShift} className="space-y-4 border-t border-slate-100 pt-6">
-        <h3 className="text-sm font-black text-slate-900">Open a shift</h3>
+        <h3 className="text-sm font-black text-ink">{t("roomShifts.openShiftTitle")}</h3>
         {loadingRooms ? (
-          <p className="text-xs text-slate-400">Loading rooms…</p>
+          <p className="text-xs text-ink-subtle">{t("rooms.loadingRooms")}</p>
         ) : rooms.length === 0 ? (
-          <p className="text-xs text-slate-500">Create a room first, then open its shift.</p>
+          <p className="text-xs text-ink-subtle">Create a room first, then open its shift.</p>
         ) : (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="shift-room" className="text-xs font-bold text-slate-700">
-                  Room
+                  {t("hospital.room")}
                 </label>
                 <select
                   id="shift-room"
@@ -313,7 +315,7 @@ export default function RoomShifts() {
                 type="checkbox"
                 checked={acceptsNew}
                 onChange={(e) => setAcceptsNew(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300"
+                className="h-4 w-4 rounded border-border-strong"
               />
               Accepting new visits in this shift
             </label>
@@ -323,7 +325,7 @@ export default function RoomShifts() {
                 disabled={busy}
                 className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
               >
-                Open shift
+                {t("roomShifts.openButton")}
               </button>
               <button
                 type="button"
@@ -331,11 +333,11 @@ export default function RoomShifts() {
                 onClick={() => void handleCheckIn()}
                 className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
               >
-                Check in latest shift
+                {t("roomShifts.checkInLatest")}
               </button>
             </div>
             {lastShift && (
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-ink-subtle">
                 Latest: shift #{lastShift.id} for room #{lastShift.room_id} · {lastShift.staff_name} ·{" "}
                 {lastShift.checked_in_at ? "checked in" : "not checked in yet"}
               </p>

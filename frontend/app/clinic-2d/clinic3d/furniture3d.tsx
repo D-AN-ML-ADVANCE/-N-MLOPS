@@ -334,5 +334,3 @@ export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProp
     </group>
   );
 }
-
-export default ClinicFurniture;

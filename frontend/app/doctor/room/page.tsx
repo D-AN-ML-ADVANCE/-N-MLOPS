@@ -10,8 +10,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import SkipLink from "@/components/SkipLink";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
 import { formatClock } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
 import {
   completeClinicalStep,
   createClinicalOrder,
@@ -29,6 +31,7 @@ export default function DoctorRoomPage() {
   const router = useRouter();
   const session = usePortalSession();
   const hydrated = useHydrated();
+  const { t } = useI18n();
 
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [roomId, setRoomId] = useState<number | null>(null);
@@ -56,14 +59,14 @@ export default function DoctorRoomPage() {
       }
     } catch (err) {
       setBanner({
-        text: err instanceof Error ? err.message : "Could not load this room.",
+        text: err instanceof Error ? err.message : t("doctorRoom.errorLoad"),
         kind: "error",
       });
     } finally {
       inFlight.current = false;
       setLoading(false);
     }
-  }, [roomId]);
+  }, [roomId, t]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -107,9 +110,9 @@ export default function DoctorRoomPage() {
     try {
       const step = await createClinicalOrder(visitId, { type: "lab", note: clinicalNote.trim() || null });
       setClinicalSteps((s) => [...s, step]); setClinicalNote("");
-      setBanner({ text: `Clinical step #${step.id} created.`, kind: "success" });
+      setBanner({ text: t("doctorRoom.stepCreated", { id: step.id }), kind: "success" });
     } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : "Could not create clinical step.", kind: "error" });
+      setBanner({ text: err instanceof Error ? err.message : t("doctorRoom.errorCreateStep"), kind: "error" });
     } finally { setBusy(false); }
   }
 
@@ -118,9 +121,9 @@ export default function DoctorRoomPage() {
     try {
       const done = await completeClinicalStep(stepId);
       setClinicalSteps((s) => s.map((x) => (x.id === stepId ? { ...x, ...done } : x)));
-      setBanner({ text: `Clinical step #${stepId} completed.`, kind: "success" });
+      setBanner({ text: t("doctorRoom.stepCompleted", { id: stepId }), kind: "success" });
     } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : "Could not complete clinical step.", kind: "error" });
+      setBanner({ text: err instanceof Error ? err.message : t("doctorRoom.errorCompleteStep"), kind: "error" });
     } finally { setBusy(false); }
   }
 
@@ -130,13 +133,13 @@ export default function DoctorRoomPage() {
     try {
       const updated = await recordVisitEvent(patientId, type);
       setBanner({
-        text: `Token #${updated.token_number} is now ${updated.status}.`,
+        text: t("doctorRoom.tokenNow", { token: updated.token_number, status: updated.status }),
         kind: "success",
       });
       await refresh();
     } catch (err) {
       setBanner({
-        text: err instanceof Error ? err.message : "Could not update this visit.",
+        text: err instanceof Error ? err.message : t("doctorRoom.errorUpdate"),
         kind: "error",
       });
       await refresh();
@@ -146,21 +149,23 @@ export default function DoctorRoomPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f8fafc] text-slate-900">
+    <>
+      <SkipLink />
+      <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
-              Doctor room · UC03
+              {t("doctorRoom.kicker")}
             </p>
-            <h1 className="text-lg font-black text-slate-950">Room console</h1>
+            <h1 className="text-lg font-black text-slate-950">{t("doctorRoom.title")}</h1>
           </div>
-          <div className="flex items-center gap-4 text-xs font-semibold text-slate-500">
+          <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
             <span className="hidden sm:inline">
               Live (refreshed {formatClock(lastRefreshed) || "—"})
             </span>
             <Link href="/reception/twin" className="hover:text-blue-600">
-              Coordination map ↗
+              {t("rooms.navTwin")}
             </Link>
             <button
               onClick={() => {
@@ -169,7 +174,7 @@ export default function DoctorRoomPage() {
               }}
               className="hover:text-rose-600"
             >
-              Sign out
+              {t("login.signOut")}
             </button>
           </div>
         </div>
@@ -188,7 +193,7 @@ export default function DoctorRoomPage() {
             }`}
           >
             <span>{banner.text}</span>
-            <button onClick={() => setBanner(null)} className="text-slate-400 hover:text-slate-600 font-bold" aria-label="Dismiss">
+            <button onClick={() => setBanner(null)} className="text-ink-muted hover:text-slate-600 font-bold" aria-label="Dismiss">
               ✕
             </button>
           </div>
@@ -207,7 +212,7 @@ export default function DoctorRoomPage() {
               setQueue([]);
               setBanner(null);
             }}
-            className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold focus:border-blue-500 focus:outline-none"
+            className="mt-2 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm font-semibold focus:border-blue-500 focus:outline-none"
           >
             <option value="">Select a room…</option>
             {(snapshot?.rooms ?? []).map((room) => (
@@ -217,15 +222,15 @@ export default function DoctorRoomPage() {
             ))}
           </select>
           {!loading && (snapshot?.rooms.length ?? 0) === 0 && (
-            <p className="mt-2 text-xs text-slate-500">No dispatch rooms configured yet.</p>
+            <p className="mt-2 text-xs text-ink-subtle">No dispatch rooms configured yet.</p>
           )}
         </div>
 
         {loading && roomId === null ? (
-          <p className="py-16 text-center text-xs text-slate-400">Loading room queue…</p>
+          <p className="py-16 text-center text-xs text-ink-subtle">{t("doctorRoom.loadingQueue")}</p>
         ) : (
           <div className="grid gap-6 lg:grid-cols-12">
-            <section className="lg:col-span-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm h-fit">
+            <section className="lg:col-span-5 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
               <h2 className="text-sm font-black text-slate-950">In this room now</h2>
               {activeVisit ? (
                 <div className="mt-4 space-y-4">
@@ -234,7 +239,7 @@ export default function DoctorRoomPage() {
                       Token #{activeVisit.token_number}
                     </p>
                     <p className="mt-1 text-lg font-black text-slate-950">{activeVisit.name}</p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-ink-muted">
                       {activeVisit.priority ?? "regular"} · {activeVisit.status}
                       {activeVisit.symptoms ? ` · ${activeVisit.symptoms}` : ""}
                     </p>
@@ -245,9 +250,9 @@ export default function DoctorRoomPage() {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleEvent(activeVisit.id, "consult")}
-                        className="rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        className="rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-white hover:bg-primary-hover disabled:opacity-50"
                       >
-                        Start consultation
+                        {t("doctorRoom.startConsult")}
                       </button>
                     )}
                     <button
@@ -256,20 +261,20 @@ export default function DoctorRoomPage() {
                       onClick={() => void handleEvent(activeVisit.id, "complete")}
                       className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
                     >
-                      Complete & free room
+                      {t("doctorRoom.completeFree")}
                     </button>
                     <button
                       type="button"
                       disabled={busy}
                       onClick={() => void handleEvent(activeVisit.id, "skip")}
-                      className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                      className="rounded-xl border border-border bg-surface px-4 py-2.5 text-xs font-bold text-ink-muted hover:bg-slate-50 disabled:opacity-50"
                     >
-                      Skip
+                      {t("doctorRoom.skip")}
                     </button>
                   </div>
-                  <div className="rounded-2xl border border-slate-200 p-4">
-                    <p className="text-xs font-black text-slate-900">Clinical steps</p>
-                    <p className="mt-1 text-[11px] text-slate-500">Orders must be completed before the visit can complete.</p>
+                  <div className="rounded-2xl border border-border p-4">
+                    <p className="text-xs font-black text-ink">Clinical steps</p>
+                    <p className="mt-1 text-[11px] text-ink-subtle">Orders must be completed before the visit can complete.</p>
                     {clinicalSteps.length > 0 && (
                       <ul className="mt-2 space-y-1.5 text-xs">
                         {clinicalSteps.map((s) => (
@@ -277,7 +282,7 @@ export default function DoctorRoomPage() {
                             <span>#{s.id} {s.type ?? "lab"}{s.note ? ` · ${s.note}` : ""} · {s.status ?? "pending"}</span>
                             {s.status !== "done" && s.status !== "completed" && (
                               <button type="button" disabled={busy} onClick={() => void handleCompleteClinical(s.id)}
-                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-bold text-emerald-700 disabled:opacity-50">Complete step</button>
+                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-bold text-success disabled:opacity-50">{t("doctorRoom.completeStep")}</button>
                             )}
                             <span>{s.completed_by ? ` · by ${s.completed_by}` : ""}</span>
                           </li>
@@ -286,14 +291,14 @@ export default function DoctorRoomPage() {
                     )}
                     <div className="mt-3 flex gap-2">
                       <input value={clinicalNote} onChange={(e) => setClinicalNote(e.target.value)} placeholder="Note (optional)"
-                        className="min-w-0 flex-1 rounded-lg border border-slate-200 px-2 py-1.5 text-xs" />
+                        className="min-w-0 flex-1 rounded-lg border border-border px-2 py-1.5 text-xs" />
                       <button type="button" disabled={busy} onClick={() => void handleCreateClinical(activeVisit.id)}
-                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Add lab order</button>
+                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{t("doctorRoom.addLabOrder")}</button>
                     </div>
                   </div>
                 </div>
               ) : (
-                <p className="mt-4 text-xs text-slate-500">
+                <p className="mt-4 text-xs text-ink-subtle">
                   {roomId === null
                     ? "Pick your room above to see who is here."
                     : "No patient is called or consulting in this room right now."}
@@ -301,22 +306,22 @@ export default function DoctorRoomPage() {
               )}
             </section>
 
-            <section className="lg:col-span-7 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+            <section className="lg:col-span-7 rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <h2 className="text-sm font-black text-slate-950">
                 Waiting in this room ({waitingVisits.length})
               </h2>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-ink-subtle">
                 Only one visit can be called at a time per room — the server blocks a second call while one is active.
               </p>
               {waitingVisits.length === 0 ? (
-                <p className="py-10 text-center text-xs text-slate-500">Nobody is waiting in this room.</p>
+                <p className="py-10 text-center text-xs text-ink-subtle">Nobody is waiting in this room.</p>
               ) : (
                 <ul className="mt-5 divide-y divide-slate-100">
                   {waitingVisits.map((visit) => (
                     <li key={visit.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                       <span className="text-sm font-bold text-slate-800">
                         #{visit.token_number} {visit.name}
-                        <span className="ml-2 text-xs font-semibold text-slate-400">
+                        <span className="ml-2 text-xs font-semibold text-ink-subtle">
                           {visit.priority ?? "regular"}
                           {visit.symptoms ? ` · ${visit.symptoms}` : ""}
                         </span>
@@ -325,7 +330,7 @@ export default function DoctorRoomPage() {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleEvent(visit.id, "call")}
-                        className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+                        className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-info hover:bg-blue-100 disabled:opacity-50"
                       >
                         Call now
                       </button>
@@ -337,6 +342,7 @@ export default function DoctorRoomPage() {
           </div>
         )}
       </div>
-    </main>
+      </main>
+    </>
   );
 }

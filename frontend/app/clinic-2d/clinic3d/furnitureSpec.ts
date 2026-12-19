@@ -41,7 +41,6 @@ import {
 import {
   S,
   toWorld,
-  rectToWorld,
   doorwayForRoom,
   entranceRects,
   erYardRect,
@@ -573,18 +572,4 @@ export function furnitureColliders(objects: FurnitureObject[]): AABB[] {
     if (a) out.push(a);
   }
   return out;
-}
-
-/** Group by kind — one InstancedMesh per kind at render time (root side). */
-export function groupFurnitureByKind(
-  objects: FurnitureObject[],
-): Record<FurnitureKind, FurnitureObject[]> {
-  const out = {} as Record<FurnitureKind, FurnitureObject[]>;
-  for (const o of objects) (out[o.kind] ??= []).push(o);
-  return out;
-}
-
-/** World rect of the room an indoor object must fit in (test/root helper). */
-export function roomWorldRect(room: ClinicRoom): { cx: number; cz: number; w: number; d: number } {
-  return rectToWorld(room.rect);
 }

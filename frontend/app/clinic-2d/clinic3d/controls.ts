@@ -809,8 +809,3 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
  *   vì orbit disabled + pointer handlers trên chỉ nhận pointerId đầu tiên
  *   làm drag-look — đúng UX §1.5.2 ("accept and ignore").
  */
-export const _DRAFT_NOTES = [
-  "pointerlock: option pointerLockOnDrag mặc định false (UX cấm). Bật = lệch spec, Esc thoát lock do browser.",
-  "root giữ mode + selectedId ở React state; controller chỉ giữ pose trong ref (UX §6.1).",
-  "reduced-motion: flyHome/flyToRoom instant, không easing (UX §4.4).",
-] as const;

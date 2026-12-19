@@ -14,7 +14,7 @@
  *
  * INTEGRATION SURFACE FOR ROOT (exports in this file):
  *   Constants : S, WALL_H, WALL_T, DOOR_W_PX, DOOR_H_M, EYE_H
- *   Mapping   : toWorld(px, py, y?), pxToM(px), rectToWorld(rect)
+ *   Mapping   : toWorld(px, py, y?), rectToWorld(rect)
  *   Doors     : doorwayForRoom(room)         // doorway ON THE WALL EDGE (visual)
  *   Walls     : wallBoxesForRoom(room), buildWallsByCategory(rooms)
  *   Floors    : corridorRects()              // 6 lanes + 2 spines (px rects)
@@ -67,8 +67,6 @@ export const ER_YARD_COLOR = "#fecaca";
 export interface Pt3 { x: number; y: number; z: number }
 export interface PxRect { x: number; y: number; w: number; h: number }
 export interface WorldRect { cx: number; cz: number; w: number; d: number }
-
-export const pxToM = (px: number): number => px * S;
 
 export function toWorld(px: number, py: number, y = 0): Pt3 {
   return { x: (px - FLOOR_W / 2) * S, y, z: (py - FLOOR_H / 2) * S };

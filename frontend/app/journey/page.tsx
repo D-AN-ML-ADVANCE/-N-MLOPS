@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import SkipLink from "@/components/SkipLink";
+import { useI18n } from "@/lib/i18n";
 import { useHydrated, usePatientSession, usePortalSession } from "@/lib/auth";
 import { formatClock, formatDateTime } from "@/lib/format";
 import { getJourney, type VisitJourney } from "@/lib/rooms";
@@ -24,6 +26,7 @@ function visitIdFromLocation(): number | null {
 
 export default function JourneyPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const hydrated = useHydrated();
   const patientSession = usePatientSession();
   const portalSession = usePortalSession();
@@ -55,12 +58,12 @@ export default function JourneyPage() {
       setLastRefreshed(new Date());
     } catch (err) {
       setJourney(null);
-      setError(err instanceof Error ? err.message : "Could not load this journey.");
+      setError(err instanceof Error ? err.message : t("journey.errorLoad"));
     } finally {
       inFlight.current = false;
       setLoading(false);
     }
-  }, [visitId]);
+  }, [visitId, t]);
 
   useEffect(() => {
     if (!hydrated || visitId === null) return;
@@ -80,7 +83,7 @@ export default function JourneyPage() {
     event.preventDefault();
     const parsed = Number(visitInput);
     if (!Number.isInteger(parsed) || parsed <= 0) {
-      setError("Enter a positive visit id (printed on your token).");
+      setError(t("journey.errorVisitId"));
       return;
     }
     setError(null);
@@ -96,19 +99,21 @@ export default function JourneyPage() {
       : null;
 
   return (
-    <main className="min-h-screen bg-[#f8fafc] text-slate-900">
-      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
+    <>
+      <SkipLink />
+      <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
+      <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
-              Patient journey · UC07
+              {t("journey.kicker")}
             </p>
-            <h1 className="text-lg font-black text-slate-950">Where is my visit?</h1>
+            <h1 className="text-lg font-black text-slate-950">{t("journey.title")}</h1>
           </div>
-          <div className="flex items-center gap-4 text-xs font-semibold text-slate-500">
-            {signedInAs && <span className="hidden sm:inline">Signed in: {signedInAs}</span>}
+          <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
+            {signedInAs && <span className="hidden sm:inline">{t("journey.signedIn", { who: signedInAs })}</span>}
             <Link href="/reception/twin" className="hover:text-blue-600">
-              Coordination map ↗
+              {t("rooms.navTwin")}
             </Link>
           </div>
         </div>
@@ -117,7 +122,7 @@ export default function JourneyPage() {
       <div className="mx-auto max-w-4xl px-6 py-8 space-y-6">
         <form
           onSubmit={handleLookup}
-          className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm"
+          className="rounded-3xl border border-border bg-surface p-6 shadow-sm"
         >
           <label htmlFor="journey-visit" className="text-xs font-bold text-slate-700">
             Visit id (from reception)
@@ -129,17 +134,17 @@ export default function JourneyPage() {
               value={visitInput}
               onChange={(e) => setVisitInput(e.target.value)}
               placeholder="e.g. 42"
-              className="w-40 rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+              className="w-40 rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
             />
             <button
               type="submit"
               disabled={loading}
               className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
             >
-              {loading ? "Loading…" : "Show journey"}
+              {loading ? "Loading…" : t("journey.showJourney")}
             </button>
           </div>
-          <p className="mt-2 text-[11px] text-slate-400">
+          <p className="mt-2 text-[11px] text-ink-subtle">
             Sign in with your patient phone (OTP) to see your own visit. Staff can open any visit.
           </p>
         </form>
@@ -154,30 +159,30 @@ export default function JourneyPage() {
         )}
 
         {visitId === null && !error && (
-          <p className="py-10 text-center text-xs text-slate-500">
+          <p className="py-10 text-center text-xs text-ink-subtle">
             Enter a visit id above, or open a link like /journey?visit=42 from reception.
           </p>
         )}
 
         {journey && (
           <>
-            <section className="rounded-3xl border-2 border-blue-600/20 bg-white p-6 shadow-xl shadow-blue-500/5">
+            <section className="rounded-3xl border-2 border-blue-600/20 bg-surface p-6 shadow-xl shadow-blue-500/5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
                     {journey.current_room_code
-                      ? `You are at ${journey.current_room_code}`
-                      : "No room assigned yet"}
+                      ? t("journey.atRoom", { code: journey.current_room_code })
+                      : t("journey.noRoom")}
                   </p>
                   <h2 className="mt-1 text-2xl font-black text-slate-950">
-                    Token #{journey.visit.token_number} · {journey.visit.name}
+                    {t("journey.tokenHeader", { token: journey.visit.token_number, name: journey.visit.name })}
                   </h2>
-                  <p className="mt-1 text-xs font-semibold text-slate-500">
+                  <p className="mt-1 text-xs font-semibold text-ink-subtle">
                     Status: {journey.visit.status} · entered {formatDateTime(journey.visit.created_at) || "—"}
                     {lastRefreshed ? ` · refreshed ${formatClock(lastRefreshed)}` : ""}
                   </p>
                 </div>
-                <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-black uppercase text-blue-700">
+                <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-black uppercase text-info">
                   {journey.visit.status}
                 </span>
               </div>
@@ -187,18 +192,18 @@ export default function JourneyPage() {
             </section>
 
             <div className="grid gap-6 md:grid-cols-2">
-              <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-                <h3 className="text-sm font-black text-slate-950">Room history</h3>
+              <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+                <h3 className="text-sm font-black text-slate-950">{t("journey.roomHistory")}</h3>
                 {journey.assignments.length === 0 ? (
-                  <p className="mt-3 text-xs text-slate-500">No room assigned yet — waiting at reception.</p>
+                  <p className="mt-3 text-xs text-ink-subtle">No room assigned yet — waiting at reception.</p>
                 ) : (
                   <ul className="mt-4 space-y-3">
                     {journey.assignments.map((row, index) => (
-                      <li key={index} className="rounded-2xl border border-slate-100 bg-slate-50/70 p-3 text-xs">
-                        <p className="font-black text-slate-900">
+                      <li key={index} className="rounded-2xl border border-slate-100 bg-canvas/70 p-3 text-xs">
+                        <p className="font-black text-ink">
                           {row.room_code ?? "—"} {row.room_name ? `· ${row.room_name}` : ""}
                         </p>
-                        <p className="mt-1 text-slate-500">
+                        <p className="mt-1 text-ink-subtle">
                           {row.status}
                           {row.reason ? ` · ${row.reason}` : ""} · from{" "}
                           {formatDateTime(row.assigned_at) || "—"}
@@ -210,10 +215,10 @@ export default function JourneyPage() {
                 )}
               </section>
 
-              <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+              <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
                 <h3 className="text-sm font-black text-slate-950">Milestones</h3>
                 {journey.events.length === 0 ? (
-                  <p className="mt-3 text-xs text-slate-500">No call/consult events yet.</p>
+                  <p className="mt-3 text-xs text-ink-subtle">No call/consult events yet.</p>
                 ) : (
                   <ul className="mt-4 space-y-3">
                     {journey.events.map((event, index) => (
@@ -222,7 +227,7 @@ export default function JourneyPage() {
                           {event.type}
                           {event.room_code ? ` · ${event.room_code}` : ""}
                         </span>
-                        <span className="text-slate-400">{formatClock(event.at) || "—"}</span>
+                        <span className="text-ink-subtle">{formatClock(event.at) || "—"}</span>
                       </li>
                     ))}
                   </ul>
@@ -232,6 +237,7 @@ export default function JourneyPage() {
           </>
         )}
       </div>
-    </main>
+      </main>
+    </>
   );
 }

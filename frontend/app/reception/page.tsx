@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import SkipLink from "@/components/SkipLink";
+import { useI18n } from "@/lib/i18n";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
 import { formatClock } from "@/lib/format";
 import {
@@ -42,6 +44,7 @@ type Banner = { text: string; kind: "success" | "error" | "info" };
 
 export default function ReceptionPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const session = usePortalSession();
   const hydrated = useHydrated();
 
@@ -123,7 +126,7 @@ export default function ReceptionPage() {
         priority,
       });
       setBanner({
-        text: `Token #${created.token_number} issued for ${created.name} — awaiting room assignment.`,
+        text: t("reception.issued", { token: created.token_number, name: created.name }),
         kind: "success",
       });
       setSelectedVisitId(created.id);
@@ -132,7 +135,7 @@ export default function ReceptionPage() {
       await refresh();
     } catch (err) {
       setBanner({
-        text: err instanceof Error ? err.message : "Could not issue this token.",
+        text: err instanceof Error ? err.message : t("reception.errorIssue"),
         kind: "error",
       });
     } finally {
@@ -151,14 +154,17 @@ export default function ReceptionPage() {
         expected_room_version: room.room_version,
       });
       setBanner({
-        text: `Token #${result.token_number} sent to ${result.room_code}.`,
+        text: t("reception.sentTo", {
+          token: String(result.token_number),
+          code: String(result.room_code),
+        }),
         kind: "success",
       });
       setSelectedVisitId(null);
       await refresh();
     } catch (err) {
       setBanner({
-        text: err instanceof Error ? err.message : "Assignment failed.",
+        text: err instanceof Error ? err.message : t("reception.errorAssign"),
         kind: "error",
       });
       await refresh();
@@ -168,16 +174,16 @@ export default function ReceptionPage() {
   }
 
   async function handleCancel(visit: ReceptionVisit) {
-    if (!window.confirm(`Cancel token #${visit.token_number} for ${visit.name}?`)) return;
+    if (!window.confirm(t("reception.cancelConfirm", { token: visit.token_number, name: visit.name }))) return;
     setBusy(true);
     setBanner(null);
     try {
       const updated = await cancelVisit(visit.id);
-      setBanner({ text: `Token #${updated.token_number} cancelled.`, kind: "success" });
+      setBanner({ text: t("reception.cancelled", { token: updated.token_number }), kind: "success" });
       if (selectedVisitId === visit.id) setSelectedVisitId(null);
       await refresh();
     } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : "Cancel failed.", kind: "error" });
+      setBanner({ text: err instanceof Error ? err.message : t("reception.errorCancel"), kind: "error" });
       await refresh();
     } finally {
       setBusy(false);
@@ -191,7 +197,7 @@ export default function ReceptionPage() {
     setTransferVisitRow(visit);
     setSelectedVisitId(visit.id);
     setBanner({
-      text: `Transferring token #${visit.token_number} — pick the destination room below.`,
+      text: t("reception.transferring", { token: visit.token_number }),
       kind: "info",
     });
   }
@@ -209,7 +215,11 @@ export default function ReceptionPage() {
         reason: "reception transfer",
       });
       setBanner({
-        text: `Token #${result.token_number} moved ${result.from_room_code ?? ""} → ${result.room_code}.`,
+        text: t("reception.moved", {
+          token: String(result.token_number),
+          from: result.from_room_code ?? "",
+          to: String(result.room_code),
+        }),
         kind: "success",
       });
       setTransferFrom(null);
@@ -218,7 +228,7 @@ export default function ReceptionPage() {
       await refresh();
     } catch (err) {
       setBanner({
-        text: err instanceof Error ? err.message : "Transfer failed.",
+        text: err instanceof Error ? err.message : t("reception.errorTransfer"),
         kind: "error",
       });
       await refresh();
@@ -244,24 +254,26 @@ export default function ReceptionPage() {
   const allRooms = snapshot?.rooms ?? [];
 
   return (
-    <main className="min-h-screen bg-[#f8fafc] text-slate-900">
-      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
+    <>
+      <SkipLink />
+      <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
+      <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
-              Reception dispatch
+              {t("reception.kicker")}
             </p>
-            <h1 className="text-lg font-black text-slate-950">Reception desk</h1>
+            <h1 className="text-lg font-black text-slate-950">{t("reception.title")}</h1>
           </div>
-          <div className="flex items-center gap-4 text-xs font-semibold text-slate-500">
+          <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
             <span className="hidden sm:inline">
               Live (refreshed {formatClock(lastRefreshed) || "—"})
             </span>
-            <Link href="/reception/twin" className="text-blue-600 hover:text-blue-700 font-bold">
-              Coordination map ↗
+            <Link href="/reception/twin" className="text-blue-600 hover:text-info font-bold">
+              {t("rooms.navTwin")}
             </Link>
             <Link href="/doctor/room" className="hover:text-blue-600">
-              Doctor room ↗
+              {t("rooms.navDoctorRoom")}
             </Link>
             <button
               onClick={() => {
@@ -289,16 +301,16 @@ export default function ReceptionPage() {
             }`}
           >
             <span>{banner.text}</span>
-            <button onClick={() => setBanner(null)} className="text-slate-400 hover:text-slate-600 font-bold" aria-label="Dismiss">
+            <button onClick={() => setBanner(null)} className="text-ink-muted hover:text-ink font-bold" aria-label="Dismiss">
               ✕
             </button>
           </div>
         )}
 
         <div className="grid gap-8 lg:grid-cols-12">
-          <section className="lg:col-span-4 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm h-fit">
-            <h2 className="text-sm font-black text-slate-950">Issue a token</h2>
-            <p className="mt-1 text-xs text-slate-500">
+          <section className="lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
+            <h2 className="text-sm font-black text-slate-950">{t("reception.issueToken")}</h2>
+            <p className="mt-1 text-xs text-ink-subtle">
               New visits start as awaiting assignment. Picking a room sends the patient there.
             </p>
             <form onSubmit={handleIntake} className="mt-5 space-y-4">
@@ -311,7 +323,7 @@ export default function ReceptionPage() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -327,7 +339,7 @@ export default function ReceptionPage() {
                     value={age}
                     onChange={(e) => setAge(e.target.value)}
                     required
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                   />
                 </div>
                 <div>
@@ -338,7 +350,7 @@ export default function ReceptionPage() {
                     id="reception-priority"
                     value={priority}
                     onChange={(e) => setPriority(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+                    className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                   >
                     {PRIORITY_OPTIONS.map((o) => (
                       <option key={o.code} value={o.code}>
@@ -360,7 +372,7 @@ export default function ReceptionPage() {
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                   required
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                 />
               </div>
               <div>
@@ -371,7 +383,7 @@ export default function ReceptionPage() {
                   id="reception-service"
                   value={service}
                   onChange={(e) => setService(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+                  className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                 >
                   {SERVICE_OPTIONS.map((o) => (
                     <option key={o.code} value={o.code}>
@@ -385,17 +397,19 @@ export default function ReceptionPage() {
                 disabled={busy}
                 className="w-full rounded-xl bg-blue-600 py-3 text-xs font-bold text-white shadow-md shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50"
               >
-                {busy ? "Working…" : "Issue token"}
+                {busy ? t("reception.working") : t("reception.issueButton")}
               </button>
             </form>
           </section>
 
           <section className="lg:col-span-8 space-y-6">
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-black text-slate-950">Awaiting assignment ({awaiting.length})</h2>
-                  <p className="mt-1 text-xs text-slate-500">
+                  <h2 className="text-sm font-black text-slate-950">
+                    {t("reception.awaitingTitle", { n: awaiting.length })}
+                  </h2>
+                  <p className="mt-1 text-xs text-ink-subtle">
                     Select a visit, then choose a room on the right. Rooms are ranked by estimated wait.
                   </p>
                 </div>
@@ -405,7 +419,7 @@ export default function ReceptionPage() {
                     aria-label="Service filter"
                     value={service}
                     onChange={(e) => setService(e.target.value)}
-                    className="ml-2 rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                    className="ml-2 rounded-lg border border-border px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
                   >
                     {SERVICE_OPTIONS.map((o) => (
                       <option key={o.code} value={o.code}>
@@ -417,9 +431,9 @@ export default function ReceptionPage() {
               </div>
 
               {loading ? (
-                <p className="py-10 text-center text-xs text-slate-400">Loading reception queue…</p>
+                <p className="py-10 text-center text-xs text-ink-subtle">{t("reception.loadingQueue")}</p>
               ) : awaiting.length === 0 ? (
-                <p className="py-10 text-center text-xs text-slate-500">
+                <p className="py-10 text-center text-xs text-ink-subtle">
                   Nobody is waiting for a room right now.
                 </p>
               ) : (
@@ -433,19 +447,19 @@ export default function ReceptionPage() {
                         className={`rounded-xl px-3 py-2 text-left text-sm font-bold ${
                           selectedVisitId === visit.id
                             ? "bg-blue-600 text-white"
-                            : "bg-slate-50 text-slate-800 hover:bg-blue-50"
+                            : "bg-canvas text-slate-800 hover:bg-blue-50"
                         }`}
                       >
                         #{visit.token_number} {visit.name}
-                        <span className={selectedVisitId === visit.id ? " text-blue-100" : " text-slate-400"}>
+                        <span className={selectedVisitId === visit.id ? " text-white" : " text-ink-subtle"}>
                           {" "}
                           · {visit.service ?? service}
                         </span>
                       </button>
-                      <span className="flex items-center gap-2 text-xs text-slate-500">
+                      <span className="flex items-center gap-2 text-xs text-ink-subtle">
                         {visit.priority ?? "regular"} · entered {formatClock(visit.created_at) || "—"}
                         <button type="button" disabled={busy} onClick={() => void handleCancel(visit)}
-                          className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50">
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 font-bold text-danger hover:bg-rose-100 disabled:opacity-50">
                           Cancel
                         </button>
                       </span>
@@ -455,11 +469,11 @@ export default function ReceptionPage() {
               )}
             </div>
 
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+            <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <h2 className="text-sm font-black text-slate-950">
                 {transferVisitRow ? "Choose destination room" : "Choose a room"}
               </h2>
-              <p className="mt-1 text-xs text-slate-500">
+              <p className="mt-1 text-xs text-ink-subtle">
                 {selectedVisit
                   ? `For token #${selectedVisit.token_number} (${selectedVisit.name}).`
                   : "Select an awaiting visit above first."}{" "}
@@ -468,7 +482,7 @@ export default function ReceptionPage() {
               </p>
 
               {allRooms.length === 0 ? (
-                <p className="py-8 text-center text-xs text-slate-500">
+                <p className="py-8 text-center text-xs text-ink-subtle">
                   No rooms configured yet. An admin can create rooms and open shifts.
                 </p>
               ) : (
@@ -481,20 +495,20 @@ export default function ReceptionPage() {
                         key={room.room_id}
                         className={`rounded-2xl border p-4 ${
                           room.eligible
-                            ? "border-slate-200 bg-white"
-                            : "border-slate-100 bg-slate-50 opacity-70"
+                            ? "border-border bg-surface"
+                            : "border-slate-100 bg-canvas"
                         }`}
                       >
                         <div className="flex items-center justify-between">
-                          <p className="font-black text-slate-900">
+                          <p className="font-black text-ink">
                             {room.code}
                             {isRecommended && <span className="ml-2 text-xs font-bold text-blue-600">recommended</span>}
                           </p>
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black uppercase text-slate-600">
+                          <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-black uppercase text-ink-muted">
                             {room.position_status}
                           </span>
                         </div>
-                        <p className="mt-1 text-xs text-slate-500">
+                        <p className="mt-1 text-xs text-ink-subtle">
                           {room.name} · {room.waiting_count} waiting · ~{room.estimated_wait_minutes} min
                         </p>
                         <div className="mt-3 flex flex-wrap gap-2">
@@ -504,10 +518,10 @@ export default function ReceptionPage() {
                             onClick={() => void (transferVisitRow ? handleTransfer(room) : handleAssign(room))}
                             className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700 disabled:opacity-40"
                           >
-                            {transferVisitRow ? `Move here` : `Send here`}
+                            {transferVisitRow ? t("reception.moveHere") : t("reception.sendHere")}
                           </button>
                           {!room.eligible && (
-                            <span className="self-center text-[11px] font-semibold text-slate-400">
+                            <span className="self-center text-[11px] font-semibold text-ink-subtle">
                               not ready (shift / service / check-in)
                             </span>
                           )}
@@ -519,22 +533,22 @@ export default function ReceptionPage() {
               )}
 
               {eligibleRooms.length > 0 && rooms.length === 0 && (
-                <p className="mt-4 text-[11px] text-slate-400">Eligible rooms: {eligibleRooms.length}</p>
+                <p className="mt-4 text-[11px] text-ink-subtle">Eligible rooms: {eligibleRooms.length}</p>
               )}
             </div>
           </section>
         </div>
 
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
           <h2 className="text-sm font-black text-slate-950">Suggested transfers</h2>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-ink-subtle">
             Advisory only — nothing moves automatically. Suggestions pair a loaded room with a ready room
             that would lower the estimated wait for the same service.
           </p>
           {loading ? (
-            <p className="mt-4 text-xs text-slate-400">Loading suggestions…</p>
+            <p className="mt-4 text-xs text-ink-subtle">Loading suggestions…</p>
           ) : suggestions.length === 0 ? (
-            <p className="mt-4 text-xs text-slate-500">No transfer is worth suggesting right now.</p>
+            <p className="mt-4 text-xs text-ink-subtle">No transfer is worth suggesting right now.</p>
           ) : (
             <ul className="mt-4 space-y-2">
               {suggestions.map((s) => (
@@ -549,7 +563,7 @@ export default function ReceptionPage() {
                   <button
                     type="button"
                     onClick={() => applySuggestion(s)}
-                    className="rounded-lg border border-blue-200 bg-white px-2 py-1 font-bold text-blue-700 hover:bg-blue-100"
+                    className="rounded-lg border border-blue-200 bg-surface px-2 py-1 font-bold text-info hover:bg-blue-100"
                   >
                     Use this suggestion
                   </button>
@@ -559,16 +573,17 @@ export default function ReceptionPage() {
           )}
         </section>
 
-        <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
+        <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
           <h2 className="text-sm font-black text-slate-950">Transfer a waiting visit</h2>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="mt-1 text-xs text-ink-subtle">
             Only visits still waiting (not yet called) can move. The token number and entry time stay the same.
             Current waiting visits are listed per room below.
           </p>
           <WaitingTransfers snapshot={snapshot} onTransfer={startTransfer} onCancel={(v) => void handleCancel(v)} />
         </section>
       </div>
-    </main>
+      </main>
+    </>
   );
 }
 
@@ -581,6 +596,7 @@ function WaitingTransfers({
   onTransfer: (visit: ReceptionVisit) => void;
   onCancel: (visit: ReceptionVisit) => void;
 }) {
+  const { t } = useI18n();
   const [queues, setQueues] = useState<Record<number, ReceptionVisit[]>>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -601,28 +617,28 @@ function WaitingTransfers({
         );
         if (!cancelled) setQueues(Object.fromEntries(entries));
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not load room queues.");
+        if (!cancelled) setError(err instanceof Error ? err.message : t("reception.errorRoomQueues"));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [snapshot]);
+  }, [snapshot, t]);
 
-  if (!snapshot) return <p className="mt-4 text-xs text-slate-400">Loading rooms…</p>;
+  if (!snapshot) return <p className="mt-4 text-xs text-ink-subtle">{t("rooms.loadingRooms")}</p>;
   if (error) return <p className="mt-4 text-xs font-semibold text-rose-600">{error}</p>;
 
   const withWaiting = snapshot.rooms.filter((room) => (queues[room.room_id] ?? []).some((v) => v.status === "waiting"));
 
   if (withWaiting.length === 0) {
-    return <p className="mt-4 text-xs text-slate-500">No waiting visits in any room right now.</p>;
+    return <p className="mt-4 text-xs text-ink-subtle">No waiting visits in any room right now.</p>;
   }
 
   return (
     <div className="mt-5 grid gap-3 sm:grid-cols-2">
       {withWaiting.map((room) => (
-        <div key={room.room_id} className="rounded-2xl border border-slate-200 p-4">
-          <p className="text-xs font-black text-slate-900">
+        <div key={room.room_id} className="rounded-2xl border border-border p-4">
+          <p className="text-xs font-black text-ink">
             {room.code} · {(queues[room.room_id] ?? []).filter((v) => v.status === "waiting").length} waiting
           </p>
           <ul className="mt-2 space-y-1.5">
@@ -635,11 +651,11 @@ function WaitingTransfers({
                   </span>
                   <span className="flex gap-1.5">
                     <button type="button" onClick={() => onTransfer(visit)}
-                      className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-bold text-blue-700 hover:bg-blue-100">
+                      className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-bold text-info hover:bg-blue-100">
                       Transfer…
                     </button>
                     <button type="button" onClick={() => onCancel(visit)}
-                      className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 font-bold text-rose-700 hover:bg-rose-100">
+                      className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 font-bold text-danger hover:bg-rose-100">
                       Cancel
                     </button>
                   </span>

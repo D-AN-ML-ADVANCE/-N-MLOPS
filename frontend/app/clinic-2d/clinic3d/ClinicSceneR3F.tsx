@@ -51,7 +51,6 @@ import type {
 export type {
   ClinicSceneHandle,
   ClinicSceneProps,
-  ClinicSceneMode,
   ModeRequestReason,
 } from "./ClinicScene";
 
@@ -265,7 +264,7 @@ export function applyWebglContextRestored(
   notify();
 }
 
-export const ClinicSceneR3F = forwardRef<ClinicSceneHandle, ClinicSceneProps>(
+const ClinicSceneR3F = forwardRef<ClinicSceneHandle, ClinicSceneProps>(
   function ClinicSceneR3F(props, ref) {
     const propsRef = useRef(props);
     useEffect(() => { propsRef.current = props; });

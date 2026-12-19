@@ -878,5 +878,3 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     </group>
   );
 }
-
-export default ClinicScenery;
