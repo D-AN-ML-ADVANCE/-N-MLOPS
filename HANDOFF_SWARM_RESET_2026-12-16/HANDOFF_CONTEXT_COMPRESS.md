@@ -1864,3 +1864,44 @@ Sau khi nén ngữ cảnh (`CONTEXT_DIGEST_2026-12-19.md`), coordinator chạy b
 - Commit **`ffc263b`** (14 file: 10 code + PrivacyContent mới + 3 report), push `cdd52b4..ffc263b` lên `tien-feature`.
 - Report: `OPS_VONG78_REPORT.md`, `NEWROUTES_VONG10_REPORT.md`, `PAGES_VONG78_REPORT.md`.
 - Port 3000/8010 đã dừng; cây track sạch (chỉ còn untracked noise như trước).
+
+## §42. PHASE 2 — TEST SÂU TIẾP + SỬA (commit `407113b`, 2026-12-19 13:42Z)
+
+Sau khi user ra lệnh "continue phase", coordinator chạy tiếp bộ test bằng browser thật
+(`$USERTEST/deep6..12.py`, `verify79*.py`) và gọi 1 lane `pages-79`.
+
+### Đã test qua (phase 2)
+- **Transfer giữa 2 phòng**: API tạo P600/P601 + shift + check-in + assign; UI `/reception` bấm "Transfer…"
+  → banner "Transferring token #N — pick the destination room below." → "Move here" trên P601
+  → "Token #N moved P600 → P601." (`POST /rooms/assignments/transfer` 200), không lỗi console.
+- **Mạng chậm** (delay 1.2s mọi request API): trang vẫn render, xong dữ liệu bình thường.
+- **Keyboard 2D/3D**: search cập nhật live region ("1 matching rooms · Keyword “cardio”"), Tab tới control,
+  chọn phòng bằng bàn phím ở 3D → announce "Selected P405 — Nhà thuốc bệnh viện. Open now. From …".
+- **Age âm** ở form reception: HTML `min=1` chặn client ("Value must be greater than or equal to 1.").
+- **Sign out giữa lúc polling**: về `/login/staff`, không còn request `/rooms*` sau khi đăng xuất.
+- **Backend down**: `/admin` hiện banner "Unable to connect to hospital analytics service." + Retry;
+  `/hospital` "Unable to load hospital data. Retry"; `/doctor` "Could n…"; login hiện câu thân thiện;
+  session portal không bị xoá oan (chỉ 401/403 mới logout).
+- **Mobile 320/360 có dữ liệu**: 10 trang staff + admin đều OK, **trừ `/hospital`** (bắt được ở 320 và 360).
+
+### Đã sửa
+1. **`/hospital` tràn ngang ở 320/360px** (đo `scrollWidth 363`): hàng tên khoa + badge không wrap/không co.
+   Lane pages-79 sửa: row `flex-wrap min-w-0`, h2 `min-w-0 break-words`, badge `shrink-0`,
+   input giờ OPD `w-full max-w-56`. Browser xác nhận 320/360/390 = OK.
+2. **`window.confirm` còn 2 chỗ** (`/hospital` deactivate, `/doctor` skip/complete): thay bằng confirm inline
+   dùng key mới `hospital.confirmDeactivate` + `common.confirm` + `common.cancelAction`, Cancel trả focus
+   về nút mở (rAF), disable khi busy, 1 confirm/lúc. Browser: không bật dialog native, cancel trả focus đúng.
+   (`window.confirm` toàn repo giờ = 0.)
+3. **Dict thêm 3 key** (`common.confirm`, `common.cancelAction`, `hospital.confirmDeactivate`) → EN=HI=**841**,
+   hash `1e38e4e6`.
+
+### Lưu ý vận hành mới
+- Inline `python3 - <<EOF` chứa chuỗi `"uvicorn main:app"` rồi `ps | grep` sẽ tự khớp chính shell đó và tự giết
+  → đã tách thành `$USERTEST/stopnext.py`, `stopback.py`, `stopsrv.py` (lọc theo pid, bỏ self/ppid).
+- `verify78.py`/`deep12.py` kết thúc bằng việc kill backend → lần chạy sau phải start lại backend trước.
+
+### Chốt phase 2
+- Build delivery **`4x8EnjQZyVlMR7oWbyHuz`** (không env): tsc 0, next build 0, eslint 0, 24 HTML;
+  v130 83/83, v131 42/42, v132 46/46; 1113 site `t()` 0 key thiếu; dict 841 EN=HI.
+- Commit **`407113b`** (4 file: doctor/page.tsx, hospital/page.tsx, lib/i18n.tsx, PAGES_VONG79_REPORT.md),
+  push `3688ef5..407113b` lên `tien-feature`. Port 3000/8010 đã dừng.

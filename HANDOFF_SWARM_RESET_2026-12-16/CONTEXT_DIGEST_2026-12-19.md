@@ -6,16 +6,16 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
-  Commit mới nhất: **`ffc263b`** (round 78, handoff §41) trên `cdd52b4` (digest) trên `acc007a` (round 77).
+  Commit mới nhất: **`407113b`** (phase 2, handoff §42) trên `3688ef5` (digest) trên `ffc263b` (round 78).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
-- Build xanh hiện tại: **`X5B1GcLlQPLmCyKB7ZmSQ`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
+- Build xanh hiện tại: **`4x8EnjQZyVlMR7oWbyHuz`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
   (chỉ `_global-error` builtin không), title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
 
 ## 1. Baseline (sha256 16 ký tự)
 | File | Hash |
 |---|---|
-| `lib/i18n.tsx` | `a671b80343b40ac8` (EN=HI=**838**, 15 key EN==HI cố ý, placeholder 106 key/130 site) |
+| `lib/i18n.tsx` | `1e38e4e6` (EN=HI=**841**, 15 key EN==HI cố ý, placeholder 106 key/130 site) |
 | `app/clinic-2d/Clinic3DClient.tsx` | `7f301a1f729934a9` |
 | `app/clinic-2d/Clinic2DClient.tsx` | `028b9c265ff0452a` |
 | `app/journey/page.tsx` | `2d188aa0e46f3f24` |
@@ -82,6 +82,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Còn gợi ý chưa làm: transfer giữa 2 phòng qua "Move here" (UI flow), chậm mạng (route delay), keyboard-only sâu
   cho clinic 2D/3D, copy "Signal: stale (…)" ở `/reception/twin`, `age` âm ở form reception (HTML min?), đăng xuất
   giữa phiên khi polling đang chạy.
+- Đã xong phase 2 (§42): transfer 2 phòng, mạng chậm, keyboard 2D/3D, age âm, sign out khi polling, backend down;
+  sửa `/hospital` tràn 320/360 và bỏ nốt `window.confirm` (0 còn lại), dict 841 (hash `1e38e4e6`), commit `407113b`.
+- Còn gợi ý: copy 'Signal: stale' ở twin, trạng thái 'Checking hospital flow…' khi /admin lỗi, cập nhật tài liệu/CLAUDE.md.
 - Bài học: dùng `git status --short | grep '^??'` để bắt file nguồn mới (PrivacyContent.tsx đã bị bỏ sót 1 vòng);
+  đừng viết inline python chứa chuỗi 'uvicorn main:app' rồi ps|grep (tự giết shell) — dùng `$USERTEST/stop*.py`;
   build có thể ENOMEM → `NODE_OPTIONS=--max-old-space-size=1536` + tắt server test trước khi build;
   đừng dùng `pkill -f "next start -p 3000"` (tự giết shell) — dùng `$USERTEST/stopsrv.py`.
