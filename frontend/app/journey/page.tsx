@@ -123,6 +123,11 @@ export default function JourneyPage() {
       ? t(visitStatusKey)
       : journey.visit.status
     : "";
+  // A finished/cancelled visit has no "current room" by design; saying
+  // "no room assigned yet" there would be false. Only show that badge while
+  // the visit is still active.
+  const visitIsTerminal =
+    journey?.visit.status === "completed" || journey?.visit.status === "cancelled";
 
   return (
     <>
@@ -215,11 +220,15 @@ export default function JourneyPage() {
             <section className="rounded-3xl border-2 border-blue-600/20 bg-surface p-6 shadow-xl shadow-blue-500/5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
-                    {journey.current_room_code
-                      ? t("journey.atRoom", { code: journey.current_room_code })
-                      : t("journey.noRoom")}
-                  </p>
+                  {journey.current_room_code ? (
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+                      {t("journey.atRoom", { code: journey.current_room_code })}
+                    </p>
+                  ) : visitIsTerminal ? null : (
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+                      {t("journey.noRoom")}
+                    </p>
+                  )}
                   <h2 className="mt-1 text-2xl font-black text-slate-950">
                     {t("journey.tokenHeader", { token: journey.visit.token_number, name: journey.visit.name })}
                   </h2>
@@ -244,7 +253,9 @@ export default function JourneyPage() {
               <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
                 <h3 className="text-sm font-black text-slate-950">{t("journey.roomHistory")}</h3>
                 {journey.assignments.length === 0 ? (
+                  visitIsTerminal ? null : (
                   <p className="mt-3 text-xs text-ink-subtle">{t("journey.roomHistoryEmpty")}</p>
+                  )
                 ) : (
                   <ul className="mt-4 space-y-3">
                     {journey.assignments.map((row, index) => (

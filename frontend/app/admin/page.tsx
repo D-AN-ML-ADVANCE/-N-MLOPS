@@ -7,6 +7,7 @@ import { API_BASE_URL } from "@/lib/api";
 import { formatClock } from "@/lib/format";
 import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useI18n } from "@/lib/i18n";
 import {
   AreaChart,
@@ -443,8 +444,8 @@ export default function AdminDashboardPage() {
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink pb-16">
       {/* ADMIN TOP NAVIGATION */}
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-6 py-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
             <Link href="/" className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 font-black text-white shadow-md">
                 Q
@@ -475,7 +476,8 @@ export default function AdminDashboardPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-4">
+            <LanguageSwitcher />
             <div aria-live="off" className="text-xs text-ink-subtle font-medium hidden md:block">
               {t("admin.autoRefreshLast", { time: formatClock(lastUpdated) || "—" })}
             </div>

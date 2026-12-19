@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
@@ -169,20 +170,21 @@ export default function ReceptionTwinPage() {
       <SkipLink />
       <main id="main" className="min-h-screen scroll-mt-24 bg-[#f8fafc] text-ink">
       <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-          <div>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
+          <div className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
               {t("twin.kicker")}
             </p>
             <h1 className="text-lg font-black text-slate-950">{t("twin.title")}</h1>
           </div>
-          <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 text-xs font-semibold text-ink-subtle">
             <span className="hidden sm:inline">
               {streaming ? t("twin.streaming") : t("twin.polling")} {t("twin.updated", { time: formatClock(lastRefreshed) || "—" })}
             </span>
             <Link href="/reception" className="text-blue-600 hover:text-info font-bold">
               {t("rooms.navReception")}
             </Link>
+            <LanguageSwitcher className="shrink-0" />
             <button
               type="button"
               onClick={() => {

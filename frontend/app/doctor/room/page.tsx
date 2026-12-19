@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
 import { formatClock } from "@/lib/format";
 import { PRIORITY_KEYS, useI18n, VISIT_STATUS_KEYS, type TranslationKey } from "@/lib/i18n";
@@ -141,6 +142,13 @@ export default function DoctorRoomPage() {
   const [clinicalNote, setClinicalNote] = useState("");
   const [clinicalSteps, setClinicalSteps] = useState<{ id: number; type?: string; note?: string | null; status?: string; completed_by?: string | null }[]>([]);
   const clinicalVisitId = useRef<number | null>(null);
+  // Server rejects POST /rooms/visits/{id}/events {type:"complete"} with 409
+  // while any clinical step is still pending. Mirror that condition client-side
+  // so the button is disabled with a visible reason instead of a doomed 409.
+  const pendingClinicalSteps = clinicalSteps.filter(
+    (s) => s.status !== "done" && s.status !== "completed",
+  );
+  const hasPendingClinical = pendingClinicalSteps.length > 0;
 
   useEffect(() => {
     const nextId = activeVisit?.id ?? null;
@@ -205,6 +213,7 @@ export default function DoctorRoomPage() {
   }
 
   async function handleEvent(patientId: number, type: VisitEventType) {
+    if (type === "complete" && hasPendingClinical) return;
     await withBusy(async () => {
       setBanner(null);
       try {
@@ -232,14 +241,14 @@ export default function DoctorRoomPage() {
       <SkipLink />
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-          <div>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
+          <div className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
               {t("doctorRoom.kicker")}
             </p>
             <h1 className="text-lg font-black text-slate-950">{t("doctorRoom.title")}</h1>
           </div>
-          <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-ink-subtle">
             <span className="hidden sm:inline">
               {t("doctorRoom.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
             </span>
@@ -256,6 +265,7 @@ export default function DoctorRoomPage() {
             >
               {t("login.signOut")}
             </button>
+            <LanguageSwitcher />
           </div>
         </div>
       </header>
@@ -290,6 +300,7 @@ export default function DoctorRoomPage() {
           </label>
           <select
             id="doctor-room-select"
+            name="room_id"
             value={roomId ?? ""}
             onChange={(e) => {
               const raw = e.target.value;
@@ -348,7 +359,9 @@ export default function DoctorRoomPage() {
                     )}
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || hasPendingClinical}
+                      aria-describedby={hasPendingClinical ? "complete-clinical-reason" : undefined}
+                      title={hasPendingClinical ? t("doctorRoom.clinicalHint") : undefined}
                       onClick={() => void handleEvent(activeVisit.id, "complete")}
                       className="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
                     >
@@ -363,6 +376,14 @@ export default function DoctorRoomPage() {
                       {t("doctorRoom.skip")}
                     </button>
                   </div>
+                  {hasPendingClinical && (
+                    <p
+                      id="complete-clinical-reason"
+                      className="text-[11px] font-semibold"
+                    >
+                      {t("doctorRoom.clinicalHint")}
+                    </p>
+                  )}
                   <div className="rounded-2xl border border-border p-4">
                     <p className="text-xs font-black text-ink">{t("doctorRoom.clinicalSteps")}</p>
                     <p className="mt-1 text-[11px] text-ink-subtle">{t("doctorRoom.clinicalHint")}</p>
@@ -382,6 +403,7 @@ export default function DoctorRoomPage() {
                     )}
                     <div className="mt-3 flex gap-2">
                       <input
+                        name="note"
                         value={clinicalNote}
                         onChange={(e) => setClinicalNote(e.target.value)}
                         placeholder={t("doctorRoom.notePlaceholder")}

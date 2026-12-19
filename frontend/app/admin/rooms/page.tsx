@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import RoomShifts from "../RoomShifts";
 import SkipLink from "@/components/SkipLink";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
@@ -44,14 +45,14 @@ export default function AdminRoomsPage() {
       ) : (
         <>
         <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-          <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-            <div>
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
+            <div className="min-w-0">
               <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
                 {t("rooms.kicker")}
               </p>
               <h1 className="text-lg font-black text-slate-950">{t("rooms.title")}</h1>
             </div>
-            <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-ink-subtle">
               <Link href="/reception" className="inline-flex min-h-11 items-center hover:text-blue-600">
                 {t("rooms.navReception")}
               </Link>
@@ -68,6 +69,7 @@ export default function AdminRoomsPage() {
               >
                 {t("login.signOut")}
               </button>
+              <LanguageSwitcher />
             </div>
           </div>
         </header>

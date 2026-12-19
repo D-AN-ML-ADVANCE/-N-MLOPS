@@ -77,9 +77,9 @@ export default function CheckTokenPage() {
       <SkipLink />
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
       <header className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <Link href="/" className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-6 sm:py-4">
+          <Link href="/" className="flex min-w-0 items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
               Q
             </div>
             <div>
@@ -90,7 +90,7 @@ export default function CheckTokenPage() {
             </div>
           </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
             <LanguageSwitcher />
             <Link
               href="/"
@@ -131,6 +131,7 @@ export default function CheckTokenPage() {
                 </div>
                 <input
                   id="phone"
+                  name="phone"
                   type="tel"
                   maxLength={10}
                   value={phone}

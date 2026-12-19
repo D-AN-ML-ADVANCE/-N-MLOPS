@@ -299,13 +299,13 @@ export default function Home() {
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
       {/* HEADER */}
       <header className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-6 sm:py-4">
           {/* Logo */}
-          <Link href="/" className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
+          <Link href="/" className="flex min-w-0 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
               Q
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
               <p className="hidden text-[10px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
                 {t("brand.tagline")}
@@ -348,12 +348,13 @@ export default function Home() {
           </nav>
 
           {/* Actions */}
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
             <Link
               href="/sections"
-              className="whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-slate-800 md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              aria-label={t("nav.signIn")}
+              className="shrink-0 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-slate-800 md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              🔐 {t("nav.signIn")}
+              🔐 <span className="hidden sm:inline">{t("nav.signIn")}</span>
             </Link>
 
             <div className="hidden items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 sm:flex border border-emerald-100">

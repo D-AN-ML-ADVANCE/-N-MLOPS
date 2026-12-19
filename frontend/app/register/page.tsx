@@ -286,6 +286,7 @@ export default function RegisterPage() {
 
               <input
                 id="name"
+                name="name"
                 aria-invalid={Boolean(errors.name)}
                 aria-describedby={errors.name ? "name-error" : undefined}
                 type="text"
@@ -327,6 +328,7 @@ export default function RegisterPage() {
 
               <input
                 id="age"
+                name="age"
                 aria-invalid={Boolean(errors.age)}
                 aria-describedby={errors.age ? "age-error" : undefined}
                 type="number"
@@ -371,6 +373,7 @@ export default function RegisterPage() {
 
               <select
                 id="department"
+                name="department"
                 aria-invalid={Boolean(errors.department)}
                 aria-describedby={
                   errors.department ? "department-error" : undefined
@@ -457,6 +460,7 @@ export default function RegisterPage() {
 
               <select
                 id="priority"
+                name="priority"
                 value={priority}
                 onChange={(e) =>
                   setPriority(e.target.value)
@@ -508,6 +512,7 @@ export default function RegisterPage() {
 
               <textarea
                 id="symptoms"
+                name="symptoms"
                 maxLength={1000}
                 value={symptoms}
                 onChange={(e) =>

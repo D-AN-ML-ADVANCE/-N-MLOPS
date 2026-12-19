@@ -222,8 +222,8 @@ export default function HospitalPage() {
       <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
       <div className="mx-auto max-w-5xl">
         {/* HEADER */}
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
-          <div>
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4 min-w-0">
+          <div className="min-w-0">
             <p className="text-sm font-bold uppercase tracking-widest text-blue-600">
               {t("login.kicker")}
             </p>
@@ -237,7 +237,7 @@ export default function HospitalPage() {
             <p className="mt-2 text-ink-subtle">{t("hospital.subtitle")}</p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
             <LanguageSwitcher />
             {allowed && (
               <span className="hidden text-sm font-semibold text-ink-subtle sm:inline">
@@ -296,6 +296,7 @@ export default function HospitalPage() {
             <div className="grid gap-3 sm:grid-cols-3">
               <input
                 ref={addDeptFirstField}
+                name="dept_code"
                 aria-label={t("hospital.codePlaceholder")}
                 aria-required="true"
                 placeholder={t("hospital.codePlaceholder")}
@@ -306,6 +307,7 @@ export default function HospitalPage() {
                 className="rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               />
               <input
+                name="dept_name"
                 aria-label={t("hospital.name")}
                 aria-required="true"
                 placeholder={t("hospital.name")}
@@ -314,6 +316,7 @@ export default function HospitalPage() {
                 className="rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               />
               <input
+                name="dept_description"
                 aria-label={t("hospital.description")}
                 placeholder={t("hospital.description")}
                 value={newDept.description}
@@ -426,6 +429,7 @@ export default function HospitalPage() {
                     </label>
                     <input
                       id={`timing-${dept.id}`}
+                      name={`dept_timing_${dept.id}`}
                       aria-required="true"
                       value={timingDrafts[dept.id] ?? ""}
                       disabled={dept.doctors.length === 0}
@@ -551,6 +555,7 @@ export default function HospitalPage() {
                     <div className="mt-3 grid gap-3 rounded-xl bg-canvas p-4 sm:grid-cols-4">
                       <input
                         ref={addDoctorFirstField}
+                        name="doctor_name"
                         aria-label={t("hospital.doctorName")}
                         aria-required="true"
                         placeholder={t("hospital.doctorName")}
@@ -559,6 +564,7 @@ export default function HospitalPage() {
                         className="rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
                       <input
+                        name="doctor_specialization"
                         aria-label={t("hospital.specialization")}
                         placeholder={t("hospital.specialization")}
                         value={newDoctor.specialization}
@@ -568,6 +574,7 @@ export default function HospitalPage() {
                         className="rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
                       <input
+                        name="doctor_room"
                         aria-label={t("hospital.room")}
                         aria-required="true"
                         placeholder={t("hospital.room")}
@@ -616,6 +623,7 @@ export default function HospitalPage() {
               <div className="mt-4 space-y-3">
                 <input
                   ref={editDoctorFirstField}
+                  name="edit_doctor_name"
                   aria-label={t("hospital.doctorName")}
                   aria-required="true"
                   value={doctorDraft.name}
@@ -624,6 +632,7 @@ export default function HospitalPage() {
                   className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                 />
                 <input
+                  name="edit_doctor_specialization"
                   aria-label={t("hospital.specialization")}
                   value={doctorDraft.specialization}
                   onChange={(e) =>
@@ -633,6 +642,7 @@ export default function HospitalPage() {
                   className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                 />
                 <input
+                  name="edit_doctor_room"
                   aria-label={t("hospital.room")}
                   aria-required="true"
                   value={doctorDraft.room_number}

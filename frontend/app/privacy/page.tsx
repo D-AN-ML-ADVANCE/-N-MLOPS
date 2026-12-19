@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
+import PrivacyContent from "./PrivacyContent";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -67,6 +68,7 @@ export default function PrivacyPage() {
           <LanguageSwitcher />
         </div>
 
+        <PrivacyContent>
         <p className="text-sm font-bold uppercase tracking-widest text-blue-600">
           QUEUELESS
         </p>
@@ -80,7 +82,7 @@ export default function PrivacyPage() {
         </p>
 
         {/* Hindi summary */}
-        <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm leading-6 text-slate-700">
+        <div lang="hi" className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm leading-6 text-slate-700">
           <p className="font-bold text-ink">सारांश (हिन्दी)</p>
           <p className="mt-2">
             QueueLess आपका मोबाइल नंबर, नाम, उम्र, विभाग और (वैकल्पिक) लक्षण सुरक्षित
@@ -116,6 +118,7 @@ export default function PrivacyPage() {
           Questions about this policy? Ask the hospital registration desk or the
           operator running this QueueLess instance.
         </p>
+        </PrivacyContent>
       </div>
       </main>
     </>

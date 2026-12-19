@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { formatClock, formatDateTime } from "@/lib/format";
-import { clearPatientSession, patientFetch } from "@/lib/auth";
+import { clearPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
 import {
   DEPARTMENT_KEYS,
   PRIORITY_KEYS,
@@ -57,15 +57,21 @@ export default function QueueClient() {
   const params = useParams();
   const router = useRouter();
   const { t } = useI18n();
+  const hydrated = useHydrated();
+  const patientSession = usePatientSession();
 
   const patientIdRaw = params.id;
   const patientId = Array.isArray(patientIdRaw)
     ? patientIdRaw[0]
     : patientIdRaw;
-  // Only numeric ids are real tokens. Interpolating undefined/an array/the
-  // static "active" placeholder made `/patients/undefined` polls that 404
-  // forever instead of landing on the missing-token error state.
-  const isValidId = typeof patientId === "string" && /^\d+$/.test(patientId);
+  // Only positive numeric ids are real tokens. Interpolating
+  // undefined/an array/the static "active" placeholder made
+  // `/patients/undefined` polls that 404 forever instead of landing on the
+  // missing-token error state.
+  const isValidId =
+    typeof patientId === "string" &&
+    /^\d+$/.test(patientId) &&
+    Number(patientId) > 0;
 
   const [patient, setPatient] = useState<Patient | null>(null);
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
@@ -201,6 +207,24 @@ export default function QueueClient() {
   // Initial load + polling that pauses while the tab is hidden.
   useEffect(() => {
     if (!isValidId) {
+      // A non-numeric id (e.g. the static /queue/active placeholder) is never
+      // a token. Wait for the client session read, then either send a signed-in
+      // patient to their own active token (or registration) or show the login
+      // call to action. Numeric ids keep the fetch/404 behaviour above.
+      if (!hydrated) {
+        setLoading(true);
+        return;
+      }
+      if (patientSession) {
+        let cancelled = false;
+        setLoading(true);
+        void patientLandingRoute(patientSession.phone).then((route) => {
+          if (!cancelled) router.replace(route);
+        });
+        return () => {
+          cancelled = true;
+        };
+      }
       setLoading(false);
       setError(t("queue.errorPatientMissing"));
       return;
@@ -251,7 +275,7 @@ export default function QueueClient() {
       // abortRef and skips the shared guards, so clear them here.
       inFlight.current = false;
     };
-  }, [fetchQueueData, isValidId, t]);
+  }, [fetchQueueData, isValidId, t, hydrated, patientSession, router]);
 
   const handleCancelVisit = async () => {
     if (!patient) return;
@@ -317,12 +341,36 @@ export default function QueueClient() {
             {error || t("queue.errorPatientMissing")}
           </p>
 
-          <button
-            onClick={() => router.push("/")}
-            className="mt-6 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 active:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          >
-            {t("common.backHome")}
-          </button>
+          {!isValidId ? (
+            <>
+              <p className="mt-2 text-sm text-ink-subtle">
+                {t("login.patientHint")}
+              </p>
+              <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+                <Link
+                  href="/verify"
+                  className="rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white hover:bg-blue-700 active:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {t("login.patientCta")}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => router.push("/")}
+                  className="rounded-xl border border-border bg-surface px-5 py-3 text-sm font-bold text-slate-700 hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {t("common.backHome")}
+                </button>
+              </div>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => router.push("/")}
+              className="mt-6 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 active:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              {t("common.backHome")}
+            </button>
+          )}
         </div>
         </main>
       </>

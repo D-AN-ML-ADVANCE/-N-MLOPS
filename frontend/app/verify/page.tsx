@@ -198,6 +198,7 @@ function VerifyFlow() {
 
                   <input
                     id="phone"
+                    name="phone"
                     type="tel"
                     inputMode="numeric"
                     value={phone}
@@ -266,6 +267,7 @@ function VerifyFlow() {
 
                 <input
                   id="otp"
+                  name="otp"
                   type="text"
                   inputMode="numeric"
                   value={otp}

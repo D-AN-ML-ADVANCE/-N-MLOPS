@@ -248,6 +248,7 @@ export default function RoomShifts() {
             </label>
             <input
               id="room-code"
+              name="code"
               value={roomCode}
               onChange={(e) => setRoomCode(e.target.value)}
               required
@@ -261,6 +262,7 @@ export default function RoomShifts() {
             </label>
             <input
               id="room-name"
+              name="name"
               value={roomName}
               onChange={(e) => setRoomName(e.target.value)}
               required
@@ -273,6 +275,7 @@ export default function RoomShifts() {
             </label>
             <select
               id="room-service"
+              name="service"
               value={roomService}
               onChange={(e) => setRoomService(e.target.value)}
               className={inputClass}
@@ -290,6 +293,7 @@ export default function RoomShifts() {
             </label>
             <input
               id="room-avg"
+              name="avg_minutes"
               type="number"
               min={1}
               max={MAX_AVG_MINUTES}
@@ -336,6 +340,7 @@ export default function RoomShifts() {
                 </label>
                 <select
                   id="shift-room"
+                  name="room_id"
                   value={shiftRoomId}
                   onChange={(e) => {
                     setShiftRoomId(e.target.value);
@@ -357,6 +362,7 @@ export default function RoomShifts() {
                 </label>
                 <input
                   id="shift-staff"
+                  name="staff_name"
                   value={staffName}
                   onChange={(e) => setStaffName(e.target.value)}
                   required
@@ -369,6 +375,7 @@ export default function RoomShifts() {
                 </label>
                 <input
                   id="shift-open"
+                  name="open_at"
                   type="datetime-local"
                   value={openAt}
                   onChange={(e) => setOpenAt(e.target.value)}
@@ -382,6 +389,7 @@ export default function RoomShifts() {
                 </label>
                 <input
                   id="shift-close"
+                  name="close_at"
                   type="datetime-local"
                   value={closeAt}
                   min={openAt || undefined}
@@ -393,6 +401,7 @@ export default function RoomShifts() {
             </div>
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
               <input
+                name="accepts_new"
                 type="checkbox"
                 checked={acceptsNew}
                 onChange={(e) => setAcceptsNew(e.target.checked)}

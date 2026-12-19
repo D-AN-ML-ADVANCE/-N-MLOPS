@@ -7,6 +7,7 @@ import { apiUrl, fetchWithTimeout, isAbortError, isTimeoutError } from "@/lib/ap
 import { formatClock } from "@/lib/format";
 import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useI18n } from "@/lib/i18n";
 
 type Patient = {
@@ -521,8 +522,8 @@ export default function DoctorPortalPage() {
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
       {/* STAFF CONSOLE HEADER */}
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-          <div className="flex items-center gap-4">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-6 py-3.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-4">
             <Link href="/" className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 font-black text-white shadow-sm">
                 Q
@@ -552,7 +553,8 @@ export default function DoctorPortalPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-4">
+            <LanguageSwitcher />
             {/* Live Polling Status */}
             <div className="flex items-center gap-2 text-xs font-medium text-ink-subtle">
               <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />

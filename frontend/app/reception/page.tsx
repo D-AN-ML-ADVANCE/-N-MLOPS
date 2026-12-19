@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { PRIORITY_KEYS, useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
@@ -40,6 +41,10 @@ const PRIORITY_OPTIONS = [
   { code: "pregnant", labelKey: "priority.pregnant" },
   { code: "emergency", labelKey: "priority.emergency" },
 ] as const;
+
+function isKnownService(code: string | null | undefined): code is string {
+  return typeof code === "string" && SERVICE_OPTIONS.some((o) => o.code === code);
+}
 
 const ROOM_STATUS_KEYS: Record<string, TranslationKey> = {
   ready: "rooms.status.ready",
@@ -163,6 +168,7 @@ export default function ReceptionPage() {
         kind: "success",
       });
       setSelectedVisitId(created.id);
+      if (isKnownService(created.service)) setService(created.service);
       setName("");
       setPhone("");
       await refresh();
@@ -302,14 +308,14 @@ export default function ReceptionPage() {
       <SkipLink />
       <main id="main" className="min-h-screen scroll-mt-24 bg-[#f8fafc] text-ink">
       <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-          <div>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
+          <div className="min-w-0">
             <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
               {t("reception.kicker")}
             </p>
             <h1 className="text-lg font-black text-slate-950">{t("reception.title")}</h1>
           </div>
-          <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 text-xs font-semibold text-ink-subtle">
             <span className="hidden sm:inline">
               {t("reception.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
             </span>
@@ -319,6 +325,7 @@ export default function ReceptionPage() {
             <Link href="/doctor/room" className="hover:text-blue-600">
               {t("rooms.navDoctorRoom")}
             </Link>
+            <LanguageSwitcher className="shrink-0" />
             <button
               type="button"
               onClick={() => {
@@ -387,6 +394,7 @@ export default function ReceptionPage() {
                 </label>
                 <input
                   id="reception-name"
+                  name="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   required
@@ -400,6 +408,7 @@ export default function ReceptionPage() {
                   </label>
                   <input
                     id="reception-age"
+                    name="age"
                     type="number"
                     min={1}
                     max={120}
@@ -415,6 +424,7 @@ export default function ReceptionPage() {
                   </label>
                   <select
                     id="reception-priority"
+                    name="priority"
                     value={priority}
                     onChange={(e) => setPriority(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
@@ -433,6 +443,7 @@ export default function ReceptionPage() {
                 </label>
                 <input
                   id="reception-phone"
+                  name="phone"
                   inputMode="numeric"
                   pattern="[0-9]{10}"
                   title={t("reception.phoneTitle")}
@@ -448,6 +459,7 @@ export default function ReceptionPage() {
                 </label>
                 <select
                   id="reception-service"
+                  name="service"
                   value={service}
                   onChange={(e) => setService(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
@@ -512,7 +524,10 @@ export default function ReceptionPage() {
                     <li key={visit.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                       <button
                         type="button"
-                        onClick={() => setSelectedVisitId(visit.id)}
+                        onClick={() => {
+                          setSelectedVisitId(visit.id);
+                          if (isKnownService(visit.service)) setService(visit.service);
+                        }}
                         aria-pressed={selectedVisitId === visit.id}
                         className={`min-h-11 rounded-xl px-3 py-2 text-left text-sm font-bold ${
                           selectedVisitId === visit.id
