@@ -1737,3 +1737,72 @@ Chủ dự án: "CẢI THIỆN 3D,UI,UX HƠN NỮA VÀ SỬA CÁC LỖI ẨN N�
   Quét toàn frontend: 1084 site `t("…")` **0 key thiếu**, dict 837 EN=HI, placeholder mismatch 0,
   0 `[PERSON_NAME]`/`[HOSPITAL_NAME]`.
 - Commit **`baddf17`** (25 file: 20 code + 5 report), `+1614 −410`; push `b230017..baddf17` lên `tien-feature`.
+
+## §39. TEST NHƯ NGƯỜI DÙNG THẬT + SELF-IMPROVE (2026-12-19 03:37–07:55Z)
+
+Chủ dự án: "TEST TOÀN BỘ NHƯ 1 USER BÌNH THƯỜNG RỒI SELF-IMPROVE NGAY, TOÀN BỘ 3D,UI,UX".
+**Có browser thật** (khác các vòng trước): Chromium headless qua Playwright + backend FastAPI chạy trên
+**bản copy DB**, nên lần này mọi kết luận UX đều có DOM/scrollWidth/console/ảnh chụp thực.
+
+### Cách dựng môi trường test (để tái lập)
+- venv: `/home/vuduytien/.jcode/scratch/usertest/venv` (fastapi 0.115.0, uvicorn 0.30.6, playwright + chromium 1260).
+- DB copy: `cp backend/queueless.db $USERTEST/queueless_test.db` (repo DB **không** bị ghi).
+- Backend: `DATABASE_URL=sqlite:////…/queueless_test.db OTP_DEBUG=true uvicorn main:app --host 127.0.0.1 --port 8010`.
+  (Cổng 8000 của máy đang bị 1 container Docker chiếm → dùng 8010.)
+- Frontend: `NEXT_PUBLIC_API_URL=http://127.0.0.1:8010 next build` rồi `next start -p 3000`;
+  build delivery cuối cùng build lại **không** env.
+- Tài khoản: ADM-001/123456, HOSP-001/123456, DR-101/123456; OTP hiện `dev_code` khi `OTP_DEBUG=true`.
+- Script: `usertest/explore.py`, `flow1..18.py`, `verify77.py`, `verify77m.py`, `overflow.py`; ảnh: `usertest/shots/`.
+
+### Đã test qua (hết luồng, không lỗi chặn)
+- Patient: `/` → `/sections` → `/verify` (OTP + Prototype OTP + resend đếm ngược) → `/queue/<id>` (token, print,
+  WhatsApp, cancel có inline confirm "Yes, cancel token / Keep waiting", không dùng `window.confirm`) →
+  `/check-token`; `journey` visit completed có room history + milestones.
+- Staff: `/login/staff` → `/doctor` (portal) + `/reception` (cấp token, chờ, chọn visit, chọn phòng, "Send here",
+  từ chối 409 khi trùng SĐT có thông báo rõ) → `/reception/twin` → `/doctor/room`
+  (chọn phòng, Call Now, Start consultation, Add lab order, Complete step, Complete & free room) → `/journey?visit=`.
+- Admin: `/login/admin` → `/admin` (dashboard) → `/admin/rooms` (tạo phòng P200, mở ca, check-in) → `/hospital`.
+- 3D: `/clinic-2d` 1 canvas, search ("1 matching rooms"), filter zone/group, Overview/Walk, phím 1/2/Home.
+- 2D: `/clinic-2d/classic` search/filter/list khoảng cách, không lỗi console.
+- i18n: đổi sang हिन्दी (localStorage `queueless.locale`), `<html lang="hi">`, tiêu đề/nội dung dịch.
+- Mobile 390px: 24 trang đo `documentElement.scrollWidth` (tìm được 1 trang tràn: `/opds`).
+
+### Lỗi thật tìm được → đã sửa (build `C0Za7E_ZdFC1NPJ-WVOWi`) → commit `57b1bb8`
+1. **`/opds` tràn ngang mobile**: EN 404/390, HI 402/390 (nút हिन्दी bị cắt, ảnh `mob_opds.png`).
+   Sửa header wrap + `min-w-0` + `px-4 sm:px-6` + SIGN IN icon-only dưới `sm` (giữ aria-label) → **390/390 cả EN+HI**.
+2. **`/doctor/room` nút "Complete & free room" vẫn bấm được khi còn clinical step pending** → 409 + console error.
+   Sửa: `disabled={busy || hasPendingClinical}`, `aria-describedby="complete-clinical-reason"`, `title`, hint; giữ guard server.
+   Browser: pending → `{disabled: True, hint: "Orders must be completed…"}`; xong step → `{disabled: False}`.
+3. **`/reception` filter service mặc định `general`** → phòng cardiology vừa cấp token không hiện ("Nobody is waiting…").
+   Sửa: auto-set filter theo visit được chọn / service vừa cấp (chỉ khi là service hợp lệ); người dùng tự đổi thì thắng.
+4. **`/journey`** visit completed vẫn hiện badge "NO ROOM ASSIGNED YET" → chỉ hiện khi visit chưa terminal.
+5. **Thiếu `LanguageSwitcher`** ở toàn bộ staff console (reception, twin, doctor/room, admin/rooms, doctor, admin,
+   hospital) → đã thêm cả 7 trang; mobile 390 không tràn.
+6. **`/privacy`** ở locale `hi`: nội dung tiếng Anh không khai báo ngôn ngữ → bọc `lang="en"` (WCAG 3.1.2).
+7. **`/queue/active`** (id không phải số): patient đã đăng nhập vẫn thấy "Patient information could not be found" →
+   nay redirect về token của mình; khách chưa đăng nhập thấy hint + CTA OTP.
+8. **Form thiếu `name`** (RoomShifts 9 field, reception 5, doctor room, check-token/register/verify/sections/hospital/login) → đã thêm.
+9. **`/hospital`** thiếu `min-w-0` trong top bar → thêm (đồng bộ với doctor/admin).
+
+### 3D — kết luận điều tra (không sửa code, có bằng chứng)
+- `THREE.Clock … deprecated` đến từ **nội bộ `@react-three/fiber` 9.8.2**
+  (`node_modules/@react-three/fiber/dist/events-e51d7528.esm.js:1207` `clock: new THREE.Clock()`; three 0.186
+  cảnh báo tại `three/src/core/Clock.js:61`). Code lane **0** tham chiếu Clock → không patch node_modules;
+  đề xuất nâng R3F khi có bản dùng `THREE.Timer`.
+- `GPU stall due to ReadPixels` chỉ xuất hiện khi Chromium headless chụp ảnh; code lane không có
+  `preserveDrawingBuffer` / `readPixels` / `toDataURL` (gate `v77_audit.cjs` 9/9, control âm 10/10).
+
+### Rủi ro vận hành đã gặp (ghi để lần sau)
+- Model provider `tokdeepseek-v4.1-flash` bị `stream interrupted` 2 lần (ops-77, pages-77b) giữa lúc chạy gate;
+  file đã sửa nhưng chưa có báo cáo → coordinator tự chạy lại gate, sửa harness quá chặt (A3/B2/C3/E2) và
+  **tự test browser** thay cho lane. Luôn kiểm `git status` + `tsc` sau khi lane crash.
+- Server reload giữa phiên làm chết các tiến trình nền (`next start`, `uvicorn`) → phải khởi động lại;
+  worker idle không được restore (`lion`).
+- uvicorn 8081 của lane crash còn sót → đã kill; đã xác nhận không còn tiến trình nghe 3000/8010/8081.
+
+### Chốt
+- Build delivery **`wRME8fhkQwGcz514OCbm8`** (không env): `tsc` 0, `next build` 0, `eslint` 0, 24 HTML,
+  23/23 trang có `main` (chỉ `_global-error` builtin không), v130 **83/83**, v131 **42/42**, v132 **46/46**,
+  v74 **22/22**, pages checks v77 **89/89**, ops v76 gate **EXIT 0**, 1090 site `t()` **0 key thiếu**, dict 837 EN=HI.
+- Commit **`57b1bb8`** (19 file: 15 code + 4 report), push `54a7189..57b1bb8` lên `tien-feature`.
+- Report: `3D_VONG77_REPORT.md`, `NEWROUTES_VONG9_REPORT.md`, `OPS_VONG76_REPORT.md`, `PAGES_VONG77_REPORT.md`.
