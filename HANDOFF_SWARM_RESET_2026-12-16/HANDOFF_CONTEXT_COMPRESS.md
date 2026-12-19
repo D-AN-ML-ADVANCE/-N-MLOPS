@@ -1663,3 +1663,37 @@ chip lọc literal → `allLabel/allZones/allCategories`, `waitBadge` → `waitI
   `Page Not Found | QueueLess`, chỉ `/` dùng title mặc định) → EXIT 0, control 6/6; v126_parity thêm map
   5 route mới + `/clinic-2d/classic` → `PARITY_FAILURES: 0` EXIT 0.
 - `tsc --noEmit` 0; `eslint` 3 layout 0.
+
+## §37. P2+P3 i18n cho 5 route khôi phục — build `DAv1o8FKEJUwPGkxxu5qA` (2026-12-19 02:00Z)
+
+Chủ dự án ra lệnh "continue" → coordinator tiếp tục lô P2 (91 key) + P3 (6 key) đã đề xuất trong
+`NEWROUTES_KEYS_PROPOSAL.md`, giữ nguyên quy trình gate/control âm như P1.
+
+- **Dict**: thêm 97 key vào `lib/i18n.tsx` bằng script đọc trực tiếp bảng EN/HI trong proposal
+  (`/home/vuduytien/.jcode/scratch/i18nP2/add_p2.cjs`), 4 lần ghi 24/24/24/25.
+  Parity **740 → 837** (EN=HI), dup 0, placeholder mismatch 0, EN==HI giữ 15 (đều là key cũ CÓ CHỦ Ý),
+  `tsc --noEmit` 0. Hash `lib/i18n.tsx`: **`f1951207`**.
+  Key mới chia namespace: common 1, rooms 7, journey 11, reception 30, twin 20, roomShifts 11, doctorRoom 17.
+- **Lane newroutes-p2** (mosquito): `journey` 11→23 site, `reception` 23→62, `twin` 9→35 (tổng 43→**120**
+  site + 8 call động); harness đọc dict thật EN=HI=837 EXIT 0; 4 control âm đều exit 1; AST a11y + palette
+  proof EXIT 0; chrome còn lại duy nhất `"· map ("` (toạ độ, KHÔNG DỊCH).
+  Báo cáo: `NEWROUTES_VONG7_P2_REPORT.md`.
+- **Lane ops-p2** (owl): `RoomShifts` +10 key P2 (16→25 site), `doctor/room` +17 key P2 + 2 reuse
+  (17→36 site), `admin/rooms` không còn chuỗi; P3 map `room.position_status` → `ROOM_STATUS_KEYS`,
+  `visit.status` → `VISIT_STATUS_KEYS`, `priority` → `PRIORITY_KEYS` (giá trị lạ trả raw).
+  Harness `i18n74_proof.cjs` EXIT 0 (71 call, 89 key); 4 control âm exit 1; measure50 17/17 MISSING=0;
+  port 8081 DOWN; chrome còn lại duy nhất `placeholder="P104"` (KHÔNG DỊCH).
+  Báo cáo: `OPS_VONG74_P2_REPORT.md`.
+- **Coordinator kiểm độc lập trên 6 file**: 186 site `t("…")` + 13 call động; 172 key phân biệt,
+  tất cả có trong EN+HI, placeholder mismatch 0, EN==HI 0; quét dead key toàn frontend: chỉ 9 key không
+  xuất hiện dạng literal (`status.*` 6 dùng qua `VISIT_STATUS_KEYS`, `login.role.*` 3 dùng qua template
+  string) → **không có key chết**.
+- **Build `DAv1o8FKEJUwPGkxxu5qA`**: `tsc --noEmit` 0, `next build` 0, `eslint app components lib` 0,
+  24 HTML. Harness nền: v130 **83/83**, v131 **42/42**, v132 **46/46** (đã cập nhật pin BUILD_ID) — tất cả EXIT 0.
+- Kiểm HTML dựng sẵn: 5 route đều có 1 `id="main"` + skip link; chuỗi P2 EN xuất hiện đúng
+  (`Phone (10 digits)`, `Visit id (from reception)`, `Rooms & shifts`, `Enter a visit id above…`).
+- Content guard: `[PERSON_NAME]`/`[HOSPITAL_NAME]` toàn frontend 0, backend 0.
+- Commit **`9efe229`** (dict 837 key) và **`5581e07`** (5 file route + 2 report), push `tien-feature`
+  → `9efe229`, `5581e07`. Không đụng nhánh khác.
+- **Còn mở (chưa làm, ghi nhận)**: 5 nhóm lệch chuỗi 3D vs 2D không do 3D gây ra (xem `3D_VONG74_REPORT.md`);
+  `waitPanelLineBusy` của 3D là câu đầy đủ khác cấu trúc với dòng compact `waitInline` của 2D → KHÔNG gộp.
