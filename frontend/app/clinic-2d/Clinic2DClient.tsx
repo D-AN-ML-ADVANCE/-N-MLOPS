@@ -929,6 +929,9 @@ export default function Clinic2DClient() {
   const [linkCopied, setLinkCopied] = useState(false);
   const [listSort, setListSort] = useState<ListSort>("relevance");
   const selectedRowRef = useRef<HTMLButtonElement>(null);
+  const detailTitleRef = useRef<HTMLHeadingElement>(null);
+  const pendingDetailFocus = useRef(false);
+  const listItemRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isCompact, setIsCompact] = useState(false);
 
@@ -991,10 +994,13 @@ export default function Clinic2DClient() {
   }, []);
 
   const selected = roomById(selectedId) ?? CLINIC_ROOMS[0];
-  const matches = useMemo(
-    () => searchRooms(query, zone, category).filter((r) => !openOnly || r.open),
-    [query, zone, category, openOnly],
-  );
+  // Base matches before the open-only filter: the empty state needs it to
+  // tell "no room matches the text/zone/category" from "matches exist but
+  // are all closed", and the open chip count must predict what tapping it
+  // shows under the current query/zone/category (not the global open count).
+  const baseMatches = useMemo(() => searchRooms(query, zone, category), [query, zone, category]);
+  const matches = useMemo(() => baseMatches.filter((r) => !openOnly || r.open), [baseMatches, openOnly]);
+  const openFilteredCount = useMemo(() => baseMatches.filter((r) => r.open).length, [baseMatches]);
   const sortedMatches = useMemo(() => sortRooms(matches, listSort), [matches, listSort]);
   const matchIds = useMemo(() => new Set(matches.map((r) => r.id)), [matches]);
   const filtering = query.trim() !== "" || zone !== "all" || category !== "all" || openOnly;
@@ -1054,6 +1060,15 @@ export default function Clinic2DClient() {
     if (firstListEffect.current) { firstListEffect.current = false; return; }
     selectedRowRef.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [selectedId, sortedMatches]);
+  // Controls inside the detail panel (journey / nearest / related / reception
+  // note) are re-rendered for the newly selected room, so the button that was
+  // clicked disappears and focus would fall back to <body>. Move focus to the
+  // room heading when selection comes from one of those controls.
+  useEffect(() => {
+    if (!pendingDetailFocus.current) return;
+    pendingDetailFocus.current = false;
+    detailTitleRef.current?.focus();
+  }, [selectedId]);
   const openCount = CLINIC_ROOMS.filter((r) => r.open).length;
 
   // Mouse-wheel zoom (non-passive so the page does not scroll while zooming the map).
@@ -1106,10 +1121,11 @@ export default function Clinic2DClient() {
     setView(clampView({ x: x - w / 2, y: y - h / 2, w, h }));
   }
 
-  function selectRoom(id: string, fly = true) {
+  function selectRoom(id: string, fly = true, moveFocus = false) {
     setSelectedId(id);
     setShowRoute(true);
     setLinkCopied(false);
+    if (moveFocus) pendingDetailFocus.current = true;
     const room = roomById(id);
     if (room) {
       // Keep ?room= in sync so the current selection is shareable/bookmarkable.
@@ -1172,7 +1188,12 @@ export default function Clinic2DClient() {
   const handleSvgKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
     // f/Home/Enter bubble up from a focused room cell; only act when the svg
     // itself has focus so Tabbing through rooms never triggers them.
-    if ((e.key === "f" || e.key === "F" || e.key === "Home" || e.key === "Enter") && (e.target as Element).tagName !== "svg") return;
+    // Guard map shortcuts that bubble up from a focused room cell. Arrows and
+    // zoom keys are included so panning/zooming does not fire while a room
+    // <g role=button> is focused (v87 keeps "0" as a documented nuance).
+    if ((e.key === "f" || e.key === "F" || e.key === "Home" || e.key === "Enter" ||
+      e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" ||
+      e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") && (e.target as Element).tagName !== "svg") return;
     const stepX = view.w * 0.15;
     const stepY = view.h * 0.15;
     switch (e.key) {
@@ -1207,7 +1228,7 @@ export default function Clinic2DClient() {
     if (!svgRef.current) return;
     // Some browsers synthesize a compat dblclick right after a touch
     // double-tap that already zoomed in onPointerUp; don't zoom twice.
-    if (performance.now() - lastTouchZoomRef.current < 600) return;
+    if (lastTouchZoomRef.current > 0 && performance.now() - lastTouchZoomRef.current < 600) return;
     const pt = svgPoint(svgRef.current, e.clientX, e.clientY);
     setView((v) => zoomAt(v, pt.x, pt.y, 0.6));
   };
@@ -1316,6 +1337,23 @@ export default function Clinic2DClient() {
       e.preventDefault();
       selectRoom(roomId);
     }
+  };
+
+  // Roving arrow-key navigation inside the room list (Enter/Space already
+  // activate the native buttons). Keeps focus on the list and avoids tabbing
+  // through up to 48 rows one by one.
+  const handleListKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, roomId: string) => {
+    const idx = sortedMatches.findIndex((r) => r.id === roomId);
+    if (idx < 0) return;
+    let nextIdx = idx;
+    if (e.key === "ArrowDown") nextIdx = Math.min(sortedMatches.length - 1, idx + 1);
+    else if (e.key === "ArrowUp") nextIdx = Math.max(0, idx - 1);
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = sortedMatches.length - 1;
+    else return;
+    e.preventDefault();
+    const nextRoom = sortedMatches[nextIdx];
+    if (nextRoom && nextRoom.id !== roomId) listItemRefs.current.get(nextRoom.id)?.focus();
   };
 
   const polyline = route ? route.points.map((p) => `${p.x},${p.y}`).join(" ") : "";
@@ -1456,12 +1494,13 @@ export default function Clinic2DClient() {
           <div role="group" aria-label={t("clinic.filterOpen")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
             <button
               type="button" onClick={() => setOpenOnly((v) => !v)}
+              disabled={openFilteredCount === 0 && !openOnly}
               aria-pressed={openOnly}
-              aria-label={t("clinic.onlyOpen")}
+              aria-label={`${t("clinic.onlyOpen")} (${openFilteredCount})`}
               title={t("clinic.onlyOpen")}
-              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs ${openOnly ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
+              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${openOnly ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{openCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openCount })}</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{openFilteredCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openFilteredCount })}</span>
             </button>
           </div>
           </div>
@@ -2058,7 +2097,7 @@ export default function Clinic2DClient() {
                   {selected.open && waitTone(selected.waitMins, selected.queueNow) === "busy" ? <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-900 ring-1 ring-amber-300"><TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t("clinic.waitBusyBadge", { mins: selected.waitMins })}</span> : null}
                   <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{ZONE_LABELS[selected.zone]}</span>
                 </div>
-                <h2 id="clinic-room-title" className="mt-1.5 text-xl font-extrabold leading-snug">{selected.nameVi}</h2>
+                <h2 id="clinic-room-title" ref={detailTitleRef} tabIndex={-1} className="mt-1.5 scroll-mt-[220px] text-xl font-extrabold leading-snug focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 sm:scroll-mt-24">{selected.nameVi}</h2>
                 <p className="text-sm text-ink-muted"><span lang="en">{selected.nameEn}</span> · {CATEGORY_LABELS[selected.category]}</p>
               </div>
             </div>
@@ -2118,12 +2157,12 @@ export default function Clinic2DClient() {
                 {roomJourney.journey.description ? <p className="mt-1 text-xs leading-5 text-ink-muted">{roomJourney.journey.description}</p> : null}
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   {roomJourney.prev ? (
-                    <button type="button" onClick={() => selectRoom(roomJourney.prev!.id)} aria-label={t("clinic.journeyPrevAria", { title: roomJourney.journey.title, code: roomJourney.prev.code, name: roomJourney.prev.nameVi })} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
+                    <button type="button" onClick={() => selectRoom(roomJourney.prev!.id, true, true)} aria-label={t("clinic.journeyPrevAria", { title: roomJourney.journey.title, code: roomJourney.prev.code, name: roomJourney.prev.nameVi })} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
                       {t("clinic.journeyPrevLabel")} <span className="min-w-0 truncate">{roomJourney.prev.code} — {roomJourney.prev.nameVi}</span>
                     </button>
                   ) : <span className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyFirstStepLabel")}>{t("clinic.journeyFirstStep")}</span>}
                   {roomJourney.next ? (
-                    <button type="button" onClick={() => selectRoom(roomJourney.next!.id)} aria-label={t("clinic.journeyNextAria", { title: roomJourney.journey.title, code: roomJourney.next.code, name: roomJourney.next.nameVi })} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-violet-600 bg-violet-700 px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
+                    <button type="button" onClick={() => selectRoom(roomJourney.next!.id, true, true)} aria-label={t("clinic.journeyNextAria", { title: roomJourney.journey.title, code: roomJourney.next.code, name: roomJourney.next.nameVi })} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-violet-600 bg-violet-700 px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
                       {t("clinic.journeyNextLabel")} <span className="min-w-0 truncate">{roomJourney.next.code} — {roomJourney.next.nameVi}</span> →
                     </button>
                   ) : <span className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyLastStepLabel")}>{t("clinic.journeyLastStep")}</span>}
@@ -2137,7 +2176,7 @@ export default function Clinic2DClient() {
                 <ul className="mt-1.5 space-y-1.5">
                   {nearestRooms.map(({ room, meters, minutes }) => (
                     <li key={room.id}>
-                      <button type="button" onClick={() => selectRoom(room.id)} aria-label={t("clinic.viewNearestAria", { code: room.code, name: room.nameVi, meters, minutes })} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                      <button type="button" onClick={() => selectRoom(room.id, true, true)} aria-label={t("clinic.viewNearestAria", { code: room.code, name: room.nameVi, meters, minutes })} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
                         <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{room.code}</span>
                         <span className="min-w-0 flex-1 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
                         <span className="shrink-0 text-xs font-semibold text-ink-muted">{t("clinic.walkDistance", { meters, minutes })}</span>
@@ -2154,7 +2193,7 @@ export default function Clinic2DClient() {
                 <ul className="mt-1.5 space-y-1.5">
                   {relatedRooms.map(({ room, reasons }) => (
                     <li key={room.id}>
-                      <button type="button" onClick={() => selectRoom(room.id)} aria-label={t("clinic.viewRelatedAria", { code: room.code, name: `${room.nameVi}${reasons.length ? `: ${reasons.join("; ")}` : ""}` })} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                      <button type="button" onClick={() => selectRoom(room.id, true, true)} aria-label={t("clinic.viewRelatedAria", { code: room.code, name: `${room.nameVi}${reasons.length ? `: ${reasons.join("; ")}` : ""}` })} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
                         <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{room.code}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
@@ -2173,7 +2212,7 @@ export default function Clinic2DClient() {
                   {t("clinic.registerNow")}
                 </Link>
               ) : selected.open ? (
-                <button type="button" onClick={() => selectRoom("p203")} title={`${t("clinic.2dReceptionTitle")} ${selected.code} — ${selected.nameVi} ${t("clinic.2dNoOnline")}`} aria-describedby="clinic-no-register-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-800 shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                <button type="button" onClick={() => selectRoom("p203", true, true)} title={`${t("clinic.2dReceptionTitle")} ${selected.code} — ${selected.nameVi} ${t("clinic.2dNoOnline")}`} aria-describedby="clinic-no-register-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-800 shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
                   {t("clinic.2dReceptionNote")}
                 </button>
               ) : (
@@ -2196,7 +2235,7 @@ export default function Clinic2DClient() {
                 title={t("clinic.copyLinkTitle", { code: selected.code, name: selected.nameVi })}
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
               >
-                {linkCopied ? <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> : <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />} <span className="min-w-0">{linkCopied ? t("clinic.linkCopied") : t("clinic.copyLink")}</span>
+                {linkCopied ? <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> : <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />} <span className="min-w-0" aria-live="polite">{linkCopied ? t("clinic.linkCopied") : t("clinic.copyLink")}</span>
               </button>
             </div>
 
@@ -2272,7 +2311,12 @@ export default function Clinic2DClient() {
                   <li key={room.id}>
                     <button
                       type="button" onClick={() => selectRoom(room.id)}
-                      ref={isSel ? selectedRowRef : undefined}
+                      onKeyDown={(e) => handleListKeyDown(e, room.id)}
+                      ref={(el) => {
+                        if (el) listItemRefs.current.set(room.id, el);
+                        else listItemRefs.current.delete(room.id);
+                        if (isSel) selectedRowRef.current = el;
+                      }}
                       aria-current={isSel ? "true" : undefined}
                       // Accessible name = the row's visible text, so queue/wait units and the simulated-data note are read out.
                       className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-emerald-50 pl-3" : "hover:bg-canvas active:bg-surface-muted"} ${!room.open ? "opacity-70" : ""}`}
@@ -2308,7 +2352,7 @@ export default function Clinic2DClient() {
               })}
               {sortedMatches.length === 0 && (
                 <li className="px-4 py-8 text-center text-sm font-semibold text-ink-muted">
-                  {openOnly && matches.length > 0
+                  {openOnly && baseMatches.length > 0
                     ? t("clinic.emptyOpen")
                     : t("clinic.emptySearch")}
                   <button type="button" onClick={clearFilters} className="mx-auto mt-3 block rounded-full bg-primary px-4 py-2 min-h-[44px] text-sm font-bold text-white hover:bg-primary-hover focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">{t("clinic.showAllRooms")}</button>

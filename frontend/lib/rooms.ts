@@ -205,11 +205,13 @@ export type ClinicalOrder = {
   id: number;
   visit_id?: number;
   patient_id?: number;
+  room_id?: number | null;
   type?: string;
   note?: string | null;
   status?: string;
   created_at?: string | null;
   completed_at?: string | null;
+  completed_by?: string | null;
   [key: string]: unknown;
 };
 /** Alias: backend calls each order a clinical step. */
@@ -240,23 +242,35 @@ function jsonBody(body: unknown): RequestInit {
 
 /** Human-readable message out of a FastAPI error body (string or {message}). */
 export function apiErrorMessage(data: unknown, fallback: string): string {
-  if (typeof data === "string" && data.trim()) return data;
-  if (data && typeof data === "object" && "detail" in data) {
-    const detail = (data as { detail: unknown }).detail;
-    if (typeof detail === "string" && detail.trim()) return detail;
-    if (
-      detail &&
-      typeof detail === "object" &&
-      "message" in detail &&
-      typeof (detail as { message: unknown }).message === "string"
-    ) {
-      return (detail as { message: string }).message;
+  if (typeof data === "string" && data.trim()) return data.trim();
+  if (data && typeof data === "object") {
+    const record = data as { detail?: unknown; message?: unknown };
+    if ("detail" in record) {
+      const detail = record.detail;
+      if (typeof detail === "string" && detail.trim()) return detail.trim();
+      if (detail && typeof detail === "object" && "message" in detail) {
+        const msg = (detail as { message: unknown }).message;
+        if (typeof msg === "string" && msg.trim()) return msg.trim();
+      }
+      if (Array.isArray(detail)) {
+        for (const item of detail) {
+          const msg =
+            item && typeof item === "object" && "msg" in item
+              ? (item as { msg?: unknown }).msg
+              : undefined;
+          if (typeof msg === "string" && msg.trim()) return msg.trim();
+        }
+      }
     }
-    if (Array.isArray(detail) && detail.length > 0) {
-      const first = detail[0] as { msg?: unknown } | undefined;
-      if (first && typeof first.msg === "string") return first.msg;
-    }
+    // Some proxies return `{ message: "..." }` without FastAPI's detail wrapper.
+    if (typeof record.message === "string" && record.message.trim()) return record.message.trim();
   }
+  return fallback;
+}
+
+/** Non-empty message text from an unknown throwable, else the localized fallback. */
+export function errorText(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) return err.message.trim();
   return fallback;
 }
 
@@ -415,6 +429,12 @@ export async function completeClinicalStep(stepId: number): Promise<ClinicalOrde
   return jsonRequest<ClinicalOrder>(`/rooms/clinical/${stepId}/complete`, { method: "POST" });
 }
 
+export async function getClinicalOrders(visitId: number): Promise<ClinicalOrder[]> {
+  return jsonRequest<ClinicalOrder[]>(`/rooms/visits/${visitId}/clinical/orders`, {
+    method: "GET",
+  });
+}
+
 /**
  * Patient journey (UC07). Uses the patient OTP session when present,
  * otherwise the portal (staff) session; the API enforces ownership (403
@@ -504,4 +524,3 @@ export function openSnapshotStream(
 
   return () => controller.abort();
 }
-

@@ -186,7 +186,14 @@ export default function Home() {
   const lastFingerprint = useRef<string | null>(null);
 
   const fetchOpds = useCallback(async () => {
-    if (inFlight.current) return;
+    if (inFlight.current) {
+      // A manual Refresh/Retry arrived while a poll is already in flight. The
+      // poll's finally block will settle loading state; clear the manual
+      // spinner now so the button does not stay disabled saying "Refreshing..."
+      // until the next 8 s poll tick.
+      setIsRefreshing(false);
+      return;
+    }
 
     inFlight.current = true;
 
@@ -500,6 +507,7 @@ export default function Home() {
                 {announcement}
               </p>
               <button
+                type="button"
                 onClick={() => {
                   setIsRefreshing(true);
                   fetchOpds();
@@ -525,11 +533,13 @@ export default function Home() {
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => {
                     setIsRefreshing(true);
                     fetchOpds();
                   }}
-                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  disabled={isRefreshing}
+                  className="rounded-xl bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("common.retry")}
                 </button>

@@ -195,10 +195,7 @@ export default function HospitalPage() {
         return false;
       }
       if (!response.ok) {
-        const detail = await response.json().catch(() => null);
-        setError(
-          typeof detail?.detail === "string" ? detail.detail : t("hospital.errorSave")
-        );
+        setError(t("hospital.errorSave"));
         setRetryAction(() => () => action(key, path, method, body));
         return false;
       }
@@ -253,7 +250,7 @@ export default function HospitalPage() {
             >
               {t("common.backHome")}
             </Link>
-            <button
+            <button type="button"
               onClick={signOut}
               className="rounded-xl border border-border bg-surface px-4 py-2 text-sm font-bold text-slate-700 transition hover:border-rose-300 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
@@ -286,7 +283,7 @@ export default function HospitalPage() {
         {/* ADD DEPARTMENT */}
         <div className="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm">
           {!showAddDept ? (
-            <button
+            <button type="button"
               onClick={(e) => {
                 panelTriggerRef.current = e.currentTarget;
                 setShowAddDept(true);
@@ -324,7 +321,7 @@ export default function HospitalPage() {
                 className="rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               />
               <div className="flex gap-2 sm:col-span-3">
-                <button
+                <button type="button"
                   disabled={busyKey === "add-dept" || !newDept.code || !newDept.name}
                   onClick={async () => {
                     const ok = await action(
@@ -343,7 +340,7 @@ export default function HospitalPage() {
                 >
                   {t("hospital.save")}
                 </button>
-                <button
+                <button type="button"
                   onClick={() => setShowAddDept(false)}
                   className="rounded-xl border border-border px-5 py-2.5 text-sm font-bold text-ink-muted transition hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
@@ -392,17 +389,20 @@ export default function HospitalPage() {
                   </div>
 
                   <div className="flex items-center gap-2">
-                    <button
+                    <button type="button"
                       disabled={busyKey === `dept-${dept.id}`}
                       onClick={async () => {
                         if (dept.is_active && !window.confirm(`${dept.name}: ${t("hospital.deactivate")}?`)) return;
-                        await action(
+                        const ok = await action(
                           `dept-${dept.id}`,
                           `/hospital/departments/${dept.id}`,
                           "PUT",
                           { is_active: !dept.is_active }
                         );
-                        void load();
+                        // Reload only on success: an unconditional load() would
+                        // clear the error banner action() just set when the save
+                        // failed, so the operator would never see why.
+                        if (ok) void load();
                       }}
                       className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
@@ -418,11 +418,14 @@ export default function HospitalPage() {
                 {/* OPD HOURS */}
                 <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl bg-canvas p-4">
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-ink-subtle">
+                    <label
+                      htmlFor={`timing-${dept.id}`}
+                      className="block text-xs font-bold uppercase tracking-wider text-ink-subtle"
+                    >
                       {t("hospital.timing")}
                     </label>
                     <input
-                      aria-label={t("hospital.timing")}
+                      id={`timing-${dept.id}`}
                       aria-required="true"
                       value={timingDrafts[dept.id] ?? ""}
                       disabled={dept.doctors.length === 0}
@@ -433,7 +436,7 @@ export default function HospitalPage() {
                       className="mt-1.5 w-56 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:opacity-50"
                     />
                   </div>
-                  <button
+                  <button type="button"
                     disabled={
                       busyKey === `timing-${dept.id}` ||
                       !timingDrafts[dept.id] ||
@@ -466,7 +469,7 @@ export default function HospitalPage() {
                     <p className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
                       {t("hospital.doctors")}
                     </p>
-                    <button
+                    <button type="button"
                       onClick={(e) => {
                         panelTriggerRef.current = e.currentTarget;
                         setAddDoctorFor(addDoctorFor === dept.id ? null : dept.id);
@@ -508,21 +511,21 @@ export default function HospitalPage() {
                             </span>
                           </div>
                           <div className="flex flex-col gap-1.5">
-                            <button
+                            <button type="button"
                               disabled={busyKey === `toggle-${doc.id}`}
                               onClick={async () => {
-                                await action(
+                                const ok = await action(
                                   `toggle-${doc.id}`,
                                   `/doctors/${doc.id}/toggle-availability`,
                                   "PUT"
                                 );
-                                void load();
+                                if (ok) void load();
                               }}
                               className="rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {doc.is_available ? t("hospital.markBreak") : t("hospital.markAvailable")}
                             </button>
-                            <button
+                            <button type="button"
                               onClick={(e) => {
                                 panelTriggerRef.current = e.currentTarget;
                                 setEditingDoctor(doc);
@@ -574,7 +577,7 @@ export default function HospitalPage() {
                         }
                         className="rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
-                      <button
+                      <button type="button"
                         disabled={busyKey === `doctor-${dept.id}` || !newDoctor.name || !newDoctor.room_number}
                         onClick={async () => {
                           const ok = await action(
@@ -603,8 +606,13 @@ export default function HospitalPage() {
         {/* EDIT DOCTOR INLINE */}
         {editingDoctor && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-6">
-            <div className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-2xl">
-              <h3 className="text-lg font-bold text-ink">{t("hospital.editDoctor")}</h3>
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="edit-doctor-title"
+              className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-2xl"
+            >
+              <h3 id="edit-doctor-title" className="text-lg font-bold text-ink">{t("hospital.editDoctor")}</h3>
               <div className="mt-4 space-y-3">
                 <input
                   ref={editDoctorFirstField}
@@ -636,7 +644,7 @@ export default function HospitalPage() {
                 />
               </div>
               <div className="mt-5 flex gap-2">
-                <button
+                <button type="button"
                   disabled={busyKey === `edit-doc-${editingDoctor.id}` || !doctorDraft.name || !doctorDraft.room_number}
                   onClick={async () => {
                     const ok = await action(
@@ -654,7 +662,7 @@ export default function HospitalPage() {
                 >
                   {t("hospital.save")}
                 </button>
-                <button
+                <button type="button"
                   onClick={() => setEditingDoctor(null)}
                   className="rounded-xl border border-border px-5 py-2.5 text-sm font-bold text-ink-muted transition hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >

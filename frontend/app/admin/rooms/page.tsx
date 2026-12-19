@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import RoomShifts from "../RoomShifts";
@@ -17,47 +18,65 @@ export default function AdminRoomsPage() {
   const session = usePortalSession();
   const hydrated = useHydrated();
   const { t } = useI18n();
+  const authorized =
+    hydrated && Boolean(session) && (session?.role === "admin" || session?.role === "staff");
 
-  if (hydrated && (!session || (session.role !== "admin" && session.role !== "staff"))) {
-    router.replace("/login/staff");
-    return null;
-  }
+  useEffect(() => {
+    if (hydrated && !authorized) router.replace("/login/staff");
+  }, [hydrated, authorized, router]);
 
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
-      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
-              {t("rooms.kicker")}
-            </p>
-            <h1 className="text-lg font-black text-slate-950">{t("rooms.title")}</h1>
+      <main
+        id="main"
+        className="min-h-screen bg-[#f8fafc] text-ink"
+        aria-busy={!authorized || undefined}
+      >
+      {!authorized ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="mx-auto max-w-7xl px-6 py-16 text-center text-sm font-semibold"
+        >
+          {t("rooms.loadingRooms")}
+        </p>
+      ) : (
+        <>
+        <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
+          <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
+            <div>
+              <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+                {t("rooms.kicker")}
+              </p>
+              <h1 className="text-lg font-black text-slate-950">{t("rooms.title")}</h1>
+            </div>
+            <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
+              <Link href="/reception" className="inline-flex min-h-11 items-center hover:text-blue-600">
+                {t("rooms.navReception")}
+              </Link>
+              <Link href="/reception/twin" className="inline-flex min-h-11 items-center hover:text-blue-600">
+                {t("rooms.navTwin")}
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  clearPortalSession();
+                  router.replace("/login/staff");
+                }}
+                className="inline-flex min-h-11 items-center hover:text-rose-600"
+              >
+                {t("login.signOut")}
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-4 text-xs font-semibold text-ink-subtle">
-            <Link href="/reception" className="hover:text-blue-600">
-              {t("rooms.navReception")}
-            </Link>
-            <Link href="/reception/twin" className="hover:text-blue-600">
-              {t("rooms.navTwin")}
-            </Link>
-            <button
-              onClick={() => {
-                clearPortalSession();
-                router.replace("/login/staff");
-              }}
-              className="hover:text-rose-600"
-            >
-              {t("login.signOut")}
-            </button>
-          </div>
-        </div>
-      </header>
+        </header>
 
-      <div className="mx-auto max-w-7xl px-6 py-8">
-        <RoomShifts />
-      </div>
+        <div className="mx-auto max-w-7xl px-6 py-8">
+          <RoomShifts />
+        </div>
+        </>
+      )}
       </main>
     </>
   );

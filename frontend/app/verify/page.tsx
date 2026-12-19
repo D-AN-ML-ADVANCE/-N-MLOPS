@@ -63,7 +63,9 @@ function VerifyFlow() {
   }, [resendIn]);
 
   async function requestOtp() {
-    if (sending) return;
+    // Do not race a verification in flight: a resend mid-verify can swap the
+    // code under the pending request and clear the OTP field.
+    if (sending || verifying) return;
     setError("");
     setMessage("");
 
@@ -293,7 +295,7 @@ function VerifyFlow() {
                 <button
                   type="button"
                   onClick={requestOtp}
-                  disabled={sending || resendIn > 0}
+                  disabled={sending || verifying || resendIn > 0}
                   aria-live="off"
                   className="mt-3 w-full rounded-xl px-6 py-2.5 text-sm font-semibold text-blue-600 transition hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:text-ink-subtle disabled:hover:bg-transparent"
                 >
@@ -309,6 +311,7 @@ function VerifyFlow() {
 
                 <button
                   type="button"
+                  disabled={verifying}
                   onClick={() => {
                     setOtpSent(false);
                     setOtp("");

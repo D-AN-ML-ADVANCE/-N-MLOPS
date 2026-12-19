@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
@@ -68,6 +68,10 @@ export default function SectionLoginClient() {
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
+  // Synchronous single-flight guard: `busy` state is not visible to a second
+  // click/Enter in the same tick, so a fast double submit would burn two
+  // staff-login attempts against the per-IP rate limit.
+  const submitInFlight = useRef(false);
   const [error, setError] = useState("");
   const [mismatchRole, setMismatchRole] = useState<PortalRole | null>(null);
 
@@ -98,6 +102,7 @@ export default function SectionLoginClient() {
     try {
       router.push(await patientLandingRoute(patientSession.phone));
     } finally {
+      submitInFlight.current = false;
       setBusy(false);
     }
   }
@@ -120,6 +125,8 @@ export default function SectionLoginClient() {
       return;
     }
 
+    if (submitInFlight.current) return;
+    submitInFlight.current = true;
     setBusy(true);
     try {
       const response = await fetchWithTimeout(apiUrl("/auth/staff-login"), {
@@ -166,10 +173,12 @@ export default function SectionLoginClient() {
   }
 
   if (!isValid) {
+    // Transient redirect state for an unknown section slug: no page landmark
+    // or heading is rendered so the document never has two main landmarks.
     return (
-      <main className="min-h-screen bg-background px-6 py-10">
+      <div className="min-h-screen bg-background px-6 py-10">
         <p className="mx-auto max-w-md text-sm text-ink-subtle" role="status">{t("common.loading")}</p>
-      </main>
+      </div>
     );
   }
 
@@ -250,7 +259,7 @@ export default function SectionLoginClient() {
                 </Link>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-5 px-8 py-8">
+              <form onSubmit={handleSubmit} aria-busy={busy} className="space-y-5 px-8 py-8">
                 <div>
                   <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
                     {t("login.employeeCode")}

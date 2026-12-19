@@ -59,21 +59,28 @@ export default function ReceptionTwinPage() {
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
   const [streaming, setStreaming] = useState(false);
-  const inFlight = useRef(false);
+  const inFlight = useRef<{ service: string; seq: number } | null>(null);
+  const refreshSeq = useRef(0);
+  const streamingRef = useRef(false);
 
   const refresh = useCallback(async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
+    const svc = service;
+    const pending = inFlight.current;
+    if (pending && pending.service === svc) return;
+    const seq = ++refreshSeq.current;
+    inFlight.current = { service: svc, seq };
     try {
-      const snap = await getSnapshot(service);
+      const snap = await getSnapshot(svc);
+      if (seq !== refreshSeq.current) return;
       setSnapshot(snap);
       setError(null);
       setLastRefreshed(new Date());
     } catch (err) {
+      if (seq !== refreshSeq.current) return;
       setError(err instanceof Error ? err.message : t("twin.errorLoad"));
     } finally {
-      inFlight.current = false;
-      setLoading(false);
+      if (inFlight.current?.seq === seq) inFlight.current = null;
+      if (seq === refreshSeq.current) setLoading(false);
     }
   }, [service, t]);
 
@@ -91,8 +98,20 @@ export default function ReceptionTwinPage() {
     const abort = new AbortController();
     let pollTimer: ReturnType<typeof setInterval> | null = null;
 
+    const setStreamingState = (value: boolean) => {
+      streamingRef.current = value;
+      setStreaming(value);
+    };
+
+    const stopPolling = () => {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
     const startPolling = () => {
-      if (pollTimer) return;
+      if (pollTimer || abort.signal.aborted) return;
       pollTimer = setInterval(() => void refresh(), 5000);
     };
 
@@ -100,18 +119,22 @@ export default function ReceptionTwinPage() {
       service,
       {
         onFrame: (snap) => {
+          if (abort.signal.aborted) return;
+          stopPolling();
+          setStreamingState(true);
           setSnapshot(snap);
           setError(null);
           setLastRefreshed(new Date());
           setLoading(false);
-          setStreaming(true);
         },
         onError: () => {
-          setStreaming(false);
+          if (abort.signal.aborted) return;
+          setStreamingState(false);
           startPolling();
         },
         onClose: () => {
-          setStreaming(false);
+          if (abort.signal.aborted) return;
+          setStreamingState(false);
           if (!abort.signal.aborted) startPolling();
         },
       },
@@ -121,7 +144,7 @@ export default function ReceptionTwinPage() {
     // Safety net: if no frame arrives shortly, poll anyway so the page is
     // never blank when the stream is silently buffered by a proxy.
     const fallbackTimer = setTimeout(() => {
-      if (!streaming) startPolling();
+      if (!streamingRef.current && !abort.signal.aborted) startPolling();
     }, 6000);
 
     const onVisibility = () => {
@@ -130,20 +153,21 @@ export default function ReceptionTwinPage() {
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       abort.abort();
+      refreshSeq.current += 1;
+      inFlight.current = null;
+      streamingRef.current = false;
+      stopPolling();
       closeStream();
       clearTimeout(fallbackTimer);
       if (pollTimer) clearInterval(pollTimer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-    // `streaming` is intentionally not a dependency: it only gates the
-    // one-shot fallback timer inside this effect run.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated, session, router, refresh, service]);
 
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
+      <main id="main" className="min-h-screen scroll-mt-24 bg-[#f8fafc] text-ink">
       <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
           <div>
@@ -160,11 +184,12 @@ export default function ReceptionTwinPage() {
               {t("rooms.navReception")}
             </Link>
             <button
+              type="button"
               onClick={() => {
                 clearPortalSession();
                 router.replace("/login/staff");
               }}
-              className="hover:text-rose-600"
+              className="min-h-11 hover:text-rose-600"
             >
               {t("login.signOut")}
             </button>
@@ -172,7 +197,7 @@ export default function ReceptionTwinPage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-6 py-8 space-y-6">
+      <div className="mx-auto max-w-7xl px-6 py-8 space-y-6" aria-busy={loading}>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <label htmlFor="twin-service" className="text-xs font-bold text-slate-700">
@@ -182,7 +207,7 @@ export default function ReceptionTwinPage() {
               id="twin-service"
               value={service}
               onChange={(e) => setService(e.target.value)}
-              className="ml-2 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+              className="ml-2 min-h-11 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
             >
               {SERVICE_OPTIONS.map((o) => (
                 <option key={o.code} value={o.code}>
@@ -192,7 +217,7 @@ export default function ReceptionTwinPage() {
             </select>
           </div>
           {snapshot && (
-            <p className="text-xs text-ink-subtle" aria-live="polite">
+            <p className="text-xs text-ink-subtle">
               {t("twin.snapshot", { time: formatDateTime(snapshot.generated_at) || "—" })}
               {snapshot.recommended_room_code && (
                 <>
@@ -205,14 +230,26 @@ export default function ReceptionTwinPage() {
         </div>
 
         {error && (
-          <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800">
-            {error}
-          </p>
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void refresh()}
+              className="min-h-11 rounded-xl border border-rose-300 bg-surface px-3 py-2 font-bold text-danger hover:bg-rose-100 disabled:opacity-50"
+            >
+              {t("common.retry")}
+            </button>
+          </div>
         )}
 
         {loading && !snapshot ? (
           <p className="py-16 text-center text-xs text-ink-subtle">{t("twin.loading")}</p>
-        ) : !snapshot || snapshot.rooms.length === 0 ? (
+        ) : error && !snapshot ? null :
+        !snapshot || snapshot.rooms.length === 0 ? (
           <p className="py-16 text-center text-xs text-ink-subtle">
             {t("twin.empty")}
           </p>

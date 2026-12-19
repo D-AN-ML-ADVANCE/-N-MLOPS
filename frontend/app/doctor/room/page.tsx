@@ -17,6 +17,8 @@ import { PRIORITY_KEYS, useI18n, VISIT_STATUS_KEYS, type TranslationKey } from "
 import {
   completeClinicalStep,
   createClinicalOrder,
+  errorText,
+  getClinicalOrders,
   getRoomQueue,
   getSnapshot,
   recordVisitEvent,
@@ -41,6 +43,10 @@ export default function DoctorRoomPage() {
   const session = usePortalSession();
   const hydrated = useHydrated();
   const { t } = useI18n();
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   const priorityLabel = (value?: string | null) => {
     const raw = value ?? "regular";
@@ -55,6 +61,11 @@ export default function DoctorRoomPage() {
     const key = POSITION_STATUS_KEYS[value];
     return key ? t(key) : value;
   };
+  const stepStatusLabel = (value?: string | null) => {
+    if (value === "done" || value === "completed") return t("status.completed");
+    if (value === "pending" || !value) return t("doctorRoom.stepPending");
+    return value;
+  };
 
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [roomId, setRoomId] = useState<number | null>(null);
@@ -63,33 +74,41 @@ export default function DoctorRoomPage() {
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
-  const inFlight = useRef(false);
+  const activeReq = useRef(0);
+  const reqSeq = useRef(0);
+  const busyRef = useRef(false);
 
   const refresh = useCallback(async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
+    if (activeReq.current !== 0) return;
+    const req = ++reqSeq.current;
+    activeReq.current = req;
     try {
       const snap = await getSnapshot("general");
+      if (reqSeq.current !== req) return;
       setSnapshot(snap);
       setLastRefreshed(new Date());
       const targetId = roomId ?? snap.rooms[0]?.room_id ?? null;
       if (targetId !== null) {
         const roomQueue = await getRoomQueue(targetId);
+        if (reqSeq.current !== req) return;
         setQueue(roomQueue);
         if (roomId === null) setRoomId(targetId);
       } else {
         setQueue([]);
       }
     } catch (err) {
+      if (reqSeq.current !== req) return;
       setBanner({
-        text: err instanceof Error ? err.message : t("doctorRoom.errorLoad"),
+        text: errorText(err, tRef.current("doctorRoom.errorLoad")),
         kind: "error",
       });
     } finally {
-      inFlight.current = false;
-      setLoading(false);
+      if (activeReq.current === req) {
+        activeReq.current = 0;
+        setLoading(false);
+      }
     }
-  }, [roomId, t]);
+  }, [roomId]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -97,6 +116,10 @@ export default function DoctorRoomPage() {
       router.replace("/login/staff");
       return;
     }
+    // Supersede any in-flight poll from the previous room so a new selection
+    // fetches immediately and the old response cannot overwrite its queue.
+    activeReq.current = 0;
+    reqSeq.current += 1;
     void refresh();
     const timer = setInterval(() => void refresh(), 5000);
     const onVisibility = () => {
@@ -121,57 +144,87 @@ export default function DoctorRoomPage() {
 
   useEffect(() => {
     const nextId = activeVisit?.id ?? null;
-    if (clinicalVisitId.current !== nextId) {
-      clinicalVisitId.current = nextId;
-      setClinicalSteps([]);
-      setClinicalNote("");
-    }
+    if (clinicalVisitId.current === nextId) return;
+    clinicalVisitId.current = nextId;
+    setClinicalSteps([]);
+    setClinicalNote("");
+    if (nextId === null) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const orders = await getClinicalOrders(nextId);
+        if (!cancelled && clinicalVisitId.current === nextId) setClinicalSteps(orders);
+      } catch (err) {
+        if (!cancelled && clinicalVisitId.current === nextId) {
+          setBanner({ text: errorText(err, tRef.current("doctorRoom.errorLoad")), kind: "error" });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [activeVisit?.id]);
 
-  async function handleCreateClinical(visitId: number) {
-    setBusy(true); setBanner(null);
+  /** Serialize mutating actions: guards a fast double click before re-render. */
+  async function withBusy(action: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     try {
-      const step = await createClinicalOrder(visitId, { type: "lab", note: clinicalNote.trim() || null });
-      setClinicalSteps((s) => [...s, step]); setClinicalNote("");
-      setBanner({ text: t("doctorRoom.stepCreated", { id: step.id }), kind: "success" });
-    } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : t("doctorRoom.errorCreateStep"), kind: "error" });
-    } finally { setBusy(false); }
+      await action();
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateClinical(visitId: number) {
+    await withBusy(async () => {
+      setBanner(null);
+      try {
+        const step = await createClinicalOrder(visitId, { type: "lab", note: clinicalNote.trim() || null });
+        setClinicalSteps((s) => [...s, step]); setClinicalNote("");
+        setBanner({ text: t("doctorRoom.stepCreated", { id: step.id }), kind: "success" });
+      } catch (err) {
+        setBanner({ text: errorText(err, t("doctorRoom.errorCreateStep")), kind: "error" });
+      }
+    });
   }
 
   async function handleCompleteClinical(stepId: number) {
-    setBusy(true); setBanner(null);
-    try {
-      const done = await completeClinicalStep(stepId);
-      setClinicalSteps((s) => s.map((x) => (x.id === stepId ? { ...x, ...done } : x)));
-      setBanner({ text: t("doctorRoom.stepCompleted", { id: stepId }), kind: "success" });
-    } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : t("doctorRoom.errorCompleteStep"), kind: "error" });
-    } finally { setBusy(false); }
+    await withBusy(async () => {
+      setBanner(null);
+      try {
+        const done = await completeClinicalStep(stepId);
+        setClinicalSteps((s) => s.map((x) => (x.id === stepId ? { ...x, ...done } : x)));
+        setBanner({ text: t("doctorRoom.stepCompleted", { id: stepId }), kind: "success" });
+      } catch (err) {
+        setBanner({ text: errorText(err, t("doctorRoom.errorCompleteStep")), kind: "error" });
+      }
+    });
   }
 
   async function handleEvent(patientId: number, type: VisitEventType) {
-    setBusy(true);
-    setBanner(null);
-    try {
-      const updated = await recordVisitEvent(patientId, type);
-      setBanner({
-        text: t("doctorRoom.tokenNow", {
-          token: updated.token_number,
-          status: statusLabel(updated.status),
-        }),
-        kind: "success",
-      });
-      await refresh();
-    } catch (err) {
-      setBanner({
-        text: err instanceof Error ? err.message : t("doctorRoom.errorUpdate"),
-        kind: "error",
-      });
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
+    await withBusy(async () => {
+      setBanner(null);
+      try {
+        const updated = await recordVisitEvent(patientId, type);
+        setBanner({
+          text: t("doctorRoom.tokenNow", {
+            token: updated.token_number,
+            status: statusLabel(updated.status),
+          }),
+          kind: "success",
+        });
+        await refresh();
+      } catch (err) {
+        setBanner({
+          text: errorText(err, t("doctorRoom.errorUpdate")),
+          kind: "error",
+        });
+        await refresh();
+      }
+    });
   }
 
   return (
@@ -190,15 +243,16 @@ export default function DoctorRoomPage() {
             <span className="hidden sm:inline">
               {t("doctorRoom.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
             </span>
-            <Link href="/reception/twin" className="hover:text-blue-600">
+            <Link href="/reception/twin" className="inline-flex min-h-11 items-center hover:text-blue-600">
               {t("rooms.navTwin")}
             </Link>
             <button
+              type="button"
               onClick={() => {
                 clearPortalSession();
                 router.replace("/login/staff");
               }}
-              className="hover:text-rose-600"
+              className="inline-flex min-h-11 items-center hover:text-rose-600"
             >
               {t("login.signOut")}
             </button>
@@ -206,10 +260,10 @@ export default function DoctorRoomPage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-6 py-8 space-y-6">
+      <div className="mx-auto max-w-7xl px-6 py-8 space-y-6" aria-busy={busy}>
         {banner && (
           <div
-            role="status"
+            role={banner.kind === "error" ? "alert" : "status"}
             className={`flex items-center justify-between rounded-2xl border p-4 text-xs font-semibold ${
               banner.kind === "success"
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800"
@@ -219,7 +273,12 @@ export default function DoctorRoomPage() {
             }`}
           >
             <span>{banner.text}</span>
-            <button onClick={() => setBanner(null)} className="text-ink-muted hover:text-slate-600 font-bold" aria-label={t("common.dismiss")}>
+            <button
+              type="button"
+              onClick={() => setBanner(null)}
+              className="inline-flex h-11 w-11 items-center justify-center font-bold text-ink-muted hover:text-slate-600"
+              aria-label={t("common.dismiss")}
+            >
               ✕
             </button>
           </div>
@@ -233,12 +292,13 @@ export default function DoctorRoomPage() {
             id="doctor-room-select"
             value={roomId ?? ""}
             onChange={(e) => {
-              const next = Number(e.target.value);
-              setRoomId(Number.isFinite(next) ? next : null);
+              const raw = e.target.value;
+              const next = Number(raw);
+              setRoomId(raw.trim() === "" || !Number.isFinite(next) ? null : next);
               setQueue([]);
               setBanner(null);
             }}
-            className="mt-2 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm font-semibold focus:border-blue-500 focus:outline-none"
+            className="mt-2 min-h-11 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm font-semibold focus:border-blue-500 focus:outline-none"
           >
             <option value="">{t("doctorRoom.selectRoom")}</option>
             {(snapshot?.rooms ?? []).map((room) => (
@@ -281,7 +341,7 @@ export default function DoctorRoomPage() {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleEvent(activeVisit.id, "consult")}
-                        className="rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-white hover:bg-primary-hover disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-white hover:bg-primary-hover disabled:opacity-50"
                       >
                         {t("doctorRoom.startConsult")}
                       </button>
@@ -290,7 +350,7 @@ export default function DoctorRoomPage() {
                       type="button"
                       disabled={busy}
                       onClick={() => void handleEvent(activeVisit.id, "complete")}
-                      className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
                     >
                       {t("doctorRoom.completeFree")}
                     </button>
@@ -298,7 +358,7 @@ export default function DoctorRoomPage() {
                       type="button"
                       disabled={busy}
                       onClick={() => void handleEvent(activeVisit.id, "skip")}
-                      className="rounded-xl border border-border bg-surface px-4 py-2.5 text-xs font-bold text-ink-muted hover:bg-slate-50 disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center rounded-xl border border-border bg-surface px-4 py-2.5 text-xs font-bold text-ink-muted hover:bg-slate-50 disabled:opacity-50"
                     >
                       {t("doctorRoom.skip")}
                     </button>
@@ -307,13 +367,13 @@ export default function DoctorRoomPage() {
                     <p className="text-xs font-black text-ink">{t("doctorRoom.clinicalSteps")}</p>
                     <p className="mt-1 text-[11px] text-ink-subtle">{t("doctorRoom.clinicalHint")}</p>
                     {clinicalSteps.length > 0 && (
-                      <ul className="mt-2 space-y-1.5 text-xs">
+                      <ul className="mt-2 space-y-1.5 text-xs" aria-live="polite">
                         {clinicalSteps.map((s) => (
                           <li key={s.id} className="flex items-center justify-between gap-2">
-                            <span>#{s.id} {s.type ?? "lab"}{s.note ? ` · ${s.note}` : ""} · {s.status ?? t("doctorRoom.stepPending")}</span>
+                            <span>#{s.id} {s.type ?? "lab"}{s.note ? ` · ${s.note}` : ""} · {stepStatusLabel(s.status)}</span>
                             {s.status !== "done" && s.status !== "completed" && (
                               <button type="button" disabled={busy} onClick={() => void handleCompleteClinical(s.id)}
-                                className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-bold text-success disabled:opacity-50">{t("doctorRoom.completeStep")}</button>
+                                className="inline-flex min-h-11 items-center rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-bold text-success disabled:opacity-50">{t("doctorRoom.completeStep")}</button>
                             )}
                             <span>{s.completed_by ? t("doctorRoom.by", { who: s.completed_by }) : ""}</span>
                           </li>
@@ -321,10 +381,15 @@ export default function DoctorRoomPage() {
                       </ul>
                     )}
                     <div className="mt-3 flex gap-2">
-                      <input value={clinicalNote} onChange={(e) => setClinicalNote(e.target.value)} placeholder={t("doctorRoom.notePlaceholder")}
-                        className="min-w-0 flex-1 rounded-lg border border-border px-2 py-1.5 text-xs" />
+                      <input
+                        value={clinicalNote}
+                        onChange={(e) => setClinicalNote(e.target.value)}
+                        placeholder={t("doctorRoom.notePlaceholder")}
+                        aria-label={t("doctorRoom.notePlaceholder")}
+                        className="min-h-11 min-w-0 flex-1 rounded-lg border border-border px-2 py-1.5 text-xs"
+                      />
                       <button type="button" disabled={busy} onClick={() => void handleCreateClinical(activeVisit.id)}
-                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{t("doctorRoom.addLabOrder")}</button>
+                        className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{t("doctorRoom.addLabOrder")}</button>
                     </div>
                   </div>
                 </div>
@@ -338,7 +403,7 @@ export default function DoctorRoomPage() {
             </section>
 
             <section className="lg:col-span-7 rounded-3xl border border-border bg-surface p-6 shadow-sm">
-              <h2 className="text-sm font-black text-slate-950">
+              <h2 className="text-sm font-black text-slate-950" aria-live="polite">
                 {t("doctorRoom.waitingTitle", { n: waitingVisits.length })}
               </h2>
               <p className="mt-1 text-xs text-ink-subtle">
@@ -361,7 +426,7 @@ export default function DoctorRoomPage() {
                         type="button"
                         disabled={busy}
                         onClick={() => void handleEvent(visit.id, "call")}
-                        className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-info hover:bg-blue-100 disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-info hover:bg-blue-100 disabled:opacity-50"
                       >
                         {t("doctor.btnCallNow")}
                       </button>

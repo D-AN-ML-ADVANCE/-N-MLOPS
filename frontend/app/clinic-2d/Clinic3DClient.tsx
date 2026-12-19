@@ -313,6 +313,9 @@ export default function Clinic3DClient() {
   // startJourneyWalk đã tự announce "Bắt đầu hành trình..." — bỏ qua announce
   // mode mặc định ngay sau đó để thông điệp hành trình không bị ghi đè.
   const suppressModeAnnounceRef = useRef(false);
+  // Cùng lý do: bỏ qua announce selectedId ngay sau startJourneyWalk (effect
+  // selectedId chạy trước rAF của announce hành trình và sẽ ghi đè nó).
+  const suppressSelectedAnnounceRef = useRef<string | null>(null);
   useEffect(() => {
     if (prevModeRef.current === mode) return;
     prevModeRef.current = mode;
@@ -327,6 +330,8 @@ export default function Clinic3DClient() {
   const firstAnnounceRef = useRef(true);
   useEffect(() => {
     if (firstAnnounceRef.current) { firstAnnounceRef.current = false; return; }
+    if (suppressSelectedAnnounceRef.current === selectedId) { suppressSelectedAnnounceRef.current = null; return; }
+    suppressSelectedAnnounceRef.current = null;
     const r = roomById(selectedId);
     if (!r) return;
     const routeText = activeRoute ? ` ${t("clinic.announceRoute", { origin: activeRoute.originLabel, code: r.code, meters: activeRoute.meters, minutes: activeRoute.minutes })}` : "";
@@ -411,6 +416,7 @@ export default function Clinic3DClient() {
       window.history.replaceState(null, "", url.toString());
     }
     suppressModeAnnounceRef.current = true;
+    if (selectedId !== ids[0]) suppressSelectedAnnounceRef.current = ids[0];
     wrapperRef.current?.focus({ preventScroll: true });
     announce(t("clinic.announceJourneyStart", { title: standardJourney.title, n: ids.length, meters: through.totalMeters }));
   }
@@ -750,9 +756,14 @@ export default function Clinic3DClient() {
           <div className="absolute right-3 top-16 z-30 flex flex-col gap-1.5">
             <button
               type="button"
-              onClick={() => (mode === "overview" ? sceneRef.current?.orbitStep(-15) : sceneRef.current?.setTouchTurn(-1))}
+              onClick={() => { if (mode === "overview") sceneRef.current?.orbitStep(-15); }}
+              onPointerDown={(e) => { if (mode === "walk") { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchTurn(-1); } }}
               onPointerUp={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
+              onPointerCancel={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
+              onLostPointerCapture={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
               onPointerLeave={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
+              onKeyDown={(e) => { if (mode === "walk" && (e.key === " " || e.key === "Enter")) { e.preventDefault(); sceneRef.current?.setTouchTurn(-1); } }}
+              onKeyUp={(e) => { if (mode === "walk" && (e.key === " " || e.key === "Enter")) { e.preventDefault(); sceneRef.current?.setTouchTurn(0); } }}
               className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-white/95 shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               aria-label={mode === "walk" ? t("clinic.turnLeftHold") : t("clinic.orbitLeft")}
               title={mode === "walk" ? t("clinic.turnLeftHoldTitle") : t("clinic.turnLeftTitle")}
@@ -761,9 +772,14 @@ export default function Clinic3DClient() {
             </button>
             <button
               type="button"
-              onClick={() => (mode === "overview" ? sceneRef.current?.orbitStep(15) : sceneRef.current?.setTouchTurn(1))}
+              onClick={() => { if (mode === "overview") sceneRef.current?.orbitStep(15); }}
+              onPointerDown={(e) => { if (mode === "walk") { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchTurn(1); } }}
               onPointerUp={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
+              onPointerCancel={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
+              onLostPointerCapture={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
               onPointerLeave={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
+              onKeyDown={(e) => { if (mode === "walk" && (e.key === " " || e.key === "Enter")) { e.preventDefault(); sceneRef.current?.setTouchTurn(1); } }}
+              onKeyUp={(e) => { if (mode === "walk" && (e.key === " " || e.key === "Enter")) { e.preventDefault(); sceneRef.current?.setTouchTurn(0); } }}
               className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-white/95 shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
               aria-label={mode === "walk" ? t("clinic.turnRightHold") : t("clinic.orbitRight")}
               title={mode === "walk" ? t("clinic.turnRightHoldTitle") : t("clinic.turnRightTitle")}
@@ -903,6 +919,9 @@ export default function Clinic3DClient() {
                 onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: 1, strafe: joy.x }); }}
                 onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 1, strafe: joy.x }); } }}
+                onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x }); } }}
+                onBlur={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onContextMenu={(e) => e.preventDefault()}
               >
                 ↑
@@ -915,6 +934,9 @@ export default function Clinic3DClient() {
                 onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: -1, strafe: joy.x }); }}
                 onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: -1, strafe: joy.x }); } }}
+                onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x }); } }}
+                onBlur={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onContextMenu={(e) => e.preventDefault()}
               >
                 ↓
@@ -1179,7 +1201,7 @@ export default function Clinic3DClient() {
               {(() => {
                 const tone = waitTone(selected.waitMins, selected.queueNow);
                 return (
-                  <p className={`mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${!selected.open ? "bg-surface-muted text-ink-muted" : tone === "busy" ? "bg-red-50 text-red-800" : tone === "warn" ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900"}`} aria-live="polite">
+                  <p className={`mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${!selected.open ? "bg-surface-muted text-ink-muted" : tone === "busy" ? "bg-red-50 text-red-800" : tone === "warn" ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900"}`}>
                     {tone === "busy" ? <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                     <span className="min-w-0 truncate">{selected.code} · {roomStatusText(selected, { simulationNote: true, t })}{selected.open && selected.queueNow > 0 ? ` ${t("clinic.waitInline", { mins: selected.waitMins })}` : ""}</span>
                   </p>

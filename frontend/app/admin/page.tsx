@@ -142,9 +142,9 @@ function fmtPct(value: number | null | undefined): string {
 }
 // Wait time: missing/non-finite data must not read as "No wait". Only a
 // genuine zero means nobody is waiting.
-function fmtWait(value: number | null | undefined, noWait: string): string {
+function fmtWait(value: number | null | undefined, noWait: string, minutes: string): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  return value > 0 ? `${fmtMetric(value)} min` : noWait;
+  return value > 0 ? `${fmtMetric(value)} ${minutes}` : noWait;
 }
 
 type ScheduleQuality = NonNullable<NonNullable<DemoOverview["data_quality"]>["schedule"]>;
@@ -225,9 +225,19 @@ export default function AdminDashboardPage() {
   const [retryAction, setRetryAction] = useState<(() => Promise<boolean>) | null>(null);
   const retryInFlight = useRef(false);
   const recoveryFocusRef = useRef<HTMLHeadingElement | null>(null);
+  // Export is a download action: a rapid double click must not fetch and save
+  // the CSV twice. Synchronous ref guard + disabled/aria-busy UI.
+  const [exporting, setExporting] = useState(false);
+  const exportInFlight = useRef(false);
 
   const fetchData = useCallback(async function runFetchData(): Promise<boolean> {
-    if (inFlight.current) return false;
+    if (inFlight.current) {
+      // Manual Refresh pressed during an in-flight poll: the poll's finally
+      // settles loading state, so clear the manual spinner here instead of
+      // leaving the button disabled on "Refreshing..." until the next 5 s poll.
+      setIsRefreshing(false);
+      return false;
+    }
 
     inFlight.current = true;
 
@@ -259,7 +269,10 @@ export default function AdminDashboardPage() {
       setDeptLoads(dlData);
       setAnalytics(anData);
       setLastUpdated(new Date());
-      setError("");
+      // The 5 s poll only owns the connectivity error it raises itself. A CSV
+      // export failure must survive a healthy poll tick instead of being wiped
+      // by setError("") before the operator can read it or press Retry.
+      setError((prev) => (prev === t("admin.errorConnect") ? "" : prev));
       setErrorHint(false);
       return true;
     } catch (err) {
@@ -346,6 +359,9 @@ export default function AdminDashboardPage() {
 
   // Authenticated CSV download; shared by the toolbar button and the error banner's retry.
   const handleExport = useCallback(async function runHandleExport(): Promise<boolean> {
+    if (exportInFlight.current) return false;
+    exportInFlight.current = true;
+    setExporting(true);
     try {
       const response = await portalFetch("/admin/export/today.csv");
       if (response.status === 401 || response.status === 403) {
@@ -372,6 +388,9 @@ export default function AdminDashboardPage() {
       setErrorHint(false);
       setRetryAction(() => runHandleExport);
       return false;
+    } finally {
+      exportInFlight.current = false;
+      setExporting(false);
     }
   }, [router, t]);
 
@@ -462,6 +481,7 @@ export default function AdminDashboardPage() {
             </div>
 
             <button
+              type="button"
               onClick={() => {
                 setIsRefreshing(true);
                 fetchData();
@@ -473,12 +493,15 @@ export default function AdminDashboardPage() {
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 void handleExport();
               }}
-              className="rounded-xl border border-border bg-surface px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-canvas transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              disabled={exporting}
+              aria-busy={exporting}
+              className="rounded-xl border border-border bg-surface px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-canvas transition disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              {t("admin.exportToday")}
+              {exporting ? t("common.loading") : t("admin.exportToday")}
             </button>
 
             <Link
@@ -489,6 +512,7 @@ export default function AdminDashboardPage() {
             </Link>
 
             <button
+              type="button"
               onClick={() => {
                 clearPortalSession();
                 router.replace("/login/admin");
@@ -930,7 +954,7 @@ export default function AdminDashboardPage() {
                       )}
                     </td>
                     <td className="px-6 py-4 font-bold text-blue-600 text-right tabular-nums">
-                      {fmtWait(opd.avg_wait_minutes, t("admin.noWait"))}
+                      {fmtWait(opd.avg_wait_minutes, t("admin.noWait"), t("common.minutes"))}
                     </td>
                     <td className="px-6 py-4">
                       <span
@@ -1134,8 +1158,8 @@ export default function AdminDashboardPage() {
                     {demoOverview.staff_attendance.length === 0 && (
                       <li className="text-xs font-medium text-ink-subtle">{t("admin.noAttendance")}</li>
                     )}
-                    {demoOverview.staff_attendance.slice(0, 6).map((person) => (
-                      <li key={`${person.name}-${person.service}`}>
+                    {demoOverview.staff_attendance.slice(0, 6).map((person, index) => (
+                      <li key={`${person.name}-${person.service}-${index}`}>
                         <div className="flex items-center justify-between gap-3 text-xs">
                           <span className="font-bold text-slate-800">
                             {person.name}

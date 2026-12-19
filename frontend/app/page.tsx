@@ -289,12 +289,12 @@ export default function HomePage() {
           </p>
 
           <p className="mt-3 text-center text-xs">
-            <a
+            <Link
               href="/privacy"
               className="font-semibold text-ink-subtle underline transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("features.privacy.title")}
-            </a>
+            </Link>
           </p>
         </div>
       </main>

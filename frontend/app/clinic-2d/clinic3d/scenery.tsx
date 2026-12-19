@@ -632,17 +632,28 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   const selectionEdges = useMemo(() => {
     if (!selectedWorld) return null;
     const h = Math.max(WALL_H * wallHeightScale + 0.1, 0.2);
-    return new THREE.EdgesGeometry(new THREE.BoxGeometry(selectedWorld.w + 0.3, h, selectedWorld.d + 0.3));
+    const box = new THREE.BoxGeometry(selectedWorld.w + 0.3, h, selectedWorld.d + 0.3);
+    const edges = new THREE.EdgesGeometry(box);
+    box.dispose();
+    return edges;
   }, [selectedWorld, wallHeightScale]);
   const selectionFloorEdges = useMemo(() => {
     if (!selectedWorld) return null;
-    return new THREE.EdgesGeometry(new THREE.BoxGeometry(selectedWorld.w + 0.24, 0.1, selectedWorld.d + 0.24));
+    const box = new THREE.BoxGeometry(selectedWorld.w + 0.24, 0.1, selectedWorld.d + 0.24);
+    const edges = new THREE.EdgesGeometry(box);
+    box.dispose();
+    return edges;
   }, [selectedWorld]);
 
-  // Dispose every GPU resource created above on unmount / rebuild.
+  // Dispose every GPU resource created above in the scope that owns its lifetime.
+  // Static resources live for the component lifetime; resources rebuilt from
+  // props (walls on wallHeightScale, selection edges, route ribbon/markers) are
+  // disposed only when their own memo replaces them. One shared cleanup effect
+  // previously depended on [selectionEdges, markers, ...], so selecting a room
+  // or toggling the route disposed the live walls/floors/label atlas and forced
+  // the whole scenery to be re-uploaded to the GPU.
   useEffect(() => {
     const all = [
-      ...wallMeshes.map((m) => m.geometry),
       ...corridorMeshes.map((m) => m.geometry),
       ...outdoorMeshes.map((m) => m.geometry),
       ...(thresholdGeometry ? [thresholdGeometry] : []),
@@ -652,17 +663,33 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       pickMaterial,
       floorGeometry,
       floorMaterial,
-      ...(ribbonGeometry ? [ribbonGeometry] : []),
       chevronGeometry,
       chevronMaterial,
       ...(labelAtlas ? [labelAtlas.geometry, labelAtlas.material, labelAtlas.texture] : []),
       ...areaLabels.map((a) => a.texture),
-      ...markers.map((m) => m.texture),
-      ...(selectionEdges ? [selectionEdges] : []),
-      ...(selectionFloorEdges ? [selectionFloorEdges] : []),
     ];
     return () => all.forEach(disposeOnce);
-  }, [wallMeshes, corridorMeshes, outdoorMeshes, thresholdGeometry, leafGeometry, leafMaterial, pickGeometry, pickMaterial, floorGeometry, floorMaterial, ribbonGeometry, chevronGeometry, chevronMaterial, labelAtlas, areaLabels, markers, selectionEdges, selectionFloorEdges]);
+  }, [corridorMeshes, outdoorMeshes, thresholdGeometry, leafGeometry, leafMaterial, pickGeometry, pickMaterial, floorGeometry, floorMaterial, chevronGeometry, chevronMaterial, labelAtlas, areaLabels]);
+  useEffect(() => {
+    const all = wallMeshes.map((m) => m.geometry);
+    return () => all.forEach(disposeOnce);
+  }, [wallMeshes]);
+  useEffect(() => {
+    const all = ribbonGeometry ? [ribbonGeometry] : [];
+    return () => all.forEach(disposeOnce);
+  }, [ribbonGeometry]);
+  useEffect(() => {
+    const all = selectionEdges ? [selectionEdges] : [];
+    return () => all.forEach(disposeOnce);
+  }, [selectionEdges]);
+  useEffect(() => {
+    const all = selectionFloorEdges ? [selectionFloorEdges] : [];
+    return () => all.forEach(disposeOnce);
+  }, [selectionFloorEdges]);
+  useEffect(() => {
+    const all = markers.map((m) => m.texture);
+    return () => all.forEach(disposeOnce);
+  }, [markers]);
 
   // P2-B: room id from the raycast instance index (== CLINIC_ROOMS index).
   // Guard undefined: non-instanced hits / R3F builds without instanceId must

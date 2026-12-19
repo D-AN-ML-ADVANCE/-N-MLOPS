@@ -16,12 +16,17 @@ import { useHydrated, usePatientSession, usePortalSession } from "@/lib/auth";
 import { formatClock, formatDateTime } from "@/lib/format";
 import { getJourney, type VisitJourney } from "@/lib/rooms";
 
+function parseVisitId(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
 function visitIdFromLocation(): number | null {
   if (typeof window === "undefined") return null;
   const raw = new URLSearchParams(window.location.search).get("visit");
-  if (!raw) return null;
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  return raw ? parseVisitId(raw) : null;
 }
 
 export default function JourneyPage() {
@@ -36,8 +41,10 @@ export default function JourneyPage() {
   const [journey, setJourney] = useState<VisitJourney | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [inputError, setInputError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
-  const inFlight = useRef(false);
+  const inFlight = useRef<{ id: number; seq: number } | null>(null);
+  const refreshSeq = useRef(0);
 
   useEffect(() => {
     const fromUrl = visitIdFromLocation();
@@ -47,33 +54,40 @@ export default function JourneyPage() {
     }
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (visitId === null || inFlight.current) return;
-    inFlight.current = true;
+  const refresh = useCallback(async (targetId: number) => {
+    const pending = inFlight.current;
+    if (pending && pending.id === targetId) return;
+    const seq = ++refreshSeq.current;
+    inFlight.current = { id: targetId, seq };
     setLoading(true);
     try {
-      const data = await getJourney(visitId);
+      const data = await getJourney(targetId);
+      // Ignore responses that arrive after the lookup changed or unmounted.
+      if (seq !== refreshSeq.current) return;
       setJourney(data);
       setError(null);
       setLastRefreshed(new Date());
     } catch (err) {
+      if (seq !== refreshSeq.current) return;
       setJourney(null);
       setError(err instanceof Error ? err.message : t("journey.errorLoad"));
     } finally {
-      inFlight.current = false;
-      setLoading(false);
+      if (inFlight.current?.seq === seq) inFlight.current = null;
+      if (seq === refreshSeq.current) setLoading(false);
     }
-  }, [visitId, t]);
+  }, [t]);
 
   useEffect(() => {
     if (!hydrated || visitId === null) return;
-    void refresh();
-    const timer = setInterval(() => void refresh(), 8000);
+    void refresh(visitId);
+    const timer = setInterval(() => void refresh(visitId), 8000);
     const onVisibility = () => {
-      if (!document.hidden) void refresh();
+      if (!document.hidden) void refresh(visitId);
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      refreshSeq.current += 1;
+      if (inFlight.current?.id === visitId) inFlight.current = null;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -81,14 +95,20 @@ export default function JourneyPage() {
 
   function handleLookup(event: React.FormEvent) {
     event.preventDefault();
-    const parsed = Number(visitInput);
-    if (!Number.isInteger(parsed) || parsed <= 0) {
-      setError(t("journey.errorVisitId"));
+    const parsed = parseVisitId(visitInput);
+    if (parsed === null) {
+      setInputError(t("journey.errorVisitId"));
       return;
     }
+    setInputError(null);
     setError(null);
     setJourney(null);
-    setVisitId(parsed);
+    setLastRefreshed(null);
+    if (parsed === visitId) {
+      void refresh(parsed);
+    } else {
+      setVisitId(parsed);
+    }
     router.replace(`/journey?visit=${parsed}`, { scroll: false });
   }
 
@@ -107,7 +127,7 @@ export default function JourneyPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
+      <main id="main" className="min-h-screen scroll-mt-24 bg-[#f8fafc] text-ink">
       <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
           <div>
@@ -125,7 +145,7 @@ export default function JourneyPage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-4xl px-6 py-8 space-y-6">
+      <div className="mx-auto max-w-4xl px-6 py-8 space-y-6" aria-busy={loading}>
         <form
           onSubmit={handleLookup}
           className="rounded-3xl border border-border bg-surface p-6 shadow-sm"
@@ -137,34 +157,54 @@ export default function JourneyPage() {
             <input
               id="journey-visit"
               inputMode="numeric"
+              aria-describedby="journey-visit-hint"
               value={visitInput}
-              onChange={(e) => setVisitInput(e.target.value)}
+              onChange={(e) => {
+                setVisitInput(e.target.value);
+                if (inputError) setInputError(null);
+              }}
               placeholder={t("journey.visitIdPlaceholder")}
-              className="w-40 rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
+              className="min-h-11 w-40 rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
             />
             <button
               type="submit"
               disabled={loading}
-              className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+              className="min-h-11 rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
             >
               {loading ? t("common.loadingEllipsis") : t("journey.showJourney")}
             </button>
           </div>
-          <p className="mt-2 text-[11px] text-ink-subtle">
+          <p id="journey-visit-hint" className="mt-2 text-[11px] text-ink-subtle">
             {t("journey.otpHint")}
           </p>
         </form>
 
-        {error && (
-          <p
+        {(inputError || error) && (
+          <div
             role="alert"
-            className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
           >
-            {error}
+            <span>{inputError ?? error}</span>
+            {error && visitId !== null && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void refresh(visitId)}
+                className="min-h-11 rounded-xl border border-rose-300 bg-surface px-3 py-2 font-bold text-danger hover:bg-rose-100 disabled:opacity-50"
+              >
+                {t("common.retry")}
+              </button>
+            )}
+          </div>
+        )}
+
+        {loading && !journey && !error && visitId !== null && (
+          <p role="status" className="py-10 text-center text-xs text-ink-subtle">
+            {t("common.loadingEllipsis")}
           </p>
         )}
 
-        {visitId === null && !error && (
+        {visitId === null && !inputError && !error && (
           <p className="py-10 text-center text-xs text-ink-subtle">
             {t("journey.emptyPrompt")}
           </p>
@@ -208,7 +248,7 @@ export default function JourneyPage() {
                 ) : (
                   <ul className="mt-4 space-y-3">
                     {journey.assignments.map((row, index) => (
-                      <li key={index} className="rounded-2xl border border-slate-100 bg-canvas/70 p-3 text-xs">
+                      <li key={`${row.room_code ?? "room"}-${row.assigned_at ?? ""}-${index}`} className="rounded-2xl border border-slate-100 bg-canvas/70 p-3 text-xs">
                         <p className="font-black text-ink">
                           {row.room_code ?? "—"} {row.room_name ? `· ${row.room_name}` : ""}
                         </p>
@@ -231,7 +271,7 @@ export default function JourneyPage() {
                 ) : (
                   <ul className="mt-4 space-y-3">
                     {journey.events.map((event, index) => (
-                      <li key={index} className="flex items-center justify-between gap-2 text-xs">
+                      <li key={`${event.type}-${event.at ?? ""}-${index}`} className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-bold capitalize text-slate-800">
                           {event.type}
                           {event.room_code ? ` · ${event.room_code}` : ""}

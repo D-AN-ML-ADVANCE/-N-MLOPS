@@ -639,6 +639,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
   function dollyBy(factor: number) {
     if (mode !== "overview") return;
+    cancelFly(); // §4.4: nút zoom là input người dùng -> dừng chuyến bay đang chạy (đối xứng orbitStep)
     const p = currentOrbitPose();
     applyOrbitPose({ ...p, distance: clamp(p.distance * factor, OVERVIEW_DIST_MIN_M, OVERVIEW_DIST_MAX_M) });
     requestRender();
@@ -648,7 +649,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     attach() {
       if (attached) return; // StrictMode double-effect: lần 2 là no-op
       attached = true;
-      reducedMotion = opts.reducedMotion ?? (rmQuery?.matches ?? false);
+      // opts.reducedMotion có thể là false mặc định của shell trước khi effect
+      // matchMedia của shell chạy; vẫn phải tôn trọng OS khi rmQuery.matches=true.
+      reducedMotion = (opts.reducedMotion ?? false) || (rmQuery?.matches ?? false);
       rmQuery?.addEventListener?.("change", onRmChange);
 
       orbit = new OrbitControls(camera, canvas);

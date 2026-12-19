@@ -66,6 +66,7 @@ export default function ReceptionPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
 
   const [name, setName] = useState("");
@@ -76,30 +77,41 @@ export default function ReceptionPage() {
   const [transferFrom, setTransferFrom] = useState<RoomSummary | null>(null);
   const [transferVisitRow, setTransferVisitRow] = useState<ReceptionVisit | null>(null);
 
-  const inFlight = useRef(false);
+  const inFlight = useRef<{ service: string; seq: number } | null>(null);
+  const refreshSeq = useRef(0);
+  const busyRef = useRef(false);
 
   const refresh = useCallback(async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
+    const svc = service;
+    const pending = inFlight.current;
+    if (pending && pending.service === svc) return;
+    const seq = ++refreshSeq.current;
+    inFlight.current = { service: svc, seq };
     try {
       const [roomList, snap, waitingList, suggestionData] = await Promise.all([
         listRooms(),
-        getSnapshot(service),
+        getSnapshot(svc),
         listAwaiting(),
-        getTransferSuggestions(service).catch(() => null),
+        getTransferSuggestions(svc).catch(() => null),
       ]);
+      // A fetch for an older service (or after unmount) must not overwrite state.
+      if (seq !== refreshSeq.current) return;
       setRooms(roomList);
       setSnapshot(snap);
       setAwaiting(waitingList);
       setSuggestions(suggestionData?.suggestions ?? []);
+      setLoadError(null);
       setLastRefreshed(new Date());
-    } catch {
-      // Keep showing the last good data; the banner surfaces action errors.
+    } catch (err) {
+      if (seq === refreshSeq.current) {
+        // Keep showing the last good data; loadError only surfaces when there is none.
+        setLoadError(err instanceof Error ? err.message : t("reception.errorRoomQueues"));
+      }
     } finally {
-      inFlight.current = false;
-      setLoading(false);
+      if (inFlight.current?.seq === seq) inFlight.current = null;
+      if (seq === refreshSeq.current) setLoading(false);
     }
-  }, [service]);
+  }, [service, t]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -107,6 +119,8 @@ export default function ReceptionPage() {
       router.replace("/login/staff");
       return;
     }
+    refreshSeq.current += 1;
+    inFlight.current = null;
     void refresh();
     const timer = setInterval(() => void refresh(), 5000);
     const onVisibility = () => {
@@ -114,6 +128,8 @@ export default function ReceptionPage() {
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      refreshSeq.current += 1;
+      inFlight.current = null;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -125,12 +141,19 @@ export default function ReceptionPage() {
 
   async function handleIntake(event: React.FormEvent) {
     event.preventDefault();
+    if (busyRef.current) return;
+    const ageNumber = Number(age);
+    if (!Number.isInteger(ageNumber) || ageNumber < 1 || ageNumber > 120) {
+      setBanner({ text: t("reception.errorIssue"), kind: "error" });
+      return;
+    }
+    busyRef.current = true;
     setBusy(true);
     setBanner(null);
     try {
       const created = await createVisit({
         name: name.trim(),
-        age: Number(age),
+        age: ageNumber,
         phone: phone.trim(),
         service,
         priority,
@@ -149,12 +172,14 @@ export default function ReceptionPage() {
         kind: "error",
       });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function handleAssign(room: RoomSummary) {
-    if (!selectedVisit) return;
+    if (!selectedVisit || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setBanner(null);
     try {
@@ -179,12 +204,14 @@ export default function ReceptionPage() {
       });
       await refresh();
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   async function handleCancel(visit: ReceptionVisit) {
-    if (!window.confirm(t("reception.cancelConfirm", { token: visit.token_number, name: visit.name }))) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setBanner(null);
     try {
@@ -196,6 +223,7 @@ export default function ReceptionPage() {
       setBanner({ text: err instanceof Error ? err.message : t("reception.errorCancel"), kind: "error" });
       await refresh();
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -213,7 +241,8 @@ export default function ReceptionPage() {
   }
 
   async function handleTransfer(room: RoomSummary) {
-    if (!transferVisitRow || !transferFrom) return;
+    if (!transferVisitRow || !transferFrom || busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setBanner(null);
     try {
@@ -243,6 +272,7 @@ export default function ReceptionPage() {
       });
       await refresh();
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
@@ -270,7 +300,7 @@ export default function ReceptionPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
+      <main id="main" className="min-h-screen scroll-mt-24 bg-[#f8fafc] text-ink">
       <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
           <div>
@@ -290,11 +320,12 @@ export default function ReceptionPage() {
               {t("rooms.navDoctorRoom")}
             </Link>
             <button
+              type="button"
               onClick={() => {
                 clearPortalSession();
                 router.replace("/login/staff");
               }}
-              className="hover:text-rose-600"
+              className="min-h-11 hover:text-rose-600"
             >
               {t("login.signOut")}
             </button>
@@ -302,10 +333,10 @@ export default function ReceptionPage() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-6 py-8 space-y-8">
+      <div className="mx-auto max-w-7xl px-6 py-8 space-y-8" aria-busy={busy || loading}>
         {banner && (
           <div
-            role="status"
+            role={banner.kind === "error" ? "alert" : "status"}
             className={`flex items-center justify-between rounded-2xl border p-4 text-xs font-semibold ${
               banner.kind === "success"
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800"
@@ -315,8 +346,30 @@ export default function ReceptionPage() {
             }`}
           >
             <span>{banner.text}</span>
-            <button onClick={() => setBanner(null)} className="text-ink-muted hover:text-ink font-bold" aria-label={t("common.dismiss")}>
+            <button
+              type="button"
+              onClick={() => setBanner(null)}
+              className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-ink-muted hover:text-ink font-bold"
+              aria-label={t("common.dismiss")}
+            >
               ✕
+            </button>
+          </div>
+        )}
+
+        {loadError && !snapshot && (
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
+          >
+            <span>{loadError}</span>
+            <button
+              type="button"
+              disabled={busy || loading}
+              onClick={() => void refresh()}
+              className="min-h-11 rounded-xl border border-rose-300 bg-surface px-3 py-2 font-bold text-danger hover:bg-rose-100 disabled:opacity-50"
+            >
+              {t("common.retry")}
             </button>
           </div>
         )}
@@ -420,7 +473,7 @@ export default function ReceptionPage() {
             <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-black text-slate-950">
+                  <h2 className="text-sm font-black text-slate-950" aria-live="polite">
                     {t("reception.awaitingTitle", { n: awaiting.length })}
                   </h2>
                   <p className="mt-1 text-xs text-ink-subtle">
@@ -433,7 +486,7 @@ export default function ReceptionPage() {
                     aria-label={t("reception.serviceFilterAria")}
                     value={service}
                     onChange={(e) => setService(e.target.value)}
-                    className="ml-2 rounded-lg border border-border px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                    className="ml-2 min-h-11 rounded-lg border border-border px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
                   >
                     {SERVICE_OPTIONS.map((o) => (
                       <option key={o.code} value={o.code}>
@@ -444,9 +497,9 @@ export default function ReceptionPage() {
                 </label>
               </div>
 
-              {loading ? (
+              {loading && !snapshot ? (
                 <p className="py-10 text-center text-xs text-ink-subtle">{t("reception.loadingQueue")}</p>
-              ) : awaiting.length === 0 ? (
+              ) : loadError && !snapshot ? null : awaiting.length === 0 ? (
                 <p className="py-10 text-center text-xs text-ink-subtle">
                   {t("reception.awaitingEmpty")}
                 </p>
@@ -461,7 +514,7 @@ export default function ReceptionPage() {
                         type="button"
                         onClick={() => setSelectedVisitId(visit.id)}
                         aria-pressed={selectedVisitId === visit.id}
-                        className={`rounded-xl px-3 py-2 text-left text-sm font-bold ${
+                        className={`min-h-11 rounded-xl px-3 py-2 text-left text-sm font-bold ${
                           selectedVisitId === visit.id
                             ? "bg-blue-600 text-white"
                             : "bg-canvas text-slate-800 hover:bg-blue-50"
@@ -478,10 +531,7 @@ export default function ReceptionPage() {
                           priority: priorityLabel,
                           time: formatClock(visit.created_at) || "—",
                         })}
-                        <button type="button" disabled={busy} onClick={() => void handleCancel(visit)}
-                          className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 font-bold text-danger hover:bg-rose-100 disabled:opacity-50">
-                          {t("hospital.cancel")}
-                        </button>
+                        <CancelControl visit={visit} busy={busy} onConfirm={(v) => void handleCancel(v)} />
                       </span>
                     </li>
                     );
@@ -503,9 +553,13 @@ export default function ReceptionPage() {
               </p>
 
               {allRooms.length === 0 ? (
+                loadError && !snapshot ? null : loading && !snapshot ? (
+                  <p className="py-8 text-center text-xs text-ink-subtle">{t("reception.loadingQueue")}</p>
+                ) : (
                 <p className="py-8 text-center text-xs text-ink-subtle">
                   {t("reception.noRooms")}
                 </p>
+                )
               ) : (
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   {allRooms.map((room) => {
@@ -539,7 +593,7 @@ export default function ReceptionPage() {
                             type="button"
                             disabled={busy || !room.eligible || !selectedVisit || isSource}
                             onClick={() => void (transferVisitRow ? handleTransfer(room) : handleAssign(room))}
-                            className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700 disabled:opacity-40"
+                            className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700 disabled:opacity-40"
                           >
                             {transferVisitRow ? t("reception.moveHere") : t("reception.sendHere")}
                           </button>
@@ -567,9 +621,9 @@ export default function ReceptionPage() {
           <p className="mt-1 text-xs text-ink-subtle">
             {t("reception.suggestedHint")}
           </p>
-          {loading ? (
+          {loading && !snapshot ? (
             <p className="mt-4 text-xs text-ink-subtle">{t("reception.loadingSuggestions")}</p>
-          ) : suggestions.length === 0 ? (
+          ) : loadError && !snapshot ? null : suggestions.length === 0 ? (
             <p className="mt-4 text-xs text-ink-subtle">{t("reception.noSuggestion")}</p>
           ) : (
             <ul className="mt-4 space-y-2">
@@ -603,7 +657,7 @@ export default function ReceptionPage() {
                   <button
                     type="button"
                     onClick={() => applySuggestion(s)}
-                    className="rounded-lg border border-blue-200 bg-surface px-2 py-1 font-bold text-info hover:bg-blue-100"
+                    className="min-h-11 rounded-lg border border-blue-200 bg-surface px-2 py-1 font-bold text-info hover:bg-blue-100"
                   >
                     {t("reception.useSuggestion")}
                   </button>
@@ -619,7 +673,13 @@ export default function ReceptionPage() {
           <p className="mt-1 text-xs text-ink-subtle">
             {t("reception.transferWaitingHint")}
           </p>
-          <WaitingTransfers snapshot={snapshot} onTransfer={startTransfer} onCancel={(v) => void handleCancel(v)} />
+          <WaitingTransfers
+            snapshot={snapshot}
+            loading={loading}
+            busy={busy}
+            onTransfer={startTransfer}
+            onCancel={(v) => void handleCancel(v)}
+          />
         </section>
       </div>
       </main>
@@ -629,33 +689,46 @@ export default function ReceptionPage() {
 
 function WaitingTransfers({
   snapshot,
+  loading,
+  busy,
   onTransfer,
   onCancel,
 }: {
   snapshot: RoomSnapshot | null;
+  loading: boolean;
+  busy: boolean;
   onTransfer: (visit: ReceptionVisit) => void;
   onCancel: (visit: ReceptionVisit) => void;
 }) {
   const { t } = useI18n();
   const [queues, setQueues] = useState<Record<number, ReceptionVisit[]>>({});
   const [error, setError] = useState<string | null>(null);
+  const [queuesLoaded, setQueuesLoaded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!snapshot) return;
     let cancelled = false;
     (async () => {
       try {
-        const entries = await Promise.all(
+        const results = await Promise.all(
           snapshot.rooms.map(async (room) => {
             try {
               const visits = await fetchRoomQueue(room.room_id);
-              return [room.room_id, visits] as const;
+              return { roomId: room.room_id, ok: true as const, visits };
             } catch {
-              return [room.room_id, [] as ReceptionVisit[]] as const;
+              return { roomId: room.room_id, ok: false as const, visits: [] as ReceptionVisit[] };
             }
           })
         );
-        if (!cancelled) setQueues(Object.fromEntries(entries));
+        if (cancelled) return;
+        if (results.length > 0 && results.every((r) => !r.ok)) {
+          setError(t("reception.errorRoomQueues"));
+        } else {
+          setError(null);
+        }
+        setQueues(Object.fromEntries(results.map((r) => [r.roomId, r.visits])));
+        setQueuesLoaded(true);
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : t("reception.errorRoomQueues"));
       }
@@ -663,10 +736,43 @@ function WaitingTransfers({
     return () => {
       cancelled = true;
     };
-  }, [snapshot, t]);
+  }, [snapshot, t, attempt]);
 
-  if (!snapshot) return <p className="mt-4 text-xs text-ink-subtle">{t("rooms.loadingRooms")}</p>;
-  if (error) return <p className="mt-4 text-xs font-semibold text-rose-600">{error}</p>;
+  if (!snapshot) {
+    return (
+      <p className="mt-4 text-xs text-ink-subtle">
+        {loading ? t("common.loadingEllipsis") : t("reception.errorRoomQueues")}
+      </p>
+    );
+  }
+  if (error) {
+    return (
+      <div
+        role="alert"
+        className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
+      >
+        <span>{error}</span>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setError(null);
+            setAttempt((n) => n + 1);
+          }}
+          className="min-h-11 rounded-xl border border-rose-300 bg-surface px-3 py-2 font-bold text-danger hover:bg-rose-100 disabled:opacity-50"
+        >
+          {t("common.retry")}
+        </button>
+      </div>
+    );
+  }
+  if (!queuesLoaded) {
+    return (
+      <p className="mt-4 text-xs text-ink-subtle" role="status">
+        {t("common.loadingEllipsis")}
+      </p>
+    );
+  }
 
   const withWaiting = snapshot.rooms.filter((room) => (queues[room.room_id] ?? []).some((v) => v.status === "waiting"));
 
@@ -693,14 +799,11 @@ function WaitingTransfers({
                     #{visit.token_number} {visit.name}
                   </span>
                   <span className="flex gap-1.5">
-                    <button type="button" onClick={() => onTransfer(visit)}
-                      className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-bold text-info hover:bg-blue-100">
+                    <button type="button" disabled={busy} onClick={() => onTransfer(visit)}
+                      className="min-h-11 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-bold text-info hover:bg-blue-100 disabled:opacity-50">
                       {t("reception.transferAction")}
                     </button>
-                    <button type="button" onClick={() => onCancel(visit)}
-                      className="rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 font-bold text-danger hover:bg-rose-100">
-                      {t("hospital.cancel")}
-                    </button>
+                    <CancelControl visit={visit} busy={busy} onConfirm={onCancel} />
                   </span>
                 </li>
               ))}
@@ -708,6 +811,64 @@ function WaitingTransfers({
         </div>
       ))}
     </div>
+  );
+}
+
+function CancelControl({
+  visit,
+  busy,
+  onConfirm,
+}: {
+  visit: ReceptionVisit;
+  busy: boolean;
+  onConfirm: (visit: ReceptionVisit) => void;
+}) {
+  const { t } = useI18n();
+  const [confirming, setConfirming] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+
+  if (!confirming) {
+    return (
+      <button
+        ref={triggerRef}
+        type="button"
+        disabled={busy}
+        onClick={() => setConfirming(true)}
+        className="min-h-11 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 font-bold text-danger hover:bg-rose-100 disabled:opacity-50"
+      >
+        {t("hospital.cancel")}
+      </button>
+    );
+  }
+
+  return (
+    <span role="group" className="flex flex-wrap items-center gap-2">
+      <span className="font-semibold text-ink">
+        {t("reception.cancelConfirm", { token: visit.token_number, name: visit.name })}
+      </span>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setConfirming(false);
+          onConfirm(visit);
+        }}
+        className="min-h-11 rounded-lg border border-rose-300 bg-rose-100 px-2 py-1 font-bold text-danger hover:bg-rose-200 disabled:opacity-50"
+      >
+        {t("hospital.cancel")}
+      </button>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setConfirming(false);
+          requestAnimationFrame(() => triggerRef.current?.focus());
+        }}
+        className="min-h-11 rounded-lg border border-border bg-surface px-2 py-1 font-bold text-ink-muted hover:bg-canvas disabled:opacity-50"
+      >
+        {t("common.dismiss")}
+      </button>
+    </span>
   );
 }
 

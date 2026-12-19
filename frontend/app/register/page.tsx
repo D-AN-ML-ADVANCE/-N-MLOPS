@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
@@ -557,12 +558,12 @@ export default function RegisterPage() {
             {/* DPDP consent notice: registering is the consent act. */}
             <p className="rounded-xl border border-border bg-canvas px-4 py-3 text-center text-xs leading-5 text-ink-muted">
               {t("register.consent")}{" "}
-              <a
+              <Link
                 href="/privacy"
                 className="font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("register.consentLink")}
-              </a>
+              </Link>
             </p>
 
           </form>
