@@ -60,6 +60,10 @@ export default function HospitalPage() {
   const addDeptFirstField = useRef<HTMLInputElement | null>(null);
   const addDoctorFirstField = useRef<HTMLInputElement | null>(null);
   const editDoctorFirstField = useRef<HTMLInputElement | null>(null);
+  // Inline deactivate confirmation (no native browser confirm dialog): one open at a
+  // time per department id, and focus returns to the opener on cancel.
+  const [confirmDeactivateId, setConfirmDeactivateId] = useState<number | null>(null);
+  const deactivateTriggerRef = useRef<HTMLButtonElement | null>(null);
 
   const [showAddDept, setShowAddDept] = useState(false);
   const [newDept, setNewDept] = useState({ code: "", name: "", description: "" });
@@ -374,14 +378,14 @@ export default function HospitalPage() {
                 key={dept.id}
                 className="rounded-2xl border border-border bg-surface p-6 shadow-sm"
               >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <h2 className="text-lg font-bold text-ink">{dept.name}</h2>
-                    <span className="rounded-full bg-surface-muted px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+                    <h2 className="min-w-0 break-words text-lg font-bold text-ink">{dept.name}</h2>
+                    <span className="shrink-0 rounded-full bg-surface-muted px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
                       {dept.code}
                     </span>
                     <span
-                      className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
                         dept.is_active
                           ? "bg-emerald-50 text-success"
                           : "bg-surface-muted text-ink-subtle"
@@ -391,36 +395,81 @@ export default function HospitalPage() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button type="button"
-                      disabled={busyKey === `dept-${dept.id}`}
-                      onClick={async () => {
-                        if (dept.is_active && !window.confirm(`${dept.name}: ${t("hospital.deactivate")}?`)) return;
-                        const ok = await action(
-                          `dept-${dept.id}`,
-                          `/hospital/departments/${dept.id}`,
-                          "PUT",
-                          { is_active: !dept.is_active }
-                        );
-                        // Reload only on success: an unconditional load() would
-                        // clear the error banner action() just set when the save
-                        // failed, so the operator would never see why.
-                        if (ok) void load();
-                      }}
-                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                    >
-                      {dept.is_active ? t("hospital.deactivate") : t("hospital.activate")}
-                    </button>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    {confirmDeactivateId === dept.id ? (
+                      <span role="group" className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="min-w-0 break-words text-xs font-semibold text-ink">
+                          {t("hospital.confirmDeactivate", { name: dept.name })}
+                        </span>
+                        <button type="button"
+                          disabled={busyKey === `dept-${dept.id}`}
+                          onClick={async () => {
+                            const ok = await action(
+                              `dept-${dept.id}`,
+                              `/hospital/departments/${dept.id}`,
+                              "PUT",
+                              { is_active: !dept.is_active }
+                            );
+                            setConfirmDeactivateId(null);
+                            // Reload only on success: an unconditional load() would
+                            // clear the error banner action() just set when the save
+                            // failed, so the operator would never see why.
+                            if (ok) void load();
+                          }}
+                          className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          {t("common.confirm")}
+                        </button>
+                        <button type="button"
+                          disabled={busyKey === `dept-${dept.id}`}
+                          onClick={() => {
+                            setConfirmDeactivateId(null);
+                            requestAnimationFrame(() => deactivateTriggerRef.current?.focus());
+                          }}
+                          className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-border-strong disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          {t("common.cancelAction")}
+                        </button>
+                      </span>
+                    ) : (
+                      <button type="button"
+                        ref={(el) => {
+                          if (el) deactivateTriggerRef.current = el;
+                        }}
+                        disabled={busyKey === `dept-${dept.id}`}
+                        onClick={async () => {
+                          // Deactivating is one-way enough to confirm inline;
+                          // activating stays a single click.
+                          if (dept.is_active) {
+                            setConfirmDeactivateId(dept.id);
+                            return;
+                          }
+                          const ok = await action(
+                            `dept-${dept.id}`,
+                            `/hospital/departments/${dept.id}`,
+                            "PUT",
+                            { is_active: !dept.is_active }
+                          );
+                          // Reload only on success: an unconditional load() would
+                          // clear the error banner action() just set when the save
+                          // failed, so the operator would never see why.
+                          if (ok) void load();
+                        }}
+                        className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      >
+                        {dept.is_active ? t("hospital.deactivate") : t("hospital.activate")}
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 {dept.description && (
-                  <p className="mt-1 text-sm text-ink-subtle">{dept.description}</p>
+                  <p className="mt-1 break-words text-sm text-ink-subtle">{dept.description}</p>
                 )}
 
                 {/* OPD HOURS */}
-                <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl bg-canvas p-4">
-                  <div>
+                <div className="mt-4 flex min-w-0 flex-wrap items-end gap-3 rounded-xl bg-canvas p-4">
+                  <div className="min-w-0">
                     <label
                       htmlFor={`timing-${dept.id}`}
                       className="block text-xs font-bold uppercase tracking-wider text-ink-subtle"
@@ -437,7 +486,7 @@ export default function HospitalPage() {
                         setTimingDrafts({ ...timingDrafts, [dept.id]: e.target.value })
                       }
                       placeholder={t("hospital.timingPlaceholder")}
-                      className="mt-1.5 w-56 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:opacity-50"
+                      className="mt-1.5 w-full max-w-56 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:opacity-50"
                     />
                   </div>
                   <button type="button"
@@ -493,11 +542,11 @@ export default function HospitalPage() {
                       {dept.doctors.map((doc) => (
                         <div
                           key={doc.id}
-                          className="flex items-center justify-between rounded-xl border border-border bg-surface p-4"
+                          className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface p-4"
                         >
-                          <div>
-                            <p className="text-sm font-bold text-ink">{doc.name}</p>
-                            <p className="text-xs text-ink-subtle">
+                          <div className="min-w-0">
+                            <p className="break-words text-sm font-bold text-ink">{doc.name}</p>
+                            <p className="break-words text-xs text-ink-subtle">
                               {doc.specialization || "—"} ·{" "}
                               {/* Seeded rooms already carry the "Room" prefix; only add it when missing. */}
                               {doc.room_number.toLowerCase().startsWith("room")

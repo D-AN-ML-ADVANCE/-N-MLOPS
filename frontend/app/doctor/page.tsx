@@ -80,6 +80,14 @@ export default function DoctorPortalPage() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  // Inline confirmation for the one-way queue transitions (skip/complete),
+  // replacing the native browser confirm dialog. One open at a time, focus returns to
+  // the trigger button on cancel.
+  const [confirmTarget, setConfirmTarget] = useState<{
+    patientId: number;
+    action: "skip" | "complete";
+  } | null>(null);
+  const confirmTriggerRef = useRef<HTMLButtonElement | null>(null);
   // Synchronous single-flight guard: `actionLoading` is React state and stays
   // stale until the next render, so a fast double click / Enter could fire two
   // queue mutations (e.g. Call Next calls two patients). The ref flips in the
@@ -422,12 +430,6 @@ export default function DoctorPortalPage() {
     action: "consult" | "complete" | "skip" | "call" | "requeue"
   ): Promise<boolean> => {
     if (actionInFlightRef.current) return false;
-    // Skip and complete are one-way queue transitions: a misclick while
-    // polling cannot be undone from this console, so confirm first.
-    if (action === "skip" || action === "complete") {
-      const label = action === "skip" ? t("doctor.confirmSkip") : t("doctor.confirmComplete");
-      if (!window.confirm(label)) return false;
-    }
     actionInFlightRef.current = true;
     setActionLoading(true);
     setMessage(null);
@@ -479,6 +481,19 @@ export default function DoctorPortalPage() {
       actionInFlightRef.current = false;
       setActionLoading(false);
     }
+  };
+
+  // Runs the skip/complete action the operator already confirmed inline, then
+  // closes the inline confirmation (unless a different confirm was opened).
+  const handleConfirmedUpdate = async (): Promise<void> => {
+    const pending = confirmTarget;
+    if (!pending) return;
+    await handleUpdateStatus(pending.patientId, pending.action);
+    setConfirmTarget((current) =>
+      current && current.patientId === pending.patientId && current.action === pending.action
+        ? null
+        : current
+    );
   };
 
   const getPriorityBadge = (priority: string) => {
@@ -613,6 +628,7 @@ export default function DoctorPortalPage() {
                   setLoading(true);
                   setSelectedDept(dept.id);
                   setMessage(null);
+                  setConfirmTarget(null);
                 }}
                 disabled={actionLoading}
                 className={`rounded-xl px-4 py-2 text-xs font-bold transition-all disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
@@ -798,7 +814,10 @@ export default function DoctorPortalPage() {
 
                     {activePatient.status === "consulting" && (
                       <button type="button"
-                        onClick={() => handleUpdateStatus(activePatient.id, "complete")}
+                        onClick={(e) => {
+                          confirmTriggerRef.current = e.currentTarget;
+                          setConfirmTarget({ patientId: activePatient.id, action: "complete" });
+                        }}
                         disabled={actionLoading}
                         className="w-full rounded-xl bg-blue-600 py-3.5 text-xs font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
@@ -808,13 +827,46 @@ export default function DoctorPortalPage() {
 
                     <div className="flex gap-2">
                       <button type="button"
-                        onClick={() => handleUpdateStatus(activePatient.id, "skip")}
+                        onClick={(e) => {
+                          confirmTriggerRef.current = e.currentTarget;
+                          setConfirmTarget({ patientId: activePatient.id, action: "skip" });
+                        }}
                         disabled={actionLoading}
                         className="flex-1 rounded-xl border border-border bg-surface py-2.5 text-xs font-bold text-ink-muted hover:bg-canvas transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t("doctor.btnSkip")}
                       </button>
                     </div>
+
+                    {confirmTarget && confirmTarget.patientId === activePatient.id && (
+                      <div
+                        role="group"
+                        className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3"
+                      >
+                        <span className="min-w-0 flex-1 break-words text-xs font-semibold text-amber-900">
+                          {confirmTarget.action === "skip"
+                            ? t("doctor.confirmSkip")
+                            : t("doctor.confirmComplete")}
+                        </span>
+                        <button type="button"
+                          disabled={actionLoading}
+                          onClick={() => void handleConfirmedUpdate()}
+                          className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          {t("common.confirm")}
+                        </button>
+                        <button type="button"
+                          disabled={actionLoading}
+                          onClick={() => {
+                            setConfirmTarget(null);
+                            requestAnimationFrame(() => confirmTriggerRef.current?.focus());
+                          }}
+                          className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-border-strong disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          {t("common.cancelAction")}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (
