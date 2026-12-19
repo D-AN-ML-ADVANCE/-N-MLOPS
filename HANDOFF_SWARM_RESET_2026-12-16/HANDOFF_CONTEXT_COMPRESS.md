@@ -1813,3 +1813,54 @@ Chủ dự án: "TEST TOÀN BỘ NHƯ 1 USER BÌNH THƯỜNG RỒI SELF-IMPROVE 
 - Trạng thái chốt: nhánh `tien-feature`, commit `acc007a`; build `wRME8fhkQwGcz514OCbm8`;
   `lib/i18n.tsx` `f1951207` (837/837); todo 0 pending; port 3000/8010/8081 đã dừng.
 - Bước tiếp theo: test sâu hơn nữa bằng browser thật (xem §6 của digest) rồi gọi swarm sửa.
+
+## §41. TEST SÂU (mọi kịch bản) + TỰ CẢI THIỆN — build `X5B1GcLlQPLmCyKB7ZmSQ` (2026-12-19 12:30Z)
+
+Sau khi nén ngữ cảnh (`CONTEXT_DIGEST_2026-12-19.md`), coordinator chạy bộ test sâu hơn bằng browser thật
+(`$USERTEST/deep1..5.py`, `deep3b/c.py`, `ovf320*.py`, `verify78.py`) trên backend copy DB ở cổng 8010.
+
+### Đã test qua (kịch bản)
+- Form patient: SĐT ngắn bị chặn, chữ bị lọc, OTP sai bị từ chối, resend bị disable trong cooldown.
+- `/queue/999999` (401 → `/verify?next=`), `/queue/0` (lỗi gọn), `/queue/active` (patient → token của mình).
+- Reception: submit rỗng bị HTML validation chặn, double-click chỉ cấp 1 token, trùng SĐT → 409 có thông báo,
+  cancel có xác nhận inline.
+- Admin: room code trùng → lỗi server, code rỗng → validation, `close < open` bị chặn, shift chồng lấn bị từ chối,
+  check-in, tạo P300/P500/P501.
+- Doctor: waiting list, call (lỗi 409 khi có active), Skip, Complete khi pending step.
+- Clinic 2D/3D: search 0 kết quả ("No matching rooms" + live region), keyboard Tab.
+- Dashboard: export CSV tải file `queueless-today-<date>.csv`; twin có room card + "Signal/streaming".
+- Bàn phím: Tab đầu tiên là SkipLink; Enter → Tab tiếp theo vào trong `<main>` (hành vi chuẩn của trình duyệt).
+- Hindi trên `/reception`: đổi ngôn ngữ đổi nhãn, không tràn ngang.
+- 320/360/390/414px cho 10 trang công khai + 10 trang staff: chỉ còn `/opds` tràn ở 320.
+- Backend down (kill 8010): banner "Failed to fetch" + Retry → đã sửa thành câu thân thiện.
+
+### Lỗi thật tìm thêm trong vòng này → đã sửa (commit `ffc263b`)
+1. **`/doctor/room` nút "Call Now" vẫn bấm được khi phòng đang có visit active** → 409 + console error.
+   Sửa: `disabled={busy || Boolean(activeVisit)}`, `aria-describedby="doctor-call-blocked-reason"`, `title`,
+   `<p id="doctor-call-blocked-reason">`, guard `handleEvent("call")`. Browser: sau khi Skip → nút enabled lại.
+2. **Reception `CancelControl`** dùng "Cancel"/"Dismiss" mơ hồ → đổi sang key sẵn có `queue.yesLeave`,
+   `queue.keepWaiting` (giống trang bệnh nhân).
+3. **`/opds` tràn ở 320px khi có dữ liệu sống** (sw=371): card khoa là grid item thiếu `min-w-0`, header row
+   không wrap. Sửa card `min-w-0`, hàng header `flex-wrap gap-x-3 gap-y-2`, badge `shrink-0` →
+   320/360/390/414/1280 đều `sw == vw` cho cả EN và HI.
+4. **Lỗi mạng/timeout hiện "Failed to fetch"**: `errorText(err, fallback, translate?)` trong `lib/rooms.ts`
+   map `isNetworkError` → `login.errorUnreachable`, `isTimeoutError` → `common.errorTimeout`
+   (thêm key `common.errorTimeout`, dict **838** EN=HI, hash `a671b803`). Áp ở reception, journey, twin,
+   doctor/room, RoomShifts, admin, register, queue client.
+5. **Phát hiện khi commit**: `frontend/app/privacy/PrivacyContent.tsx` được tạo từ vòng 77 nhưng **chưa từng
+   được stage** (vì `git add -u` chỉ stage file đã track) → repo thiếu file mà `privacy/page.tsx` import.
+   Đã thêm vào commit (bài học: sau mỗi vòng phải `git status --short | grep '^??'` xem có file nguồn mới).
+
+### Lưu ý vận hành (đã trả giá)
+- Máy chỉ 7.7GB RAM, đang chạy chung java/llama-server/neo4j của dự án khác → `next build` có thể chết ENOMEM;
+  dùng `NODE_OPTIONS=--max-old-space-size=1536` và tắt server test trước khi build.
+- `pkill -f "next start -p 3000"` tự giết chính shell đang chạy lệnh đó → dùng `stopsrv.py` (lọc theo pid, bỏ self).
+- `verify78.py` kill backend ở bước cuối để test lỗi mạng → lần chạy sau phải khởi động backend lại.
+- Ảnh chụp: `$USERTEST/shots/` (mob_opds.png trước khi sửa, v77_opds_mob_fixed.png sau khi sửa).
+
+### Chốt
+- Build delivery **`X5B1GcLlQPLmCyKB7ZmSQ`** (không env): tsc 0, next build 0, eslint 0, 24 HTML;
+  v130 83/83, v131 42/42, v132 46/46 (pin BUILD_ID cập nhật); 1109 site `t()` 0 key thiếu; dict 838 EN=HI.
+- Commit **`ffc263b`** (14 file: 10 code + PrivacyContent mới + 3 report), push `cdd52b4..ffc263b` lên `tien-feature`.
+- Report: `OPS_VONG78_REPORT.md`, `NEWROUTES_VONG10_REPORT.md`, `PAGES_VONG78_REPORT.md`.
+- Port 3000/8010 đã dừng; cây track sạch (chỉ còn untracked noise như trước).
