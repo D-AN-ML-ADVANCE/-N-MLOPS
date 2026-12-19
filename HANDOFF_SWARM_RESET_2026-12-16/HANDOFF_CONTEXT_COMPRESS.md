@@ -1697,3 +1697,43 @@ Chủ dự án ra lệnh "continue" → coordinator tiếp tục lô P2 (91 key)
   → `9efe229`, `5581e07`. Không đụng nhánh khác.
 - **Còn mở (chưa làm, ghi nhận)**: 5 nhóm lệch chuỗi 3D vs 2D không do 3D gây ra (xem `3D_VONG74_REPORT.md`);
   `waitPanelLineBusy` của 3D là câu đầy đủ khác cấu trúc với dòng compact `waitInline` của 2D → KHÔNG gộp.
+
+## §38. VÒNG 76 — SỬA LỖI ẨN + CẢI THIỆN 3D/UI/UX (2026-12-19 03:25Z)
+
+Chủ dự án: "CẢI THIỆN 3D,UI,UX HƠN NỮA VÀ SỬA CÁC LỖI ẨN NẾU CÒN". Swarm 5 lane file-separated + coordinator.
+
+- **SCENE-3D (ox)**: 8 lỗi ẩn đã chứng minh + sửa: dispose sai scope ở scenery, rò BoxGeometry tạm,
+  nút xoay walk kẹt, nút giữ không dùng được bàn phím, announce hành trình bị ghi đè, aria-live trùng,
+  `dollyBy` không huỷ fly, reduced-motion của OS bị bỏ qua. Harness 8 PASS/12 FAIL → 21 PASS/0 FAIL;
+  12 control âm exit 1. File: `Clinic3DClient.tsx`, `clinic3d/controls.ts`, `clinic3d/scenery.tsx`.
+- **CLINIC-2D (pig)**: 8 lỗi thật ở `Clinic2DClient.tsx`: đếm chip open-only sai, `emptyOpen` không hiện,
+  phím mũi tên/zoom rò khi focus phòng SVG, double-click bị chặn 600ms, `aria-label` nuốt count,
+  mất focus sau khi chọn từ panel chi tiết, thiếu điều hướng phím trong list, thiếu live region copy-link.
+  Gate riêng 9/9, 8/8 control âm; v79 20/20, v82 30/30, v84 26/26, v85 27/27, v87 79/79.
+  (v83 32/33, v92 31/34 fail SẴN trước khi sửa do 19 key 2D-only và 3 key `clinic.waitAria*` đã bị xoá
+  như key chết ở vòng 97 — harness cũ, không phải regression.)
+- **UI-NEWROUTES (rat)**: 14 nhóm lỗi + UX: race/stale response theo visitId/service, double-submit
+  `busyRef`, validate visit id/age, thay `window.confirm` bằng inline confirm có trả focus, SSE fallback
+  closure + abort guard, bỏ aria-live ồn, tách error/empty + retry, `type="button"`, `aria-busy`,
+  vùng chạm 44px, `scroll-mt-24`. Hidden-check 22/22 (bản gốc 1/22), 22 control âm; tsc/eslint 0.
+- **UI-OPS (ram)**: 14 lỗi + UX ở `admin/rooms/page.tsx`, `RoomShifts.tsx`, `doctor/room/page.tsx`,
+  `lib/rooms.ts`: select rỗng → roomId 0, `apiErrorMessage` rỗng, thiếu nạp clinical steps, polling race,
+  deps/stale closure, NaN/240 validate cửa sổ ca, whitespace, double-submit `busyRef`, check-in lặp,
+  role/aria, retry tải phòng, redirect trong render. v75_gate 20 FAIL → 28 PASS; 22 control âm;
+  measure50 17/17; port 8081 DOWN.
+  - **Coordinator bắt regression**: sau vòng 75, `admin/rooms.html` chỉ 9.4KB, `main=0 skip=0` vì lane đổi
+    guard thành `if (!authorized) return null` (SSR trắng). Đã yêu cầu lane sửa vòng 75b: giữ
+    `useEffect` redirect nhưng render shell tối giản `<SkipLink/> + <main id="main" aria-busy>` +
+    `t("rooms.loadingRooms")` khi chưa authorize. SSR proof bằng `renderToStaticMarkup` 12/12 PASS,
+    3 control âm exit 1; file hash `e0b2e5b3`.
+- **UI-PAGES (rooster)**: 8 file (admin/doctor/hospital/opds/register/verify/page root/SectionLoginClient),
+  14 lỗi ẩn, gate 247 PASS/0 FAIL, 14 control âm; tsc/eslint 0.
+- **Coordinator (lib/format.ts)**: cache `Intl.DateTimeFormat` ở module scope. Bench 20k×2 call:
+  **81.31 µs → 1.59 µs/call (51×)**, matrix 8 input (kể cả null/undefined/""/NaN/boolean) giống nhau 100%,
+  control âm đổi `Asia/Kolkata`→`UTC` bị matrix phát hiện.
+- **Build `wNJmzLKm5EUoMTaZbOy06`**: tsc 0, next build 0, eslint 0; 24 HTML; **24/24 trang có
+  `main=1 skip=1`** (chỉ `_global-error` builtin không có); `admin/rooms.html` có "Loading rooms…".
+  v130 83/83, v131 42/42, v132 46/46 (pin BUILD_ID cập nhật), v74 22/22 sau khi cập nhật pin hash 2D.
+  Quét toàn frontend: 1084 site `t("…")` **0 key thiếu**, dict 837 EN=HI, placeholder mismatch 0,
+  0 `[PERSON_NAME]`/`[HOSPITAL_NAME]`.
+- Commit **`baddf17`** (25 file: 20 code + 5 report), `+1614 −410`; push `b230017..baddf17` lên `tien-feature`.
