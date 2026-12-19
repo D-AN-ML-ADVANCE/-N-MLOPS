@@ -1905,3 +1905,38 @@ Sau khi user ra lệnh "continue phase", coordinator chạy tiếp bộ test b�
   v130 83/83, v131 42/42, v132 46/46; 1113 site `t()` 0 key thiếu; dict 841 EN=HI.
 - Commit **`407113b`** (4 file: doctor/page.tsx, hospital/page.tsx, lib/i18n.tsx, PAGES_VONG79_REPORT.md),
   push `3688ef5..407113b` lên `tien-feature`. Port 3000/8010 đã dừng.
+
+## §43. PHASE 3 — TEST BIÊN (TÊN DÀI) + SỬA (commit `a713876`, 2026-12-19 14:58Z)
+
+Sau khi nén ngữ cảnh (`RESUME.md` refresh, commit `882c94c`), coordinator test biên với dữ liệu người dùng nhập
+khó: tạo visit thật `name = "Nguyễn Thị " + "A"*55` (55 chữ A liền nhau) + symptoms dài qua API.
+
+### Đã test
+- Không tràn: `/doctor/room`, `/reception/twin`, `/doctor` (cả sau khi gọi bệnh nhân), 1280/390.
+- **Tràn thật**: `/reception` 390px → `scrollWidth 648`; `/journey?visit=16` → 1095 (390) và **1287 (1280)**.
+- Empty-state service dental ở /reception; Hindi confirm ở /hospital ("Cardiology को निष्क्रिय करें? पुष्टि करें रद्द करें") OK.
+
+### Đã sửa
+1. **`/reception` tràn 390px với tên dài**: grid item không có `min-w-0` (2 section bị đẩy thành 624px) và chuỗi
+   tên/token không break. Lane `newroutes-80` thêm `min-w-0` cho grid/flex item + `[overflow-wrap:anywhere]`
+   (chọn `anywhere` vì chỉ nó giảm min-content) + `shrink-0`/`flex-wrap` cho badge/nút, ở awaiting, transfer, room
+   queue, banner, CancelControl, form. Gate `NO-CLIP-HACK` cấm dùng `truncate/overflow-hidden` để che.
+2. **`/journey` tràn cả desktop**: header token `h2` (tên dài) không wrap → thêm `min-w-0` + `anywhere` cho
+   header/status/next_step/room history/milestones/alert.
+3. **`/reception/twin`**: phòng thủ cùng kiểu cho RoomCard (code, name, dl cells, alert).
+4. **Signal age dễ đọc**: twin đổi sang phút khi ≥60s → "Signal: stale (122 min ago)" /
+   "सिग्नल: पुराना (122 मिनट पहले)" (key mới `twin.signalAgoMin`), thay "653s ago".
+5. **`/admin` status**: khi lỗi tải, đổi "Checking hospital flow…" → "Flow data unavailable" + chấm đỏ
+   (key mới `admin.flowUnavailable`).
+- Dict thêm 2 key → EN=HI=**843**, hash `6ac75579`.
+
+### Bằng chứng
+- Lane: `newroutes/v11_overflow_check.mjs` (trước FAILURES=22 → 0), `v11_controls.mjs` 33 control âm BAD=0;
+  AST a11y, palette, i18n 843, v10 hidden 10/10, v10 controls 12/12, content guard, tsc 0, eslint 0.
+- Browser (build `OV8qQNYwQgrXiNUipCNZG`, backend 8010): `/reception`, `/reception/twin`, `/journey?visit=16`
+  → `scrollWidth == clientWidth` ở **390 và 1280**; twin "min ago" EN+HI; `/admin` khi backend down hiện
+  "Flow data unavailable".
+- Build delivery **`MXc-YcL3GhcjBf6DaI9MK`**: tsc 0, build 0, eslint 0, 24 HTML; v130 83/83, v131 42/42, v132 46/46;
+  1115 site `t()` 0 thiếu; dict 843.
+- Commit **`a713876`** (6 file: admin, journey, reception, twin, i18n, NEWROUTES_VONG11_REPORT.md), push
+  `882c94c..a713876` lên `tien-feature`. Port 3000/8010 đã dừng.
