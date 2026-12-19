@@ -7,6 +7,7 @@ import { useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import { clearPatientSession, patientFetch } from "@/lib/auth";
+import { isNetworkError, isTimeoutError } from "@/lib/api";
 
 // Pure error mapping: every non-2xx status resolves to a key that already
 // exists in both dictionaries, so no backend `detail` string is ever rendered.
@@ -18,14 +19,8 @@ function registerErrorMessage(
   error: unknown,
   t: (key: TranslationKey) => string
 ): string {
-  if (error instanceof TypeError) return t("login.errorUnreachable");
-  if (
-    error &&
-    typeof error === "object" &&
-    (error as { name?: string }).name === "TimeoutError"
-  ) {
-    return t("register.errorGeneric");
-  }
+  if (isNetworkError(error)) return t("login.errorUnreachable");
+  if (isTimeoutError(error)) return t("common.errorTimeout");
   if (error instanceof Error && error.message) return error.message;
   return t("register.errorGeneric");
 }

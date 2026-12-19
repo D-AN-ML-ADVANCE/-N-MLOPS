@@ -13,8 +13,16 @@ import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
 import { VISIT_STATUS_KEYS, useI18n } from "@/lib/i18n";
 import { useHydrated, usePatientSession, usePortalSession } from "@/lib/auth";
+import { isNetworkError, isTimeoutError } from "@/lib/api";
 import { formatClock, formatDateTime } from "@/lib/format";
 import { getJourney, type VisitJourney } from "@/lib/rooms";
+
+/** Maps transport failures to localized copy; real server HTTP messages pass through. */
+function describeError(err: unknown, network: string, timeout: string, fallback: string): string {
+  if (isNetworkError(err)) return network;
+  if (isTimeoutError(err)) return timeout;
+  return err instanceof Error ? err.message : fallback;
+}
 
 function parseVisitId(raw: string): number | null {
   const trimmed = raw.trim();
@@ -70,7 +78,7 @@ export default function JourneyPage() {
     } catch (err) {
       if (seq !== refreshSeq.current) return;
       setJourney(null);
-      setError(err instanceof Error ? err.message : t("journey.errorLoad"));
+      setError(describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("journey.errorLoad")));
     } finally {
       if (inFlight.current?.seq === seq) inFlight.current = null;
       if (seq === refreshSeq.current) setLoading(false);

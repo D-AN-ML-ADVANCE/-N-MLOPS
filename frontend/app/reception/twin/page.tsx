@@ -14,6 +14,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
+import { isNetworkError, isTimeoutError } from "@/lib/api";
 import { formatClock, formatDateTime } from "@/lib/format";
 import {
   getSnapshot,
@@ -21,6 +22,13 @@ import {
   type RoomSnapshot,
   type RoomSummary,
 } from "@/lib/rooms";
+
+/** Maps transport failures to localized copy; real server HTTP messages pass through. */
+function describeError(err: unknown, network: string, timeout: string, fallback: string): string {
+  if (isNetworkError(err)) return network;
+  if (isTimeoutError(err)) return timeout;
+  return err instanceof Error ? err.message : fallback;
+}
 
 const SERVICE_OPTIONS = [
   { code: "general", labelKey: "dept.general" },
@@ -78,7 +86,7 @@ export default function ReceptionTwinPage() {
       setLastRefreshed(new Date());
     } catch (err) {
       if (seq !== refreshSeq.current) return;
-      setError(err instanceof Error ? err.message : t("twin.errorLoad"));
+      setError(describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("twin.errorLoad")));
     } finally {
       if (inFlight.current?.seq === seq) inFlight.current = null;
       if (seq === refreshSeq.current) setLoading(false);

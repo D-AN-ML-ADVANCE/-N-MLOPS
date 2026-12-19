@@ -8,6 +8,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { PRIORITY_KEYS, useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
+import { isNetworkError, isTimeoutError } from "@/lib/api";
 import { formatClock } from "@/lib/format";
 import {
   cancelVisit,
@@ -44,6 +45,13 @@ const PRIORITY_OPTIONS = [
 
 function isKnownService(code: string | null | undefined): code is string {
   return typeof code === "string" && SERVICE_OPTIONS.some((o) => o.code === code);
+}
+
+/** Maps transport failures to localized copy; real server HTTP messages pass through. */
+function describeError(err: unknown, network: string, timeout: string, fallback: string): string {
+  if (isNetworkError(err)) return network;
+  if (isTimeoutError(err)) return timeout;
+  return err instanceof Error ? err.message : fallback;
 }
 
 const ROOM_STATUS_KEYS: Record<string, TranslationKey> = {
@@ -110,7 +118,7 @@ export default function ReceptionPage() {
     } catch (err) {
       if (seq === refreshSeq.current) {
         // Keep showing the last good data; loadError only surfaces when there is none.
-        setLoadError(err instanceof Error ? err.message : t("reception.errorRoomQueues"));
+        setLoadError(describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorRoomQueues")));
       }
     } finally {
       if (inFlight.current?.seq === seq) inFlight.current = null;
@@ -174,7 +182,7 @@ export default function ReceptionPage() {
       await refresh();
     } catch (err) {
       setBanner({
-        text: err instanceof Error ? err.message : t("reception.errorIssue"),
+        text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorIssue")),
         kind: "error",
       });
     } finally {
@@ -205,7 +213,7 @@ export default function ReceptionPage() {
       await refresh();
     } catch (err) {
       setBanner({
-        text: err instanceof Error ? err.message : t("reception.errorAssign"),
+        text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorAssign")),
         kind: "error",
       });
       await refresh();
@@ -226,7 +234,7 @@ export default function ReceptionPage() {
       if (selectedVisitId === visit.id) setSelectedVisitId(null);
       await refresh();
     } catch (err) {
-      setBanner({ text: err instanceof Error ? err.message : t("reception.errorCancel"), kind: "error" });
+      setBanner({ text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorCancel")), kind: "error" });
       await refresh();
     } finally {
       busyRef.current = false;
@@ -273,7 +281,7 @@ export default function ReceptionPage() {
       await refresh();
     } catch (err) {
       setBanner({
-        text: err instanceof Error ? err.message : t("reception.errorTransfer"),
+        text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorTransfer")),
         kind: "error",
       });
       await refresh();
@@ -745,7 +753,7 @@ function WaitingTransfers({
         setQueues(Object.fromEntries(results.map((r) => [r.roomId, r.visits])));
         setQueuesLoaded(true);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : t("reception.errorRoomQueues"));
+        if (!cancelled) setError(describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorRoomQueues")));
       }
     })();
     return () => {
@@ -870,7 +878,7 @@ function CancelControl({
         }}
         className="min-h-11 rounded-lg border border-rose-300 bg-rose-100 px-2 py-1 font-bold text-danger hover:bg-rose-200 disabled:opacity-50"
       >
-        {t("hospital.cancel")}
+        {t("queue.yesLeave")}
       </button>
       <button
         type="button"
@@ -881,7 +889,7 @@ function CancelControl({
         }}
         className="min-h-11 rounded-lg border border-border bg-surface px-2 py-1 font-bold text-ink-muted hover:bg-canvas disabled:opacity-50"
       >
-        {t("common.dismiss")}
+        {t("queue.keepWaiting")}
       </button>
     </span>
   );

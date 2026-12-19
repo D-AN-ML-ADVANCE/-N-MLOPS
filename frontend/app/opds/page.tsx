@@ -78,11 +78,11 @@ function OpdCard({
     : "bg-emerald-500";
 
   return (
-    <div className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-6 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:border-blue-200">
+    <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-border bg-surface p-6 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:border-blue-200">
       <div>
         {/* Header: Dept name + Status badge */}
-        <div className="flex items-start justify-between gap-4">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
               {t("card.opdDept")}
             </p>
@@ -92,7 +92,7 @@ function OpdCard({
           </div>
 
           <div
-            className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-bold ${statusBadge}`}
+            className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs font-bold ${statusBadge}`}
           >
             <span className={`h-2 w-2 rounded-full ${dotColor}`} />
             {statusLabel}
@@ -765,7 +765,7 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="flex items-center gap-6 text-xs text-ink-subtle font-medium">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-6 text-xs text-ink-subtle font-medium">
             <Link href="/" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.home")}
             </Link>

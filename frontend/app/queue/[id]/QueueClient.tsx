@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { formatClock, formatDateTime } from "@/lib/format";
+import { isNetworkError, isTimeoutError } from "@/lib/api";
 import { clearPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
 import {
   DEPARTMENT_KEYS,
@@ -186,9 +187,11 @@ export default function QueueClient() {
       setError((prev) =>
         hasLoadedRef.current
           ? prev
-          : err instanceof TypeError
+          : isNetworkError(err)
             ? t("login.errorUnreachable")
-            : t("queue.errorLoad")
+            : isTimeoutError(err)
+              ? t("common.errorTimeout")
+              : t("queue.errorLoad")
       );
     } finally {
       // A same-route id change (or unmount) aborts this request and either
@@ -294,11 +297,13 @@ export default function QueueClient() {
       await fetchQueueData();
     } catch (err) {
       setActionError(
-        err instanceof TypeError
+        isNetworkError(err)
           ? t("login.errorUnreachable")
-          : err instanceof Error && err.message
-            ? err.message
-            : t("queue.cancelFailed")
+          : isTimeoutError(err)
+            ? t("common.errorTimeout")
+            : err instanceof Error && err.message
+              ? err.message
+              : t("queue.cancelFailed")
       );
     } finally {
       setCancelling(false);

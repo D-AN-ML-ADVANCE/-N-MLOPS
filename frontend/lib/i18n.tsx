@@ -49,6 +49,7 @@ const en = {
   "common.publicView": "Public View ↗",
   "common.retrying": "Retrying…",
   "common.loadingEllipsis": "Loading…",
+  "common.errorTimeout": "The server took too long to answer. Please try again.",
   "common.department": "Department",
 
   "a11y.skipToContent": "Skip to main content",
@@ -971,6 +972,7 @@ const hi: Record<TranslationKey, string> = {
   "common.publicView": "सार्वजनिक दृश्य ↗",
   "common.retrying": "पुनः प्रयास हो रहा है…",
   "common.loadingEllipsis": "लोड हो रहा है…",
+  "common.errorTimeout": "सर्वर ने बहुत देर ली। कृपया फिर से प्रयास करें।",
   "common.department": "विभाग",
 
   "a11y.skipToContent": "मुख्य सामग्री पर जाएं",

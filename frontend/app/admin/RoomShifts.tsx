@@ -100,7 +100,7 @@ export default function RoomShifts() {
     } catch (err) {
       setLoadError(true);
       setMessage({
-        text: errorText(err, tRef.current("roomShifts.errorLoad")),
+        text: errorText(err, tRef.current("roomShifts.errorLoad"), tRef.current),
         kind: "error",
       });
     } finally {
@@ -153,7 +153,7 @@ export default function RoomShifts() {
         await loadRooms();
       } catch (err) {
         setMessage({
-          text: errorText(err, t("roomShifts.errorCreate")),
+          text: errorText(err, t("roomShifts.errorCreate"), t),
           kind: "error",
         });
       }
@@ -190,7 +190,7 @@ export default function RoomShifts() {
         });
       } catch (err) {
         setMessage({
-          text: errorText(err, t("roomShifts.errorOpenShift")),
+          text: errorText(err, t("roomShifts.errorOpenShift"), t),
           kind: "error",
         });
       }
@@ -207,7 +207,7 @@ export default function RoomShifts() {
         setMessage({ text: t("roomShifts.checkedIn", { id: checked.id }), kind: "success" });
       } catch (err) {
         setMessage({
-          text: errorText(err, t("roomShifts.errorCheckIn")),
+          text: errorText(err, t("roomShifts.errorCheckIn"), t),
           kind: "error",
         });
       }

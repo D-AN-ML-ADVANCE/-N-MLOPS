@@ -100,7 +100,7 @@ export default function DoctorRoomPage() {
     } catch (err) {
       if (reqSeq.current !== req) return;
       setBanner({
-        text: errorText(err, tRef.current("doctorRoom.errorLoad")),
+        text: errorText(err, tRef.current("doctorRoom.errorLoad"), tRef.current),
         kind: "error",
       });
     } finally {
@@ -164,7 +164,7 @@ export default function DoctorRoomPage() {
         if (!cancelled && clinicalVisitId.current === nextId) setClinicalSteps(orders);
       } catch (err) {
         if (!cancelled && clinicalVisitId.current === nextId) {
-          setBanner({ text: errorText(err, tRef.current("doctorRoom.errorLoad")), kind: "error" });
+          setBanner({ text: errorText(err, tRef.current("doctorRoom.errorLoad"), tRef.current), kind: "error" });
         }
       }
     })();
@@ -194,7 +194,7 @@ export default function DoctorRoomPage() {
         setClinicalSteps((s) => [...s, step]); setClinicalNote("");
         setBanner({ text: t("doctorRoom.stepCreated", { id: step.id }), kind: "success" });
       } catch (err) {
-        setBanner({ text: errorText(err, t("doctorRoom.errorCreateStep")), kind: "error" });
+        setBanner({ text: errorText(err, t("doctorRoom.errorCreateStep"), t), kind: "error" });
       }
     });
   }
@@ -207,13 +207,14 @@ export default function DoctorRoomPage() {
         setClinicalSteps((s) => s.map((x) => (x.id === stepId ? { ...x, ...done } : x)));
         setBanner({ text: t("doctorRoom.stepCompleted", { id: stepId }), kind: "success" });
       } catch (err) {
-        setBanner({ text: errorText(err, t("doctorRoom.errorCompleteStep")), kind: "error" });
+        setBanner({ text: errorText(err, t("doctorRoom.errorCompleteStep"), t), kind: "error" });
       }
     });
   }
 
   async function handleEvent(patientId: number, type: VisitEventType) {
     if (type === "complete" && hasPendingClinical) return;
+    if (type === "call" && activeVisit) return;
     await withBusy(async () => {
       setBanner(null);
       try {
@@ -228,7 +229,7 @@ export default function DoctorRoomPage() {
         await refresh();
       } catch (err) {
         setBanner({
-          text: errorText(err, t("doctorRoom.errorUpdate")),
+          text: errorText(err, t("doctorRoom.errorUpdate"), t),
           kind: "error",
         });
         await refresh();
@@ -428,7 +429,7 @@ export default function DoctorRoomPage() {
               <h2 className="text-sm font-black text-slate-950" aria-live="polite">
                 {t("doctorRoom.waitingTitle", { n: waitingVisits.length })}
               </h2>
-              <p className="mt-1 text-xs text-ink-subtle">
+              <p id="doctor-call-blocked-reason" className="mt-1 text-xs text-ink-subtle">
                 {t("doctorRoom.waitingHint")}
               </p>
               {waitingVisits.length === 0 ? (
@@ -446,7 +447,9 @@ export default function DoctorRoomPage() {
                       </span>
                       <button
                         type="button"
-                        disabled={busy}
+                        disabled={busy || Boolean(activeVisit)}
+                        aria-describedby={activeVisit ? "doctor-call-blocked-reason" : undefined}
+                        title={activeVisit ? t("doctorRoom.waitingHint") : undefined}
                         onClick={() => void handleEvent(visit.id, "call")}
                         className="inline-flex min-h-11 items-center rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-info hover:bg-blue-100 disabled:opacity-50"
                       >

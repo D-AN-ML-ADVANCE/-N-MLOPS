@@ -10,7 +10,7 @@
  */
 
 import { getPatientSession, patientFetch, portalFetch, portalHeaders } from "@/lib/auth";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, isNetworkError, isTimeoutError } from "@/lib/api";
 
 export type RoomServiceInfo = {
   service_code: string;
@@ -268,8 +268,23 @@ export function apiErrorMessage(data: unknown, fallback: string): string {
   return fallback;
 }
 
-/** Non-empty message text from an unknown throwable, else the localized fallback. */
-export function errorText(err: unknown, fallback: string): string {
+/**
+ * User-facing error text from an unknown throwable.
+ *
+ * Network/timeout failures have no useful server message (fetch throws the raw
+ * "Failed to fetch" TypeError, timeout a DOMException), so when a translator is
+ * supplied they map to the existing localized keys. Real HTTP errors thrown by
+ * jsonRequest keep their server-provided message. The network check must stay
+ * ahead of the generic message branch: TypeError extends Error and its message
+ * would otherwise leak through.
+ */
+export function errorText(
+  err: unknown,
+  fallback: string,
+  translate?: (key: "login.errorUnreachable" | "common.errorTimeout") => string,
+): string {
+  if (translate && isNetworkError(err)) return translate("login.errorUnreachable");
+  if (translate && isTimeoutError(err)) return translate("common.errorTimeout");
   if (err instanceof Error && err.message.trim()) return err.message.trim();
   return fallback;
 }
