@@ -1611,3 +1611,34 @@ chip lọc literal → `allLabel/allZones/allCategories`, `waitBadge` → `waitI
   `tsc --noEmit` 0, `eslint app components lib` 0.
 - Content guard toàn repo: 67 file / 10628 literal, 0 placeholder, 0 mojibake.
 - Việc còn lại: áp 72 key P1 vào 5 route (`useI18n`), xin duyệt P2/P3, build+commit+push tiếp lên `tien-feature`.
+
+## §35. ÁP P1 i18n + BUILD + COMMIT + PUSH (2026-12-19 01:08Z)
+
+- Lane UI-NEWROUTES vòng6: gọi `useI18n()` trực tiếp trong từng client component (`JourneyPage`;
+  `ReceptionPage` + `WaitingTransfers`; `ReceptionTwinPage` + `RoomCard`), thêm `t` vào deps của
+  `useCallback`/`useEffect` có dùng `t`; 2 field nullable bọc `String(...)` cho khớp `Interpolations`.
+  Áp **43 site / 42 key**. Hash: journey `e8857ba2`, reception `1f2ef59a`, twin `5ad00da7`.
+- Lane UI-OPS vòng73: `useI18n()` trong cả 3 client component (RoomShifts tự gọi hook, không props);
+  `SERVICE_OPTIONS` dùng `labelKey` `dept.*`; thêm `t` vào deps `loadRooms`/`refresh`. Áp **44 site / 42 key**
+  (33 P1 mới + 9 reuse: `login.signOut`, `admin.colService`, `hospital.room`, 6 `dept.*`).
+  Hash: admin/rooms `c5735d20`, RoomShifts `da46dc39`, doctor/room `3efaacb5`, lib/rooms `a55cd726`.
+- Lane UI-FOUNDATION v132 (read-only): build cũ `12MMVn7RxXWHddUsYNzK4` 24 HTML, 24 title unique,
+  canonical 22/22 đúng, robots 9 Disallow, chỉ `_not-found` noindex. Ghi nhận: 3 route lồng
+  (`/reception/twin`, `/admin/rooms`, `/doctor/room`) không nhận hậu tố " | QueueLess" do `title.template`
+  không áp xuống segment cháu (title vẫn riêng + unique).
+- Lane SCENE-3D vòng74: sửa 2 cặp lệch chuỗi 3D vs 2D (`Clinic3DClient.tsx` `6ad0f97b` → `f0dca454`):
+  chip lọc literal → `allLabel`×2/`allZones`/`allCategories`; dòng tóm tắt phòng chọn `waitBadge` → `waitInline`.
+  Còn 5 nhóm lệch không do 3D (đã liệt kê trong `3D_VONG74_REPORT.md`).
+
+**Coordinator kiểm + ship:**
+- `tsc --noEmit` **0**, `next build` **0** (`BUILD_ID=QK_99mOnGPE3v9aOyvMri`, 24 HTML),
+  `eslint app components lib` **0**.
+- Kiểm độc lập 6 file: 81 site `t("…")` / 75 key unique, tất cả có trong EN+HI, EN≠HI 100%,
+  placeholder mismatch **0**; 6 key `dept.*` trong RoomShifts đều tồn tại.
+- HTML prerender: 5 route có `<title>` riêng + canonical đúng path + 1 `id="main"`.
+- Commit **`2edf3ec`** (34 file: 12 docs/harness + 5 layout mới + 6 route + robots + i18n + 9 clinic3d),
+  `+4162 −885`. Secret scan trước commit: 0 match.
+- Push `HEAD:refs/heads/tien-feature` → **`a2754d3..2edf3ec`**, `PUSH_EXIT:0`. `ls-remote`:
+  `tien-feature` = `2edf3ec…`; `main` `67a6a42`, `develop` `b08a54f` **không đụng**.
+- **Còn mở**: P2 (91 key) + P3 (6 key) trong `NEWROUTES_KEYS_PROPOSAL.md` **chưa được chủ dự án duyệt**
+  → chưa thêm. 5 nhóm lệch chuỗi 3D/2D không do 3D ghi ở `3D_VONG74_REPORT.md`.
