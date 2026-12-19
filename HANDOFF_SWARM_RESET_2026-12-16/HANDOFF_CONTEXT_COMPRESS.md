@@ -1642,3 +1642,24 @@ chip lọc literal → `allLabel/allZones/allCategories`, `waitBadge` → `waitI
   `tien-feature` = `2edf3ec…`; `main` `67a6a42`, `develop` `b08a54f` **không đụng**.
 - **Còn mở**: P2 (91 key) + P3 (6 key) trong `NEWROUTES_KEYS_PROPOSAL.md` **chưa được chủ dự án duyệt**
   → chưa thêm. 5 nhóm lệch chuỗi 3D/2D không do 3D ghi ở `3D_VONG74_REPORT.md`.
+
+## §36. HẬU TỐ THƯƠNG HIỆU CHO 3 ROUTE LỒNG + build `HDdzPgse8x47c3RdxlnBl` (2026-12-19 01:25Z)
+
+- Nguyên nhân: root `title.template = "%s | QueueLess"` chỉ tới được route mà **không có layout trung
+  gian nào đã resolve title**. `/admin`, `/doctor`, `/reception` đều có title riêng → 3 trang cháu
+  (`/admin/rooms`, `/doctor/room`, `/reception/twin`) nhận title trần. `/login/[section]` vẫn có hậu tố
+  vì không có layout trung gian nào set title.
+- Sửa: đặt `title` + `openGraph.title` = `"Rooms & Shifts | QueueLess"`, `"Doctor Room Console | QueueLess"`,
+  `"Coordination Map | QueueLess"` (canonical/description/url không đổi).
+  Hash: admin/rooms `a881a92f`, doctor/room `9450edeef`, reception/twin `707f29ae`.
+- Gate bổ sung: v130 thêm 15 assertion (brand suffix chỉ đúng 3 route cần, không hậu tố đúp ở title/og:title,
+  pin title mới); v132 thêm 3 assertion + 2 control âm (mọi title trừ `/` và `_global-error` phải kết thúc
+  ` | QueueLess`; 0 hậu tố đúp) và cập nhật pin BUILD_ID.
+- Kết quả: **build `HDdzPgse8x47c3RdxlnBl`**, 24 HTML, **22/22 title có hậu tố thương hiệu**,
+  title unique 24/24; v130 **83/83 EXIT 0**; v131 **42/42 EXIT 0**; v132 **46/46 EXIT 0**.
+- Control âm chạy thật: bỏ hậu tố ở `admin/rooms` → v130 EXIT 1 (2 FAIL); thêm hậu tố đúp → v130 EXIT 1 (3 FAIL);
+  file đã khôi phục nguyên trạng trước khi commit.
+- Sửa pin cũ cho khớp baseline 24 trang: v129 (19→24 HTML, 17→22 normal route, `_not-found` giờ OWN
+  `Page Not Found | QueueLess`, chỉ `/` dùng title mặc định) → EXIT 0, control 6/6; v126_parity thêm map
+  5 route mới + `/clinic-2d/classic` → `PARITY_FAILURES: 0` EXIT 0.
+- `tsc --noEmit` 0; `eslint` 3 layout 0.

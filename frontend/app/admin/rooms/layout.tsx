@@ -4,12 +4,12 @@ import type { Metadata } from "next";
 // metadata; this server layout segment supplies it. Canonical is set here
 // because /admin/rooms would otherwise inherit the /admin segment canonical.
 export const metadata: Metadata = {
-  title: "Rooms & Shifts",
+  title: "Rooms & Shifts | QueueLess",
   description:
     "Staff-only admin dispatch setup: room schedules, shift windows, and room availability " +
       "for the OPD flow.",
   openGraph: {
-    title: "Rooms & Shifts",
+    title: "Rooms & Shifts | QueueLess",
     description:
       "Staff-only admin dispatch setup: room schedules, shift windows, and room availability " +
       "for the OPD flow.",
