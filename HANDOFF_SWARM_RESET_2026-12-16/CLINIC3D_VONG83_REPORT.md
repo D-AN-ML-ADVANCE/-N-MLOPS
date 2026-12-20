@@ -34,6 +34,7 @@ Phiên 2026-12-20. Audit bằng ảnh canvas thật (Chromium headless + SwiftSh
 - tsc 0, eslint 0 (5 file 3D), build test OK; i18n không đổi (`6ac75579`, EN=HI=843, 1115 site `t()`).
 
 ## 4. Chốt
+- Commit **`d036013`** (8 file: 5 file 3D + report + handoff + digest), push `7c6d78e..d036013` lên `tien-feature`.
 - Delivery build **`esh3h8Ck6EVNzTotPIyeD`** (không `NEXT_PUBLIC_API_URL`): tsc 0, next build 0, eslint 0,
   24 HTML; v130 **83/83**, v131 **42/42**, v132 **46/46** (đã pin BUILD_ID mới) — tất cả EXIT 0.
 - `window.confirm` = 0; server test đã dừng (3000/8010 = 000); cây track sạch.
