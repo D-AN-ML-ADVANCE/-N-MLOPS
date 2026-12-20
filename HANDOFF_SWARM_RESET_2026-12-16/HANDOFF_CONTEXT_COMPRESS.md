@@ -1954,3 +1954,43 @@ khó: tạo visit thật `name = "Nguyễn Thị " + "A"*55` (55 chữ A liền 
   không lane nào còn chạy.
 - Gợi ý phiên sau (chưa làm): cập nhật tài liệu/CLAUDE.md; empty-state khi service chưa có phòng; break-ui các trang
   còn lại (opds/check-token); test i18n toàn bộ dialog mới; đo hiệu năng thực (LCP/INP) khi có browser thật.
+
+## §45. PHIÊN 2026-12-20 — i18n TÊN KHOA + CLAUDE.md (commit `ed011bb`, build `afc5rR8cVZHZmqIxUOLXt`)
+
+Mở phiên: repo sạch, HEAD `6120793`, không server nào chạy. Dựng lại môi trường test (backend 8010 + DB copy
+`queueless_deep.db`, frontend build có `NEXT_PUBLIC_API_URL=http://127.0.0.1:8010`).
+
+### Test thêm và phát hiện
+- **Lỗi i18n thật**: ở locale `hi`, tên khoa trên các console nhân viên vẫn tiếng Anh.
+  Bằng chứng `/doctor`: chrome Hindi ("स्टाफ़ और डॉक्टर पोर्टल", "विभाग चुनें:") nhưng chip khoa vẫn
+  "Cardiology / General Medicine / …" (lấy `d.name` từ `/departments`). `/opds` + `/queue/[id]` thì đã map
+  qua `DEPARTMENT_KEYS` từ trước → chuẩn là phải dịch.
+- `/check-token` (390px): nút submit **disabled** khi <10 số (HTML), SĐT lạ → "No active record found for this
+  mobile number. Would you like to get a new token?" + link đăng ký, không tràn ngang.
+- `/reception` empty-state khi lọc service `dental` (chưa có phòng) vẫn có hướng dẫn; Hindi cancel confirm hiện
+  "हाँ/रद्द"; dialog confirm ở `/hospital` hiện tiếng Hindi.
+- Ghi chú dữ liệu test: sau 00:00 IST, `/doctor` (today=true) rỗng vì bệnh nhân seed thuộc ngày IST hôm trước —
+  không phải lỗi, chỉ là "hôm nay" đã sang ngày mới.
+
+### Đã sửa
+1. Lane `pages-80` thêm `deptLabel(code, fallback)` dùng `DEPARTMENT_KEYS` (fallback tên API cho mã lạ) vào
+   `/doctor` (chip khoa + `currentOpd.name` trong stat hints/queue clear desc), `/hospital` (h2 + câu
+   `hospital.confirmDeactivate`), `/admin` (bottleneck, bảng dept-loads, chart workload).
+   `code`/`id`/fetch/PUT/keys giữ nguyên; EN giữ y hệt trước.
+   Gate mới `pages80/gate_v80.mjs` 37/37 + 7 control âm; `gate_v79` 247/0; tsc 0; eslint 3 file 0.
+2. **CLAUDE.md** cập nhật: Next.js 16.3.5, dùng binary local thay `npx`, build delivery KHÔNG set
+   `NEXT_PUBLIC_API_URL`, thêm mục "Frontend quality bar" (a11y, palette, i18n ownership 843 key, wrap 320–414,
+   network error copy, metadata, vòng nghiệm thu bằng browser thật), danh sách route mới + verified status.
+
+### Bằng chứng browser (build `dwYx0jdFVW6NJgdC2FHXR`, backend 8010)
+- EN `/doctor` vẫn "General Medicine"; HI `/doctor` chip "हृदय रोग / सामान्य चिकित्सा / अस्थि रोग / दंत चिकित्सा /
+  तंत्रिका रोग / जठरांत्र रोग", không còn tên tiếng Anh.
+- HI `/hospital` "हृदय रोग" (+ câu confirm "हृदय रोग को निष्क्रिय करें?"), HI `/admin` có "हृदय रोग" và không còn
+  "Cardiology".
+- Dict không đổi: **843** EN=HI (`6ac75579`).
+
+### Chốt
+- Build delivery **`afc5rR8cVZHZmqIxUOLXt`**: tsc 0, next build 0, eslint 0, 24 HTML; v130 83/83, v131 42/42,
+  v132 46/46; 1115 site `t()` resolve 0 thiếu.
+- Commit **`ed011bb`** (5 file: 3 page + CLAUDE.md + PAGES_VONG80_REPORT.md), push `6120793..ed011bb` lên
+  `tien-feature`. Server test đã dừng; cây track sạch.
