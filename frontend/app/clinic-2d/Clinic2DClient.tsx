@@ -1055,8 +1055,16 @@ export default function Clinic2DClient() {
 
   // Keep the selected row visible in the list when selection comes from the
   // map, keyboard, a deep link or a filter change (not only from list clicks).
+  // Signature guard: React StrictMode re-runs mount effects, so a boolean
+  // "first run" ref flipped on run 1 made run 2 call scrollIntoView on load
+  // and scroll the whole page ~2665px down to P404. Remember the last
+  // selection/matches signature so the duplicated first run is a no-op.
+  const prevListSigRef = useRef<string | null>(null);
   const firstListEffect = useRef(true);
   useEffect(() => {
+    const sig = `${selectedId}|${sortedMatches.map((r) => r.id).join(",")}`;
+    if (prevListSigRef.current === sig) return;
+    prevListSigRef.current = sig;
     if (firstListEffect.current) { firstListEffect.current = false; return; }
     selectedRowRef.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }, [selectedId, sortedMatches]);

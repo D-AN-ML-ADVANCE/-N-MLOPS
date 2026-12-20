@@ -343,9 +343,13 @@ export default function Clinic3DClient() {
   // map, keyboard, a deep link or a filter change (not only from list clicks).
   // CHỈ cuộn khung danh sách nội bộ: scrollIntoView mặc định cuộn cả trang
   // xuống panel (ảnh proof 08/09/10 canvas trống) — tính thủ công trong listEl.
+  const prevListSigRef = useRef<string | null>(null);
   const firstListEffect = useRef(true);
   const roomListRef = useRef<HTMLUListElement>(null);
   useEffect(() => {
+    const sig = `${selectedId}|${sortedMatches.map((r) => r.id).join(",")}`;
+    if (prevListSigRef.current === sig) return;
+    prevListSigRef.current = sig;
     if (firstListEffect.current) { firstListEffect.current = false; return; }
     const list = roomListRef.current;
     const row = selectedRowRef.current;
@@ -849,7 +853,7 @@ export default function Clinic3DClient() {
           <div role="img" title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={t("clinic.pointsAria", { a: routeOriginLabel(selected), b: `${selected.code} — ${selected.nameVi}` })} className="absolute bottom-3 right-3 z-20 max-w-[55%] sm:max-w-[48%] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
             A: {routeOriginLabel(selected).charAt(0).toUpperCase() + routeOriginLabel(selected).slice(1)} · B: {selected.code} — {selected.nameVi}
           </div>
-          <div id="clinic3d-live" role="status" aria-live="polite" className={`pointer-events-none absolute left-3 top-[64px] z-30 max-w-[70%] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow transition-opacity duration-500 ${announcement ? "opacity-100" : "opacity-0"}`}>
+          <div id="clinic3d-live" role="status" aria-live="polite" className={`pointer-events-none absolute left-3 top-[64px] z-30 max-w-[calc(100%-160px)] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow transition-opacity duration-500 ${announcement ? "opacity-100" : "opacity-0"}`}>
             {announcement}
           </div>
           {mode === "walk" && isCoarse ? (
@@ -858,7 +862,7 @@ export default function Clinic3DClient() {
                 type="button"
                 aria-label={t("clinic.holdForward")}
                 title={t("clinic.holdForward")}
-                className="absolute bottom-24 right-3 z-30 flex h-14 w-14 items-center justify-center rounded-full border border-border-strong bg-white/95 text-xl font-black text-slate-800 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                className="absolute bottom-12 right-3 z-30 flex h-14 w-14 items-center justify-center rounded-full border border-border-strong bg-white/95 text-xl font-black text-slate-800 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: 1, strafe: joy.x }); }}
                 onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
@@ -873,7 +877,7 @@ export default function Clinic3DClient() {
                 type="button"
                 aria-label={t("clinic.holdBack")}
                 title={t("clinic.holdBack")}
-                className="absolute bottom-24 right-[76px] z-30 flex h-14 w-14 items-center justify-center rounded-full border border-border-strong bg-white/95 text-xl font-black text-slate-800 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                className="absolute bottom-12 right-[76px] z-30 flex h-14 w-14 items-center justify-center rounded-full border border-border-strong bg-white/95 text-xl font-black text-slate-800 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: -1, strafe: joy.x }); }}
                 onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
