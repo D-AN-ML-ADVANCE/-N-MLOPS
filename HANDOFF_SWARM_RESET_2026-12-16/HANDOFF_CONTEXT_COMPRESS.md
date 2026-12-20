@@ -1994,3 +1994,37 @@ Mở phiên: repo sạch, HEAD `6120793`, không server nào chạy. Dựng lạ
   v132 46/46; 1115 site `t()` resolve 0 thiếu.
 - Commit **`ed011bb`** (5 file: 3 page + CLAUDE.md + PAGES_VONG80_REPORT.md), push `6120793..ed011bb` lên
   `tien-feature`. Server test đã dừng; cây track sạch.
+
+## §46. PHIÊN 2026-12-20 (tiếp) — TEST CRUD + REDUCED-MOTION + PERF + FOCUS TRAP (commit `9c19e60`)
+
+Dựng lại môi trường test (backend 8010 + `queueless_deep.db`, frontend build có `NEXT_PUBLIC_API_URL=8010`),
+chạy bộ test mới (`$USERTEST/deep21..24.py`).
+
+### Đã test (và kết quả)
+- **Hospital CRUD**: `+ Add department` (D805 "Deep Dept D805") → API `/departments` có; `+ Add doctor`
+  (Dr Deep Test / Cardiology / R999) → UI + API `/doctors` có; không lỗi console. (2 lần đầu FAIL chỉ do
+  script cắt text 900 ký tự + chọn nhầm nút Save — không phải lỗi sản phẩm.)
+- **Doctor toggle availability** (`Doctor Available` → click): chuyển "Doctor On Break" và toggle lại được.
+- **prefers-reduced-motion**: `/clinic-2d` (1 canvas, 0 pageerror) và `/clinic-2d/classic` tải bình thường.
+- **Perf headless local** (Chromium, không mạng thật, chỉ để tham chiếu):
+  `/` FCP 112ms/LCP 112ms/28 res/286KB · `/opds` 192/192/26 res/22KB · `/clinic-2d` 172/172/24 res/347KB ·
+  `/verify` 108/108/15 res/0KB · `/login/staff` 60/60/18 res/2KB.
+- Transfer suggestions: hiện `suggestions: []` (không còn phòng eligible vì shift hôm qua đã đóng) → không test
+  đường "Use suggestion" lần này.
+
+### Lỗi thật tìm thêm + sửa (lane `pages-81`)
+**Dialog "Edit doctor" ở `/hospital` khai báo `role="dialog" aria-modal="true"` nhưng KHÔNG giữ focus.**
+- Trước: mở Edit → focus vào `edit_doctor_name` (tốt), nhưng Tab 14 lần: `in×4` rồi **OUT** (`BODY`, `A`, `BUTTON`…)
+  tức focus thoát ra trang sau. Escape vẫn đóng + trả focus về "Edit".
+- Sửa: thêm `editDoctorDialogRef` + xử lý Tab/Shift+Tab trong effect keydown sẵn có: wrap cuối→đầu / đầu→cuối
+  trên các focusable đang hiển thị (`offsetParent !== null`), và nếu focus đã ở ngoài dialog thì Tab kế tiếp kéo
+  vào trong. Giữ nguyên Escape + trả focus + cleanup listener.
+- Browser sau sửa: 14/14 Tab đều `in`; Shift+Tab từ field đầu → nhảy tới `Cancel` (phần tử cuối);
+  click ra ngoài rồi Tab → vào lại `edit_doctor_name`; Escape → đóng, focus về "Edit".
+- Gate lane: `pages81/gate_v81.mjs` 21/21 + control âm exit 1; `pages80/gate_v80.mjs` 37/37; tsc 0; eslint 0.
+
+### Chốt
+- Build delivery **`lJ9h9vh3KjX7bFYzC6wkA`**: tsc 0, next build 0, eslint 0, 24 HTML; v130 83/83, v131 42/42,
+  v132 46/46; dict 843 EN=HI (`6ac75579`) không đổi.
+- Commit **`9c19e60`** (hospital/page.tsx + PAGES_VONG81_REPORT.md), push `18cc6b7..9c19e60` lên `tien-feature`.
+- Server test đã dừng; cây track sạch; lane đã stop.

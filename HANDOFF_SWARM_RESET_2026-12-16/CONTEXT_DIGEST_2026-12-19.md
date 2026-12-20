@@ -6,10 +6,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
-  Commit mới nhất: **`ed011bb`** (phiên 2026-12-20, handoff §45) trên `6120793` (close §44) trên `a713876` (phase 3).
+  Commit mới nhất: **`9c19e60`** (focus trap, handoff §46) trên `18cc6b7` (handoff §45) trên `ed011bb` (dept i18n).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
-- Build xanh hiện tại: **`afc5rR8cVZHZmqIxUOLXt`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
+- Build xanh hiện tại: **`lJ9h9vh3KjX7bFYzC6wkA`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
   (chỉ `_global-error` builtin không), title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
 
 ## 1. Baseline (sha256 16 ký tự)
@@ -89,8 +89,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Đã test thêm (§44): `/queue/<id>` với tên 100 ký tự không khoảng trắng → OK ở 390/1280. Cây track sạch, server đã dừng.
 - Phiên 2026-12-20 (§45): dịch tên khoa ở `/doctor`, `/hospital`, `/admin` qua `DEPARTMENT_KEYS` (locale hi),
   cập nhật `CLAUDE.md` (Next 16, quality bar, lệnh local). `/check-token` disabled <10 số, empty-state dental OK.
-- Còn gợi ý: cập nhật tài liệu/CLAUDE.md, empty-state service chưa có phòng, test i18n toàn bộ dialog mới,
-  rà `break-ui` cho opds/check-token, đo LCP/INP khi có browser thật.
+- Đã xong (§46): test CRUD hospital (tạo khoa/bác sĩ OK), toggle availability, prefers-reduced-motion 3D/2D,
+  perf tham chiếu (FCP/LCP 60–192ms headless local); sửa **focus trap** cho dialog Edit doctor (`9c19e60`).
+- Còn gợi ý: test đường 'Use suggestion' khi có phòng eligible, đo perf trên mạng thật/CDP throttling,
+  rà a11y cho các panel inline khác (Add department/Add doctor/OPD hours) về focus sau khi mở/đóng.
 - Bài học: dùng `git status --short | grep '^??'` để bắt file nguồn mới (PrivacyContent.tsx đã bị bỏ sót 1 vòng);
   đừng viết inline python chứa chuỗi 'uvicorn main:app' rồi ps|grep (tự giết shell) — dùng `$USERTEST/stop*.py`;
   build có thể ENOMEM → `NODE_OPTIONS=--max-old-space-size=1536` + tắt server test trước khi build;
