@@ -8,7 +8,7 @@ import { formatClock } from "@/lib/format";
 import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { useI18n } from "@/lib/i18n";
+import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 import {
   AreaChart,
   Area,
@@ -202,6 +202,10 @@ function scheduleQualityLine(schedule: ScheduleQuality, t: SummaryTranslate): st
 export default function AdminDashboardPage() {
   const router = useRouter();
   const { t } = useI18n();
+  // Localized department label: known department codes come from the shared
+  // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
+  const deptLabel = (code: string | null | undefined, fallback: string) =>
+    code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
   const session = usePortalSession();
   const hydrated = useHydrated();
   const [overview, setOverview] = useState<OverviewData | null>(null);
@@ -693,7 +697,7 @@ export default function AdminDashboardPage() {
                     <span className="mt-0.5 text-base">⚠️</span>
                     <div>
                       <p className="font-bold text-amber-900 text-sm">
-                        {t("admin.queueLoad", { dept: item.department_name, load_level: item.load_level })}
+                        {t("admin.queueLoad", { dept: deptLabel(item.department_code, item.department_name), load_level: item.load_level })}
                       </p>
                       <p className="mt-0.5 text-warning font-medium">{item.suggestion}</p>
                     </div>
@@ -873,7 +877,13 @@ export default function AdminDashboardPage() {
           <div className="h-72 w-full">
             {analytics && analytics.department_workload.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={analytics.department_workload} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <BarChart
+                  data={analytics.department_workload.map((d) => ({
+                    ...d,
+                    name: deptLabel(d.code, d.name),
+                  }))}
+                  margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748b" }} />
                   <YAxis tick={{ fontSize: 11, fill: "#64748b" }} />
@@ -934,7 +944,7 @@ export default function AdminDashboardPage() {
                 {deptLoads.map((opd) => (
                   <tr key={opd.department_id} className="hover:bg-slate-50/50 transition">
                     <td className="px-6 py-4 font-bold text-ink text-sm">
-                      {opd.department_name}
+                      {deptLabel(opd.department_code, opd.department_name)}
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">

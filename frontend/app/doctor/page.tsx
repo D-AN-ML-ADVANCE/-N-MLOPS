@@ -8,7 +8,7 @@ import { formatClock } from "@/lib/format";
 import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { useI18n } from "@/lib/i18n";
+import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 
 type Patient = {
   id: number;
@@ -72,6 +72,10 @@ type DepartmentData = {
 export default function DoctorPortalPage() {
   const router = useRouter();
   const { t } = useI18n();
+  // Localized department label: known department codes come from the shared
+  // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
+  const deptLabel = (code: string | null | undefined, fallback: string) =>
+    code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
   const session = usePortalSession();
   const hydrated = useHydrated();
   const [selectedDept, setSelectedDept] = useState("cardiology");
@@ -144,7 +148,14 @@ export default function DoctorPortalPage() {
 
   const currentOpd = {
     id: selectedDept,
-    name: departments.find(d => d.code === selectedDept)?.name || DEPARTMENTS.find(d => d.id === selectedDept)?.name || DEPARTMENTS_FALLBACK_PLACEHOLDER,
+    name: (() => {
+      const fromApi = departments.find(d => d.code === selectedDept);
+      if (fromApi) return deptLabel(fromApi.code, fromApi.name);
+      const fallbackDept = DEPARTMENTS.find(d => d.id === selectedDept);
+      return fallbackDept
+        ? deptLabel(fallbackDept.id, fallbackDept.name)
+        : DEPARTMENTS_FALLBACK_PLACEHOLDER;
+    })(),
     // Doctor and room come only from the database. While the department list
     // is loading (or a department has no doctor assigned) the header shows a
     // neutral placeholder instead of the sample constants' names, which read
@@ -637,7 +648,7 @@ export default function DoctorPortalPage() {
                     : "bg-surface text-ink-muted border border-border hover:border-blue-300 hover:bg-canvas"
                 }`}
               >
-                {dept.name}
+                {deptLabel(dept.id, dept.name)}
               </button>
             );
           })}

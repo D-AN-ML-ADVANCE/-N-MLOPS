@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useI18n } from "@/lib/i18n";
+import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import {
@@ -35,6 +35,10 @@ type DepartmentRow = {
 export default function HospitalPage() {
   const router = useRouter();
   const { t } = useI18n();
+  // Localized department label: known department codes come from the shared
+  // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
+  const deptLabel = (code: string | null | undefined, fallback: string) =>
+    code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
   const session = usePortalSession();
   const hydrated = useHydrated();
 
@@ -380,7 +384,7 @@ export default function HospitalPage() {
               >
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-                    <h2 className="min-w-0 break-words text-lg font-bold text-ink">{dept.name}</h2>
+                    <h2 className="min-w-0 break-words text-lg font-bold text-ink">{deptLabel(dept.code, dept.name)}</h2>
                     <span className="shrink-0 rounded-full bg-surface-muted px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
                       {dept.code}
                     </span>
@@ -399,7 +403,7 @@ export default function HospitalPage() {
                     {confirmDeactivateId === dept.id ? (
                       <span role="group" className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className="min-w-0 break-words text-xs font-semibold text-ink">
-                          {t("hospital.confirmDeactivate", { name: dept.name })}
+                          {t("hospital.confirmDeactivate", { name: deptLabel(dept.code, dept.name) })}
                         </span>
                         <button type="button"
                           disabled={busyKey === `dept-${dept.id}`}
