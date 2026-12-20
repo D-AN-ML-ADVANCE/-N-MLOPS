@@ -2071,3 +2071,27 @@ Nguồn đầy đủ: `CLINIC3D_VONG83_REPORT.md`.
   PCFSoft, walk/overview + orbit đổi khung, mobile fit). Ảnh `shots3d/v4_canvas_{desk,mob}.png`.
 - Chốt: delivery build **`esh3h8Ck6EVNzTotPIyeD`**; v130 83/83, v131 42/42, v132 46/46 (pin mới);
   i18n không đổi (`6ac75579`, 843 EN=HI, 1115 site); server test dừng (3000/8010=000); cây track sạch.
+
+
+## §49. PHIÊN 2026-12-20 (tiếp) — SWARM ROUND 1 (vòng 84)
+
+Nguồn: `SWARM_ROUND1_VONG84_REPORT.md`. Hai lane swarm (`scene-83` sở hữu `app/clinic-2d/**`, `ui-83` sở hữu
+phần còn lại) tự loop tìm bug ẩn + sửa; server reload giữa phiên dừng cả 2 worker nên coordinator tự nghiệm thu.
+
+- `clinic3d/controls.ts` (`891e83c1→916200d7`): **walk WASD/QE chết** dưới frameloop demand (keydown không xin
+  frame) → thêm `requestRender()`; đo trước 32px/0.005%, sau KeyW 13.19% / KeyE 65.4%. Control âm bỏ dòng đó →
+  gate 2 FAIL/6 EXIT 1.
+- `login/[section]/SectionLoginClient.tsx` (`f1cd6468→34ef2597`): `submitInFlight` không reset trong finally →
+  sai PIN/429 một lần là **không đăng nhập lại được** (mọi submit bị nuốt) → reset trong finally; gate 4/4.
+- `opds/page.tsx` (`9404764c→9e5dd508`) + `doctor/page.tsx` (`8dcaea53→522d5ee6`): tên khoa/bác sĩ dài không
+  khoảng trắng gây tràn ngang (/opds 1913/1440, 996/390; khoa 79 ký tự H3 833px) → wrap `break-words` +
+  `[overflow-wrap:anywhere]`; sau: 1280/390/320 đều OK.
+- `queue/[id]/QueueClient.tsx` (`4939f460→683e9701`): inline confirm cancel token — focus Keep waiting khi mở,
+  Escape đóng + trả focus, abort poll cũ + refresh ngay, focus notice "Token cancelled"; gate 13/13.
+- `reception/page.tsx` (`871b0e1b→c3b8f592`): refresh sau action bị guard poll cũ nuốt → `refresh(force)` +
+  `refreshSeq`; gate 6/6 (giữ poll cũ 3s, row vẫn hiện + selected).
+- Gate tổng trên test build `FYn1wb0PXxbI4Dh_RWQ26`: verify3d 20/20, deep25c 16/16, deep26b 9/9, deep27 12/12,
+  deep29 24/24, deep30 10/10, gate_login_retry 4/4, gate_overflow_longnames 8/8, gate_queue_confirm 13/13,
+  gate_reception_refresh_race 6/6, loop52 19/19 — tất cả EXIT 0.
+- Chốt: delivery build **`5qHPIqpS5vBFZilU9WfdX`**; v130 83/83, v131 42/42, v132 46/46 (pin mới); i18n không đổi
+  (`6ac75579`); server test dừng; cây track sạch.

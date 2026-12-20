@@ -86,7 +86,7 @@ function OpdCard({
             <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
               {t("card.opdDept")}
             </p>
-            <h3 className="mt-1 text-xl font-black text-ink tracking-tight">
+            <h3 className="mt-1 min-w-0 break-words text-xl font-black tracking-tight text-ink [overflow-wrap:anywhere]">
               {departmentLabel}
             </h3>
           </div>
@@ -104,10 +104,10 @@ function OpdCard({
           <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
             {t("card.attending")}
           </p>
-          <div className="mt-1.5 flex items-center justify-between">
-            <div>
-              <p className="font-bold text-ink text-sm">{doctor}</p>
-              <p className="text-xs text-ink-muted font-semibold mt-0.5">{room}</p>
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="break-words font-bold text-ink text-sm">{doctor}</p>
+              <p className="break-words text-xs text-ink-muted font-semibold mt-0.5">{room}</p>
             </div>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100/70 text-base shadow-sm">
               👨‍⚕️

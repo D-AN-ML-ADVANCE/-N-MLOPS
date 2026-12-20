@@ -474,7 +474,13 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       if (movementKeys.includes(code)) {
         if (!wrapperFocused() && e.target !== document.body) return; // chỉ khi wrapper/body giữ ngữ cảnh (UX §2.1.2 tinh thần)
         keys.add(code);
+        // Xoay/gõ theo phím là input rời rạc: dưới R3F frameloop="demand"
+        // (internalLoop=false) ensureLoop() là no-op, nên PHẢI xin 1 frame
+        // ở đây; thiếu nó thì keydown chỉ thêm vào Set mà không có frame nào
+        // chạy -> WASD/QE không di chuyển (stepWalk tự requestRender() mỗi
+        // frame khi còn giữ phím nên nhịp vẽ tiếp tục tới khi thả tay).
         ensureLoop(); // resume ngay ở phím đầu tiên sau khi park idle ở walk
+        requestRender();
       }
       return;
     }

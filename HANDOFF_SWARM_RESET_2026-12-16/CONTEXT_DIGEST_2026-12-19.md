@@ -9,7 +9,7 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
   Commit mới nhất: **`d036013`** (3D thật hơn, handoff §48) trên `7c6d78e` (inline panel/confirm focus, §47) trên `1836b95` (handoff §46) trên `9c19e60` (focus trap).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
-- Build xanh hiện tại: **`esh3h8Ck6EVNzTotPIyeD`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
+- Build xanh hiện tại: **`5qHPIqpS5vBFZilU9WfdX`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
   (chỉ `_global-error` builtin không), title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
 
 ## 1. Baseline (sha256 16 ký tự)
@@ -109,3 +109,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
   gradient, AA/dpr, furniture/cây cast shadow; home camera fit theo phối cảnh (mobile hết cắt 2 cánh);
   gate `verify3d.py` 20/20. Ảnh `shots3d/v4_canvas_{desk,mob}.png`. Delivery build `esh3h8Ck6EVNzTotPIyeD`,
   v130 83/83, v131 42/42, v132 46/46; i18n không đổi (`6ac75579`).
+
+- Phiên 2026-12-20 (§49, swarm round 1, vòng 84): 2 lane swarm (scene-83/ui-83) — sửa walk WASD/QE chết dưới
+  frameloop demand (controls.ts requestRender), login không retry được sau lỗi (`submitInFlight` reset finally),
+  overflow tên dài ở /opds + /doctor (1280/390/320 OK), queue cancel confirm focus/Escape/abort, reception
+  refresh(force) sau action. Gates: verify3d 20/20, deep25c 16/16, deep26b 9/9, deep27 12/12, deep29 24/24,
+  deep30 10/10, gate_login_retry 4/4, gate_overflow 8/8, gate_queue 13/13, gate_reception 6/6, loop52 19/19.
+  Delivery build `5qHPIqpS5vBFZilU9WfdX`, v130 83/83, v131 42/42, v132 46/46; i18n `6ac75579`.

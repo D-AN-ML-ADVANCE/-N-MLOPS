@@ -104,10 +104,14 @@ export default function ReceptionPage() {
   const refreshSeq = useRef(0);
   const busyRef = useRef(false);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     const svc = service;
     const pending = inFlight.current;
-    if (pending && pending.service === svc) return;
+    // Polls coalesce, but a refresh requested right after an action (issue,
+    // assign, cancel, transfer) must not be dropped because a poll that
+    // predates the action is still in flight — bump the sequence so the stale
+    // response is ignored and fetch a fresh snapshot now.
+    if (pending && pending.service === svc && !force) return;
     const seq = ++refreshSeq.current;
     inFlight.current = { service: svc, seq };
     try {
@@ -189,7 +193,7 @@ export default function ReceptionPage() {
       if (isKnownService(created.service)) setService(created.service);
       setName("");
       setPhone("");
-      await refresh();
+      await refresh(true);
     } catch (err) {
       setBanner({
         text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorIssue")),
@@ -220,13 +224,13 @@ export default function ReceptionPage() {
         kind: "success",
       });
       setSelectedVisitId(null);
-      await refresh();
+      await refresh(true);
     } catch (err) {
       setBanner({
         text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorAssign")),
         kind: "error",
       });
-      await refresh();
+      await refresh(true);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -243,11 +247,11 @@ export default function ReceptionPage() {
       focusBannerRef.current = true;
       setBanner({ text: t("reception.cancelled", { token: updated.token_number }), kind: "success" });
       if (selectedVisitId === visit.id) setSelectedVisitId(null);
-      await refresh();
+      await refresh(true);
     } catch (err) {
       focusBannerRef.current = true;
       setBanner({ text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorCancel")), kind: "error" });
-      await refresh();
+      await refresh(true);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -290,13 +294,13 @@ export default function ReceptionPage() {
       setTransferFrom(null);
       setTransferVisitRow(null);
       setSelectedVisitId(null);
-      await refresh();
+      await refresh(true);
     } catch (err) {
       setBanner({
         text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorTransfer")),
         kind: "error",
       });
-      await refresh();
+      await refresh(true);
     } finally {
       busyRef.current = false;
       setBusy(false);
@@ -395,7 +399,7 @@ export default function ReceptionPage() {
             <button
               type="button"
               disabled={busy || loading}
-              onClick={() => void refresh()}
+              onClick={() => void refresh(true)}
               className="min-h-11 rounded-xl border border-rose-300 bg-surface px-3 py-2 font-bold text-danger hover:bg-rose-100 disabled:opacity-50"
             >
               {t("common.retry")}

@@ -168,6 +168,9 @@ export default function SectionLoginClient() {
     } catch {
       setError(t("login.errorUnreachable"));
     } finally {
+      // Release the synchronous single-flight guard, or every later submit on
+      // this mounted form (new PIN, section switch) is silently swallowed.
+      submitInFlight.current = false;
       setBusy(false);
     }
   }

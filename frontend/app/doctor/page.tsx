@@ -646,7 +646,7 @@ export default function DoctorPortalPage() {
                   setConfirmTarget(null);
                 }}
                 disabled={actionLoading}
-                className={`rounded-xl px-4 py-2 text-xs font-bold transition-all disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                className={`min-w-0 max-w-full whitespace-normal break-words rounded-xl px-4 py-2 text-left text-xs font-bold transition-all disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   isSelected
                     ? "bg-blue-600 text-white shadow-md shadow-blue-200"
                     : "bg-surface text-ink-muted border border-border hover:border-blue-300 hover:bg-canvas"
