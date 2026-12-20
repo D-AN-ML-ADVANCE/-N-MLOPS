@@ -2028,3 +2028,29 @@ chạy bộ test mới (`$USERTEST/deep21..24.py`).
   v132 46/46; dict 843 EN=HI (`6ac75579`) không đổi.
 - Commit **`9c19e60`** (hospital/page.tsx + PAGES_VONG81_REPORT.md), push `18cc6b7..9c19e60` lên `tien-feature`.
 - Server test đã dừng; cây track sạch; lane đã stop.
+
+
+## §47. PHIÊN 2026-12-20 (tiếp) — TEST ẨN SÂU + FOCUS INLINE PANEL/CONFIRM (vòng 82)
+
+Nguồn đầy đủ: `PAGES_VONG82_REPORT.md`. Tóm tắt số:
+
+- Test ẩn (`deep25.py`): XSS tên `<img onerror>` ở `/reception` không chạy (hiển thị nguyên văn; `/doctor/room`
+  cũng sạch); localStorage hỏng (portal/patient/locale) → 0 pageerror, fallback EN; `/rooms/snapshot` 500 →
+  `/reception` vẫn render + banner + Retry; print media `/opds` OK. **FAIL 1**: Escape đóng "Add department"
+  làm focus rơi `BODY`.
+- **Fix #1 `/hospital`** (sha `d7fbb751…` → `a3bee15c…`): nút "+ Add department" unmount khi panel mở →
+  `registerAddDeptTrigger` = `useCallback` (ref ổn định) + 3 effect focus chỉ chạy khi state đổi thực sự
+  (`wasAddDeptOpen`, `prevAddDoctorFor`, `prevEditingDoctorId`) để không cướp focus lúc mount, focus khi
+  `isConnected`. Control âm thật: build với ref **inline** → `deep25c` **5 FAIL/16 EXIT 1** (đè `panelTriggerRef`
+  sang `+ Add department`, Add doctor/Edit mất focus); dùng `useCallback` → 16/16 EXIT 0. HEAD cũ 3 FAIL/16.
+- **Fix #2 inline-confirm 3 console** (`reception` `70b87eb7…`→`871b0e1b…`, `hospital`, `doctor`
+  `ca0cd6ba…`→`8dcaea53…`): mở confirm focus nút **an toàn** (Keep waiting / Cancel) thay vì `BODY`;
+  Escape đóng confirm + trả focus nút mở; xác nhận xong: reception focus banner `role=status`, hospital focus
+  lại trigger ("Activate"), doctor focus `#doctor-feedback` (effect feedback đổi thành mọi message trừ
+  `code==="refresh"`). Gate `deep29`: trước **11 FAIL/24 EXIT 1** → sau **24/24 EXIT 0**.
+- Gate khác: `deep25c` 16/16, `deep26b` 9/9 (khoa trùng 409 không ghi đè, tên dài 70 ký tự không tràn 390/320,
+  dialog Edit vừa 390), `deep27` 12/12, `deep30` 10/10 (focus không bị polling cướp sau 11s ở 5 route).
+  `window.confirm` = 0.
+- Chốt: delivery build **`ThVAEU1kEzm2yZwUYmIUa`** (tsc 0, build 0, eslint 0, 24 HTML); v130 83/83,
+  v131 42/42, v132 46/46 (đã pin BUILD_ID mới); i18n không đổi: **843** EN=HI (`6ac75579`), 1115 site `t()`,
+  0 thiếu. Server test dừng (3000/8010 = 000); cây track sạch.

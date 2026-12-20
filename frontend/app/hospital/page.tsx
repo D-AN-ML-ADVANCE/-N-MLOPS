@@ -61,6 +61,18 @@ export default function HospitalPage() {
   // Focus management for the three inline panels: remember the opener and move
   // focus to the first field on open, back to the opener on close.
   const panelTriggerRef = useRef<HTMLElement | null>(null);
+  // Stable ref callback for triggers that unmount while their panel is open (the
+  // Add department button). An inline callback would re-run on every render and
+  // overwrite panelTriggerRef back to this button, breaking focus return for the
+  // other panels whose triggers are set by onClick.
+  const registerAddDeptTrigger = useCallback((el: HTMLButtonElement | null) => {
+    if (el) panelTriggerRef.current = el;
+  }, []);
+  // Previous open-state values so the focus effects run only on real transitions
+  // (never on first mount, which would steal focus to a trigger button).
+  const wasAddDeptOpen = useRef(false);
+  const prevAddDoctorFor = useRef<number | null>(null);
+  const prevEditingDoctorId = useRef<number | null>(null);
   const addDeptFirstField = useRef<HTMLInputElement | null>(null);
   const addDoctorFirstField = useRef<HTMLInputElement | null>(null);
   const editDoctorFirstField = useRef<HTMLInputElement | null>(null);
@@ -69,6 +81,21 @@ export default function HospitalPage() {
   // time per department id, and focus returns to the opener on cancel.
   const [confirmDeactivateId, setConfirmDeactivateId] = useState<number | null>(null);
   const deactivateTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement | null>(null);
+  const prevConfirmDeactivateId = useRef<number | null>(null);
+  // Stable ref callback: the trigger unmounts while the confirmation is shown, so
+  // the ref must point at the live button that remounts when the confirmation closes.
+  const registerDeactivateTrigger = useCallback((el: HTMLButtonElement | null) => {
+    if (el) deactivateTriggerRef.current = el;
+  }, []);
+  // Move focus to the safe option on open, and back to the trigger on close
+  // (cancel, Escape, or a completed deactivate/activate).
+  useEffect(() => {
+    if (prevConfirmDeactivateId.current === confirmDeactivateId) return;
+    prevConfirmDeactivateId.current = confirmDeactivateId;
+    if (confirmDeactivateId !== null) confirmCancelRef.current?.focus();
+    else if (deactivateTriggerRef.current?.isConnected) deactivateTriggerRef.current.focus();
+  }, [confirmDeactivateId]);
 
   const [showAddDept, setShowAddDept] = useState(false);
   const [newDept, setNewDept] = useState({ code: "", name: "", description: "" });
@@ -137,12 +164,13 @@ export default function HospitalPage() {
   // at the last focusable it wraps to the first, at the first it wraps to the last,
   // and if focus escaped to the page (e.g. a mouse click) the next Tab re-enters.
   useEffect(() => {
-    if (!showAddDept && addDoctorFor === null && !editingDoctor) return;
+    if (!showAddDept && addDoctorFor === null && !editingDoctor && confirmDeactivateId === null) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         if (editingDoctor) setEditingDoctor(null);
         else if (addDoctorFor !== null) setAddDoctorFor(null);
         else if (showAddDept) setShowAddDept(false);
+        else if (confirmDeactivateId !== null) setConfirmDeactivateId(null);
         return;
       }
       if (event.key !== "Tab" || !editingDoctor) return;
@@ -179,21 +207,28 @@ export default function HospitalPage() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [showAddDept, addDoctorFor, editingDoctor]);
+  }, [showAddDept, addDoctorFor, editingDoctor, confirmDeactivateId]);
 
   useEffect(() => {
+    if (wasAddDeptOpen.current === showAddDept) return;
+    wasAddDeptOpen.current = showAddDept;
     if (showAddDept) addDeptFirstField.current?.focus();
-    else panelTriggerRef.current?.focus();
+    else if (panelTriggerRef.current?.isConnected) panelTriggerRef.current.focus();
   }, [showAddDept]);
 
   useEffect(() => {
+    if (prevAddDoctorFor.current === addDoctorFor) return;
+    prevAddDoctorFor.current = addDoctorFor;
     if (addDoctorFor !== null) addDoctorFirstField.current?.focus();
-    else panelTriggerRef.current?.focus();
+    else if (panelTriggerRef.current?.isConnected) panelTriggerRef.current.focus();
   }, [addDoctorFor]);
 
   useEffect(() => {
+    const editingId = editingDoctor ? editingDoctor.id : null;
+    if (prevEditingDoctorId.current === editingId) return;
+    prevEditingDoctorId.current = editingId;
     if (editingDoctor) editDoctorFirstField.current?.focus();
-    else panelTriggerRef.current?.focus();
+    else if (panelTriggerRef.current?.isConnected) panelTriggerRef.current.focus();
   }, [editingDoctor]);
 
   // Move focus to the alert banner when a load/save fails.
@@ -329,6 +364,9 @@ export default function HospitalPage() {
         <div className="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm">
           {!showAddDept ? (
             <button type="button"
+              // The trigger unmounts while the panel is open, so a stable ref callback keeps
+              // panelTriggerRef pointing at the live button when it remounts on close.
+              ref={registerAddDeptTrigger}
               onClick={(e) => {
                 panelTriggerRef.current = e.currentTarget;
                 setShowAddDept(true);
@@ -462,11 +500,9 @@ export default function HospitalPage() {
                           {t("common.confirm")}
                         </button>
                         <button type="button"
+                          ref={confirmCancelRef}
                           disabled={busyKey === `dept-${dept.id}`}
-                          onClick={() => {
-                            setConfirmDeactivateId(null);
-                            requestAnimationFrame(() => deactivateTriggerRef.current?.focus());
-                          }}
+                          onClick={() => setConfirmDeactivateId(null)}
                           className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-border-strong disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
                           {t("common.cancelAction")}
@@ -474,9 +510,7 @@ export default function HospitalPage() {
                       </span>
                     ) : (
                       <button type="button"
-                        ref={(el) => {
-                          if (el) deactivateTriggerRef.current = el;
-                        }}
+                        ref={registerDeactivateTrigger}
                         disabled={busyKey === `dept-${dept.id}`}
                         onClick={async () => {
                           // Deactivating is one-way enough to confirm inline;

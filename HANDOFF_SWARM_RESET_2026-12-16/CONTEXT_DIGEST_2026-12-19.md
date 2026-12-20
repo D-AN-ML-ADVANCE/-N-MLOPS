@@ -6,10 +6,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
-  Commit mới nhất: **`9c19e60`** (focus trap, handoff §46) trên `18cc6b7` (handoff §45) trên `ed011bb` (dept i18n).
+  Commit mới nhất: handoff §47 (inline panel/confirm focus, vòng 82) trên `1836b95` (handoff §46) trên `9c19e60` (focus trap) trên `18cc6b7`.
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
-- Build xanh hiện tại: **`lJ9h9vh3KjX7bFYzC6wkA`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
+- Build xanh hiện tại: **`ThVAEU1kEzm2yZwUYmIUa`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
   (chỉ `_global-error` builtin không), title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
 
 ## 1. Baseline (sha256 16 ký tự)
@@ -19,7 +19,7 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 | `app/clinic-2d/Clinic3DClient.tsx` | `7f301a1f729934a9` |
 | `app/clinic-2d/Clinic2DClient.tsx` | `028b9c265ff0452a` |
 | `app/journey/page.tsx` | `2d188aa0e46f3f24` |
-| `app/reception/page.tsx` | `70b87eb75e02f905` |
+| `app/reception/page.tsx` | `871b0e1b8480624a` |
 | `app/reception/twin/page.tsx` | `e6b7de1d6f93c5cd` |
 | `app/admin/rooms/page.tsx` | `e224bb431ab75943` |
 | `app/admin/RoomShifts.tsx` | `ad5f9faf5fcfd833` |
@@ -97,3 +97,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
   đừng viết inline python chứa chuỗi 'uvicorn main:app' rồi ps|grep (tự giết shell) — dùng `$USERTEST/stop*.py`;
   build có thể ENOMEM → `NODE_OPTIONS=--max-old-space-size=1536` + tắt server test trước khi build;
   đừng dùng `pkill -f "next start -p 3000"` (tự giết shell) — dùng `$USERTEST/stopsrv.py`.
+
+- Phiên 2026-12-20 (§47, vòng 82): test ẩn XSS/localStorage hỏng/500/print; sửa **mất focus khi đóng panel
+  "+ Add department"** (`/hospital`, useCallback ref + effect theo transition) và **inline-confirm 3 console**
+  (`/reception` cancel, `/hospital` deactivate, `/doctor` skip/complete): focus nút an toàn khi mở, Escape đóng +
+  trả focus, xác nhận xong focus banner/trigger. Gates: deep25c 16/16, deep26b 9/9, deep27 12/12, deep29 24/24
+  (baseline 11 FAIL EXIT 1), deep30 10/10. Delivery build `ThVAEU1kEzm2yZwUYmIUa`, v130 83/83, v131 42/42,
+  v132 46/46; dict 843 EN=HI (`6ac75579`) không đổi.

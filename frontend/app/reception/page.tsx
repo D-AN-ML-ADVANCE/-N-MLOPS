@@ -79,6 +79,16 @@ export default function ReceptionPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
+  // Focus target for action feedback: after an inline-confirm action removes the
+  // row (e.g. cancelling a token) the trigger is gone, so focus moves to the banner.
+  const bannerRef = useRef<HTMLDivElement | null>(null);
+  const focusBannerRef = useRef(false);
+  useEffect(() => {
+    if (banner && focusBannerRef.current) {
+      focusBannerRef.current = false;
+      bannerRef.current?.focus();
+    }
+  }, [banner]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
 
@@ -230,10 +240,12 @@ export default function ReceptionPage() {
     setBanner(null);
     try {
       const updated = await cancelVisit(visit.id);
+      focusBannerRef.current = true;
       setBanner({ text: t("reception.cancelled", { token: updated.token_number }), kind: "success" });
       if (selectedVisitId === visit.id) setSelectedVisitId(null);
       await refresh();
     } catch (err) {
+      focusBannerRef.current = true;
       setBanner({ text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorCancel")), kind: "error" });
       await refresh();
     } finally {
@@ -351,8 +363,10 @@ export default function ReceptionPage() {
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-8" aria-busy={busy || loading}>
         {banner && (
           <div
+            ref={bannerRef}
+            tabIndex={-1}
             role={banner.kind === "error" ? "alert" : "status"}
-            className={`flex items-center justify-between gap-2 rounded-2xl border p-4 text-xs font-semibold ${
+            className={`flex items-center justify-between gap-2 rounded-2xl border p-4 text-xs font-semibold focus:outline-none ${
               banner.kind === "success"
                 ? "border-emerald-200 bg-emerald-50 text-emerald-800"
                 : banner.kind === "error"
@@ -849,6 +863,18 @@ function CancelControl({
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const dismissRef = useRef<HTMLButtonElement | null>(null);
+
+  // The Cancel trigger unmounts while the inline confirmation is shown, so focus
+  // would drop to <body>. Move it to the safe option (Keep waiting) on open.
+  useEffect(() => {
+    if (confirming) dismissRef.current?.focus();
+  }, [confirming]);
+
+  function dismiss() {
+    setConfirming(false);
+    requestAnimationFrame(() => triggerRef.current?.focus());
+  }
 
   if (!confirming) {
     return (
@@ -865,7 +891,16 @@ function CancelControl({
   }
 
   return (
-    <span role="group" className="flex min-w-0 flex-wrap items-center gap-2">
+    <span
+      role="group"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          dismiss();
+        }
+      }}
+      className="flex min-w-0 flex-wrap items-center gap-2"
+    >
       <span className="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">
         {t("reception.cancelConfirm", { token: visit.token_number, name: visit.name })}
       </span>
@@ -881,12 +916,10 @@ function CancelControl({
         {t("queue.yesLeave")}
       </button>
       <button
+        ref={dismissRef}
         type="button"
         disabled={busy}
-        onClick={() => {
-          setConfirming(false);
-          requestAnimationFrame(() => triggerRef.current?.focus());
-        }}
+        onClick={dismiss}
         className="min-h-11 rounded-lg border border-border bg-surface px-2 py-1 font-bold text-ink-muted hover:bg-canvas disabled:opacity-50"
       >
         {t("queue.keepWaiting")}

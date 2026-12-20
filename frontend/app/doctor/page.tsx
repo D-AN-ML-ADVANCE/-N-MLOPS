@@ -92,6 +92,12 @@ export default function DoctorPortalPage() {
     action: "skip" | "complete";
   } | null>(null);
   const confirmTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const confirmDismissRef = useRef<HTMLButtonElement | null>(null);
+  // The trigger unmounts while the inline confirmation is shown, so focus moves to
+  // the safe option (Cancel) on open instead of dropping to <body>.
+  useEffect(() => {
+    if (confirmTarget) confirmDismissRef.current?.focus();
+  }, [confirmTarget]);
   // Synchronous single-flight guard: `actionLoading` is React state and stays
   // stale until the next render, so a fast double click / Enter could fire two
   // queue mutations (e.g. Call Next calls two patients). The ref flips in the
@@ -316,13 +322,11 @@ export default function DoctorPortalPage() {
     };
   }, [fetchDepartmentPatients, hydrated, session, router]);
 
-  // Submit failures move focus to the feedback banner; repeated poll-refresh
-  // errors do not steal focus every 4 s.
+  // Action feedback moves focus to the banner (success and error) so the outcome
+  // is announced and focus is not lost when the trigger unmounts; repeated
+  // poll-refresh errors do not steal focus every 4 s.
   useEffect(() => {
-    if (
-      message?.type === "error" &&
-      message.code !== "refresh"
-    ) {
+    if (message && message.code !== "refresh") {
       feedbackRef.current?.focus();
     }
   }, [message]);
@@ -852,6 +856,13 @@ export default function DoctorPortalPage() {
                     {confirmTarget && confirmTarget.patientId === activePatient.id && (
                       <div
                         role="group"
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape") {
+                            event.stopPropagation();
+                            setConfirmTarget(null);
+                            requestAnimationFrame(() => confirmTriggerRef.current?.focus());
+                          }
+                        }}
                         className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3"
                       >
                         <span className="min-w-0 flex-1 break-words text-xs font-semibold text-amber-900">
@@ -867,6 +878,7 @@ export default function DoctorPortalPage() {
                           {t("common.confirm")}
                         </button>
                         <button type="button"
+                          ref={confirmDismissRef}
                           disabled={actionLoading}
                           onClick={() => {
                             setConfirmTarget(null);
