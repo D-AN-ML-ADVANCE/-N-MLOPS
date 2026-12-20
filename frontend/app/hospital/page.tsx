@@ -64,6 +64,7 @@ export default function HospitalPage() {
   const addDeptFirstField = useRef<HTMLInputElement | null>(null);
   const addDoctorFirstField = useRef<HTMLInputElement | null>(null);
   const editDoctorFirstField = useRef<HTMLInputElement | null>(null);
+  const editDoctorDialogRef = useRef<HTMLDivElement | null>(null);
   // Inline deactivate confirmation (no native browser confirm dialog): one open at a
   // time per department id, and focus returns to the opener on cancel.
   const [confirmDeactivateId, setConfirmDeactivateId] = useState<number | null>(null);
@@ -132,13 +133,49 @@ export default function HospitalPage() {
   // Escape closes the open editor panel without submitting anything. One document
   // listener covers the add-department, add-doctor and edit-doctor panels; it is
   // removed on cleanup and only closes (never triggers action()).
+  // The edit-doctor dialog is aria-modal, so Tab/Shift+Tab are trapped inside it:
+  // at the last focusable it wraps to the first, at the first it wraps to the last,
+  // and if focus escaped to the page (e.g. a mouse click) the next Tab re-enters.
   useEffect(() => {
     if (!showAddDept && addDoctorFor === null && !editingDoctor) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (editingDoctor) setEditingDoctor(null);
-      else if (addDoctorFor !== null) setAddDoctorFor(null);
-      else if (showAddDept) setShowAddDept(false);
+      if (event.key === "Escape") {
+        if (editingDoctor) setEditingDoctor(null);
+        else if (addDoctorFor !== null) setAddDoctorFor(null);
+        else if (showAddDept) setShowAddDept(false);
+        return;
+      }
+      if (event.key !== "Tab" || !editingDoctor) return;
+      const dialog = editDoctorDialogRef.current;
+      if (!dialog) return;
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => el.offsetParent !== null);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        dialog.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      const inside = active !== null && dialog.contains(active);
+      if (!inside) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
+      if (event.shiftKey) {
+        if (active === first) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
@@ -667,6 +704,7 @@ export default function HospitalPage() {
         {editingDoctor && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-6">
             <div
+              ref={editDoctorDialogRef}
               role="dialog"
               aria-modal="true"
               aria-labelledby="edit-doctor-title"
