@@ -6,18 +6,21 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
-  Commit mới nhất: **`be6a47d`** (swarm round 1, handoff §49) trên `014a614` (docs) trên `d036013` (3D thật hơn, §48) trên `7c6d78e` (§47).
+  Commit mới nhất: **`5a385ba`** (polish round 3, §51) trên `fb88c27` (swarm round 2, §50) trên `be6a47d` (swarm round 1, §49) trên `014a614` (docs) trên `d036013` (§48).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
-- Build xanh hiện tại: **`D-Mkv1X2Ya_b1jeYtRXJR`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
-  (chỉ `_global-error` builtin không), title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
+- Build xanh: delivery gần nhất **`D-Mkv1X2Ya_b1jeYtRXJR`** (từ `fb88c27`, chưa gồm `5a385ba`); `.next` hiện là
+  **test build `BIpTESI5wOZIeJPGEMUXW`** (có env `NEXT_PUBLIC_API_URL=8010`, gồm `5a385ba`). Sau khi xong
+  clinic-2d phải build delivery **KHÔNG env** và cập nhật BUILD_ID trong `v132_build_audit.cjs`.
+  tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1` (chỉ `_global-error` builtin không),
+  title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
 
 ## 1. Baseline (sha256 16 ký tự)
 | File | Hash |
 |---|---|
 | `lib/i18n.tsx` | `6ac75579` (EN=HI=**843**, 15 key EN==HI cố ý, placeholder 106 key/130 site) |
-| `app/clinic-2d/Clinic3DClient.tsx` | `7f301a1f729934a9` |
-| `app/clinic-2d/Clinic2DClient.tsx` | `028b9c265ff0452a` |
+| `app/clinic-2d/Clinic3DClient.tsx` | `bddd19cb32391d27` |
+| `app/clinic-2d/Clinic2DClient.tsx` | `4c7ff4d5250bd9aa` |
 | `app/journey/page.tsx` | `2d188aa0e46f3f24` |
 | `app/reception/page.tsx` | `871b0e1b8480624a` |
 | `app/reception/twin/page.tsx` | `e6b7de1d6f93c5cd` |
@@ -123,3 +126,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
   queue 6/6, verify 8/8, docguard 11/11; regression verify3d 20/20, deep25c-30, gate_queue 13/13, reception 6/6,
   login 4/4, overflow 8/8, loop52 19/19. Delivery build `D-Mkv1X2Ya_b1jeYtRXJR`, v130 83/83, v131 42/42,
   v132 46/46; i18n `6ac75579`.
+
+- Phiên 2026-12-20 (§51, vòng 86): polish round 3 — `prevListSigRef` chống StrictMode scroll đôi (2D/3D),
+  3D live region width + touch walk buttons `bottom-12`; `gate_r2_polish` 9/9, negative control 3 FAIL/9;
+  tsc 0; commit `5a385ba`.
+- Phiên 2026-12-20 (§52, Impeccable audit read-only): **12/20 (Acceptable)**, P0=0/P1=3/P2=7/P3=5;
+  báo cáo `IMPECCABLE_AUDIT_2026-12-20.md`. **TODO còn treo**: sửa lỗi xác nhận trong `clinic-2d/**`
+  (chi tiết + ràng buộc gate trong `HANDOFF_NIGHT_2026-12-20.md`). Server test đã dừng.

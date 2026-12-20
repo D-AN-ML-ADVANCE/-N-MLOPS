@@ -2119,3 +2119,37 @@ Nguồn: `SWARM_ROUND2_VONG85_REPORT.md` (lane `scene-83b`, `ui-83b`; coordinato
   gate_overflow 8/8, loop52 19/19. `gate_r2_features` 31/34 (3 artifact harness; fullscreen 2D verify riêng OK).
 - Chốt: delivery build **`D-Mkv1X2Ya_b1jeYtRXJR`**; v130 83/83, v131 42/42, v132 46/46; i18n `6ac75579` (EN=HI=843, site `t()` 1117, 0 thiếu);
   server test dừng; cây track sạch.
+
+
+## §51. PHIÊN 2026-12-20 (tiếp) — POLISH ROUND 3 (vòng 86)
+
+- `Clinic2DClient.tsx` (`30af14b0→4c7ff4d5`) + `Clinic3DClient.tsx` (`2a953012→bddd19cb`):
+  - `prevListSigRef` theo dõi `${selectedId}|${matches ids}` để effect mount chạy đôi của React StrictMode
+    không gọi `scrollIntoView` lần 2 → hết tự cuộn trang xuống panel khi load (`scrollY=0`, map ở viewport đầu).
+  - 3D live region `max-w-[calc(100%-160px)]`; 2 nút walk cảm ứng `bottom-24`→`bottom-12` hết đè pill A/B và
+    nút quay lại ở 320/390; controls vẫn nằm trong canvas.
+- Gate: `gate_r2_polish.py` **9/9 PASS** (`gate_r2_polish_after.out`); negative control **3 FAIL/9**
+  (`gate_r2_polish_negctl.out`: 2D scrollY=2 + 3D overlap live/nút ở 390 và 320). tsc `--noEmit` exit 0.
+- Commit: **`5a385ba`** ("fix(clinic): polish round 3…"). Server test đã dừng. `.next` hiện là test build
+  `BIpTESI5wOZIeJPGEMUXW` (có env 8010, gồm `5a385ba`); delivery build `D-Mkv1X2Ya_b1jeYtRXJR` (từ `fb88c27`)
+  đã cũ → phải build delivery lại KHÔNG env sau khi xong clinic-2d.
+
+## §52. PHIÊN 2026-12-20 (tiếp) — IMPECCABLE AUDIT (read-only) + HANDOFF NGỦ
+
+- Chạy skill `impeccable` → `audit` (không sửa code). Kết quả **12/20 (Acceptable)** — P0=0, P1=3, P2=7, P3=5;
+  A11y 2, Perf 3, Theming 2, Responsive 2, Implementation Integrity 3 (PASS).
+- Báo cáo: `HANDOFF_SWARM_RESET_2026-12-16/IMPECCABLE_AUDIT_2026-12-20.md`;
+  bản skill lưu `.impeccable/audit/2026-12-20T17-09-28Z__project.md` (untracked).
+- Artifact thô `$USERTEST`: `audit_ui.py`/`audit_ui.json`, `scan_detect.py`/`detect_*.json`,
+  `perf_audit2.py`/`perf_audit2.json` (build test `BIpTESI5wOZIeJPGEMUXW`, backend 8010 DB copy).
+- P1: contrast (`/admin` indigo/blue/emerald/amber-600-on-white, `/hospital` card chip/amber-600,
+  clinic closed rows `opacity-70` 3.6:1 & 2.7:1); touch target <24px (`/hospital` 33, classic@320 47 SVG room
+  27×22, footer "OPD queue" 70×16, header links); 4 chart `/admin` focusable không accessible name.
+- P2: 281 chữ <11px (opds 121, admin 40, clinic-2d 30, twin 25); legend+pill 2D classic che 13 nhãn SVG @1280;
+  pulse/ping thiếu reduced-motion; Geist_Mono preload ~74KB/route không dùng, `/clinic-2d` 488KB JS, classic 4169 DOM;
+  850 hex literal TSX + 0 dark mode; nested cards 54; `/privacy` 107–115 ch/dòng.
+- P3: kicker 18 route, straggler, flat hierarchy clinic (h3 14px vs body 16px), 22 em-dash clinic copy.
+- **TODO còn treo duy nhất**: sửa các lỗi xác nhận trong `clinic-2d/**` (chỉ file thuộc quyền), giữ demand
+  frameloop + keyboard + reduced-motion + dispose/listener symmetry, không đổi i18n key.
+  Chi tiết từng fix + ràng buộc gate (`gate_r2_layout` cấm đưa legend ra ngoài svg @≥640) + lệnh test:
+  **`HANDOFF_NIGHT_2026-12-20.md`**.
