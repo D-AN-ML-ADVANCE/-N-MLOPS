@@ -2054,3 +2054,20 @@ Nguồn đầy đủ: `PAGES_VONG82_REPORT.md`. Tóm tắt số:
 - Chốt: delivery build **`ThVAEU1kEzm2yZwUYmIUa`** (tsc 0, build 0, eslint 0, 24 HTML); v130 83/83,
   v131 42/42, v132 46/46 (đã pin BUILD_ID mới); i18n không đổi: **843** EN=HI (`6ac75579`), 1115 site `t()`,
   0 thiếu. Server test dừng (3000/8010 = 000); cây track sạch.
+
+
+## §48. PHIÊN 2026-12-20 (tiếp) — 3D THẬT HƠN (vòng 83)
+
+Nguồn đầy đủ: `CLINIC3D_VONG83_REPORT.md`.
+
+- Audit ảnh canvas thật (desk 1010×660, mob 356×320): phẳng/thiếu khối (không bóng đổ, tường cùng màu sàn),
+  nền trời phẳng, răng cưa (AA off), camera khởi đầu cố định `[0,34,44]` nên **mobile bị cắt 2 cánh**.
+- Sửa: `shadows` PCF (+ pin `gl.shadowMap.type` vì three 0.186 bỏ PCFSoft → hết warning), AA on, `dpr [1,2]`;
+  `SkyDome` gradient; rig 3 điểm (hemi 0.5, key 2.25 ấm castShadow 2048, fill 0.42); tường trắng `WALL_COLOR`
+  + AO dọc bake vertex color; sàn category đậm hơn; furniture unit-box AO + cast/receive shadow; GLB cây có bóng;
+  `homeFitDistance(aspect)` chiếu 8 góc footprint qua mô hình camera (mọi góc nằm trong khung), home elevation
+  50→40°, `attach()` áp home pose ngay; label world width 2.4→2.6 m.
+- Gate mới `$USERTEST/verify3d.py` **20/20 EXIT 0** (draw 63–103 calls, 18.7–21.0k tris, không warning
+  PCFSoft, walk/overview + orbit đổi khung, mobile fit). Ảnh `shots3d/v4_canvas_{desk,mob}.png`.
+- Chốt: delivery build **`esh3h8Ck6EVNzTotPIyeD`**; v130 83/83, v131 42/42, v132 46/46 (pin mới);
+  i18n không đổi (`6ac75579`, 843 EN=HI, 1115 site); server test dừng (3000/8010=000); cây track sạch.

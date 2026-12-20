@@ -161,7 +161,7 @@ export const OVERVIEW_POLAR_MIN_DEG = 15; // đo từ phương ngang mặt sàn 
 export const OVERVIEW_POLAR_MAX_DEG = 80;
 export const OVERVIEW_DIST_MIN_M = 2.2;
 export const OVERVIEW_DIST_MAX_M = 95;
-export const OVERVIEW_HOME_POLAR_DEG = 50;
+export const OVERVIEW_HOME_POLAR_DEG = 40;
 export const FLY_DISTANCE_M = 7.5;
 export const FLY_DURATION_MS = 900;
 export const ORBIT_STEP_DEG = 15; // nút Xoay trái/phải overview (§2.3)
@@ -299,16 +299,59 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     };
   }
 
+  // Perspective-accurate home framing: project the floor footprint corners
+  // (ground + wall top) through the same camera model as applyOrbitPose and
+  // find the smallest orbit distance that keeps every corner inside the safe
+  // frame. The old width/depth formula ignored near-edge foreshortening, so on
+  // narrow (mobile) canvases the east/west wings fell outside the viewport.
+  function homeFitDistance(aspect: number): number {
+    const a = Math.max(0.6, aspect);
+    const vHalf = Math.tan((camera.fov * Math.PI) / 360);
+    const e = ((90 - OVERVIEW_HOME_POLAR_DEG) * Math.PI) / 180; // elevation above floor
+    const sinE = Math.sin(e);
+    const cosE = Math.cos(e);
+    const mx = 0.93; // max |x_ndc| (leaves room for the overlay controls)
+    const my = 0.9; // max |y_ndc|
+    const halfX = FLOOR_HALF_X_M + 1.5;
+    const halfZ = FLOOR_HALF_Z_M + 1.5;
+    const cornerXZ: Array<[number, number]> = [
+      [-halfX, -halfZ], [halfX, -halfZ], [-halfX, halfZ], [halfX, halfZ],
+    ];
+    const cornerY = [0, 3.2]; // floor + wall height
+    const fits = (d: number): boolean => {
+      for (const [x, z] of cornerXZ) {
+        for (const y of cornerY) {
+          // Camera model (applyOrbitPose, az=0): cam = (0, sinE*d, cosE*d);
+          // forward = -(sinE, cosE), up = (cosE, -sinE) in the y/z plane.
+          const depth = d - y * sinE - z * cosE;
+          if (depth <= 0.5) return false;
+          const xNdc = x / (depth * vHalf * a);
+          const yNdc = (y * cosE - z * sinE) / (depth * vHalf);
+          if (Math.abs(xNdc) > mx || Math.abs(yNdc) > my) return false;
+        }
+      }
+      return true;
+    };
+    let lo = OVERVIEW_DIST_MIN_M;
+    let hi = 140;
+    if (!fits(hi)) return hi;
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) hi = mid;
+      else lo = mid;
+    }
+    return hi;
+  }
+
   function homePose(): OrbitPose {
     const aspect = container.clientWidth > 0 && container.clientHeight > 0
       ? container.clientWidth / container.clientHeight
       : 16 / 9;
-    const fit = Math.max((FLOOR_HALF_X_M * 2) / Math.max(0.8, aspect), FLOOR_HALF_Z_M * 2 + 5) * 1.18;
     return {
       target: { x: 0, z: 0 },
       azimuthDeg: 0,
       polarDeg: OVERVIEW_HOME_POLAR_DEG,
-      distance: clamp(fit, OVERVIEW_DIST_MIN_M, OVERVIEW_DIST_MAX_M),
+      distance: clamp(homeFitDistance(aspect), OVERVIEW_DIST_MIN_M, OVERVIEW_DIST_MAX_M),
     };
   }
 
@@ -680,6 +723,10 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       canvas.addEventListener("dblclick", onDblClickGuard);
       window.addEventListener("resize", onResize);
       onResize();
+
+      // Start the overview on the perspective-accurate home pose so the first
+      // frame fits the real canvas aspect (what Home / flyHome resets to).
+      if (mode === "overview") applyOrbitPose(homePose());
 
       ensureLoop(); // tick đầu tự park nếu idle thật (overview, không fly)
     },

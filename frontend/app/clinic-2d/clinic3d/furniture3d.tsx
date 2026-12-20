@@ -140,8 +140,8 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
         const cloned = gltf.scene.clone(true);
         cloned.traverse((o) => {
           if ((o as THREE.Mesh).isMesh) {
-            o.castShadow = false;
-            o.receiveShadow = false;
+            o.castShadow = true;
+            o.receiveShadow = true;
             o.raycast = () => {};
           }
         });
@@ -220,12 +220,15 @@ function ColorInstances({
   // Colour straight from the spec catalogue (mirrors the 2D palette):
   // medical equipment teal/blue, plants green, vehicles slate/grey,
   // furniture wood/slate, street light yellow, etc.
+  // vertexColors: the shared unit box carries baked vertical AO shading
+  // (top bright, base darker) so each piece reads as a lit volume.
   const material = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
         color,
-        roughness: 0.85,
+        roughness: 0.8,
         metalness: 0.05,
+        vertexColors: true,
       }),
     [color],
   );
@@ -254,8 +257,8 @@ function ColorInstances({
     mesh.instanceMatrix.needsUpdate = true;
     // Instanced bounds do not cover instances: never cull per-mesh.
     mesh.frustumCulled = false;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
   }, [items]);
 
   useEffect(
@@ -275,8 +278,8 @@ function ColorInstances({
       args={[geometry, material, items.length]}
       dispose={null}
       frustumCulled={false}
-      castShadow={false}
-      receiveShadow={false}
+      castShadow
+      receiveShadow
       // Room picking/highlighting is owned by ClinicScenery; furniture
       // must never intercept pointer events meant for the floor/rooms.
       raycast={() => null}
@@ -314,7 +317,21 @@ export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProp
   // IMPROVE vòng57: ONE unit box for every colour group (was one per group).
   // Owner of the shared geometry: disposed exactly once on unmount; children
   // opt out of R3F auto-disposal with dispose={null} and never dispose it.
-  const unitBox = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
+  const unitBox = useMemo(() => {
+    const g = new THREE.BoxGeometry(1, 1, 1);
+    // Baked vertical AO: bottom of every furniture box 0.76, top 1.0.
+    const pos = g.getAttribute("position");
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const t = Math.min(1, Math.max(0, pos.getY(i) + 0.5));
+      const c = 0.76 + 0.24 * (t * t * (3 - 2 * t));
+      colors[i * 3] = c;
+      colors[i * 3 + 1] = c;
+      colors[i * 3 + 2] = c;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return g;
+  }, []);
   useEffect(() => () => disposeOnce(unitBox), [unitBox]);
 
   if (!visible) return null;

@@ -9,10 +9,10 @@
  *
  * Geometry source of truth: ./sceneSpec `buildSceneSpec({ rooms: CLINIC_ROOMS })`
  * (wallsByCategory / floors / doorLeaves / labels), `routeRibbon`, `routeMarkers`,
- * `doorwayForRoom`, `rectToWorld`. Colours: walls per category = CAT_COLORS,
- * room floors = CAT_HEX palette copied from the imperative ClinicScene.tsx
- * (values identical to CAT_COLORS today). NO shadow maps: root should mount
- * <Canvas shadows={false}>; lights here never cast.
+ * `doorwayForRoom`, `rectToWorld`. Colours: walls = WALL_COLOR (off-white with
+ * baked vertical AO vertex shading) so the category-tinted floors (CAT_HEX)
+ * carry the colour coding. The key directional light casts soft shadows (root
+ * Canvas shadows="soft"); floors/slab/walls receive, walls/doors/furniture cast.
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
@@ -23,7 +23,7 @@ import { CLINIC_ROOMS, roomById, type ClinicCategory, type RouteResult } from "@
 import {
   buildSceneSpec, routeRibbon, routeMarkers, doorwayForRoom, rectToWorld, toWorld,
   erYardRect,
-  CAT_COLORS, WALL_H, WALL_T, DOOR_H_M, DOOR_W_PX, S,
+  WALL_COLOR, WALL_H, WALL_T, DOOR_H_M, DOOR_W_PX, S,
   MAIN_ORIGIN_PX, ER_ORIGIN_PX,
   type BoxSpec, type LabelSpec,
 } from "./sceneSpec";
@@ -51,8 +51,8 @@ export interface ClinicSceneryProps {
  *  sceneSpec CAT_COLORS at time of writing; kept separate so floor dimming
  *  can diverge without touching walls. */
 const CAT_HEX: Record<ClinicCategory, string> = {
-  kham: "#dcfce7", canlam: "#dbeafe", capcuu: "#fee2e2",
-  dichvu: "#fef3c7", hanhchinh: "#e2e8f0", daotao: "#ede9fe",
+  kham: "#bbf7d0", canlam: "#bfdbfe", capcuu: "#fecaca",
+  dichvu: "#fde68a", hanhchinh: "#cbd5e1", daotao: "#ddd6fe",
 };
 // P2-A: dim bằng phai màu về slab ngay dưới sàn (sceneSpec FLOOR_COLOR),
 // KHÔNG về fog #dbeafe (trùng CAT_HEX canlam -> không dim). Lerp t=0.7 cho
@@ -95,6 +95,69 @@ function mergeByColor(boxes: BoxSpec[], heightScale = 1): { color: string; geome
     if (merged) out.push({ color, geometry: merged });
   }
   return out;
+}
+
+/** Bake a vertical ambient-occlusion gradient into vertex colours: the base of a
+ *  volume is slightly darker than its top, so walls and furniture read as solid
+ *  objects under the key light even where no shadow map reaches. */
+function addVerticalShade(geo: THREE.BufferGeometry, bottom: number, top: number): THREE.BufferGeometry {
+  const pos = geo.getAttribute("position");
+  if (!pos) return geo;
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  if (!bb) return geo;
+  const minY = bb.min.y;
+  const span = Math.max(bb.max.y - minY, 1e-4);
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.min(1, Math.max(0, (pos.getY(i) - minY) / span));
+    const c = bottom + (top - bottom) * (t * t * (3 - 2 * t));
+    colors[i * 3] = c;
+    colors[i * 3 + 1] = c;
+    colors[i * 3 + 2] = c;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+/** Gradient sky dome: replaces the flat single-colour backdrop so the diorama
+ *  sits under a soft atmospheric gradient instead of a hard horizon band.
+ *  fog={false} so the dome (radius 280) is not tinted by the scene fog. */
+function SkyDome() {
+  const texture = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 16;
+    c.height = 256;
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, "#a9c8e8");
+      g.addColorStop(0.42, "#c9dcf0");
+      g.addColorStop(0.68, "#e3eef9");
+      g.addColorStop(1, "#eef4fa");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 16, 256);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+  const geometry = useMemo(() => new THREE.SphereGeometry(280, 24, 16), []);
+  useEffect(() => () => {
+    disposeOnce(texture);
+    disposeOnce(geometry);
+  }, [texture, geometry]);
+  return (
+    <mesh geometry={geometry} renderOrder={-10} frustumCulled={false} raycast={() => null}>
+      <meshBasicMaterial
+        map={texture}
+        side={THREE.BackSide}
+        fog={false}
+        depthWrite={false}
+        toneMapped={false}
+      />
+    </mesh>
+  );
 }
 
 /** Parity 2D -> texture nhan 3D (lane25, khong tang mesh/sprite/draw call):
@@ -311,7 +374,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
 
   const spec = useMemo(() => buildSceneSpec({ rooms: CLINIC_ROOMS }), []);
 
-  // Walls: ONE merged mesh per category (6 draw calls), CAT_COLORS tint.
+  // Walls: ONE merged mesh per category (6 draw calls), WALL_COLOR + baked AO shade.
   const wallMeshes = useMemo(
     () =>
       (Object.keys(spec.wallsByCategory) as ClinicCategory[]).flatMap((cat) => {
@@ -320,7 +383,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         const geos = boxes.map((b) => boxGeometry(b, wallHeightScale));
         const merged = mergeGeometries(geos, false);
         geos.forEach((g) => g.dispose());
-        return merged ? [{ category: cat, geometry: merged }] : [];
+        return merged ? [{ category: cat, geometry: addVerticalShade(merged, 0.8, 1.0) }] : [];
       }),
     [spec, wallHeightScale],
   );
@@ -359,7 +422,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // wallHeightScale changes (overview lowering) without rebuilding geometry.
   const leafMeshRef = useRef<THREE.InstancedMesh | null>(null);
   const leafMaterial = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.85, metalness: 0 }),
+    () => new THREE.MeshStandardMaterial({ color: "#e8eef6", roughness: 0.8, metalness: 0 }),
     [],
   );
   useLayoutEffect(() => {
@@ -380,8 +443,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     mesh.count = spec.doorLeaves.length;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.frustumCulled = false;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
   }, [spec, wallHeightScale]);
 
   const leafGeometry = useMemo(() => {
@@ -465,7 +528,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.frustumCulled = false;
     mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    mesh.receiveShadow = true;
   }, []);
   // Colour effect as LAYOUT effect: runs in the same commit as a filter
   // change (before paint, no one-frame white flash), and sets mount colours.
@@ -738,20 +801,37 @@ export function ClinicScenery(props: ClinicSceneryProps) {
 
   return (
     <group name="clinic3d-scenery">
-      {/* Lights: hemisphere + key directional. No shadow maps (root Canvas
-          should use shadows={false}) — keeps the merged scene cheap. */}
-      <hemisphereLight args={["#ffffff", "#b6c4d6", 1.15]} />
-      <directionalLight position={[28, 52, 18]} intensity={1.55} color="#ffffff" />
+      {/* Sky dome + three-point daylight rig. The key light casts soft shadows
+          (root Canvas shadows="soft"); fill keeps shaded faces readable. */}
+      <SkyDome />
+      <hemisphereLight args={["#fff8ef", "#8a9cb4", 0.5]} />
+      <directionalLight
+        position={[28, 60, 28]}
+        intensity={2.25}
+        color="#fff1dc"
+        castShadow
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.03}
+        shadow-camera-left={-38}
+        shadow-camera-right={38}
+        shadow-camera-top={32}
+        shadow-camera-bottom={-32}
+        shadow-camera-near={1}
+        shadow-camera-far={160}
+      />
+      <directionalLight position={[-34, 26, -30]} intensity={0.42} color="#d5e4ff" />
 
       {/* Outdoor apron / slab / entrance / ER yard + corridor floors */}
       {outdoorMeshes.map((m, i) => (
-        <mesh key={`outdoor-${i}`} geometry={m.geometry}>
+        <mesh key={`outdoor-${i}`} geometry={m.geometry} receiveShadow>
           <meshStandardMaterial color={m.color} roughness={0.95} metalness={0} />
         </mesh>
       ))}
       {corridorMeshes.map((m, i) => (
-        <mesh key={`corridor-${i}`} geometry={m.geometry}>
-          <meshStandardMaterial color={m.color} roughness={0.95} metalness={0} />
+        <mesh key={`corridor-${i}`} geometry={m.geometry} receiveShadow>
+          <meshStandardMaterial color={m.color} roughness={0.92} metalness={0} />
         </mesh>
       ))}
 
@@ -766,22 +846,27 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           dispose={null}
           frustumCulled={false}
           castShadow={false}
-          receiveShadow={false}
+          receiveShadow
           raycast={() => null}
         />
       )}
 
       {/* Walls: one merged mesh per category */}
       {wallMeshes.map((m) => (
-        <mesh key={`wall-${m.category}`} geometry={m.geometry}>
-          <meshStandardMaterial color={CAT_COLORS[m.category]} roughness={0.9} metalness={0} />
+        <mesh key={`wall-${m.category}`} geometry={m.geometry} castShadow receiveShadow>
+          <meshStandardMaterial
+            color={WALL_COLOR}
+            vertexColors
+            roughness={0.85}
+            metalness={0}
+          />
         </mesh>
       ))}
 
       {/* Doorway thresholds (sills on the wall line): P1-A merged mesh */}
       {thresholdGeometry && (
-        <mesh geometry={thresholdGeometry}>
-          <meshStandardMaterial color="#e2e8f0" roughness={0.9} metalness={0} />
+        <mesh geometry={thresholdGeometry} receiveShadow>
+          <meshStandardMaterial color="#dbe3ec" roughness={0.9} metalness={0} />
         </mesh>
       )}
 
@@ -792,8 +877,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           ref={leafMeshRef}
           args={[leafGeometry, leafMaterial, spec.doorLeaves.length]}
           frustumCulled={false}
-          castShadow={false}
-          receiveShadow={false}
+          castShadow
+          receiveShadow
           raycast={() => null}
         />
       )}
@@ -874,7 +959,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {(showRoute || markers.length > 0) && (
         <group name="clinic3d-route">
           {showRoute && ribbonGeometry && (
-            <mesh geometry={ribbonGeometry} raycast={() => null}>
+            <mesh geometry={ribbonGeometry} raycast={() => null} receiveShadow>
               <meshStandardMaterial color="#059669" emissive="#065f46" emissiveIntensity={0.55} roughness={0.8} />
             </mesh>
           )}

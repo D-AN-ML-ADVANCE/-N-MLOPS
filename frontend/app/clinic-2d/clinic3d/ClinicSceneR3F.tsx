@@ -28,6 +28,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import * as THREE from "three";
 import { Canvas, useFrame } from "@react-three/fiber";
 import {
   CLINIC_ROOMS,
@@ -460,12 +461,16 @@ const ClinicSceneR3F = forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       >
         <ClinicSceneErrorBoundary onError={reportErrorOnce}>
           <Canvas
-            shadows={false}
-            dpr={[1, 1.75]}
-            gl={{ antialias: false, powerPreference: "high-performance" }}
+            shadows
+            dpr={[1, 2]}
+            gl={{ antialias: true, powerPreference: "high-performance" }}
             frameloop="demand" // demand + D1-D5 (PERF-OPT §4): idle 0 frame/giây, chỉ vẽ khi có tương tác/state đổi
             camera={{ fov: 50, position: [0, 34, 44], near: 0.1, far: 500 }}
             onCreated={({ gl, camera }) => {
+              // three 0.186 removed PCFSoftShadowMap; R3F's `shadows` boolean
+              // still requests it, which logs a deprecation warning and falls
+              // back anyway — pin the supported PCF filter explicitly.
+              gl.shadowMap.type = THREE.PCFShadowMap;
               camera.lookAt(0, 0, 0);
               glRef.current = { canvas: gl.domElement };
               setCanvasEl(gl.domElement);
@@ -475,8 +480,8 @@ const ClinicSceneR3F = forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               createdRef.current = true;
             }}
           >
-            <color attach="background" args={["#dbeafe"]} />
-            <fog attach="fog" args={["#dbeafe", 85, 220]} />
+            <color attach="background" args={["#e8f1fa"]} />
+            <fog attach="fog" args={["#e8f1fa", 85, 220]} />
             <ClinicSceneErrorBoundary onError={reportErrorOnce}>
               <CameraRig
                 mode={props.mode}

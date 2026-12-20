@@ -413,7 +413,7 @@ export function labelSpecForRoom(room: ClinicRoom): LabelSpec {
   const px = dw.cxPx + dw.inward.x * insetPx;
   const py = dw.cyPx + dw.inward.y * insetPx;
   const lines = room.labelLines.slice(0, 2);
-  const worldW = Math.min(2.4, room.rect.w * S * 0.8);
+  const worldW = Math.min(2.6, room.rect.w * S * 0.8);
   return {
     roomId: room.id, code: room.code, lines,
     position: toWorld(px, py, 2.25),
