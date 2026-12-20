@@ -1546,7 +1546,7 @@ export default function Clinic2DClient() {
 
       <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Map */}
-        <section ref={mapSectionRef} aria-label={t("clinic.map2dLabel")} className="relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dfe9f2] shadow-sm">
+        <section ref={mapSectionRef} aria-label={t("clinic.map2dLabel")} className="relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dfe9f2] shadow-sm lg:self-start">
           <p id="clinic2d-kb-help" className="sr-only">{t("clinic.kbHelp2d")}</p>
           {isFullscreen && (
             <button
@@ -1558,6 +1558,12 @@ export default function Clinic2DClient() {
               <Shrink className="h-5 w-5" aria-hidden="true" />
             </button>
           )}
+          {/* Map box: the legend (sm:absolute bottom-3) and the A/B pill are
+              anchored here instead of to the section, which on lg used to
+              stretch to the tall room-list panel and push them ~4600px below
+              the map. Mobile keeps the legend in flow under the map. */}
+          <div className={`relative ${isFullscreen ? "h-full" : ""}`}>
+          <div className={`relative ${isFullscreen ? "h-full" : ""}`}>
           <svg
             ref={svgRef}
             viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
@@ -2001,18 +2007,24 @@ export default function Clinic2DClient() {
                     // Batch20 mobile: at full-overview zoom the 25-26 char
                     // status forced stFs down to ~6.7 SVG units in 114px
                     // rooms (measured overflow 2.2px right / 2.5px left on
-                    // mobile). Only in overview (view.w >= 900, FULL_VIEW is
-                    // 1216) AND narrow rooms, shrink the visible text to the
-                    // wait count so stFs can hit the 11 cap; zooming in
-                    // (view.w < 900) restores the full wording unchanged.
+                    // mobile). The full wording needs ~4.1-6.7 SVG units in a
+                    // 114-180 wide room, which rendered at 5.1px on screen when
+                    // zoomed in (smaller than the 7.7px overview badge) - 29 of
+                    // 48 status lines dropped under 6px at 2x zoom. Use the
+                    // short badge whenever the full wording would render below
+                    // 8.5 SVG units, independent of zoom, so zooming in always
+                    // grows the status text instead of shrinking it.
                     // aria-label above keeps the full counts/times.
                     const isOverview = view.w >= 900;
-                    const compact = isOverview && room.rect.w < 140;
-                    const statusText = compact
-                      ? (room.open ? (room.queueNow > 0 ? `~${room.queueNow} ${t("clinic.2dWaitShort")}` : t("clinic.2dBadgeOpenShort")) : t("clinic.2dBadgeClosedShort"))
-                      : (room.open
-                        ? (room.queueNow > 0 ? `${t("clinic.openNow")} · ${t("clinic.2dWaitingInline", { n: room.queueNow })}` : t("clinic.openNow"))
-                        : t("clinic.closed"));
+                    const compactText = room.open
+                      ? (room.queueNow > 0 ? `~${room.queueNow} ${t("clinic.2dWaitShort")}` : t("clinic.2dBadgeOpenShort"))
+                      : t("clinic.2dBadgeClosedShort");
+                    const fullText = room.open
+                      ? (room.queueNow > 0 ? `${t("clinic.openNow")} · ${t("clinic.2dWaitingInline", { n: room.queueNow })}` : t("clinic.openNow"))
+                      : t("clinic.closed");
+                    const fullFs = Math.min(11, (room.rect.w - 8) / (fullText.length * 0.70 + 0.5));
+                    const compact = (isOverview && room.rect.w < 140) || fullFs < 8.5;
+                    const statusText = compact ? compactText : fullText;
                     // Floor was 7.5: a 26-char status in a 114px room needs
                     // ~6.4px, so the floor alone overflowed by ~17px. Drop
                     // the floor (cap at 11 only) and pin textLength to the
@@ -2057,9 +2069,13 @@ export default function Clinic2DClient() {
               </g>);
             })()}
           </svg>
+            <div role="img" title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={t("clinic.pointsAria", { a: routeOriginLabel(selected), b: `${selected.code} — ${selected.nameVi}` })} className="absolute bottom-3 right-3 max-w-[55%] sm:max-w-[48%] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
+              A: {routeOriginLabel(selected).charAt(0).toUpperCase() + routeOriginLabel(selected).slice(1)} · B: {selected.code} — {selected.nameVi}
+            </div>
+          </div>
 
           {/* legend */}
-          <div className="m-3 rounded-xl border border-border-strong bg-white/95 px-3 py-2 shadow sm:absolute sm:bottom-3 sm:left-3 sm:m-0">
+          <div className="m-3 rounded-xl border border-border-strong bg-white/95 px-3 py-2 shadow sm:absolute sm:bottom-3 sm:left-3 sm:m-0 sm:max-w-[44%]">
             <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-ink-muted">{t("clinic.legendTitle")}</p>
             <div className="flex flex-wrap gap-x-3 gap-y-1">
               {(Object.keys(CAT_STYLE) as ClinicCategory[]).map((c) => (
@@ -2075,8 +2091,6 @@ export default function Clinic2DClient() {
             </div>
           </div>
 
-          <div role="img" title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={t("clinic.pointsAria", { a: routeOriginLabel(selected), b: `${selected.code} — ${selected.nameVi}` })} className="absolute bottom-3 right-3 max-w-[55%] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
-            A: {routeOriginLabel(selected).charAt(0).toUpperCase() + routeOriginLabel(selected).slice(1)} · B: {selected.code} — {selected.nameVi}
           </div>
         </section>
 

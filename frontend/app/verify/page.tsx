@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
@@ -54,6 +54,18 @@ function VerifyFlow() {
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
+  const otpInputRef = useRef<HTMLInputElement | null>(null);
+  const prevOtpSent = useRef(false);
+
+  // The submit button that triggered a step unmounts when the step changes
+  // (send OTP swaps the form, "Change Mobile Number" swaps it back), which
+  // drops focus to <body>. Move focus to the next field the user must fill.
+  useEffect(() => {
+    if (otpSent) otpInputRef.current?.focus();
+    else if (prevOtpSent.current) phoneInputRef.current?.focus();
+    prevOtpSent.current = otpSent;
+  }, [otpSent]);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -197,6 +209,7 @@ function VerifyFlow() {
                   </span>
 
                   <input
+                    ref={phoneInputRef}
                     id="phone"
                     name="phone"
                     type="tel"
@@ -266,6 +279,7 @@ function VerifyFlow() {
                 </label>
 
                 <input
+                  ref={otpInputRef}
                   id="otp"
                   name="otp"
                   type="text"

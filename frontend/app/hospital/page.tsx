@@ -77,6 +77,9 @@ export default function HospitalPage() {
   const addDoctorFirstField = useRef<HTMLInputElement | null>(null);
   const editDoctorFirstField = useRef<HTMLInputElement | null>(null);
   const editDoctorDialogRef = useRef<HTMLDivElement | null>(null);
+  // Save failures while the edit dialog is open are shown inside the dialog
+  // (the page banner sits behind the modal backdrop and cannot be reached).
+  const editDialogErrorRef = useRef<HTMLDivElement | null>(null);
   // Inline deactivate confirmation (no native browser confirm dialog): one open at a
   // time per department id, and focus returns to the opener on cancel.
   const [confirmDeactivateId, setConfirmDeactivateId] = useState<number | null>(null);
@@ -231,10 +234,13 @@ export default function HospitalPage() {
     else if (panelTriggerRef.current?.isConnected) panelTriggerRef.current.focus();
   }, [editingDoctor]);
 
-  // Move focus to the alert banner when a load/save fails.
+  // Move focus to the alert when a load/save fails: the in-dialog alert while
+  // the modal is open, otherwise the page-level banner.
   useEffect(() => {
-    if (error) errorBannerRef.current?.focus();
-  }, [error]);
+    if (!error) return;
+    if (editingDoctor) editDialogErrorRef.current?.focus();
+    else errorBannerRef.current?.focus();
+  }, [error, editingDoctor]);
 
   // Single-flight retry: a double click while the first retry is pending must
   // not issue a second request. Focus returns to the page heading on success
@@ -258,7 +264,8 @@ export default function HospitalPage() {
     key: string,
     path: string,
     method: "POST" | "PUT" | "PATCH",
-    body?: unknown
+    body?: unknown,
+    onSuccess?: () => void | Promise<void>
   ): Promise<boolean> {
     if (inFlightActions.current[key]) return false;
     inFlightActions.current[key] = true;
@@ -276,14 +283,18 @@ export default function HospitalPage() {
       }
       if (!response.ok) {
         setError(t("hospital.errorSave"));
-        setRetryAction(() => () => action(key, path, method, body));
+        // Retry re-runs the request AND its success follow-up (reload/close
+        // panel): without the reload the UI stayed stale after a successful
+        // retry (e.g. old timing/status still rendered, Save still enabled).
+        setRetryAction(() => () => action(key, path, method, body, onSuccess));
         return false;
       }
       setError("");
+      if (onSuccess) await onSuccess();
       return true;
     } catch {
       setError(t("hospital.errorSave"));
-      setRetryAction(() => () => action(key, path, method, body));
+      setRetryAction(() => () => action(key, path, method, body, onSuccess));
       return false;
     } finally {
       delete inFlightActions.current[key];
@@ -339,7 +350,7 @@ export default function HospitalPage() {
           </div>
         </div>
 
-        {error && (
+        {error && !editingDoctor && (
           <div
             ref={errorBannerRef}
             id="hospital-error"
@@ -410,17 +421,17 @@ export default function HospitalPage() {
                 <button type="button"
                   disabled={busyKey === "add-dept" || !newDept.code || !newDept.name}
                   onClick={async () => {
-                    const ok = await action(
+                    await action(
                       "add-dept",
                       "/hospital/departments",
                       "POST",
-                      newDept
+                      newDept,
+                      () => {
+                        setNewDept({ code: "", name: "", description: "" });
+                        setShowAddDept(false);
+                        void load();
+                      }
                     );
-                    if (ok) {
-                      setNewDept({ code: "", name: "", description: "" });
-                      setShowAddDept(false);
-                      void load();
-                    }
                   }}
                   className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
@@ -483,17 +494,14 @@ export default function HospitalPage() {
                         <button type="button"
                           disabled={busyKey === `dept-${dept.id}`}
                           onClick={async () => {
-                            const ok = await action(
+                            await action(
                               `dept-${dept.id}`,
                               `/hospital/departments/${dept.id}`,
                               "PUT",
-                              { is_active: !dept.is_active }
+                              { is_active: !dept.is_active },
+                              () => void load()
                             );
                             setConfirmDeactivateId(null);
-                            // Reload only on success: an unconditional load() would
-                            // clear the error banner action() just set when the save
-                            // failed, so the operator would never see why.
-                            if (ok) void load();
                           }}
                           className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
@@ -519,16 +527,13 @@ export default function HospitalPage() {
                             setConfirmDeactivateId(dept.id);
                             return;
                           }
-                          const ok = await action(
+                          await action(
                             `dept-${dept.id}`,
                             `/hospital/departments/${dept.id}`,
                             "PUT",
-                            { is_active: !dept.is_active }
+                            { is_active: !dept.is_active },
+                            () => void load()
                           );
-                          // Reload only on success: an unconditional load() would
-                          // clear the error banner action() just set when the save
-                          // failed, so the operator would never see why.
-                          if (ok) void load();
                         }}
                         className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
@@ -572,13 +577,13 @@ export default function HospitalPage() {
                       dept.doctors.length === 0
                     }
                     onClick={async () => {
-                      const ok = await action(
+                      await action(
                         `timing-${dept.id}`,
                         `/hospital/departments/${dept.id}/schedule`,
                         "PUT",
-                        { timing: timingDrafts[dept.id] }
+                        { timing: timingDrafts[dept.id] },
+                        () => void load()
                       );
-                      if (ok) void load();
                     }}
                     className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
@@ -642,12 +647,13 @@ export default function HospitalPage() {
                             <button type="button"
                               disabled={busyKey === `toggle-${doc.id}`}
                               onClick={async () => {
-                                const ok = await action(
+                                await action(
                                   `toggle-${doc.id}`,
                                   `/doctors/${doc.id}/toggle-availability`,
-                                  "PUT"
+                                  "PUT",
+                                  undefined,
+                                  () => void load()
                                 );
-                                if (ok) void load();
                               }}
                               className="rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
@@ -656,6 +662,8 @@ export default function HospitalPage() {
                             <button type="button"
                               onClick={(e) => {
                                 panelTriggerRef.current = e.currentTarget;
+                                setError("");
+                                setRetryAction(null);
                                 setEditingDoctor(doc);
                                 setDoctorDraft({
                                   name: doc.name,
@@ -711,16 +719,16 @@ export default function HospitalPage() {
                       <button type="button"
                         disabled={busyKey === `doctor-${dept.id}` || !newDoctor.name || !newDoctor.room_number}
                         onClick={async () => {
-                          const ok = await action(
+                          await action(
                             `doctor-${dept.id}`,
                             "/hospital/doctors",
                             "POST",
-                            { ...newDoctor, department_id: dept.id }
+                            { ...newDoctor, department_id: dept.id },
+                            () => {
+                              setAddDoctorFor(null);
+                              void load();
+                            }
                           );
-                          if (ok) {
-                            setAddDoctorFor(null);
-                            void load();
-                          }
                         }}
                         className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
@@ -745,6 +753,26 @@ export default function HospitalPage() {
               className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-2xl"
             >
               <h3 id="edit-doctor-title" className="text-lg font-bold text-ink">{t("hospital.editDoctor")}</h3>
+              {error && (
+                <div
+                  ref={editDialogErrorRef}
+                  id="hospital-dialog-error"
+                  tabIndex={-1}
+                  role="alert"
+                  aria-busy={retryBusy}
+                  className="mt-3 flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-medium text-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                >
+                  <span>{error}</span>
+                  <button
+                    type="button"
+                    onClick={retryLastError}
+                    disabled={retryBusy}
+                    className="shrink-0 rounded-lg border border-rose-300 bg-surface px-2.5 py-1 text-[11px] font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                  >
+                    {retryBusy ? `${t("common.retry")}…` : t("common.retry")}
+                  </button>
+                </div>
+              )}
               <div className="mt-4 space-y-3">
                 <input
                   ref={editDoctorFirstField}
@@ -782,16 +810,16 @@ export default function HospitalPage() {
                 <button type="button"
                   disabled={busyKey === `edit-doc-${editingDoctor.id}` || !doctorDraft.name || !doctorDraft.room_number}
                   onClick={async () => {
-                    const ok = await action(
+                    await action(
                       `edit-doc-${editingDoctor.id}`,
                       `/hospital/doctors/${editingDoctor.id}`,
                       "PUT",
-                      doctorDraft
+                      doctorDraft,
+                      () => {
+                        setEditingDoctor(null);
+                        void load();
+                      }
                     );
-                    if (ok) {
-                      setEditingDoctor(null);
-                      void load();
-                    }
                   }}
                   className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >

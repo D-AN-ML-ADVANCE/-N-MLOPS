@@ -2095,3 +2095,27 @@ phần còn lại) tự loop tìm bug ẩn + sửa; server reload giữa phiên 
   gate_reception_refresh_race 6/6, loop52 19/19 — tất cả EXIT 0.
 - Chốt: delivery build **`5qHPIqpS5vBFZilU9WfdX`**; v130 83/83, v131 42/42, v132 46/46 (pin mới); i18n không đổi
   (`6ac75579`); server test dừng; cây track sạch.
+
+
+## §50. PHIÊN 2026-12-20 (tiếp) — SWARM ROUND 2 (vòng 85)
+
+Nguồn: `SWARM_ROUND2_VONG85_REPORT.md` (lane `scene-83b`, `ui-83b`; coordinator tự nghiệm thu sau khi dừng worker).
+
+- `Clinic2DClient.tsx` (`028b9c26→30af14b0`): section map bị grid kéo cao bằng panel bên phải → legend + pill A/B
+  nằm ~4600px dưới map (desk) / lệch khỏi map (mobile); zoom 2x chữ trạng thái co 5.1px (29/48 phòng <6px).
+  Sửa `lg:self-start` + khối `relative` bọc map; legend max-w 44%; compact status khi full text <8.5 units
+  (min ≥6.5px). `gate_r2_layout` 26 FAIL/38 → 0/38; `gate_r2_2d_text` 8/8.
+- `Clinic3DClient.tsx` (`7f301a1f→2a953012`): overlay (legend/pill/live/walk controls) neo vào khối relative của
+  map, live region top-64, picker ngoài wrapper camera; layout 38/38.
+- `hospital/page.tsx` (`a3bee15c→807efe38`): retry sau save lỗi không chạy follow-up (UI cũ) → `action(onSuccess)`
+  chạy lại cả onSuccess; lỗi lưu trong dialog Edit doctor hiện banner sau modal (focus ngoài aria-modal) → banner
+  lỗi trong dialog + ẩn banner trang; gate 16/16.
+- `QueueClient.tsx` (`683e9701→776a7845`): huỷ token lỗi làm focus rơi BODY → trả focus nút Cancel token; gate 6/6.
+- `verify/page.tsx` (`7b5f092b→18a88a63`): sau Send OTP / Change Mobile Number focus rơi BODY → focus OTP/phone; 8/8.
+- `doctor/room/page.tsx` (`690b684e→8edb9a46`): Complete bật khi clinical orders chưa tải/lỗi → guard bằng
+  `clinicalLoadedFor`; gate 11/11.
+- Regression trên test build `fJGkGqz3ZSs2xAlavG56A`: verify3d 20/20, deep25c 16/16, deep26b 9/9, deep27 12/12,
+  deep29 24/24, deep30 10/10, gate_queue_confirm 13/13, gate_reception 6/6, gate_login_retry 4/4,
+  gate_overflow 8/8, loop52 19/19. `gate_r2_features` 31/34 (3 artifact harness; fullscreen 2D verify riêng OK).
+- Chốt: delivery build **`D-Mkv1X2Ya_b1jeYtRXJR`**; v130 83/83, v131 42/42, v132 46/46; i18n `6ac75579` (EN=HI=843, site `t()` 1117, 0 thiếu);
+  server test dừng; cây track sạch.

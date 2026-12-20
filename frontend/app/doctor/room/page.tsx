@@ -141,6 +141,10 @@ export default function DoctorRoomPage() {
 
   const [clinicalNote, setClinicalNote] = useState("");
   const [clinicalSteps, setClinicalSteps] = useState<{ id: number; type?: string; note?: string | null; status?: string; completed_by?: string | null }[]>([]);
+  // Visit id whose clinical orders were successfully loaded. Until it matches
+  // the active visit, the orders list is unknown (still loading or failed to
+  // load), so Complete must stay guarded instead of firing a doomed 409.
+  const [clinicalLoadedFor, setClinicalLoadedFor] = useState<number | null>(null);
   const clinicalVisitId = useRef<number | null>(null);
   // Server rejects POST /rooms/visits/{id}/events {type:"complete"} with 409
   // while any clinical step is still pending. Mirror that condition client-side
@@ -148,20 +152,25 @@ export default function DoctorRoomPage() {
   const pendingClinicalSteps = clinicalSteps.filter(
     (s) => s.status !== "done" && s.status !== "completed",
   );
-  const hasPendingClinical = pendingClinicalSteps.length > 0;
+  const clinicalReady = activeVisit !== null && clinicalLoadedFor === activeVisit.id;
+  const hasPendingClinical = pendingClinicalSteps.length > 0 || !clinicalReady;
 
   useEffect(() => {
     const nextId = activeVisit?.id ?? null;
     if (clinicalVisitId.current === nextId) return;
     clinicalVisitId.current = nextId;
     setClinicalSteps([]);
+    setClinicalLoadedFor(null);
     setClinicalNote("");
     if (nextId === null) return;
     let cancelled = false;
     void (async () => {
       try {
         const orders = await getClinicalOrders(nextId);
-        if (!cancelled && clinicalVisitId.current === nextId) setClinicalSteps(orders);
+        if (!cancelled && clinicalVisitId.current === nextId) {
+          setClinicalSteps(orders);
+          setClinicalLoadedFor(nextId);
+        }
       } catch (err) {
         if (!cancelled && clinicalVisitId.current === nextId) {
           setBanner({ text: errorText(err, tRef.current("doctorRoom.errorLoad"), tRef.current), kind: "error" });

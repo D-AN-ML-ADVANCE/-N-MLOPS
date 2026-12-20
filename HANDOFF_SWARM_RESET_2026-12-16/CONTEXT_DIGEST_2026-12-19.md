@@ -9,7 +9,7 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
   Commit mới nhất: **`be6a47d`** (swarm round 1, handoff §49) trên `014a614` (docs) trên `d036013` (3D thật hơn, §48) trên `7c6d78e` (§47).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
-- Build xanh hiện tại: **`5qHPIqpS5vBFZilU9WfdX`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
+- Build xanh hiện tại: **`D-Mkv1X2Ya_b1jeYtRXJR`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
   (chỉ `_global-error` builtin không), title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
 
 ## 1. Baseline (sha256 16 ký tự)
@@ -116,3 +116,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
   refresh(force) sau action. Gates: verify3d 20/20, deep25c 16/16, deep26b 9/9, deep27 12/12, deep29 24/24,
   deep30 10/10, gate_login_retry 4/4, gate_overflow 8/8, gate_queue 13/13, gate_reception 6/6, loop52 19/19.
   Delivery build `5qHPIqpS5vBFZilU9WfdX`, v130 83/83, v131 42/42, v132 46/46; i18n `6ac75579`.
+
+- Phiên 2026-12-20 (§50, swarm round 2, vòng 85): 2D map legend/pill neo đúng map (khỏi 4600px) + status zoom
+  ≥6.5px; hospital retry re-runs follow-up + lỗi trong dialog edit; queue huỷ lỗi trả focus trigger; verify focus
+  OTP/phone; doctor-room Complete guard tới khi orders tải xong. Gates: layout 38/38, 2d_text 8/8, hospital 16/16,
+  queue 6/6, verify 8/8, docguard 11/11; regression verify3d 20/20, deep25c-30, gate_queue 13/13, reception 6/6,
+  login 4/4, overflow 8/8, loop52 19/19. Delivery build `D-Mkv1X2Ya_b1jeYtRXJR`, v130 83/83, v131 42/42,
+  v132 46/46; i18n `6ac75579`.

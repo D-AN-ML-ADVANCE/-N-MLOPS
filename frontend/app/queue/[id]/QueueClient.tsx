@@ -88,11 +88,21 @@ export default function QueueClient() {
   const keepWaitingRef = useRef<HTMLButtonElement | null>(null);
   const terminalNoticeRef = useRef<HTMLDivElement | null>(null);
   const focusCancelledRef = useRef(false);
+  const focusLeaveAfterFailRef = useRef(false);
 
   // The Leave queue trigger unmounts while the inline confirmation is shown, so
   // focus would drop to <body>. Move it to the safe option (Keep waiting) on open.
   useEffect(() => {
     if (confirmingLeave) keepWaitingRef.current?.focus();
+  }, [confirmingLeave]);
+
+  // On a failed cancel the confirmation panel unmounts while focus is on its
+  // "Yes" button, which would drop focus to <body>. Return it to the Leave
+  // trigger so the keyboard user can read the alert and retry.
+  useEffect(() => {
+    if (confirmingLeave || !focusLeaveAfterFailRef.current) return;
+    focusLeaveAfterFailRef.current = false;
+    leaveTriggerRef.current?.focus();
   }, [confirmingLeave]);
 
   // After a confirmed cancel the Leave button is gone; move focus to the
@@ -310,6 +320,7 @@ export default function QueueClient() {
 
     setCancelling(true);
     setActionError("");
+    focusLeaveAfterFailRef.current = false;
 
     try {
       const response = await patientFetch(`/patients/${patient.id}/cancel`, {
@@ -329,6 +340,7 @@ export default function QueueClient() {
       await fetchQueueData();
     } catch (err) {
       focusCancelledRef.current = false;
+      focusLeaveAfterFailRef.current = true;
       setActionError(
         isNetworkError(err)
           ? t("login.errorUnreachable")
