@@ -6,7 +6,7 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
-  Commit mới nhất: **`d036013`** (3D thật hơn, handoff §48) trên `7c6d78e` (inline panel/confirm focus, §47) trên `1836b95` (handoff §46) trên `9c19e60` (focus trap).
+  Commit mới nhất: **`be6a47d`** (swarm round 1, handoff §49) trên `014a614` (docs) trên `d036013` (3D thật hơn, §48) trên `7c6d78e` (§47).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
 - Build xanh hiện tại: **`5qHPIqpS5vBFZilU9WfdX`** — tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1`
