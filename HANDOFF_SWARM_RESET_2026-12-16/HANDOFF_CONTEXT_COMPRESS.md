@@ -2219,3 +2219,15 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   `gate_audit_batch_v87` 97/97; `gate_clinic` 42/42, layout 41/41, 2d_text 8/8, polish 9/9, verify3d 20/20.
 - Delivery build **`oQuC9wt1MRs0XUuWLeL3B`** (không env 8010); tsc 0, eslint 0, v130 83/83, v131 42/42, v132 46/46;
   i18n `6ac75579`; server dừng; cây track sạch. Report: `SWARM_ROUND4_VONG88_REPORT.md`.
+
+
+## §56. PHIÊN 2026-12-21 (tiếp) — TAKEOVER QA v89 (verify race/focus)
+
+- Exploration QA (`qa_v88_takeover.out`) trên public OTP/offline + admin chart keyboard: 17 checks, phát hiện 2 lỗi `/verify`:
+  triple-click gửi 3 request OTP (state race) + OTP sai focus rơi BODY (nút disabled).
+- Fix `frontend/app/verify/page.tsx` (commit **`6ba849e`**, sha16 `fdbab8524abe9b8d`): `sendingRef`/`verifyingRef`
+  guard đồng bộ; effect focus `#otp`/`#phone` khi `error` đổi.
+- Gate mới `gate_v88_verify_races.py`: trước fix **2 FAIL/5 EXIT 1** (requests 3, focus BODY) → sau fix **5/5 PASS**;
+  `gate_r2_verify_focus` 8/8; `gate_audit_batch_v87` 97/97; `gate_v88_polish` 8/8; tsc 0; eslint verify 0.
+- Delivery build **`sg5TvLeXTPegI-FLq-AnZ`**; v130 83/83, v131 42/42, v132 46/46; i18n `6ac75579`;
+  server dừng; cây track sạch. Report: `SWARM_ROUND4_VONG88_REPORT.md` §6.

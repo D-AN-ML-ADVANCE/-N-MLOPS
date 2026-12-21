@@ -6,10 +6,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
-  Commit mới nhất: **`30fbd0b`** (swarm round 4 / v88, §55) trên `9e6eceb` (docs v87) trên `b3a830e` (audit fixes v87, §54) trên `e53d3fe` (clinic-2d audit fixes, §53) trên `5a385ba` (§51) trên `b24b287` (§51 docs) trên `fb88c27` (§50).
+  Commit mới nhất: **`6ba849e`** (takeover QA v89 — verify race/focus, §56) trên `5f99803` (docs v88) trên `30fbd0b` (swarm round 4 / v88, §55) trên `9e6eceb` (docs v87) trên `b3a830e` (audit fixes v87, §54) trên `e53d3fe` (§53) trên `5a385ba` (§51).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
-- Build xanh: delivery **`oQuC9wt1MRs0XUuWLeL3B`** (KHÔNG env `NEXT_PUBLIC_API_URL`, từ `30fbd0b`; v132 đã pin);
+- Build xanh: delivery **`sg5TvLeXTPegI-FLq-AnZ`** (KHÔNG env `NEXT_PUBLIC_API_URL`, từ `6ba849e`; v132 đã pin);
   `.next` chính là delivery build này. tsc 0, eslint 0, v130 83/83, v131 42/42, v132 46/46.
   tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1` (chỉ `_global-error` builtin không),
   title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
@@ -161,3 +161,8 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
   gate_audit_batch 97/97; clinic 42/42, layout 41/41, 2d_text 8/8, polish 9/9, verify3d 20/20.
   Delivery build `oQuC9wt1MRs0XUuWLeL3B`, v130 83/83, v131 42/42, v132 46/46; tsc 0, eslint 0; i18n `6ac75579`.
   Report: `SWARM_ROUND4_VONG88_REPORT.md`.
+
+- Phiên 2026-12-21 (§56, takeover QA v89): phát hiện + sửa 2 lỗi `/verify` (triple-click gửi 3 request OTP do state race;
+  OTP sai focus rơi BODY) — commit `6ba849e`; gate mới `gate_v88_verify_races` trước 2 FAIL/5 → sau 5/5;
+  `gate_r2_verify_focus` 8/8, `gate_audit_batch_v87` 97/97, `gate_v88_polish` 8/8; tsc/eslint 0.
+  Delivery build `sg5TvLeXTPegI-FLq-AnZ`, v130 83/83, v131 42/42, v132 46/46; i18n `6ac75579`; server dừng.

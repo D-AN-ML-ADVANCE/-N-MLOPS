@@ -54,3 +54,25 @@
   `v88_gate_clinic_audit_fixes.out`, `v88_gate_r2_layout.out`, `v88_gate_r2_2d_text.out`,
   `v88_gate_r2_polish.out`, `v88_verify3d.out`, `gate_audit_batch_v88.out`,
   `tsc_v88.log`, `eslint_v88.log`.
+
+
+## 6. Bổ sung takeover QA (v89, commit `6ba849e`)
+
+Exploration QA cho public/patient/queue + admin chart keyboard (`qa_v88_takeover.out`) tìm 2 lỗi thật ở `/verify`:
+1. **Rapid triple-click Send OTP gửi 3 request** `/auth/request-otp` (React state `sending` còn false trong cùng tick);
+2. **OTP sai làm focus rơi BODY** (nút submit bị disabled khi verifying → mất focus, lỗi chỉ hiện role=alert).
+
+Sửa `frontend/app/verify/page.tsx` (`10e8376b`? verify trước đó không đổi từ repo base → sha sau `fdbab8524abe9b8d`):
+- thêm `sendingRef`/`verifyingRef` guard đồng bộ → triple-click chỉ gửi 1 request (đo 3→1);
+- effect khi `error` đổi: focus `#otp` (hoặc `#phone` nếu lỗi ở bước gửi) → activeElement `INPUT:otp` thay vì `BODY`.
+
+Bằng chứng:
+- `gate_v88_verify_races.py` (mới): **trước fix 2 FAIL/5, EXIT 1** (`gate_v88_verify_races_before.out`:
+  requests=3, focus BODY); **sau fix 5/5 PASS, EXIT 0** (`gate_v88_verify_races_after.out`:
+  requests=1, role=alert, focus INPUT:otp). Negative control = chạy chính gate trên build trước fix.
+- `gate_r2_verify_focus.py` 8/8; `gate_audit_batch_v87.py` 97/97; `gate_v88_polish.py` 8/8;
+  `tsc` 0; `eslint app/verify/page.tsx` 0.
+- Delivery build **`sg5TvLeXTPegI-FLq-AnZ`** (không env 8010); v130 83/83, v131 42/42, v132 46/46;
+  i18n `6ac75579`; server 3000/8010 đã dừng; cây track sạch.
+- Còn lại (advisory, không chặn): overused-font Geist, kicker-above-heading, tiny-text 3 SVG annotation map,
+  em-dash clinic (i18n), nested-cards 1 clinic, 2 dòng tên phòng P503 10.58px trong map.
