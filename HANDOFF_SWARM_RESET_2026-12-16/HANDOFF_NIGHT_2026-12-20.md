@@ -1,5 +1,10 @@
 # HANDOFF NGỦ — 2026-12-20 đêm (audit Impeccable + clinic polish, nhánh `tien-feature`)
 
+> **CẬP NHẬT 2026-12-21 (sau khi ngủ dậy):** TODO mục 2 dưới đây **ĐÃ XONG** trong commit `e53d3fe`
+> (nhánh `tien-feature`, delivery build `fYr8HeQp6igj6ICWU3eIE`, v130 83/83 · v131 42/42 · v132 46/46,
+> tsc/eslint 0, server test đã dừng). Chi tiết bằng chứng + phần còn mở:
+> `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`. Phần 2 bên dưới giữ làm lịch sử.
+
 Mở lại: `cd /mnt/d/Hospital-Management-main/Hospital-Management-main && git status --short && git log --oneline -2`
 Nhánh: `tien-feature`. Commit mới nhất: **`5a385ba`** (polish round 3). Trước đó: `fb88c27` (swarm round 2).
 Server test 3000/8010: **đã dừng** (`stopnext.py`/`stopback.py`; curl 3000/8010 = 000).

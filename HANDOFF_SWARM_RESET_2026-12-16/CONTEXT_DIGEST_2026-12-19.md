@@ -6,12 +6,11 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
-  Commit mới nhất: **`5a385ba`** (polish round 3, §51) trên `fb88c27` (swarm round 2, §50) trên `be6a47d` (swarm round 1, §49) trên `014a614` (docs) trên `d036013` (§48).
+  Commit mới nhất: **`e53d3fe`** (clinic-2d audit fixes, §53) trên `b24b287` (handoff docs) trên `5a385ba` (polish round 3, §51) trên `fb88c27` (swarm round 2, §50) trên `be6a47d` (§49).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
-- Build xanh: delivery gần nhất **`D-Mkv1X2Ya_b1jeYtRXJR`** (từ `fb88c27`, chưa gồm `5a385ba`); `.next` hiện là
-  **test build `BIpTESI5wOZIeJPGEMUXW`** (có env `NEXT_PUBLIC_API_URL=8010`, gồm `5a385ba`). Sau khi xong
-  clinic-2d phải build delivery **KHÔNG env** và cập nhật BUILD_ID trong `v132_build_audit.cjs`.
+- Build xanh: delivery **`fYr8HeQp6igj6ICWU3eIE`** (KHÔNG env `NEXT_PUBLIC_API_URL`, từ `e53d3fe`; v132 đã pin);
+  `.next` chính là delivery build này. tsc 0, eslint 0, v130 83/83, v131 42/42, v132 46/46.
   tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1` (chỉ `_global-error` builtin không),
   title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
 
@@ -19,8 +18,8 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 | File | Hash |
 |---|---|
 | `lib/i18n.tsx` | `6ac75579` (EN=HI=**843**, 15 key EN==HI cố ý, placeholder 106 key/130 site) |
-| `app/clinic-2d/Clinic3DClient.tsx` | `bddd19cb32391d27` |
-| `app/clinic-2d/Clinic2DClient.tsx` | `4c7ff4d5250bd9aa` |
+| `app/clinic-2d/Clinic3DClient.tsx` | `c2d056a67e75438a` |
+| `app/clinic-2d/Clinic2DClient.tsx` | `10e8376be4451c0f` |
 | `app/journey/page.tsx` | `2d188aa0e46f3f24` |
 | `app/reception/page.tsx` | `871b0e1b8480624a` |
 | `app/reception/twin/page.tsx` | `e6b7de1d6f93c5cd` |
@@ -133,3 +132,11 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Phiên 2026-12-20 (§52, Impeccable audit read-only): **12/20 (Acceptable)**, P0=0/P1=3/P2=7/P3=5;
   báo cáo `IMPECCABLE_AUDIT_2026-12-20.md`. **TODO còn treo**: sửa lỗi xác nhận trong `clinic-2d/**`
   (chi tiết + ràng buộc gate trong `HANDOFF_NIGHT_2026-12-20.md`). Server test đã dừng.
+
+- Phiên 2026-12-21 (§53, vòng 86): xong TODO clinic-2d/** — bỏ opacity-70 closed rows (contrast 4.76:1),
+  2D legend/pill caption bar (occlusion 13→0), hit rect SVG rooms ≥24px (47→0 @320), footer link ≥24px,
+  text-[10px]→11px (smallText 30/15→0), picker hint 12px, SVG notes 15 units, footer max-w-[55ch],
+  3D reduced-motion parity, h3 16px. Gates: clinic 42/42 (negctl 17 FAIL/42), layout 41/41, 2d_text 8/8,
+  polish 9/9, verify3d 20/20, features 32/34 (2 artifact; fullscreen probe 7/7). Detector: undersized/low-contrast/
+  occlusion/line-length = 0; residual tiny-text 3 SVG annotations. Delivery build `fYr8HeQp6igj6ICWU3eIE`,
+  v130 83/83, v131 42/42, v132 46/46; i18n `6ac75579`. Server dừng; báo cáo `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`.

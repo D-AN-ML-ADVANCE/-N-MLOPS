@@ -2153,3 +2153,28 @@ Nguồn: `SWARM_ROUND2_VONG85_REPORT.md` (lane `scene-83b`, `ui-83b`; coordinato
   frameloop + keyboard + reduced-motion + dispose/listener symmetry, không đổi i18n key.
   Chi tiết từng fix + ràng buộc gate (`gate_r2_layout` cấm đưa legend ra ngoài svg @≥640) + lệnh test:
   **`HANDOFF_NIGHT_2026-12-20.md`**.
+
+
+## §53. PHIÊN 2026-12-21 (tiếp) — CLINIC-2D AUDIT FIXES (vòng 86)
+
+Nguồn: `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`; commit **`e53d3fe`**.
+
+- `Clinic2DClient.tsx` (`4c7ff4d5→10e8376b`) + `Clinic3DClient.tsx` (`bddd19cb→c2d056a6`):
+  1. Bỏ `opacity-70` hàng phòng closed (contrast 2.73–3.59:1 → 4.76:1).
+  2. Legend + pill A/B chuyển vào caption bar trong map wrapper dưới SVG → 0 nhãn SVG bị che (trước 13 @1280).
+  3. SVG room thêm hit rect transparent ±6 units → target ≥24px @320 (min 27.8×24.5; trước 47 target 27×22);
+     footer link "OPD queue" `inline-block py-1` (70×16 → ≥24px).
+  4. `text-[10px]`→`text-[11px]` (2D 4 chỗ / 3D 9 chỗ); picker hint 11→12px (`text-xs`).
+  5. 9 nhãn SVG chú thích trực tiếp 11/12→15 units, chỉnh y/x (không overlap, không vượt viewBox).
+  6. Footer prose `max-w-[55ch]` (line-length 0).
+  7. 3D filter pills + list row thêm `motion-reduce:transition-none` (parity với 2D).
+  8. h3 list heading `text-sm`→`text-base`.
+- Gate: `gate_clinic_audit_fixes.py` (mới) **42/42**, negctl runtime **17 FAIL/42** (EXIT 1);
+  `gate_r2_layout.py` cập nhật tiêu chí 2D (caption bar kế SVG + 0 occlusion, 3D giữ overlay canvas) **41/41**;
+  `gate_r2_2d_text` **8/8**; `gate_r2_polish` **9/9**; `verify3d` **20/20**; `gate_r2_features` **32/34**
+  (2 artifact fullscreen harness; probe riêng **7/7**).
+- Detector @1280: `/clinic-2d` undersized 18→0, low-contrast 2→0, line-length 1→0, tiny-text 1→0;
+  classic undersized 1→0, low-contrast 2→0, occlusion 13→0, line-length 1→0, tiny-text 3→3 residual
+  (SVG annotations mixed-case render 9.6px ở 1280×800; nâng 15 units +35%, không thể ≥19 without tràn map).
+- Delivery build **`fYr8HeQp6igj6ICWU3eIE`** (không env 8010); tsc 0, eslint 0, v130 **83/83**, v131 **42/42**,
+  v132 **46/46**; i18n `6ac75579` không đổi; server test dừng; cây track sạch.
