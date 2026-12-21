@@ -6,10 +6,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
-  Commit mới nhất: **`e53d3fe`** (clinic-2d audit fixes, §53) trên `b24b287` (handoff docs) trên `5a385ba` (polish round 3, §51) trên `fb88c27` (swarm round 2, §50) trên `be6a47d` (§49).
+  Commit mới nhất: **`b3a830e`** (audit fixes v87, §54) trên `114a2a1` (docs) trên `e53d3fe` (clinic-2d audit fixes, §53) trên `5a385ba` (polish round 3, §51) trên `b24b287` (handoff docs) trên `fb88c27` (§50).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
-- Build xanh: delivery **`fYr8HeQp6igj6ICWU3eIE`** (KHÔNG env `NEXT_PUBLIC_API_URL`, từ `e53d3fe`; v132 đã pin);
+- Build xanh: delivery **`nRVZtGbzoOjgOqlZKZ7US`** (KHÔNG env `NEXT_PUBLIC_API_URL`, từ `b3a830e`; v132 đã pin);
   `.next` chính là delivery build này. tsc 0, eslint 0, v130 83/83, v131 42/42, v132 46/46.
   tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1` (chỉ `_global-error` builtin không),
   title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
@@ -29,6 +29,11 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 | `app/opds/page.tsx` | `1c8d148432ecd7e2` |
 | `lib/format.ts` | `e59ed22178473a31` (Intl formatter cache, 81.3µs → 1.6µs/call) |
 | `components/LanguageSwitcher.tsx` | `4873da8f6deb3a91` |
+| `app/admin/page.tsx` | (xem báo cáo V87) |
+| `app/opds/page.tsx` | (xem báo cáo V87) |
+| `app/hospital/page.tsx` | (xem báo cáo V87) |
+| `app/privacy/page.tsx` | (xem báo cáo V87) |
+| `app/layout.tsx` | (xem báo cáo V87) |
 
 ## 2. Test như người dùng thật (CÓ browser) — công thức
 - venv có fastapi/uvicorn/playwright + chromium: `/home/vuduytien/.jcode/scratch/usertest/venv`
@@ -140,3 +145,11 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
   polish 9/9, verify3d 20/20, features 32/34 (2 artifact; fullscreen probe 7/7). Detector: undersized/low-contrast/
   occlusion/line-length = 0; residual tiny-text 3 SVG annotations. Delivery build `fYr8HeQp6igj6ICWU3eIE`,
   v130 83/83, v131 42/42, v132 46/46; i18n `6ac75579`. Server dừng; báo cáo `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`.
+
+- Phiên 2026-12-21 (§54, vòng 87): xong phần còn lại của Impeccable audit (18 file): contrast admin/hospital +
+  Recharts legend; chart title/desc/aria-label + Pie rootTabIndex=-1; touch target ≥24px toàn bộ (hospital 33 nút,
+  header/footer/public links, checkbox rooms 24px); text-[10px]/[0.625rem]→11px; privacy prose max-w-[48ch];
+  bỏ pulse/ping dots; bỏ Geist_Mono (1 font preload); opds nested cards 24→0 + bỏ dark-glow.
+  `audit_ui`: under24 161→0, smallText 700→27 (SVG micro-glyph), contrast 14→0, names 8→0.
+  `gate_audit_batch_v87` 97/97 (negctl 25 FAIL/97). Regression deep25c-30 + queue/reception/login/overflow EXIT 0.
+  Delivery build `nRVZtGbzoOjgOqlZKZ7US`, v130 83/83, v131 42/42, v132 46/46; tsc 0, eslint 0; i18n `6ac75579`.

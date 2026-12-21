@@ -2178,3 +2178,27 @@ Nguồn: `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`; commit **`e53d3fe`**.
   (SVG annotations mixed-case render 9.6px ở 1280×800; nâng 15 units +35%, không thể ≥19 without tràn map).
 - Delivery build **`fYr8HeQp6igj6ICWU3eIE`** (không env 8010); tsc 0, eslint 0, v130 **83/83**, v131 **42/42**,
   v132 **46/46**; i18n `6ac75579` không đổi; server test dừng; cây track sạch.
+
+
+## §54. PHIÊN 2026-12-21 (tiếp) — AUDIT FIXES V87 (phần còn lại của Impeccable audit)
+
+Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
+
+- Contrast: admin `Manage OPD` → `bg-warning`, 3 `<Legend>` formatter `text-ink-muted`, KPI indigo → `text-info`;
+  hospital chip code/inactive → `text-ink-muted`, amber → `text-warning`.
+- Charts: `title`/`desc`/`aria-label` cho 4 chart admin; `<Pie rootTabIndex={-1}>` bỏ `<g>` focusable không tên.
+- Targets ≥24px: 33 nút `/hospital` (`+Add` ×33), Sign out/Public View, console cross-links, footer/nav links
+  (home/opds/check-token/journey/sections/login), checkbox RoomShifts 16→24px.
+- Typography: all `text-[10px]`/`text-[0.625rem]` → `text-[11px]` (36 chỗ, 10 file); opds metric captions 12px;
+  privacy prose `max-w-[48ch]` (~74 chars/dòng).
+- Motion/slop: bỏ pulse/ping khỏi status dots/badges; skeleton giữ `motion-reduce:animate-none`;
+  opds phẳng hoá nested cards (24→0), bỏ blue glow shadow CTA tối (dark-glow 1→0).
+- Perf: bỏ `Geist_Mono` + `--font-mono` (1 font preload ~29KB thay vì 74KB).
+- Bằng chứng: `audit_ui.py` (50 route×viewport): under24 **161→0**, smallText **700→27** (còn SVG micro-glyph classic),
+  contrast **14→0**, names **8→0**, overflow 0, pageerror 0. Detector: `/opds` undersized 121→0,
+  nested-cards 24→0, tiny 1→0, pulsing-dot 3→0, dark-glow 1→0; `/privacy` line-length 7→0; `/` undersized 1→0.
+- Gate mới `gate_audit_batch_v87.py` **97/97**, negative control runtime **25 FAIL/97 (EXIT 1)**.
+  Regression: deep25c 16/16, deep26b 9/9, deep27 12/12, deep29 24/24, deep30 10/10, queue 13/13,
+  reception 6/6, login 4/4, overflow 8/8 (EXIT 0). TSC 0; ESLint 18 file 0.
+- Delivery build **`nRVZtGbzoOjgOqlZKZ7US`** (không env 8010); v130 **83/83**, v131 **42/42**, v132 **46/46**;
+  i18n `6ac75579`; server dừng; cây track sạch.
