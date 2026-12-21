@@ -2243,3 +2243,24 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   `RESUME.md` (entry point cập nhật). Báo cáo: `SWARM_ROUND4_VONG88_REPORT.md` §6 (v89), `AUDIT_FIXES_V87_REPORT.md`,
   `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`, `IMPECCABLE_AUDIT_2026-12-20.md`.
 - Không còn todo mở; server 3000/8010 đã dừng; cây track sạch; còn lại chỉ advisory/design (không chặn).
+
+
+## §58. PHIÊN 2026-12-21 (tiếp) — SWARM ROUND 5 / VÒNG 90: UI/UX 3D (handoff gấp)
+
+- Spawn 2 lane old-rule (`scene3d-90`, `ux3d-90`) — không lane nào trả edit/report → coordinator takeover.
+- Fix/improve (commit **`864a8ba`**, 3 file, i18n không đổi `6ac75579`):
+  `Clinic3DClient.tsx` (`46c269f3→fd5ac6e3`): mobile touch hint `clinic.hintTouchShort` bỏ class `hidden`
+  (trước đây `display:none` mọi nơi) → hiện ở <640px; reset walk tooltip hardcoded VI → `t("clinic.resetRouteLabel")`.
+  `Clinic2DClient.tsx` (`aa166b6b→b193af4d`): cùng fix hint mobile.
+  `clinic3d/scenery.tsx`: hover phòng bằng chuột (sky outline + `cursor:pointer` qua DOM query canvas, bỏ qua touch/drag),
+  đèn beacon dọc emerald cho phòng đang chọn, A/B markers thêm cột 2m + badge cao 2.25 scale 1.35.
+- Gates trên test build **`NN4Is-eVSdc3HscSlSAvo`**: `gate_v90_3d_ux.py` mới trước 4 FAIL/8 → sau **9/9 PASS**;
+  `verify3d` **20/20**, `gate_r2_layout` **41/41**, `gate_r2_polish` **9/9**; `tsc` 0; `eslint` 3 file 0
+  (sau khi đổi set cursor sang query DOM canvas để tránh react-hooks/immutability).
+- Ảnh: `shots3d/r5_before_{desk,mob}.png` → `shots3d/r5_after_{desk,mob}.png`.
+- **⚠️ TỒN ĐỌNG CHO MAI (chưa làm vì handoff gấp)**: `.next` hiện là **test build `NN4Is-eVSdc3HscSlSAvo`**
+  (có env 8010, dựng trước lint-fix cursor); **delivery build `sg5TvLeXTPegI-FLq-AnZ` CHƯA gồm `864a8ba`**.
+  Mai cần: rebuild test + chạy lại `gate_v90_3d_ux`/`verify3d`/`gate_r2_layout`/`gate_r2_polish` (kiểm cursor
+  sau đổi sang query canvas) → build delivery KHÔNG env → pin `v132` → v130 83/83, v131 42/42, v132 46/46 →
+  commit docs, push `tien-feature` (KHÔNG đụng `main`). Chi tiết: `SWARM_ROUND5_VONG90_3D_UX.md`.
+- Server 3000/8010 đã dừng. Code v90 đã commit + push trước khi ngủ (commit `864a8ba`).

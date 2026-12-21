@@ -1,30 +1,35 @@
 # CONTEXT CAPSULE — QueueLess (nén cửa sổ ngữ cảnh, 2026-12-21)
 
-Bản tự chứa, đọc file này là đủ để tiếp tục. Lịch sử chi tiết: `HANDOFF_CONTEXT_COMPRESS.md` (§33–§57),
+Bản tự chứa, đọc file này là đủ để tiếp tục. Lịch sử chi tiết: `HANDOFF_CONTEXT_COMPRESS.md` (§33–§58),
 các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`,
-`SWARM_ROUND4_VONG88_REPORT.md`, `IMPECCABLE_AUDIT_2026-12-20.md`).
+`SWARM_ROUND4_VONG88_REPORT.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `IMPECCABLE_AUDIT_2026-12-20.md`).
 
 ## 0. Vị trí & lệnh chuẩn
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
   **Tuyệt đối không đụng/push `main`.**
-- Commit mới nhất: **`917b0fd`** (docs handoff v89) trên `6ba849e` (fix verify race/focus, §56) trên `5f99803`
+- Commit mới nhất: **`864a8ba`** (swarm round 5 / v90 3D UX, §58 — code; docs commit sau nó) trên `4e1c9c9` (docs v89) trên `917b0fd` trên `6ba849e` (fix verify race/focus, §56) trên `5f99803`
   (docs v88) trên `30fbd0b` (swarm round 4 / v88, §55) trên `9e6eceb` (docs v87) trên `b3a830e` (audit fixes v87, §54)
   trên `e53d3fe` (clinic-2d audit fixes v86, §53) trên `114a2a1`/`b24b287`/`5a385ba` (§51) trên `fb88c27` (§50).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/.bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint <files>`.
-- Build delivery xanh: **`sg5TvLeXTPegI-FLq-AnZ`** (KHÔNG env `NEXT_PUBLIC_API_URL`, từ `6ba849e`; `v132` đã pin).
-  `.next` hiện là delivery build này. tsc 0, eslint 0, **v130 83/83 · v131 42/42 · v132 46/46**;
-  24 HTML, 23/23 trang `main=1 skip=1` (chỉ `_global-error` builtin không), title unique 24/24 + ` | QueueLess`.
-- Server test 3000/8010: **đã dừng** (curl = 000). Cây track sạch; **không còn todo nào đang mở**.
+- **⚠️ BUILD STATE HIỆN TẠI:** `.next` là **test build `NN4Is-eVSdc3HscSlSAvo`** (có `NEXT_PUBLIC_API_URL=8010`,
+  dựng trước lint-fix cursor). Delivery build gần nhất **`sg5TvLeXTPegI-FLq-AnZ`** (v130 83/83, v131 42/42,
+  v132 46/46) **CHƯA gồm `864a8ba`**. Việc mai: rebuild test → chạy lại `gate_v90_3d_ux` 9/9 (`cursor` sau khi
+  đổi sang query DOM canvas), `verify3d` 20/20, `gate_r2_layout` 41/41, `gate_r2_polish` 9/9 → build delivery
+  KHÔNG env → pin `v132` → v130/v131/v132 → push `tien-feature` (KHÔNG đụng `main`). Chi tiết:
+  `SWARM_ROUND5_VONG90_3D_UX.md` §4.
+- Server test 3000/8010: **đã dừng** (curl = 000). Cây track sạch sau commit docs; còn 1 việc tồn đọng:
+  rebuild delivery v90 + verify gates (xem mục build ở trên).
 
 ## 1. Baseline sha256 (16 ký tự)
 | File | Hash |
 |---|---|
 | `lib/i18n.tsx` | `6ac75579` (EN=HI=**843**, 0 key mới; placeholder 0 thiếu) |
-| `app/clinic-2d/Clinic2DClient.tsx` | `aa166b6bc73d6d89` |
-| `app/clinic-2d/Clinic3DClient.tsx` | `46c269f33754ff5c` |
+| `app/clinic-2d/Clinic2DClient.tsx` | `b193af4d8d7536ab` (v90) |
+| `app/clinic-2d/Clinic3DClient.tsx` | `fd5ac6e30acef9a5` (v90) |
+| `app/clinic-2d/clinic3d/scenery.tsx` | `7509d268360aeebd` (v90) |
 | `app/verify/page.tsx` | `fdbab8524abe9b8d` |
 | `app/globals.css` | `4d98c1386a80481c` |
 | `app/layout.tsx` | đã bỏ `Geist_Mono` (1 font preload ~29KB) |
@@ -86,6 +91,13 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
 - **Exploration mới**: `hi_sweep.py` 16 route × 390/1280 locale `hi`: 0 tràn ngang, 0 clipped interactive, lang=hi,
   0 pageerror. `qa_v88_takeover.out`: OTP wrong/rapid, check-token unknown, journey bad id, opds offline, admin chart keyboard
   (ArrowRight giữ focus `role=application`, aria-label đúng) — ngoài 2 bug verify đã sửa, tất cả PASS.
+
+## 4b. v90 (`864a8ba`) — swarm round 5: UI/UX 3D
+- Mobile touch hint hiện đúng (`hidden` removed; 3D + 2D); 3D hover pointer+sky outline; selected-room
+  emerald beacon; A/B route markers raised on 2m poles + bigger badge; reset-route tooltip localized.
+- Gates (test build `NN4Is-eVSdc3HscSlSAvo`): `gate_v90_3d_ux` before 4 FAIL/8 → after **9/9** (negative
+  control = pre-fix build), verify3d 20/20, layout 41/41, polish 9/9, tsc 0, eslint 0. Ảnh `shots3d/r5_*`.
+- Swarm lanes 2 (`scene3d-90`/`ux3d-90`) không trả edit → coordinator takeover theo old rule.
 
 ## 5. Còn mở (chỉ advisory/craft, không chặn release)
 - `overused-font` (Geist — quyết định thiết kế toàn app nếu muốn đổi).
