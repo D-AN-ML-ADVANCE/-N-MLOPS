@@ -1480,7 +1480,7 @@ export default function Clinic2DClient() {
               title={zoneCounts[v] === 0 && zone !== v ? t("clinic.filterNoneTitle") : srLabel}
               className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${zone === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{zone === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${zone === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{zoneCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: zoneCounts[v] })}</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{zone === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${zone === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{zoneCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: zoneCounts[v] })}</span>
             </button>
           ))}
           </div>
@@ -1495,7 +1495,7 @@ export default function Clinic2DClient() {
               title={categoryCounts[v] === 0 && category !== v ? t("clinic.filterNoneTitle") : srLabel}
               className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${category === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{category === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${category === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{categoryCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: categoryCounts[v] })}</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{category === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${category === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{categoryCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: categoryCounts[v] })}</span>
             </button>
           ))}
           </div>
@@ -1508,7 +1508,7 @@ export default function Clinic2DClient() {
               title={t("clinic.onlyOpen")}
               className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${openOnly ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{openFilteredCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openFilteredCount })}</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{openFilteredCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openFilteredCount })}</span>
             </button>
           </div>
           </div>
@@ -1566,12 +1566,14 @@ export default function Clinic2DClient() {
               <Shrink className="h-5 w-5" aria-hidden="true" />
             </button>
           )}
-          {/* Map box: the legend (sm:absolute bottom-3) and the A/B pill are
-              anchored here instead of to the section, which on lg used to
-              stretch to the tall room-list panel and push them ~4600px below
-              the map. Mobile keeps the legend in flow under the map. */}
-          <div className={`relative ${isFullscreen ? "h-full" : ""}`}>
-          <div className={`relative ${isFullscreen ? "h-full" : ""}`}>
+          {/* Map box: legend + A/B pill live in a caption bar directly under
+              the SVG inside this relative wrapper. When they were absolutely
+              positioned over the map corners they covered 13 SVG labels
+              (room/parking/exit notes) at 1280 (impeccable audit
+              text-occlusion); the bar keeps them anchored to the map without
+              hiding any map text. */}
+          <div className={`relative ${isFullscreen ? "flex h-full flex-col" : ""}`}>
+          <div className={`relative ${isFullscreen ? "min-h-0 flex-1 overflow-hidden" : ""}`}>
           <svg
             ref={svgRef}
             viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
@@ -1604,28 +1606,28 @@ export default function Clinic2DClient() {
             <rect x={1004} y={40} width={26} height={756} fill="#ffffff" opacity={0.7} />
 
             {/* zone labels */}
-            <text x={117} y={58} textAnchor="middle" fontSize={13} fontWeight={800} fill="#713f12" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">CÁNH TÂY — DỊCH VỤ KHÁM</text>
-            <text x={632} y={58} textAnchor="middle" fontSize={13} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">TÒA NHÀ CHÍNH</text>
-            <text x={1040} y={58} textAnchor="middle" fontSize={13} fontWeight={800} fill="#7f1d1d" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">CẤP CỨU &amp; PHẪU THUẬT</text>
+            <text x={117} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#713f12" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">CÁNH TÂY — DỊCH VỤ KHÁM</text>
+            <text x={632} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">TÒA NHÀ CHÍNH</text>
+            <text x={1040} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#7f1d1d" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">CẤP CỨU &amp; PHẪU THUẬT</text>
 
             {/* entrance steps + road */}
             <rect x={560} y={796} width={275} height={40} fill="#94a3b8" />
             <rect x={560} y={796} width={275} height={40} fill="none" stroke="#64748b" strokeWidth={2} />
             {[0, 1].map((i) => (<rect key={i} x={648 - i * 14} y={836 + i * 6} width={100 + i * 28} height={5} fill="#e2e8f0" stroke="#94a3b8" strokeWidth={1} />))}
-            <text x={697} y={814} textAnchor="middle" fontSize={13} fontWeight={800} fill="#0f172a" stroke="#f8fafc" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">★ CỔNG CHÍNH — SẢNH P404</text>
-            <text x={697} y={830} textAnchor="middle" fontSize={11} fontWeight={700} fill="#1e293b" stroke="#f8fafc" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">Bãi xe phía trước · Xe máy / ô tô</text>
+            <text x={697} y={810} textAnchor="middle" fontSize={15} fontWeight={800} fill="#0f172a" stroke="#f8fafc" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">★ CỔNG CHÍNH — SẢNH P404</text>
+            <text x={697} y={834} textAnchor="middle" fontSize={15} fontWeight={700} fill="#1e293b" stroke="#f8fafc" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">Bãi xe phía trước · Xe máy / ô tô</text>
             {/* ER bay */}
             <rect x={1012} y={458} width={178} height={74} fill="#fecaca" opacity={0.8} />
-            <text x={1101} y={478} textAnchor="middle" fontSize={12} fontWeight={800} fill="#991b1b" stroke="#fee2e2" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">BÃI XE CỨU THƯƠNG</text>
-            <text x={1101} y={494} textAnchor="middle" fontSize={11} fontWeight={700} fill="#7f1d1d" stroke="#fee2e2" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">Lối vào cấp cứu phía Đông →</text>
+            <text x={1101} y={474} textAnchor="middle" fontSize={15} fontWeight={800} fill="#991b1b" stroke="#fee2e2" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">BÃI XE CỨU THƯƠNG</text>
+            <text x={1095} y={500} textAnchor="middle" fontSize={15} fontWeight={700} fill="#7f1d1d" stroke="#fee2e2" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">Lối vào cấp cứu phía Đông →</text>
             {/* compass + exits */}
             <g aria-hidden="true" transform="translate(1154 84)">
               <circle r={22} fill="#ffffff" stroke="#64748b" strokeWidth={2} />
               <path d="M0 -16 L5 4 L0 0 L-5 4 Z" fill="#dc2626" />
               <text y={-26} textAnchor="middle" fontSize={12} fontWeight={800} fill="#334155">B</text>
             </g>
-            <text x={16} y={802} fontSize={12} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={5} paintOrder="stroke">⇤ Lối thoát hiểm Tây</text>
-            <text x={1170} y={838} textAnchor="end" fontSize={12} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={5} paintOrder="stroke">⇥ Lối thoát hiểm Đông</text>
+            <text x={16} y={802} fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={5} paintOrder="stroke">⇤ Lối thoát hiểm Tây</text>
+            <text x={1170} y={838} textAnchor="end" fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={5} paintOrder="stroke">⇥ Lối thoát hiểm Đông</text>
             {/* lifts / stairs markers */}
             {[{ x: 620, y: 290 }, { x: 620, y: 542 }, { x: 620, y: 668 }].map((p, i) => (
               <g key={i} aria-hidden="true" transform={`translate(${p.x} ${p.y})`}>
@@ -1663,7 +1665,7 @@ export default function Clinic2DClient() {
                     <path d="M 6 -7 L 9 -2" stroke="#0f172a" strokeWidth={1.6} />
                   </g>
                 ))}
-                <text x={410} y={800} textAnchor="middle" fontSize={11} fontWeight={700} fill="#334155">{"B\u00c3I XE M\u00c1Y"}</text>
+                <text x={410} y={800} textAnchor="middle" fontSize={15} fontWeight={700} fill="#334155">{"B\u00c3I XE M\u00c1Y"}</text>
               </g>
               <g>
                 <rect x={852} y={812} width={136} height={32} rx={6} fill="#cbd5e1" opacity={0.9} />
@@ -1681,7 +1683,7 @@ export default function Clinic2DClient() {
                     <rect x={9} y={8} width={6} height={3} rx={1} fill="#0f172a" />
                   </g>
                 ))}
-                <text x={920} y={808} textAnchor="middle" fontSize={11} fontWeight={700} fill="#1e293b" stroke="#cbd5e1" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{"B\u00c3I XE \u00d4 T\u00d4"}</text>
+                <text x={920} y={808} textAnchor="middle" fontSize={15} fontWeight={700} fill="#1e293b" stroke="#cbd5e1" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{"B\u00c3I XE \u00d4 T\u00d4"}</text>
               </g>
               {[{ x: 250, y: 822 }, { x: 838, y: 798 }].map((t, i) => (
                 <g key={i} transform={`translate(${t.x} ${t.y})`}>
@@ -2054,6 +2056,11 @@ export default function Clinic2DClient() {
                       </text>
                     );
                   })()}
+                  {/* Invisible hit padding: at 320px overview a 93-unit room
+                      renders ~22px tall, under the 24px WCAG 2.5.8 floor.
+                      6 units top/bottom raise the interactive bbox to ~25px
+                      without moving visible geometry or overlapping rows. */}
+                  <rect x={room.rect.x - 2} y={room.rect.y - 6} width={room.rect.w + 4} height={room.rect.h + 12} rx={10} fill="transparent" pointerEvents="all" aria-hidden="true" />
                 </g>
               );
             })}
@@ -2077,25 +2084,29 @@ export default function Clinic2DClient() {
               </g>);
             })()}
           </svg>
-            <div role="img" title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={t("clinic.pointsAria", { a: routeOriginLabel(selected), b: `${selected.code} — ${selected.nameVi}` })} className="absolute bottom-3 right-3 max-w-[55%] sm:max-w-[48%] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
-              A: {routeOriginLabel(selected).charAt(0).toUpperCase() + routeOriginLabel(selected).slice(1)} · B: {selected.code} — {selected.nameVi}
-            </div>
           </div>
 
-          {/* legend */}
-          <div className="m-3 rounded-xl border border-border-strong bg-white/95 px-3 py-2 shadow sm:absolute sm:bottom-3 sm:left-3 sm:m-0 sm:max-w-[44%]">
-            <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-ink-muted">{t("clinic.legendTitle")}</p>
-            <div className="flex flex-wrap gap-x-3 gap-y-1">
-              {(Object.keys(CAT_STYLE) as ClinicCategory[]).map((c) => (
-                <span key={c} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                  <span className="inline-block h-3 w-3 rounded-sm border" style={{ background: CAT_STYLE[c].fill, borderColor: CAT_STYLE[c].stroke }} />
-                  {CATEGORY_LABELS[c].split(" &")[0].split(" (")[0]}
+          {/* Map caption bar: A/B route pill + legend sit below the SVG so
+              they never cover room, parking or exit labels (13 occlusions at
+              1280 before this change). */}
+          <div className="flex flex-col gap-2 border-t border-border-strong bg-white/95 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+            <div role="img" title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={t("clinic.pointsAria", { a: routeOriginLabel(selected), b: `${selected.code} — ${selected.nameVi}` })} className="max-w-full truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow sm:order-2 sm:max-w-[46%]">
+              A: {routeOriginLabel(selected).charAt(0).toUpperCase() + routeOriginLabel(selected).slice(1)} · B: {selected.code} — {selected.nameVi}
+            </div>
+            <div className="min-w-0 sm:order-1 sm:max-w-[54%]">
+              <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-ink-muted">{t("clinic.legendTitle")}</p>
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                {(Object.keys(CAT_STYLE) as ClinicCategory[]).map((c) => (
+                  <span key={c} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                    <span className="inline-block h-3 w-3 rounded-sm border" style={{ background: CAT_STYLE[c].fill, borderColor: CAT_STYLE[c].stroke }} />
+                    {CATEGORY_LABELS[c].split(" &")[0].split(" (")[0]}
+                  </span>
+                ))}
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                  <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-500" /> {t("clinic.openNow")}
+                  <span className="ml-2 inline-block h-2.5 w-2.5 rounded-full bg-slate-500" /> {t("clinic.closed")}
                 </span>
-              ))}
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
-                <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-500" /> {t("clinic.openNow")}
-                <span className="ml-2 inline-block h-2.5 w-2.5 rounded-full bg-slate-500" /> {t("clinic.closed")}
-              </span>
+              </div>
             </div>
           </div>
 
@@ -2278,7 +2289,7 @@ export default function Clinic2DClient() {
           <section id="clinic-room-list" aria-label={t("clinic.roomListTitle")} tabIndex={-1} className="flex min-h-0 flex-1 scroll-mt-[220px] flex-col rounded-2xl border border-border bg-surface shadow-sm sm:scroll-mt-0">
             <div className="border-b border-slate-100 px-4 py-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="min-w-0 truncate text-sm font-extrabold uppercase tracking-wide text-ink-muted">
+                <h3 className="min-w-0 truncate text-base font-extrabold uppercase tracking-wide text-ink-muted">
                   {t("clinic.listCount", { n: sortedMatches.length !== matches.length ? `${sortedMatches.length}/${matches.length}` : sortedMatches.length })}
                 </h3>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -2341,7 +2352,7 @@ export default function Clinic2DClient() {
                       }}
                       aria-current={isSel ? "true" : undefined}
                       // Accessible name = the row's visible text, so queue/wait units and the simulated-data note are read out.
-                      className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-emerald-50 pl-3" : "hover:bg-canvas active:bg-surface-muted"} ${!room.open ? "opacity-70" : ""}`}
+                      className={`flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-emerald-50 pl-3" : "hover:bg-canvas active:bg-surface-muted"}`}
                     >
                       <span className="h-8 w-2 shrink-0 rounded-full" style={{ background: CAT_STYLE[room.category].stroke }} />
                       <span className="min-w-0 flex-1">
@@ -2352,7 +2363,7 @@ export default function Clinic2DClient() {
                             aria-hidden="true"
                           />
                           <span title={room.nameVi} className="min-w-0 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
-                          {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
+                          {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
                         </span>
                         <span title={`${ZONE_LABELS[room.zone]} · ${room.hours}`} className="block truncate text-xs text-ink-muted">
                           {ZONE_LABELS[room.zone]} · {room.hours}
@@ -2386,8 +2397,8 @@ export default function Clinic2DClient() {
       </div>
 
       <footer className="mx-auto max-w-[1500px] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-1 text-xs leading-relaxed text-ink-muted">
-        <p>
-          {t("clinic.footerNote")} <Link href="/opds" className="font-bold text-success hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-sm">{t("clinic.opdQueue")}</Link>.
+        <p className="max-w-[55ch]">
+          {t("clinic.footerNote")} <Link href="/opds" className="inline-block rounded-sm py-1 font-bold text-success hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{t("clinic.opdQueue")}</Link>.
         </p>
       </footer>
       </main>

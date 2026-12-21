@@ -615,9 +615,9 @@ export default function Clinic3DClient() {
               disabled={zoneCounts[v] === 0 && zone !== v}
               aria-pressed={zone === v}
               title={zoneCounts[v] === 0 && zone !== v ? t("clinic.filterNoneTitle") : srLabel}
-              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${zone === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
+              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${zone === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{zone === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${zone === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{zoneCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: zoneCounts[v] })}</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{zone === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${zone === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{zoneCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: zoneCounts[v] })}</span>
             </button>
           ))}
           </div>
@@ -630,9 +630,9 @@ export default function Clinic3DClient() {
               disabled={categoryCounts[v] === 0 && category !== v}
               aria-pressed={category === v}
               title={categoryCounts[v] === 0 && category !== v ? t("clinic.filterNoneTitle") : srLabel}
-              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${category === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
+              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${category === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{category === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${category === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{categoryCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: categoryCounts[v] })}</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{category === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${category === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{categoryCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: categoryCounts[v] })}</span>
             </button>
           ))}
           </div>
@@ -642,9 +642,9 @@ export default function Clinic3DClient() {
               aria-pressed={openOnly}
               aria-label={t("clinic.onlyOpen")}
               title={t("clinic.onlyOpen")}
-              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs ${openOnly ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
+              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs ${openOnly ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[10px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{openCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openCount })}</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{openCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openCount })}</span>
             </button>
           </div>
           </div>
@@ -711,7 +711,7 @@ export default function Clinic3DClient() {
                     aria-label={`${stepAria}${step.note ? `. ${step.note}` : ""}`}
                     className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-extrabold shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2 ${isCurrent ? "bg-violet-700 text-white" : "border border-violet-300 bg-surface text-violet-900 hover:bg-violet-100 active:bg-violet-200"}`}
                   >
-                    <span aria-hidden="true" className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[10px] font-extrabold text-white">{room?.code ?? step.roomId}</span>
+                    <span aria-hidden="true" className="rounded-full bg-slate-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{room?.code ?? step.roomId}</span>
                     <span className="max-w-[130px] truncate">{step.role}</span>
                   </button>
                   {i < standardJourney.steps.length - 1 ? <span aria-hidden="true" className="text-violet-500">→</span> : null}
@@ -895,7 +895,7 @@ export default function Clinic3DClient() {
                     style={{ transform: `translate(${joy.x * 34}px, ${joy.y * 34}px)` }}
                   />
                 </div>
-                <span className="rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-bold text-slate-700">{t("clinic.dragToWalk")}</span>
+                <span className="rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-bold text-slate-700">{t("clinic.dragToWalk")}</span>
               </div>
               <div
                 aria-hidden="true"
@@ -993,7 +993,7 @@ export default function Clinic3DClient() {
             >
               <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.pickerCurrent")}
             </button>
-            <span id="clinic-room-picker-hint" className="w-full text-[11px] font-medium leading-snug text-ink-muted">
+            <span id="clinic-room-picker-hint" className="w-full text-xs font-medium leading-snug text-ink-muted">
               {t("clinic.pickerHint")}
             </span>
           </div>
@@ -1165,7 +1165,7 @@ export default function Clinic3DClient() {
           <section id="clinic-room-list" tabIndex={-1} aria-label={t("clinic.roomListTitle")} className="flex min-h-0 flex-1 scroll-mt-[220px] flex-col rounded-2xl border border-border bg-surface shadow-sm sm:scroll-mt-0">
             <div className="border-b border-slate-100 px-4 py-3">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="min-w-0 truncate text-sm font-extrabold uppercase tracking-wide text-ink-muted">
+                <h3 className="min-w-0 truncate text-base font-extrabold uppercase tracking-wide text-ink-muted">
                   {t("clinic.listCount", { n: `${sortedMatches.length}${sortedMatches.length !== matches.length ? `/${matches.length}` : ""}` })}
                 </h3>
                 <div className="flex shrink-0 items-center gap-1.5">
@@ -1231,7 +1231,7 @@ export default function Clinic3DClient() {
                       ref={isSel ? selectedRowRef : undefined}
                       aria-current={isSel ? "true" : undefined}
                       aria-label={roomAriaLabel}
-                      className={`flex min-h-[44px] w-full items-center gap-2.5 px-4 py-2.5 text-left transition focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-emerald-50 pl-3" : "hover:bg-canvas active:bg-surface-muted"} ${!room.open ? "opacity-70" : ""}`}
+                      className={`flex min-h-[44px] w-full items-center gap-2.5 px-4 py-2.5 text-left transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-emerald-50 pl-3" : "hover:bg-canvas active:bg-surface-muted"}`}
                     >
                       <span className="h-8 w-2 shrink-0 rounded-full" style={{ background: CAT_STYLE[room.category].stroke }} />
                       <span className="min-w-0 flex-1">
@@ -1242,8 +1242,8 @@ export default function Clinic3DClient() {
                             aria-hidden="true"
                           />
                           <span title={room.nameVi} className="min-w-0 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
-                          {!room.open ? <span className="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-700">{t("clinic.closed")}</span> : tone === "busy" ? <span className="shrink-0 rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-extrabold text-red-800 ring-1 ring-red-300">{t("clinic.waitBusyBadge", { mins: room.waitMins })}</span> : tone === "warn" ? <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-900 ring-1 ring-amber-300">{t("clinic.waitBadge", { mins: room.waitMins })}</span> : null}
-                          {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
+                          {!room.open ? <span className="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-extrabold text-slate-700">{t("clinic.closed")}</span> : tone === "busy" ? <span className="shrink-0 rounded-full bg-red-100 px-1.5 py-0.5 text-[11px] font-extrabold text-red-800 ring-1 ring-red-300">{t("clinic.waitBusyBadge", { mins: room.waitMins })}</span> : tone === "warn" ? <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-900 ring-1 ring-amber-300">{t("clinic.waitBadge", { mins: room.waitMins })}</span> : null}
+                          {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
                         </span>
                         <span title={`${ZONE_LABELS[room.zone]} · ${room.hours}`} className="block truncate text-xs text-ink-muted">
                           {ZONE_LABELS[room.zone]} · {room.hours}
@@ -1277,8 +1277,8 @@ export default function Clinic3DClient() {
       </div>
 
       <footer className="mx-auto max-w-[1500px] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-1 text-xs leading-relaxed text-ink-muted">
-        <p>
-          {t("clinic.footerNote")} <Link href="/opds" className="font-bold text-success hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 rounded-sm">{t("clinic.opdQueue")}</Link>.
+        <p className="max-w-[55ch]">
+          {t("clinic.footerNote")} <Link href="/opds" className="inline-block rounded-sm py-1 font-bold text-success hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{t("clinic.opdQueue")}</Link>.
         </p>
       </footer>
       </main>
