@@ -648,7 +648,7 @@ export default function Clinic3DClient() {
             </button>
           </div>
           </div>
-          <span className="hidden shrink-0 basis-full truncate text-[11px] font-semibold leading-snug text-ink-muted sm:hidden">{t("clinic.hintTouchShort")}</span>
+          <span className="block min-w-0 shrink-0 basis-full truncate text-[11px] font-semibold leading-snug text-ink-muted sm:hidden">{t("clinic.hintTouchShort")}</span>
           <span className="hidden min-w-0 flex-1 basis-full text-xs font-semibold leading-snug text-ink-muted md:block lg:basis-auto">{mode === "walk" ? t("clinic.hintWalk") : t("clinic.hintOverview")}</span>
           <div className="flex min-w-0 basis-full items-center gap-2 sm:contents">
           <span className="ml-auto min-w-0 flex-1 truncate whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900 ring-1 ring-emerald-200 sm:max-w-none sm:flex-none" id="clinic-room-result-count" role="status" aria-live="polite" title={filtering ? activeFilterSummary : undefined}>{t("clinic.resultsCount", { n: matches.length })}{filtering ? ` · ${activeFilterSummary}` : ""}</span>
@@ -797,7 +797,7 @@ export default function Clinic3DClient() {
                 onClick={() => sceneRef.current?.respawnAtOrigin()}
                 className="flex min-h-[44px] items-center justify-center gap-1 rounded-lg border border-border-strong bg-white/95 px-2 text-[11px] font-extrabold text-slate-800 shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 aria-label={t("clinic.resetRouteLabel")}
-                title="Về cổng / bãi cứu thương"
+                title={t("clinic.resetRouteLabel")}
               >
                 <Footprints className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.resetRouteText")}
               </button>

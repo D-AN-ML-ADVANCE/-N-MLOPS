@@ -15,7 +15,7 @@
  * Canvas shadows="soft"); floors/slab/walls receive, walls/doors/furniture cast.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
@@ -368,9 +368,23 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // ngay thay vi cho tuong tac ke tiep. invalidate idempotent, rat re.
   // Under frameloop="always" hien tai day la no-op thuc te (frame nao cung chay).
   const invalidate = useThree((s) => s.invalidate);
+  const [hoverId, setHoverId] = useState<string | null>(null);
   useEffect(() => {
     invalidate();
   }, [filtering, matchIds, selectedId, labelCulling, invalidate]);
+  useEffect(() => {
+    invalidate();
+  }, [hoverId, invalidate]);
+  // Desktop pointer feedback: rooms are clickable (pick proxy mesh), so show a
+  // pointer cursor while a room is hovered and reset on leave/unmount. Touch
+  // never emits hover here (handlers ignore non-mouse pointers).
+  useEffect(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>("[data-testid='clinic3d-canvas-host'] canvas");
+    if (!canvas) return;
+    const prev = canvas.style.cursor;
+    canvas.style.cursor = hoverId ? "pointer" : "";
+    return () => { canvas.style.cursor = prev; };
+  }, [hoverId]);
 
   const spec = useMemo(() => buildSceneSpec({ rooms: CLINIC_ROOMS }), []);
 
@@ -708,6 +722,27 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     return edges;
   }, [selectedWorld]);
 
+  // Hover highlight: thin sky outline over the room under the mouse so the
+  // 3D map communicates "clickable" before the first click. Skipped for the
+  // already-selected room (selection has its own emerald frame + beacon).
+  const hoverRoom = hoverId && hoverId !== selectedId ? roomById(hoverId) : null;
+  const hoverWorld = useMemo(
+    () => (hoverRoom ? rectToWorld(hoverRoom.rect) : null),
+    [hoverRoom],
+  );
+  const hoverEdges = useMemo(() => {
+    if (!hoverWorld) return null;
+    const h = Math.max(WALL_H * wallHeightScale + 0.14, 0.24);
+    const box = new THREE.BoxGeometry(hoverWorld.w + 0.36, h, hoverWorld.d + 0.36);
+    const edges = new THREE.EdgesGeometry(box);
+    box.dispose();
+    return edges;
+  }, [hoverWorld, wallHeightScale]);
+  useEffect(() => {
+    const all = hoverEdges ? [hoverEdges] : [];
+    return () => all.forEach(disposeOnce);
+  }, [hoverEdges]);
+
   // Dispose every GPU resource created above in the scope that owns its lifetime.
   // Static resources live for the component lifetime; resources rebuilt from
   // props (walls on wallHeightScale, selection edges, route ribbon/markers) are
@@ -770,6 +805,24 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     if (!id) return;
     e.stopPropagation();
     onZoomRoom(id);
+  };
+  // Hover only for mouse (touch has no hover; synthesised pointermove would
+  // leave a stuck outline after a tap). Ignore while dragging so orbit/pan
+  // does not thrash React state or the cursor.
+  const pickHover = (e: ThreeEvent<PointerEvent>) => {
+    const pe = e.nativeEvent;
+    if (pe && (pe.pointerType !== "mouse" || pe.buttons !== 0)) return;
+    const id = e.instanceId != null ? CLINIC_ROOMS[e.instanceId]?.id : undefined;
+    if (id) {
+      if (id !== hoverId) setHoverId(id);
+    } else if (hoverId) {
+      setHoverId(null);
+    }
+  };
+  const clearHover = (e?: ThreeEvent<PointerEvent>) => {
+    const pe = e?.nativeEvent;
+    if (pe && pe.pointerType !== "mouse") return;
+    if (hoverId) setHoverId(null);
   };
 
   // Culling nhan theo khoang cach camera — chi khi wrapper bat labelCulling
@@ -932,10 +985,25 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           receiveShadow={false}
           onClick={pick}
           onDoubleClick={pickDouble}
+          onPointerMove={pickHover}
+          onPointerOut={clearHover}
         />
       )}
 
-      {/* Selection: emerald edges around the room volume + bright floor frame */}
+      {/* Hover: sky outline around the room under a mouse pointer */}
+      {hoverWorld && hoverEdges && (
+        <lineSegments
+          geometry={hoverEdges}
+          position={[hoverWorld.cx, (WALL_H * wallHeightScale + 0.14) / 2, hoverWorld.cz]}
+          renderOrder={25}
+        >
+          <lineBasicMaterial color="#0ea5e9" transparent opacity={0.85} />
+        </lineSegments>
+      )}
+
+      {/* Selection: emerald edges around the room volume + bright floor frame
+          + a translucent vertical beacon so the chosen room is easy to find
+          from the full-floor overview. Static: demand frameloop idle cost 0. */}
       {selectedWorld && selectionEdges && selectionFloorEdges && (
         <group name="clinic3d-selection">
           <lineSegments
@@ -950,6 +1018,10 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           <mesh position={[selectedWorld.cx, 0.085, selectedWorld.cz]}>
             <boxGeometry args={[selectedWorld.w + 0.24, 0.03, selectedWorld.d + 0.24]} />
             <meshBasicMaterial color="#059669" transparent opacity={0.18} depthWrite={false} />
+          </mesh>
+          <mesh position={[selectedWorld.cx, 2.15, selectedWorld.cz]} renderOrder={18} raycast={() => null}>
+            <cylinderGeometry args={[0.12, 0.12, 4.1, 12, 1, true]} />
+            <meshBasicMaterial color="#10b981" transparent opacity={0.32} depthWrite={false} side={THREE.DoubleSide} />
           </mesh>
         </group>
       )}
@@ -980,7 +1052,11 @@ export function ClinicScenery(props: ClinicSceneryProps) {
                 <cylinderGeometry args={[0.55, 0.55, 0.07, 24]} />
                 <meshStandardMaterial color={m.color} roughness={0.8} />
               </mesh>
-              <sprite position={[0, m.position.y + 0.25, 0]} scale={[1.1, 1.1, 1]} renderOrder={30}>
+              <mesh position={[0, 1.0, 0]} raycast={() => null}>
+                <cylinderGeometry args={[0.045, 0.045, 2.0, 8]} />
+                <meshBasicMaterial color={m.color} transparent opacity={0.75} depthWrite={false} />
+              </mesh>
+              <sprite position={[0, 2.25, 0]} scale={[1.35, 1.35, 1]} renderOrder={30}>
                 <spriteMaterial map={m.texture} transparent depthWrite={false} />
               </sprite>
             </group>
