@@ -57,6 +57,11 @@ function VerifyFlow() {
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
   const otpInputRef = useRef<HTMLInputElement | null>(null);
   const prevOtpSent = useRef(false);
+  // Synchronous guards: React state updates are async, so three rapid clicks in
+  // one tick all saw sending=false/verifying=false and fired three requests.
+  const sendingRef = useRef(false);
+  const verifyingRef = useRef(false);
+  const prevErrorRef = useRef("");
 
   // The submit button that triggered a step unmounts when the step changes
   // (send OTP swaps the form, "Change Mobile Number" swaps it back), which
@@ -66,6 +71,17 @@ function VerifyFlow() {
     else if (prevOtpSent.current) phoneInputRef.current?.focus();
     prevOtpSent.current = otpSent;
   }, [otpSent]);
+
+  // The submit button is disabled while a request is in flight, which drops
+  // focus to <body> if the request fails. Return focus to the field the user
+  // must correct once the error renders (role=alert announces the message).
+  useEffect(() => {
+    if (error && error !== prevErrorRef.current) {
+      if (otpSent) otpInputRef.current?.focus();
+      else phoneInputRef.current?.focus();
+    }
+    prevErrorRef.current = error;
+  }, [error, otpSent]);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -77,7 +93,7 @@ function VerifyFlow() {
   async function requestOtp() {
     // Do not race a verification in flight: a resend mid-verify can swap the
     // code under the pending request and clear the OTP field.
-    if (sending || verifying) return;
+    if (sendingRef.current || verifyingRef.current) return;
     setError("");
     setMessage("");
 
@@ -86,6 +102,7 @@ function VerifyFlow() {
       return;
     }
 
+    sendingRef.current = true;
     setSending(true);
 
     try {
@@ -110,12 +127,13 @@ function VerifyFlow() {
     } catch {
       setError(t("verify.errorUnreachable"));
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }
 
   async function handleVerifyOtp() {
-    if (verifying) return;
+    if (verifyingRef.current) return;
     setError("");
     setMessage("");
 
@@ -131,6 +149,7 @@ function VerifyFlow() {
       return;
     }
 
+    verifyingRef.current = true;
     setVerifying(true);
 
     try {
@@ -162,6 +181,7 @@ function VerifyFlow() {
     } catch {
       setError(t("verify.errorUnreachable"));
     } finally {
+      verifyingRef.current = false;
       setVerifying(false);
     }
   }
