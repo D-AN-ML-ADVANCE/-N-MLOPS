@@ -2202,3 +2202,20 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   reception 6/6, login 4/4, overflow 8/8 (EXIT 0). TSC 0; ESLint 18 file 0.
 - Delivery build **`nRVZtGbzoOjgOqlZKZ7US`** (không env 8010); v130 **83/83**, v131 **42/42**, v132 **46/46**;
   i18n `6ac75579`; server dừng; cây track sạch.
+
+
+## §55. PHIÊN 2026-12-21 (tiếp) — SWARM ROUND 4 / VÒNG 88 (coordinator takeover)
+
+- Spawn 3 lane file-separated (`scene-88`, `public-88`, `staff-88`) theo swarm rule cũ; cả 3 failed provider
+  lúc khởi động (freellmapi/tokdeepseek), 0 edit. Theo old rule, coordinator takeover + verify + viết report thay lane.
+- Exploration mới `hi_sweep.py`: 16 route × 390/1280 ở locale `hi`: 0 tràn ngang, 0 link/button cắt chữ, lang=hi,
+  0 pageerror → không có lỗi HI mới.
+- Fix (commit **`30fbd0b`**, 3 file): `Clinic2DClient.tsx` `10e8376b→aa166b6b` (THANG 9.5→11, Long wait badge
+  8.5→11 + pill 64×16, bỏ numeral 6px "30" trang trí, h2 → text-2xl); `Clinic3DClient.tsx` `c2d056a6→46c269f3`
+  (h2 → text-2xl); `globals.css` (thêm `p { text-wrap: pretty; }`).
+- Bằng chứng: `gate_v88_polish.py` **8/8** (negctl runtime **5 FAIL/8** exit 1); `audit_ui` (50 route×viewport):
+  u24 0, contrast 0, names 0, overflow 0, pageerror 0, **smallText 27→6** (chỉ còn 2 dòng tên P503 10.58px
+  ở classic ×3 viewport); detector `straggler` 0 trên `/`, `/privacy`, `/opds`, clinic; `flat-type-hierarchy` 0;
+  `gate_audit_batch_v87` 97/97; `gate_clinic` 42/42, layout 41/41, 2d_text 8/8, polish 9/9, verify3d 20/20.
+- Delivery build **`oQuC9wt1MRs0XUuWLeL3B`** (không env 8010); tsc 0, eslint 0, v130 83/83, v131 42/42, v132 46/46;
+  i18n `6ac75579`; server dừng; cây track sạch. Report: `SWARM_ROUND4_VONG88_REPORT.md`.

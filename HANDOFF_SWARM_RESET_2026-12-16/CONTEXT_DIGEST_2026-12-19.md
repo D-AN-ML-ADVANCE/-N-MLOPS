@@ -6,10 +6,10 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
-  Commit mới nhất: **`b3a830e`** (audit fixes v87, §54) trên `114a2a1` (docs) trên `e53d3fe` (clinic-2d audit fixes, §53) trên `5a385ba` (polish round 3, §51) trên `b24b287` (handoff docs) trên `fb88c27` (§50).
+  Commit mới nhất: **`30fbd0b`** (swarm round 4 / v88, §55) trên `9e6eceb` (docs v87) trên `b3a830e` (audit fixes v87, §54) trên `e53d3fe` (clinic-2d audit fixes, §53) trên `5a385ba` (§51) trên `b24b287` (§51 docs) trên `fb88c27` (§50).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/typescript/bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint app components lib`.
-- Build xanh: delivery **`nRVZtGbzoOjgOqlZKZ7US`** (KHÔNG env `NEXT_PUBLIC_API_URL`, từ `b3a830e`; v132 đã pin);
+- Build xanh: delivery **`oQuC9wt1MRs0XUuWLeL3B`** (KHÔNG env `NEXT_PUBLIC_API_URL`, từ `30fbd0b`; v132 đã pin);
   `.next` chính là delivery build này. tsc 0, eslint 0, v130 83/83, v131 42/42, v132 46/46.
   tsc 0, build 0, eslint 0, 24 HTML, 23/23 trang `main=1 skip=1` (chỉ `_global-error` builtin không),
   title unique 24/24 + hậu tố ` | QueueLess` (trừ `/` và `_global-error`).
@@ -18,8 +18,8 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
 | File | Hash |
 |---|---|
 | `lib/i18n.tsx` | `6ac75579` (EN=HI=**843**, 15 key EN==HI cố ý, placeholder 106 key/130 site) |
-| `app/clinic-2d/Clinic3DClient.tsx` | `c2d056a67e75438a` |
-| `app/clinic-2d/Clinic2DClient.tsx` | `10e8376be4451c0f` |
+| `app/clinic-2d/Clinic3DClient.tsx` | `46c269f33754ff5c` |
+| `app/clinic-2d/Clinic2DClient.tsx` | `aa166b6bc73d6d89` |
 | `app/journey/page.tsx` | `2d188aa0e46f3f24` |
 | `app/reception/page.tsx` | `871b0e1b8480624a` |
 | `app/reception/twin/page.tsx` | `e6b7de1d6f93c5cd` |
@@ -153,3 +153,11 @@ Bản tự chứa, đọc file này là đủ để tiếp tục. Chi tiết l�
   `audit_ui`: under24 161→0, smallText 700→27 (SVG micro-glyph), contrast 14→0, names 8→0.
   `gate_audit_batch_v87` 97/97 (negctl 25 FAIL/97). Regression deep25c-30 + queue/reception/login/overflow EXIT 0.
   Delivery build `nRVZtGbzoOjgOqlZKZ7US`, v130 83/83, v131 42/42, v132 46/46; tsc 0, eslint 0; i18n `6ac75579`.
+
+- Phiên 2026-12-21 (§55, swarm round 4 / vòng 88): spawn 3 lane old-rule (scene/public/staff-88) → cả 3 failed
+  provider, coordinator takeover. HI sweep 32 route×vp sạch. Fix typography/map: THANG 9.5→11, Long wait
+  badge 11px + pill 64×16, bỏ numeral 6px "30" trang trí, h2 clinic 24px (flat hierarchy 0), `p { text-wrap: pretty }`
+  (straggler 0). `gate_v88_polish` 8/8 (negctl 5 FAIL/8); audit_ui smallText 27→6 (chỉ 2 dòng tên P503);
+  gate_audit_batch 97/97; clinic 42/42, layout 41/41, 2d_text 8/8, polish 9/9, verify3d 20/20.
+  Delivery build `oQuC9wt1MRs0XUuWLeL3B`, v130 83/83, v131 42/42, v132 46/46; tsc 0, eslint 0; i18n `6ac75579`.
+  Report: `SWARM_ROUND4_VONG88_REPORT.md`.
