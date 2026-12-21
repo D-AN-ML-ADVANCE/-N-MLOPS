@@ -2231,3 +2231,15 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   `gate_r2_verify_focus` 8/8; `gate_audit_batch_v87` 97/97; `gate_v88_polish` 8/8; tsc 0; eslint verify 0.
 - Delivery build **`sg5TvLeXTPegI-FLq-AnZ`**; v130 83/83, v131 42/42, v132 46/46; i18n `6ac75579`;
   server dừng; cây track sạch. Report: `SWARM_ROUND4_VONG88_REPORT.md` §6.
+
+
+## §57. CHỐT PHIÊN 2026-12-21 — HANDOFF + NÉN CONTEXT + PUSH `tien-feature`
+
+- Trạng thái cuối: HEAD **`917b0fd`** (docs v89) / code **`6ba849e`** (verify race/focus); nhánh **`tien-feature`**.
+  **Không đụng `main`.**
+- Delivery build **`sg5TvLeXTPegI-FLq-AnZ`** (không env 8010; `.next` chính là build này); tsc 0, eslint 0,
+  v130 83/83, v131 42/42, v132 46/46; i18n `6ac75579` (EN=HI=843).
+- Đã nén lại context: `CONTEXT_DIGEST_2026-12-19.md` (viết mới 2026-12-21, tự chứa toàn bộ trạng thái/test/lệnh),
+  `RESUME.md` (entry point cập nhật). Báo cáo: `SWARM_ROUND4_VONG88_REPORT.md` §6 (v89), `AUDIT_FIXES_V87_REPORT.md`,
+  `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`, `IMPECCABLE_AUDIT_2026-12-20.md`.
+- Không còn todo mở; server 3000/8010 đã dừng; cây track sạch; còn lại chỉ advisory/design (không chặn).
