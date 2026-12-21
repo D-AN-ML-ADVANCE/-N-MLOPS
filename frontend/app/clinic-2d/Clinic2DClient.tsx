@@ -1632,7 +1632,7 @@ export default function Clinic2DClient() {
             {[{ x: 620, y: 290 }, { x: 620, y: 542 }, { x: 620, y: 668 }].map((p, i) => (
               <g key={i} aria-hidden="true" transform={`translate(${p.x} ${p.y})`}>
                 <rect x={-29} y={-10} width={58} height={20} rx={4} fill="#334155" />
-                <text textAnchor="middle" dy={3.5} fontSize={9.5} fontWeight={800} fill="#ffffff">THANG ↑↓</text>
+                <text textAnchor="middle" dy={3.8} fontSize={11} fontWeight={800} fill="#ffffff">THANG ↑↓</text>
               </g>
             ))}
 
@@ -1885,7 +1885,6 @@ export default function Clinic2DClient() {
               <g transform="translate(390 836)">
                 <rect x={-1} y={-11} width={2} height={11} fill="#475569" />
                 <rect x={-9} y={-18} width={18} height={8} rx={2} fill="#f8fafc" stroke="#64748b" strokeWidth={0.9} />
-                <text textAnchor="middle" dy={-1} fontSize={6} fontWeight={700} fill="#475569">30</text>
               </g>
               <g transform="translate(760 856)">
                 <rect x={-16} y={-8} width={32} height={12} rx={3} fill="#0284c7" stroke="#075985" strokeWidth={1.1} />
@@ -1938,7 +1937,6 @@ export default function Clinic2DClient() {
               <g transform="translate(1058 430)">
                 <rect x={-1.5} y={-10} width={3} height={10} fill="#475569" />
                 <rect x={-9} y={-18} width={18} height={9} rx={2} fill="#f8fafc" stroke="#64748b" strokeWidth={0.9} />
-                <text textAnchor="middle" dy={-2} fontSize={6} fontWeight={700} fill="#475569">30</text>
                 <path d="M 0 -9 L 0 -4" stroke="#64748b" strokeWidth={1.2} />
               </g>
             </g>
@@ -1999,8 +1997,8 @@ export default function Clinic2DClient() {
                   <RoomFurniture room={room} />
                   {hasLongWaitBadge && (
                     <g pointerEvents="none">
-                      <rect x={room.rect.x + room.rect.w - 56} y={room.rect.y + room.rect.h - 34} width={52} height={14} rx={7} fill="#b45309" stroke="#ffffff" strokeWidth={1} />
-                      <text x={room.rect.x + room.rect.w - 30} y={room.rect.y + room.rect.h - 23.5} textAnchor="middle" fontSize={8.5} fontWeight={800} fill="#ffffff">{t("clinic.longWait")}</text>
+                      <rect x={room.rect.x + room.rect.w - 68} y={room.rect.y + room.rect.h - 36} width={64} height={16} rx={8} fill="#b45309" stroke="#ffffff" strokeWidth={1} />
+                      <text x={room.rect.x + room.rect.w - 36} y={room.rect.y + room.rect.h - 24.5} textAnchor="middle" fontSize={11} fontWeight={800} fill="#ffffff">{t("clinic.longWait")}</text>
                     </g>
                   )}
                   <text x={room.rect.x + 8} y={room.rect.y + 16} fontSize={11} fontWeight={800} fill="#334155">{room.code}</text>
@@ -2130,7 +2128,7 @@ export default function Clinic2DClient() {
                   {selected.open && waitTone(selected.waitMins, selected.queueNow) === "busy" ? <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-900 ring-1 ring-amber-300"><TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t("clinic.waitBusyBadge", { mins: selected.waitMins })}</span> : null}
                   <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{ZONE_LABELS[selected.zone]}</span>
                 </div>
-                <h2 id="clinic-room-title" ref={detailTitleRef} tabIndex={-1} className="mt-1.5 scroll-mt-[220px] text-xl font-extrabold leading-snug focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 sm:scroll-mt-24">{selected.nameVi}</h2>
+                <h2 id="clinic-room-title" ref={detailTitleRef} tabIndex={-1} className="mt-1.5 scroll-mt-[220px] text-2xl font-extrabold leading-snug focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 sm:scroll-mt-24">{selected.nameVi}</h2>
                 <p className="text-sm text-ink-muted"><span lang="en">{selected.nameEn}</span> · {CATEGORY_LABELS[selected.category]}</p>
               </div>
             </div>

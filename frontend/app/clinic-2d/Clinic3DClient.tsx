@@ -1017,7 +1017,7 @@ export default function Clinic3DClient() {
                   {selected.open && waitTone(selected.waitMins, selected.queueNow) === "busy" ? <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-900 ring-1 ring-amber-300"><TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t("clinic.waitBusyBadge", { mins: selected.waitMins })}</span> : null}
                   <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{ZONE_LABELS[selected.zone]}</span>
                 </div>
-                <h2 id="clinic-room-title" className="mt-1.5 text-xl font-extrabold leading-snug">{selected.nameVi}</h2>
+                <h2 id="clinic-room-title" className="mt-1.5 text-2xl font-extrabold leading-snug">{selected.nameVi}</h2>
                 <p className="text-sm text-ink-muted"><span lang="en">{selected.nameEn}</span> · {CATEGORY_LABELS[selected.category]}</p>
               </div>
             </div>

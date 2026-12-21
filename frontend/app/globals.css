@@ -26,6 +26,11 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* Avoid one-word straggler lines in body copy where supported. */
+p {
+  text-wrap: pretty;
+}
+
 /* Ensure form controls always have high-contrast, fully visible text across all OS themes */
 input,
 textarea,
