@@ -334,7 +334,7 @@ export default function ReceptionPage() {
       <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
               {t("reception.kicker")}
             </p>
             <h1 className="text-lg font-black text-slate-950">{t("reception.title")}</h1>
@@ -343,10 +343,10 @@ export default function ReceptionPage() {
             <span className="hidden sm:inline">
               {t("reception.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
             </span>
-            <Link href="/reception/twin" className="text-blue-600 hover:text-info font-bold">
+            <Link href="/reception/twin" className="inline-flex min-h-6 items-center text-blue-600 hover:text-info font-bold">
               {t("rooms.navTwin")}
             </Link>
-            <Link href="/doctor/room" className="hover:text-blue-600">
+            <Link href="/doctor/room" className="inline-flex min-h-6 items-center hover:text-blue-600">
               {t("rooms.navDoctorRoom")}
             </Link>
             <LanguageSwitcher className="shrink-0" />
@@ -622,7 +622,7 @@ export default function ReceptionPage() {
                             {room.code}
                             {isRecommended && <span className="ml-2 text-xs font-bold text-blue-600">{t("rooms.recommended")}</span>}
                           </p>
-                          <span className="shrink-0 rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-black uppercase text-ink-muted">
+                          <span className="shrink-0 rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-black uppercase text-ink-muted">
                             {statusLabel}
                           </span>
                         </div>

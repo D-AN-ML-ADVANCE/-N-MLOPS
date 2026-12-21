@@ -180,7 +180,7 @@ export default function ReceptionTwinPage() {
       <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
               {t("twin.kicker")}
             </p>
             <h1 className="text-lg font-black text-slate-950">{t("twin.title")}</h1>
@@ -189,7 +189,7 @@ export default function ReceptionTwinPage() {
             <span className="hidden sm:inline">
               {streaming ? t("twin.streaming") : t("twin.polling")} {t("twin.updated", { time: formatClock(lastRefreshed) || "—" })}
             </span>
-            <Link href="/reception" className="text-blue-600 hover:text-info font-bold">
+            <Link href="/reception" className="inline-flex min-h-6 items-center text-blue-600 hover:text-info font-bold">
               {t("rooms.navReception")}
             </Link>
             <LanguageSwitcher className="shrink-0" />
@@ -306,25 +306,25 @@ function RoomCard({ room, recommended }: { room: RoomSummary; recommended: boole
           </h2>
           <p className="mt-0.5 min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">{room.name}</p>
         </div>
-        <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${style}`}>
+        <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-black uppercase tracking-wider ${style}`}>
           {statusLabel}
         </span>
       </div>
 
       <dl className="mt-5 grid grid-cols-3 gap-3 text-center">
         <div className="min-w-0 rounded-2xl bg-canvas p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">{t("admin.colWaiting")}</dt>
+          <dt className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">{t("admin.colWaiting")}</dt>
           <dd className="mt-1 text-2xl font-black text-ink">{room.waiting_count}</dd>
         </div>
         <div className="min-w-0 rounded-2xl bg-canvas p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">{t("card.estWait")}</dt>
+          <dt className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">{t("card.estWait")}</dt>
           <dd className="mt-1 text-2xl font-black text-ink">
             {room.estimated_wait_minutes}
             <span className="text-xs font-bold text-ink-subtle"> {t("common.minutes")}</span>
           </dd>
         </div>
         <div className="min-w-0 rounded-2xl bg-canvas p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">{t("twin.version")}</dt>
+          <dt className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">{t("twin.version")}</dt>
           <dd className="mt-1 text-2xl font-black text-ink">{room.room_version}</dd>
         </div>
       </dl>

@@ -84,7 +84,7 @@ export default function PrivacyPage() {
         {/* Hindi summary */}
         <div lang="hi" className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm leading-6 text-slate-700">
           <p className="font-bold text-ink">सारांश (हिन्दी)</p>
-          <p className="mt-2">
+          <p className="mt-2 max-w-[48ch]">
             QueueLess आपका मोबाइल नंबर, नाम, उम्र, विभाग और (वैकल्पिक) लक्षण सुरक्षित
             रखता है ताकि कतार चल सके और आपका टोकन आपके ही नंबर से खुले। सार्वजनिक OPD
             बोर्ड पर मरीज़ों के नाम या नंबर कभी नहीं दिखते। रिकॉर्ड डिफ़ॉल्ट रूप से 90
@@ -105,7 +105,7 @@ export default function PrivacyPage() {
 
               <div className="mt-2 space-y-2">
                 {section.body.map((paragraph, index) => (
-                  <p key={index} className="text-sm leading-6 text-ink-muted">
+                  <p key={index} className="max-w-[48ch] text-sm leading-6 text-ink-muted">
                     {paragraph}
                   </p>
                 ))}

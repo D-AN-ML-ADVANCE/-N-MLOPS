@@ -123,7 +123,7 @@ export default function HomePage() {
               </div>
               <div>
                 <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-                <p className="hidden text-[0.625rem] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
+                <p className="hidden text-[11px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
                   {t("brand.tagline")}
                 </p>
               </div>
@@ -132,13 +132,13 @@ export default function HomePage() {
             <div className="flex items-center gap-4">
               <Link
                 href="/opds"
-                className="text-xs font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hidden sm:inline"
+                className="py-1 text-xs font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hidden sm:inline"
               >
                 {t("nav.liveOpds")}
               </Link>
               <Link
                 href="/check-token"
-                className="text-xs font-semibold text-blue-600 transition motion-reduce:transition-none hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hidden sm:inline"
+                className="py-1 text-xs font-semibold text-blue-600 transition motion-reduce:transition-none hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hidden sm:inline"
               >
                 {t("nav.checkToken")}
               </Link>
@@ -181,12 +181,12 @@ export default function HomePage() {
                     </div>
 
                     {signedInPortal && (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider text-success">
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
                         {t("sections.signedInAs", { name: activePortal?.name || role || "" })}
                       </span>
                     )}
                     {signedInPatient && (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider text-success">
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
                         {t("sections.patientSignedIn", { phone: activePatient?.phone || "" })}
                       </span>
                     )}
@@ -291,7 +291,7 @@ export default function HomePage() {
           <p className="mt-3 text-center text-xs">
             <Link
               href="/privacy"
-              className="font-semibold text-ink-subtle underline transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-block py-1 font-semibold text-ink-subtle underline transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("features.privacy.title")}
             </Link>

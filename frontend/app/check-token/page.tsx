@@ -84,7 +84,7 @@ export default function CheckTokenPage() {
             </div>
             <div>
               <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-subtle">
+              <p className="text-[11px] font-semibold uppercase tracking-widest text-ink-subtle">
                 {t("brand.tagline")}
               </p>
             </div>
@@ -161,7 +161,7 @@ export default function CheckTokenPage() {
                 <p>{t("check.notFound")}</p>
                 <Link
                   href="/verify"
-                  className="mt-2 inline-block font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                  className="mt-2 inline-block py-1 font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
                 >
                   {t("check.registerNow")}
                 </Link>
@@ -196,7 +196,7 @@ export default function CheckTokenPage() {
               {t("check.newHere")}{" "}
               <Link
                 href="/verify"
-                className="font-bold text-blue-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                className="inline-block py-1 font-bold text-blue-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
               >
                 {t("check.getNew")}
               </Link>

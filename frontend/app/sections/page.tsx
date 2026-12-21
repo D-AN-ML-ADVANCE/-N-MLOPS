@@ -123,7 +123,7 @@ export default function SectionsPage() {
               </div>
               <div>
                 <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-                <p className="hidden text-[0.625rem] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
+                <p className="hidden text-[11px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
                   {t("brand.tagline")}
                 </p>
               </div>
@@ -139,7 +139,7 @@ export default function SectionsPage() {
               <LanguageSwitcher />
               <Link
                 href="/"
-                className="hidden text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:inline"
+                className="hidden py-1 text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:inline"
               >
                 {t("common.backHome")}
               </Link>
@@ -181,12 +181,12 @@ export default function SectionsPage() {
                     </div>
 
                     {signedInPortal && (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider text-success">
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
                         {t("sections.signedInAs", { name: activePortal?.name || role || "" })}
                       </span>
                     )}
                     {signedInPatient && (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider text-success">
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
                         {t("sections.patientSignedIn", { phone: activePatient?.phone || "" })}
                       </span>
                     )}

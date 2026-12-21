@@ -253,7 +253,7 @@ export default function DoctorRoomPage() {
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
               {t("doctorRoom.kicker")}
             </p>
             <h1 className="text-lg font-black text-slate-950">{t("doctorRoom.title")}</h1>

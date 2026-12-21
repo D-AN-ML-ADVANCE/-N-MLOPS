@@ -688,7 +688,7 @@ export default function QueueClient() {
 
               {!isTerminal && (
                 <div className="flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
 
                   <span className="text-xs font-bold text-emerald-600">
                     {t("queue.live")}

@@ -74,7 +74,7 @@ function OpdCard({
   const dotColor = isClosed
     ? "bg-slate-400"
     : isBusy
-    ? "bg-amber-500 animate-pulse"
+    ? "bg-amber-500"
     : "bg-emerald-500";
 
   return (
@@ -100,8 +100,8 @@ function OpdCard({
         </div>
 
         {/* Doctor & Room */}
-        <div className="mt-5 rounded-xl bg-canvas p-4 border border-slate-100">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
             {t("card.attending")}
           </p>
           <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -117,8 +117,8 @@ function OpdCard({
 
         {/* Live Queue Numbers */}
         <div className="mt-4 grid grid-cols-2 gap-3">
-          <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+          <div className="border-t border-slate-100 pt-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("card.inQueue")}
             </p>
             <p className="mt-1 text-2xl font-black text-ink">
@@ -131,8 +131,8 @@ function OpdCard({
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+          <div className="border-t border-slate-100 pt-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("card.estWait")}
             </p>
             <p className="mt-1 text-2xl font-black text-blue-600">
@@ -146,9 +146,9 @@ function OpdCard({
       </div>
 
       {/* Serving Token & Timing */}
-      <div className="mt-4 flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3">
+      <div className="mt-4 flex items-center justify-between border-t border-blue-100 pt-3">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
             {t("card.nowServing")}
           </p>
           <p className="mt-0.5 text-lg font-black text-blue-700">
@@ -159,7 +159,7 @@ function OpdCard({
         </div>
 
         <div className="text-right">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
             {t("card.opdHours")}
           </p>
           <p className="mt-0.5 text-xs font-bold text-slate-800">{timing}</p>
@@ -307,7 +307,7 @@ export default function Home() {
             </div>
             <div className="min-w-0">
               <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-              <p className="hidden text-[10px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
+              <p className="hidden text-[11px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
                 {t("brand.tagline")}
               </p>
             </div>
@@ -358,7 +358,7 @@ export default function Home() {
             </Link>
 
             <div className="hidden items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 sm:flex border border-emerald-100">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
               <span className="text-xs font-bold text-success">
                 {t("home.systemOnline")}
               </span>
@@ -384,7 +384,7 @@ export default function Home() {
         <div className="relative mx-auto max-w-7xl px-6 py-16 lg:py-20">
           <div className="max-w-3xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-4 py-1.5">
-              <span className="h-2 w-2 rounded-full bg-blue-600 animate-ping" />
+              <span className="h-2 w-2 rounded-full bg-blue-600" />
               <span className="text-xs font-bold uppercase tracking-wider text-blue-700">
                 {t("hero.badge")}
               </span>
@@ -424,7 +424,7 @@ export default function Home() {
               <p aria-live="off" className="mt-2 text-3xl font-black text-ink">
                 {loading ? "..." : activeOpdsCount}
               </p>
-              <p className="text-[11px] text-ink-subtle font-medium mt-1">
+              <p className="text-xs text-ink-subtle font-medium mt-1">
                 {t("metrics.accepting")}
               </p>
             </div>
@@ -436,7 +436,7 @@ export default function Home() {
               <p aria-live="off" className="mt-2 text-3xl font-black text-ink">
                 {loading ? "..." : opds.length}
               </p>
-              <p className="text-[11px] text-ink-subtle font-medium mt-1">
+              <p className="text-xs text-ink-subtle font-medium mt-1">
                 {t("metrics.onDuty")}
               </p>
             </div>
@@ -448,7 +448,7 @@ export default function Home() {
               <p aria-live="off" className="mt-2 text-3xl font-black text-ink">
                 {loading ? "..." : totalWaiting}
               </p>
-              <p className="text-[11px] text-ink-subtle font-medium mt-1">
+              <p className="text-xs text-ink-subtle font-medium mt-1">
                 {t("metrics.acrossAll")}
               </p>
             </div>
@@ -462,7 +462,7 @@ export default function Home() {
                   ? "..."
                   : `${averageWaitMinutes} ${t("common.minutes")}`}
               </p>
-              <p className="text-[11px] text-ink-subtle font-medium mt-1">
+              <p className="text-xs text-ink-subtle font-medium mt-1">
                 {t("metrics.currentAverage")}
               </p>
             </div>
@@ -476,7 +476,7 @@ export default function Home() {
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div className="max-w-2xl">
               <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping" />
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
                 <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
                   {t("live.kicker")}
                 </p>
@@ -559,7 +559,7 @@ export default function Home() {
               Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-64 animate-pulse rounded-2xl border border-border bg-slate-100/70 p-6"
+                  className="h-64 animate-pulse motion-reduce:animate-none rounded-2xl border border-border bg-slate-100/70 p-6"
                 />
               ))
             ) : opds.length > 0 ? (
@@ -740,7 +740,7 @@ export default function Home() {
             <div className="flex flex-col sm:flex-row gap-3">
               <Link
                 href="/verify"
-                className="shrink-0 rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-lg shadow-blue-500/30 transition hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="shrink-0 rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-lg transition hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("cta.primary")}
               </Link>
@@ -766,19 +766,19 @@ export default function Home() {
           </div>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-6 text-xs text-ink-subtle font-medium">
-            <Link href="/" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/" className="inline-block py-1 hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.home")}
             </Link>
-            <Link href="/check-token" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/check-token" className="inline-block py-1 hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.check")}
             </Link>
-            <Link href="/verify" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/verify" className="inline-block py-1 hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.get")}
             </Link>
-            <Link href="/login/staff" className="font-bold text-blue-600 hover:text-blue-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/login/staff" className="inline-block py-1 font-bold text-blue-600 hover:text-blue-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.doctor")}
             </Link>
-            <Link href="/sections" className="font-bold text-ink hover:text-blue-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/sections" className="inline-block py-1 font-bold text-ink hover:text-blue-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.sections")}
             </Link>
           </div>

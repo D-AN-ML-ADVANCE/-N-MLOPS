@@ -562,7 +562,7 @@ export default function DoctorPortalPage() {
                 <p className="font-extrabold tracking-tight text-ink leading-tight">
                   QueueLess
                 </p>
-                <h1 className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+                <h1 className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
                   {t("doctor.subtitle")}
                 </h1>
               </div>
@@ -587,7 +587,7 @@ export default function DoctorPortalPage() {
             <LanguageSwitcher />
             {/* Live Polling Status */}
             <div className="flex items-center gap-2 text-xs font-medium text-ink-subtle">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
               <span aria-live="off" className="hidden md:inline">
                 {t("doctor.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
               </span>
@@ -612,14 +612,14 @@ export default function DoctorPortalPage() {
                 clearPortalSession();
                 router.replace("/login/staff");
               }}
-              className="text-xs font-semibold text-ink-subtle hover:text-rose-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-subtle hover:text-rose-600 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("login.signOut")}
             </button>
 
             <Link
               href="/"
-              className="text-xs font-semibold text-ink-muted hover:text-blue-600 transition"
+              className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-muted hover:text-blue-600 transition motion-reduce:transition-none"
             >
               {t("common.publicView")}
             </Link>
@@ -753,7 +753,7 @@ export default function DoctorPortalPage() {
             <div className="rounded-3xl border-2 border-blue-600/20 bg-surface p-6 shadow-xl shadow-blue-500/5 relative overflow-hidden">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
                     {t("doctor.activeConsultation")}
                   </p>
                   <h2
@@ -769,7 +769,7 @@ export default function DoctorPortalPage() {
                   <span
                     className={`rounded-full px-3 py-1 text-xs font-black uppercase tracking-wider ${
                       activePatient.status === "consulting"
-                        ? "bg-emerald-100 text-emerald-800 animate-pulse"
+                        ? "bg-emerald-100 text-emerald-800"
                         : "bg-amber-100 text-warning"
                     }`}
                   >
@@ -807,7 +807,7 @@ export default function DoctorPortalPage() {
 
                   {/* Symptoms / Notes */}
                   <div className="rounded-xl bg-canvas p-4 border border-slate-100">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
                       {t("doctor.symptomsLabel")}
                     </p>
                     <p className="mt-1 text-xs font-semibold text-slate-800 italic">

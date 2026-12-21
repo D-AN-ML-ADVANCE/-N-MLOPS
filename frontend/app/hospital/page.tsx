@@ -382,7 +382,7 @@ export default function HospitalPage() {
                 panelTriggerRef.current = e.currentTarget;
                 setShowAddDept(true);
               }}
-              className="text-sm font-bold text-blue-600 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-flex min-h-6 items-center text-sm font-bold text-blue-600 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               + {t("hospital.addDepartment")}
             </button>
@@ -471,14 +471,14 @@ export default function HospitalPage() {
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
                     <h2 className="min-w-0 break-words text-lg font-bold text-ink">{deptLabel(dept.code, dept.name)}</h2>
-                    <span className="shrink-0 rounded-full bg-surface-muted px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
+                    <span className="shrink-0 rounded-full bg-surface-muted px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-ink-muted">
                       {dept.code}
                     </span>
                     <span
                       className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold ${
                         dept.is_active
                           ? "bg-emerald-50 text-success"
-                          : "bg-surface-muted text-ink-subtle"
+                          : "bg-surface-muted text-ink-muted"
                       }`}
                     >
                       {dept.is_active ? t("hospital.active") : t("hospital.inactive")}
@@ -590,7 +590,7 @@ export default function HospitalPage() {
                     {t("hospital.save")}
                   </button>
                   {dept.doctors.length === 0 && (
-                    <span className="text-xs font-medium text-amber-600">
+                    <span className="text-xs font-medium text-warning">
                       {t("hospital.needDoctorForTiming")}
                     </span>
                   )}
@@ -609,7 +609,7 @@ export default function HospitalPage() {
                         setNewDoctor({ name: "", specialization: "", room_number: "" });
                       }}
                       disabled={Boolean(busyKey)}
-                      className="text-xs font-bold text-blue-600 hover:text-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      className="inline-flex min-h-6 items-center text-xs font-bold text-blue-600 hover:text-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
                       + {t("hospital.addDoctor")}
                     </button>
@@ -634,10 +634,10 @@ export default function HospitalPage() {
                                 : `${t("hospital.room")} ${doc.room_number}`}
                             </p>
                             <span
-                              className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                              className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-bold ${
                                 doc.is_available
                                   ? "bg-emerald-50 text-success"
-                                  : "bg-amber-50 text-amber-600"
+                                  : "bg-amber-50 text-warning"
                               }`}
                             >
                               {doc.is_available ? t("hospital.available") : t("status.onBreak")}
@@ -655,7 +655,7 @@ export default function HospitalPage() {
                                   () => void load()
                                 );
                               }}
-                              className="rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              className="inline-flex min-h-6 items-center rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {doc.is_available ? t("hospital.markBreak") : t("hospital.markAvailable")}
                             </button>
@@ -672,7 +672,7 @@ export default function HospitalPage() {
                                 });
                               }}
                               disabled={Boolean(busyKey)}
-                              className="rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              className="inline-flex min-h-6 items-center rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {t("hospital.edit")}
                             </button>

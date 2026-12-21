@@ -196,7 +196,7 @@ export default function SectionLoginClient() {
       <main id="main" className="min-h-screen bg-background px-6 py-10">
         <div className="mx-auto max-w-md">
           <nav className="mb-6 flex items-center justify-between">
-            <Link href="/" className="text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/" className="inline-block py-1 text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("common.backHome")}
             </Link>
             <span

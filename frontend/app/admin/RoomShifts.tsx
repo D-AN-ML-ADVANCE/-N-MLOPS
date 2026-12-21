@@ -405,7 +405,7 @@ export default function RoomShifts() {
                 type="checkbox"
                 checked={acceptsNew}
                 onChange={(e) => setAcceptsNew(e.target.checked)}
-                className="h-4 w-4 rounded border-border-strong"
+                className="h-6 w-6 rounded border-border-strong"
               />
               {t("roomShifts.acceptingNew")}
             </label>

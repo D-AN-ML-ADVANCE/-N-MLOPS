@@ -144,14 +144,14 @@ export default function JourneyPage() {
       <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-6 py-3.5">
           <div className="min-w-0">
-            <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
               {t("journey.kicker")}
             </p>
             <h1 className="text-lg font-black text-slate-950">{t("journey.title")}</h1>
           </div>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-4 text-xs font-semibold text-ink-subtle">
             {signedInAs && <span className="hidden min-w-0 [overflow-wrap:anywhere] sm:inline">{t("journey.signedIn", { who: signedInAs })}</span>}
-            <Link href="/reception/twin" className="hover:text-blue-600">
+            <Link href="/reception/twin" className="inline-flex min-h-6 items-center hover:text-blue-600">
               {t("rooms.navTwin")}
             </Link>
           </div>
@@ -229,11 +229,11 @@ export default function JourneyPage() {
               <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   {journey.current_room_code ? (
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
                       {t("journey.atRoom", { code: journey.current_room_code })}
                     </p>
                   ) : visitIsTerminal ? null : (
-                    <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+                    <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
                       {t("journey.noRoom")}
                     </p>
                   )}
