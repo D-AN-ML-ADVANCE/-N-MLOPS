@@ -321,7 +321,9 @@ export default function Clinic3DClient() {
     prevModeRef.current = mode;
     if (suppressModeAnnounceRef.current) { suppressModeAnnounceRef.current = false; return; }
     if (mode === "walk") {
-      announce(t("clinic.announceWalkMode", { code: selected.code, name: selected.nameVi }));
+      // Touch devices have no WASD/QE keys: keep the live message short and
+      // accurate for the on-screen pad (fits the narrow mobile toast).
+      announce(isCoarse ? t("clinic.walkTitle") : t("clinic.announceWalkMode", { code: selected.code, name: selected.nameVi }));
     } else {
       announce(t("clinic.announceOverviewMode"));
     }
@@ -648,7 +650,7 @@ export default function Clinic3DClient() {
             </button>
           </div>
           </div>
-          <span className="block min-w-0 shrink-0 basis-full truncate text-[11px] font-semibold leading-snug text-ink-muted sm:hidden">{t("clinic.hintTouchShort")}</span>
+          <span className="block min-w-0 shrink-0 basis-full truncate text-[11px] font-semibold leading-snug text-ink-muted sm:hidden">{mode === "walk" ? t("clinic.dragToWalk") : t("clinic.hintTouchShort")}</span>
           <span className="hidden min-w-0 flex-1 basis-full text-xs font-semibold leading-snug text-ink-muted md:block lg:basis-auto">{mode === "walk" ? t("clinic.hintWalk") : t("clinic.hintOverview")}</span>
           <div className="flex min-w-0 basis-full items-center gap-2 sm:contents">
           <span className="ml-auto min-w-0 flex-1 truncate whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900 ring-1 ring-emerald-200 sm:max-w-none sm:flex-none" id="clinic-room-result-count" role="status" aria-live="polite" title={filtering ? activeFilterSummary : undefined}>{t("clinic.resultsCount", { n: matches.length })}{filtering ? ` · ${activeFilterSummary}` : ""}</span>
