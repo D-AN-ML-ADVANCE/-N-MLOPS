@@ -43,20 +43,20 @@
 - Ảnh evidence: `shots3d/r5_before_{desk,mob}.png`, `shots3d/r5_after_{desk,mob}.png`.
 - Draw stats desktop sau thay đổi: xem `v90_verify3d.out` (trong budget).
 
-## 4. ⚠️ VIỆC CÒN LẠI NGÀY MAI (chưa làm do handoff gấp)
-- **Chưa build delivery cho v90**: `.next` hiện là **test build `NN4Is-eVSdc3HscSlSAvo`** (có
-  `NEXT_PUBLIC_API_URL=8010`), dựng trước khi sửa eslint cursor (chỉ khác cơ chế set cursor:
-  `gl.domElement` → DOM query canvas). Delivery build gần nhất `sg5TvLeXTPegI-FLq-AnZ` **chưa gồm `864a8ba`**.
-- Việc cần làm khi mở lại:
-  1. `cd frontend && NEXT_PUBLIC_API_URL=http://127.0.0.1:8010 ./node_modules/.bin/next build` (test) →
-     start backend 8010 + next 3000 → chạy lại `gate_v90_3d_ux.py` (kỳ vọng 9/9, kiểm cursor sau khi đổi
-     sang query canvas), `verify3d.py` 20/20, `gate_r2_layout.py` 41/41, `gate_r2_polish.py` 9/9.
-  2. Build delivery **KHÔNG env** → cập nhật `BUILD_ID` trong
-     `/home/vuduytien/.jcode/scratch/uifound111/v132_build_audit.cjs` → chạy `v130_metadata.cjs` 83/83,
-     `v131_robots.cjs` 42/42, `v132_build_audit.cjs` 46/46; grep `127.0.0.1:8010` trong `.next/static` = 0.
-  3. Commit docs/digest, push `git push origin HEAD:refs/heads/tien-feature` (**KHÔNG đụng `main`**),
-     dừng server (`stopnext.py`/`stopback.py`).
-- Server 3000/8010 hiện **đã dừng**; cây track sạch sau commit docs; i18n `6ac75579` (EN=HI=843) không đổi.
+## 4. Hoàn tất build delivery + kiểm chứng lại (2026-12-22)
+- Test rebuild (env `NEXT_PUBLIC_API_URL=http://127.0.0.1:8010`): BUILD_ID `S-QOktdU81I-AluGi_X2s`,
+  `BUILD_EXIT:0`. Backend 8010 trên DB copy + frontend 3000 chạy lại. Gates trên test build sau lint-fix:
+  `gate_v90_3d_ux` **9/9 EXIT 0**, `verify3d` **20/20**, `gate_r2_layout` **41/41**, `gate_r2_polish` **9/9**,
+  `gate_clinic_audit_fixes` **42/42** (log `v90b_*.out`). Cursor pointer qua DOM query canvas vẫn PASS.
+- Dừng server (`stopnext.py` killed [3547], `stopback.py` killed_backend [2548]; curl F=000 B=000).
+- Delivery build **KHÔNG env**: `NODE_OPTIONS=--max-old-space-size=1536 ./node_modules/.bin/next build` →
+  `BUILD_EXIT:0`, BUILD_ID **`JSxkfAFdhtJy2j9BCws7w`**. `grep 127.0.0.1:8010` và `localhost:8010`
+  trong `.next/static` = **0/0**.
+- Pin `BUILD_EXPECTED = "JSxkfAFdhtJy2j9BCws7w"` trong `v132_build_audit.cjs`:
+  `v130_metadata.cjs` **83/83**, `v131_robots.cjs` **42/42**, `v132_build_audit.cjs` **46/46** (tất cả EXIT 0;
+  log `v130_v90.out`, `v131_v90.out`, `v132_v90.out`).
+- `.next` hiện là delivery build `JSxkfAFdhtJy2j9BCws7w` (gồm commit `864a8ba`, i18n `6ac75579`).
+  Server 3000/8010 đã dừng; cây track sạch. **Không còn việc tồn đọng.**
 - Artifact: `$USERTEST/gate_v90_3d_ux.py`, `gate_v90_before.out`, `gate_v90_after.out`,
-  `v90_verify3d.out`, `v90_layout.out`, `v90_polish.out`, `tsc_v90b.log`, `eslint_v90b.log`,
+  `v90b_{gate_v90,verify3d,layout,polish,audit}.out`, `build_v90_{test,delivery}.log`,
   `shots3d/r5_{before,after}_{desk,mob}.png`.

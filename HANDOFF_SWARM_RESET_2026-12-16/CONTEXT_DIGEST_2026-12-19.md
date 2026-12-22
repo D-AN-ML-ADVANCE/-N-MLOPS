@@ -9,19 +9,17 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
   **Tuyệt đối không đụng/push `main`.**
-- Commit mới nhất: **`864a8ba`** (swarm round 5 / v90 3D UX, §58 — code; docs commit sau nó) trên `4e1c9c9` (docs v89) trên `917b0fd` trên `6ba849e` (fix verify race/focus, §56) trên `5f99803`
+- Commit mới nhất: **`864a8ba`** (swarm round 5 / v90 3D UX, §58) + docs commit v90 (sau đó) trên `4e1c9c9` (docs v89) trên `917b0fd` trên `6ba849e` (fix verify race/focus, §56) trên `5f99803`
   (docs v88) trên `30fbd0b` (swarm round 4 / v88, §55) trên `9e6eceb` (docs v87) trên `b3a830e` (audit fixes v87, §54)
   trên `e53d3fe` (clinic-2d audit fixes v86, §53) trên `114a2a1`/`b24b287`/`5a385ba` (§51) trên `fb88c27` (§50).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/.bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint <files>`.
-- **⚠️ BUILD STATE HIỆN TẠI:** `.next` là **test build `NN4Is-eVSdc3HscSlSAvo`** (có `NEXT_PUBLIC_API_URL=8010`,
-  dựng trước lint-fix cursor). Delivery build gần nhất **`sg5TvLeXTPegI-FLq-AnZ`** (v130 83/83, v131 42/42,
-  v132 46/46) **CHƯA gồm `864a8ba`**. Việc mai: rebuild test → chạy lại `gate_v90_3d_ux` 9/9 (`cursor` sau khi
-  đổi sang query DOM canvas), `verify3d` 20/20, `gate_r2_layout` 41/41, `gate_r2_polish` 9/9 → build delivery
-  KHÔNG env → pin `v132` → v130/v131/v132 → push `tien-feature` (KHÔNG đụng `main`). Chi tiết:
-  `SWARM_ROUND5_VONG90_3D_UX.md` §4.
-- Server test 3000/8010: **đã dừng** (curl = 000). Cây track sạch sau commit docs; còn 1 việc tồn đọng:
-  rebuild delivery v90 + verify gates (xem mục build ở trên).
+- **Build delivery xanh: `JSxkfAFdhtJy2j9BCws7w`** (KHÔNG env `NEXT_PUBLIC_API_URL`, dựng từ `864a8ba`; `v132` đã pin).
+  `.next` hiện là delivery build này. Test build `S-QOktdU81I-AluGi_X2s` gates: `gate_v90_3d_ux` **9/9**
+  (before 4 FAIL/8), `verify3d` **20/20**, `gate_r2_layout` **41/41**, `gate_r2_polish` **9/9**,
+  `gate_clinic_audit_fixes` **42/42**. tsc 0, eslint 0.
+  Delivery audit: `v130` **83/83** · `v131` **42/42** · `v132` **46/46**; grep `8010` trong `.next/static` = 0.
+- Server test 3000/8010: **đã dừng** (curl = 000). Cây track sạch; **không còn todo nào đang mở**.
 
 ## 1. Baseline sha256 (16 ký tự)
 | File | Hash |

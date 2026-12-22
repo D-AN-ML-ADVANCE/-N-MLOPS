@@ -7,11 +7,11 @@
 ## Trạng thái hiện tại
 - Nhánh push duy nhất: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`). **KHÔNG đụng `main`.**
 - Commit mới nhất: **`864a8ba`** (v90 3D UX — code); trước đó `6ba849e` (verify race/focus), `4e1c9c9` (docs v89).
-- **⚠️ `.next` hiện là test build `NN4Is-eVSdc3HscSlSAvo`** (env 8010; trước lint-fix cursor). Delivery build
-  `sg5TvLeXTPegI-FLq-AnZ` **chưa gồm `864a8ba`**. Mai: rebuild test → `gate_v90_3d_ux`/`verify3d`/layout/polish
-  → build delivery KHÔNG env → pin v132 → v130/v131/v132 → push `tien-feature` (KHÔNG đụng `main`).
+- **Build delivery xanh: `JSxkfAFdhtJy2j9BCws7w`** (không env `NEXT_PUBLIC_API_URL`, gồm `864a8ba`), `.next` là build này;
+  test build `S-QOktdU81I-AluGi_X2s` gates: `gate_v90_3d_ux` 9/9, verify3d 20/20, layout 41/41, polish 9/9, audit 42/42;
+  delivery audits: v130 **83/83**, v131 **42/42**, v132 **46/46**; tsc 0, eslint 0; grep 8010 = 0.
 - `lib/i18n.tsx` **`6ac75579`** EN=HI=**843**; 0 key mới; 0 object thiếu.
-- Server 3000/8010 đã dừng; cây track sạch sau commit docs; tồn đọng: rebuild delivery v90 (xem report §4).
+- **Không còn todo nào đang mở**; server 3000/8010 đã dừng; cây track sạch.
 - Report chi tiết: `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND4_VONG88_REPORT.md`, `AUDIT_FIXES_V87_REPORT.md`,
   `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`, `IMPECCABLE_AUDIT_2026-12-20.md`, lịch sử `HANDOFF_CONTEXT_COMPRESS.md` §33–§57.
 

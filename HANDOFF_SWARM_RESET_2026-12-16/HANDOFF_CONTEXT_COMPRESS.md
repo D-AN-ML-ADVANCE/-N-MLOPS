@@ -2258,9 +2258,9 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   `verify3d` **20/20**, `gate_r2_layout` **41/41**, `gate_r2_polish` **9/9**; `tsc` 0; `eslint` 3 file 0
   (sau khi đổi set cursor sang query DOM canvas để tránh react-hooks/immutability).
 - Ảnh: `shots3d/r5_before_{desk,mob}.png` → `shots3d/r5_after_{desk,mob}.png`.
-- **⚠️ TỒN ĐỌNG CHO MAI (chưa làm vì handoff gấp)**: `.next` hiện là **test build `NN4Is-eVSdc3HscSlSAvo`**
-  (có env 8010, dựng trước lint-fix cursor); **delivery build `sg5TvLeXTPegI-FLq-AnZ` CHƯA gồm `864a8ba`**.
-  Mai cần: rebuild test + chạy lại `gate_v90_3d_ux`/`verify3d`/`gate_r2_layout`/`gate_r2_polish` (kiểm cursor
-  sau đổi sang query canvas) → build delivery KHÔNG env → pin `v132` → v130 83/83, v131 42/42, v132 46/46 →
-  commit docs, push `tien-feature` (KHÔNG đụng `main`). Chi tiết: `SWARM_ROUND5_VONG90_3D_UX.md`.
-- Server 3000/8010 đã dừng. Code v90 đã commit + push trước khi ngủ (commit `864a8ba`).
+- **HOÀN TẤT 2026-12-22**: test build `S-QOktdU81I-AluGi_X2s` → chạy lại gates: `gate_v90_3d_ux` **9/9**,
+  `verify3d` **20/20**, `gate_r2_layout` **41/41**, `gate_r2_polish` **9/9**, `gate_clinic_audit_fixes` **42/42**
+  (`v90b_*.out`) → dừng server → build delivery KHÔNG env BUILD_ID **`JSxkfAFdhtJy2j9BCws7w`** (grep 8010 = 0)
+  → pin `v132_build_audit.cjs` → `v130` **83/83**, `v131` **42/42**, `v132` **46/46** (`v130_v90.out`...).
+- `.next` hiện là delivery build **`JSxkfAFdhtJy2j9BCws7w`** (gồm `864a8ba`, i18n `6ac75579`).
+  Server 3000/8010 đã dừng; cây track sạch; **không còn việc tồn đọng**.
