@@ -6,13 +6,14 @@
 
 ## Trạng thái hiện tại
 - Nhánh push duy nhất: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`). **KHÔNG đụng `main`.**
-- Commit mới nhất: **`864a8ba`** (v90 3D UX — code); trước đó `6ba849e` (verify race/focus), `4e1c9c9` (docs v89).
-- **Build delivery xanh: `JSxkfAFdhtJy2j9BCws7w`** (không env `NEXT_PUBLIC_API_URL`, gồm `864a8ba`), `.next` là build này;
-  test build `S-QOktdU81I-AluGi_X2s` gates: `gate_v90_3d_ux` 9/9, verify3d 20/20, layout 41/41, polish 9/9, audit 42/42;
-  delivery audits: v130 **83/83**, v131 **42/42**, v132 **46/46**; tsc 0, eslint 0; grep 8010 = 0.
+- Commit mới nhất: **`e7a3092`** (v91 walk mobile hint/toast); trước đó `864a8ba` (v90 3D UX), `4e1c9c9` (docs v89).
+- **Build delivery xanh: `ebCseg4XFhTVLM0flf-Xd`** (không env `NEXT_PUBLIC_API_URL`, gồm `e7a3092`), `.next` là build này;
+  test build `mAsalUXdoUsANpOQaguqf`: `gate_v91_3d_walk_mobile` **31/31**, `gate_v90` 9/9, verify3d 20/20,
+  layout 41/41, polish 9/9, audit 42/42; delivery audits: v130 **83/83**, v131 **42/42**, v132 **46/46**;
+  tsc 0, eslint 0; grep 8010 = 0.
 - `lib/i18n.tsx` **`6ac75579`** EN=HI=**843**; 0 key mới; 0 object thiếu.
 - **Không còn todo nào đang mở**; server 3000/8010 đã dừng; cây track sạch.
-- Report chi tiết: `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND4_VONG88_REPORT.md`, `AUDIT_FIXES_V87_REPORT.md`,
+- Report chi tiết: `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND4_VONG88_REPORT.md`, `AUDIT_FIXES_V87_REPORT.md`,
   `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`, `IMPECCABLE_AUDIT_2026-12-20.md`, lịch sử `HANDOFF_CONTEXT_COMPRESS.md` §33–§57.
 
 ## Ghi chú nhanh

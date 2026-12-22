@@ -1,23 +1,23 @@
 # CONTEXT CAPSULE — QueueLess (nén cửa sổ ngữ cảnh, 2026-12-21)
 
-Bản tự chứa, đọc file này là đủ để tiếp tục. Lịch sử chi tiết: `HANDOFF_CONTEXT_COMPRESS.md` (§33–§58),
+Bản tự chứa, đọc file này là đủ để tiếp tục. Lịch sử chi tiết: `HANDOFF_CONTEXT_COMPRESS.md` (§33–§59),
 các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`,
-`SWARM_ROUND4_VONG88_REPORT.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `IMPECCABLE_AUDIT_2026-12-20.md`).
+`SWARM_ROUND4_VONG88_REPORT.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `IMPECCABLE_AUDIT_2026-12-20.md`).
 
 ## 0. Vị trí & lệnh chuẩn
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
   **Tuyệt đối không đụng/push `main`.**
-- Commit mới nhất: **`864a8ba`** (swarm round 5 / v90 3D UX, §58) + docs commit v90 (sau đó) trên `4e1c9c9` (docs v89) trên `917b0fd` trên `6ba849e` (fix verify race/focus, §56) trên `5f99803`
+- Commit mới nhất: **`e7a3092`** (v91 walk mobile hint/toast, §59) + docs v91 (sau đó) trên `864a8ba` (v90 3D UX, §58) trên `4e1c9c9` (docs v89) trên `917b0fd` trên `6ba849e` (fix verify race/focus, §56) trên `5f99803`
   (docs v88) trên `30fbd0b` (swarm round 4 / v88, §55) trên `9e6eceb` (docs v87) trên `b3a830e` (audit fixes v87, §54)
   trên `e53d3fe` (clinic-2d audit fixes v86, §53) trên `114a2a1`/`b24b287`/`5a385ba` (§51) trên `fb88c27` (§50).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/.bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint <files>`.
-- **Build delivery xanh: `JSxkfAFdhtJy2j9BCws7w`** (KHÔNG env `NEXT_PUBLIC_API_URL`, dựng từ `864a8ba`; `v132` đã pin).
-  `.next` hiện là delivery build này. Test build `S-QOktdU81I-AluGi_X2s` gates: `gate_v90_3d_ux` **9/9**
-  (before 4 FAIL/8), `verify3d` **20/20**, `gate_r2_layout` **41/41**, `gate_r2_polish` **9/9**,
-  `gate_clinic_audit_fixes` **42/42**. tsc 0, eslint 0.
+- **Build delivery xanh: `ebCseg4XFhTVLM0flf-Xd`** (KHÔNG env `NEXT_PUBLIC_API_URL`, dựng từ `e7a3092`; `v132` đã pin).
+  `.next` hiện là delivery build này. Test build `mAsalUXdoUsANpOQaguqf` gates: `gate_v91_3d_walk_mobile` **31/31**
+  (before 12 FAIL/31), `gate_v90_3d_ux` **9/9**, `verify3d` **20/20**, `gate_r2_layout` **41/41**,
+  `gate_r2_polish` **9/9**, `gate_clinic_audit_fixes` **42/42**. tsc 0, eslint 0.
   Delivery audit: `v130` **83/83** · `v131` **42/42** · `v132` **46/46**; grep `8010` trong `.next/static` = 0.
 - Server test 3000/8010: **đã dừng** (curl = 000). Cây track sạch; **không còn todo nào đang mở**.
 
@@ -26,7 +26,7 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
 |---|---|
 | `lib/i18n.tsx` | `6ac75579` (EN=HI=**843**, 0 key mới; placeholder 0 thiếu) |
 | `app/clinic-2d/Clinic2DClient.tsx` | `b193af4d8d7536ab` (v90) |
-| `app/clinic-2d/Clinic3DClient.tsx` | `fd5ac6e30acef9a5` (v90) |
+| `app/clinic-2d/Clinic3DClient.tsx` | `18897c2a6424b072` (v91) |
 | `app/clinic-2d/clinic3d/scenery.tsx` | `7509d268360aeebd` (v90) |
 | `app/verify/page.tsx` | `fdbab8524abe9b8d` |
 | `app/globals.css` | `4d98c1386a80481c` |
@@ -96,6 +96,13 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
 - Gates (test build `NN4Is-eVSdc3HscSlSAvo`): `gate_v90_3d_ux` before 4 FAIL/8 → after **9/9** (negative
   control = pre-fix build), verify3d 20/20, layout 41/41, polish 9/9, tsc 0, eslint 0. Ảnh `shots3d/r5_*`.
 - Swarm lanes 2 (`scene3d-90`/`ux3d-90`) không trả edit → coordinator takeover theo old rule.
+
+## 4c. v91 (`e7a3092`) — swarm round 6: walk mode mobile
+- Hint mobile đổi theo mode: walk = `Drag to walk` (trước vẫn `Tap a room to view · Pinch to zoom`);
+  toast live `#clinic3d-live` trên coarse pointer = `In walk mode` (trước là câu W A S D bị cắt 771>196/126);
+  desktop giữ nguyên hướng dẫn bàn phím.
+- `gate_v91_3d_walk_mobile.py` before 12 FAIL/31 → after **31/31** (EN+HI, 390/320, desktop regression);
+  regression v90 9/9, verify3d 20/20, layout 41/41, polish 9/9, audit 42/42; tsc 0, eslint 0; ảnh `r6_*`.
 
 ## 5. Còn mở (chỉ advisory/craft, không chặn release)
 - `overused-font` (Geist — quyết định thiết kế toàn app nếu muốn đổi).

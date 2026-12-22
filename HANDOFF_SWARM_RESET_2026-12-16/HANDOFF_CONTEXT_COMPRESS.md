@@ -2264,3 +2264,19 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   → pin `v132_build_audit.cjs` → `v130` **83/83**, `v131` **42/42**, `v132` **46/46** (`v130_v90.out`...).
 - `.next` hiện là delivery build **`JSxkfAFdhtJy2j9BCws7w`** (gồm `864a8ba`, i18n `6ac75579`).
   Server 3000/8010 đã dừng; cây track sạch; **không còn việc tồn đọng**.
+
+## §59. PHIÊN 2026-12-22 (tiếp) — SWARM ROUND 6 / VÒNG 91: WALK MODE MOBILE
+
+- QA khám phá trên delivery build: walk mode mobile (390/320, EN+HI) vẫn hiện hint overview
+  `Tap a room to view · Pinch to zoom`; toast live `#clinic3d-live` dùng câu bàn phím `W A S D ...` và bị
+  cắt ellipsis (sw 771 > cw 196/126).
+- Fix commit **`e7a3092`** (`Clinic3DClient.tsx` sha16 `fd5ac6e3→18897c2a`, i18n `6ac75579` không đổi):
+  hint mobile walk = `t("clinic.dragToWalk")`; toast walk mode khi `isCoarse` = `t("clinic.walkTitle")`;
+  desktop giữ nguyên `clinic.announceWalkMode`/`hintWalk`.
+- Gate mới `gate_v91_3d_walk_mobile.py` (EN+HI × 390/320 + desktop): **trước 12 FAIL/31 EXIT 1** (negative
+  control = build chưa sửa) → **sau 31/31 EXIT 0**. Regression test build `mAsalUXdoUsANpOQaguqf`:
+  `gate_v90` 9/9, `verify3d` 20/20, `layout` 41/41, `polish` 9/9, `audit` 42/42; tsc 0, eslint 0.
+  Ảnh `shots3d/r6_before_*` → `r6_after_*`.
+- Delivery build KHÔNG env **`ebCseg4XFhTVLM0flf-Xd`** (grep 8010 = 0), đã pin `v132`: `v130` **83/83**,
+  `v131` **42/42**, `v132` **46/46**. `.next` là delivery build này; server 3000/8010/8000 đã dừng;
+  cây track sạch; không còn todo mở. Chi tiết: `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`.
