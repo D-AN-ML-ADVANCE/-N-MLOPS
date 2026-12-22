@@ -2300,3 +2300,20 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Delivery build KHÔNG env **`HkKUCeqvpqYpHO1Z6JlgM`** (grep 8010 = 0, grep fillText 'Chờ lâu' = 0), đã pin `v132`:
   `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. `.next` là delivery này; server 3000/8010 đã dừng;
   cây track sạch; không còn todo mở. Chi tiết: `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`.
+
+## §61. PHIÊN 2026-12-22 (tiếp) — SWARM ROUND 8 / VÒNG 93: HIỆU NĂNG 3D
+
+- Dừng round 8 UI workers (vole/dragon) chưa sửa file; spawn `perf3d-93` (humpback) + `perfui-93` (guppy) —
+  cả 2 failed do provider `127.0.0.1:3001` → coordinator takeover.
+- Fix commit **`41ea274`** (3 file, i18n `6ac75579`):
+  `furniture3d.tsx` `49f62704→a1ec97d0` (gộp 13 InstancedMesh màu thành 1 + setColorAt/instanceColor),
+  `ClinicSceneR3F.tsx` `5d23e919→3d04d2a5` (React.memo forwardRef),
+  `Clinic3DClient.tsx` `75b85056→6da8f3b9` (ổn định callback cho scene + RoomRow memoized).
+- Kết quả deterministic: draw calls **107 → 83 (-24, -22.4%)**, tam giác 21066 không đổi, ảnh visual tương đương.
+  `gate_v93_scene_perf.py` before FAIL (107 > 85) → **6/6 PASS EXIT 0**. Timing CDP selection/typing có nhiễu,
+  chỉ ghi tham khảo (selection sample 0.3006→0.2844s), không dùng gate cứng; `gate_v93_shell_perf.py` còn
+  functional 4/4. Regression: v90 9/9, v91 31/31, v92 longwait 6/6, v92 shell 10/10, verify3d 20/20 (83/21066),
+  layout 41/41, polish 9/9, audit 42/42; tsc 0, eslint 0.
+- Delivery build KHÔNG env **`s1v1LDc5POa7xDQuPl3Qn`** (grep 8010 = 0), đã pin `v132`: `v130` **83/83**,
+  `v131` **42/42**, `v132` **46/46**. `.next` là delivery này; server 3000/8010 đã dừng; cây track sạch.
+  Chi tiết: `SWARM_ROUND8_PERF_VONG93_3D.md`.
