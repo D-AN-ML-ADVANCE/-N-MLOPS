@@ -19,6 +19,7 @@
 import {
   Component,
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -265,7 +266,7 @@ export function applyWebglContextRestored(
   notify();
 }
 
-const ClinicSceneR3F = forwardRef<ClinicSceneHandle, ClinicSceneProps>(
+const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
   function ClinicSceneR3F(props, ref) {
     const propsRef = useRef(props);
     useEffect(() => { propsRef.current = props; });
@@ -533,7 +534,7 @@ const ClinicSceneR3F = forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       </div>
     );
   },
-);
+));
 
 type WebGLRendererLike = { canvas: HTMLCanvasElement };
 

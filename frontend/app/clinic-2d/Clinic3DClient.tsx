@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import SkipLink from "@/components/SkipLink";
@@ -12,7 +12,7 @@ import {
 import {
   CATEGORY_LABELS, CLINIC_ROOMS, ZONE_LABELS,
   buildRoute, roomById, routeOriginLabel, searchRooms, getNearestRooms, getRelatedRooms, getRoomJourney, CLINIC_JOURNEYS, routeBetweenRooms, routeThroughRooms,
-  type ClinicCategory, type ClinicZone,
+  type ClinicCategory, type ClinicRoom, type ClinicZone,
 } from "@/lib/clinic2d-data";
 import { LIST_SORTS, roomStatusText, sortLabel, sortRooms, waitTone, type ListSort } from "@/lib/clinic-shared";
 import type { ClinicMode } from "./clinic3d/controls";
@@ -55,6 +55,66 @@ function toggleMapFullscreen(section: HTMLElement | null, wrapper: HTMLElement |
   }
 }
 
+// PERF v93: rows are memoised — selecting a room updates only the old/new
+// row instead of reconciling all 48 rows + their ~17 nodes each.
+const RoomRow = memo(function RoomRow({
+  room, isSel, onSelect, selectedRowRef,
+}: {
+  room: ClinicRoom;
+  isSel: boolean;
+  onSelect: (id: string) => void;
+  selectedRowRef: RefObject<HTMLButtonElement | null>;
+}) {
+  const { t } = useI18n();
+  const tone = waitTone(room.waitMins, room.queueNow);
+  const statusText = roomStatusText(room, { simulationNote: true, t });
+  const roomAriaLabel = !room.open
+    ? `${room.code} — ${room.nameVi}, ${statusText}`
+    : room.queueNow > 0
+      ? (room.waitMins >= 20
+          ? t("clinic.roomAriaBusy", { code: room.code, name: room.nameVi, status: statusText, n: room.queueNow, mins: room.waitMins })
+          : t("clinic.roomAriaWait", { code: room.code, name: room.nameVi, status: statusText, n: room.queueNow, mins: room.waitMins }))
+      : t("clinic.roomAriaNoQueue", { code: room.code, name: room.nameVi, status: statusText });
+  return (
+    <li>
+      <button
+        type="button" onClick={() => onSelect(room.id)}
+        ref={isSel ? selectedRowRef : undefined}
+        aria-current={isSel ? "true" : undefined}
+        aria-label={roomAriaLabel}
+        className={`flex min-h-[44px] w-full items-center gap-2.5 px-4 py-2.5 text-left transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-emerald-50 pl-3" : "hover:bg-canvas active:bg-surface-muted"}`}
+      >
+        <span className="h-8 w-2 shrink-0 rounded-full" style={{ background: CAT_STYLE[room.category].stroke }} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-1.5">
+            <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{room.code}</span>
+            <span
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ${room.open ? "bg-green-500" : "bg-slate-500"}`}
+              aria-hidden="true"
+            />
+            <span title={room.nameVi} className="min-w-0 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
+            {!room.open ? <span className="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-extrabold text-slate-700">{t("clinic.closed")}</span> : tone === "busy" ? <span className="shrink-0 rounded-full bg-red-100 px-1.5 py-0.5 text-[11px] font-extrabold text-red-800 ring-1 ring-red-300">{t("clinic.waitBusyBadge", { mins: room.waitMins })}</span> : tone === "warn" ? <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-900 ring-1 ring-amber-300">{t("clinic.waitBadge", { mins: room.waitMins })}</span> : null}
+            {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
+          </span>
+          <span title={`${ZONE_LABELS[room.zone]} · ${room.hours}`} className="block truncate text-xs text-ink-muted">
+            {ZONE_LABELS[room.zone]} · {room.hours}
+          </span>
+          <span className={`block truncate text-xs font-semibold ${!room.open ? "text-ink-subtle" : tone === "busy" ? "text-red-700" : tone === "warn" ? "text-warning" : "text-ink-muted"}`}>
+            {!room.open
+              ? t("clinic.closed")
+              : room.queueNow > 0
+                ? t("clinic.waitCardLine", { n: room.queueNow, mins: room.waitMins })
+                : t("clinic.noQueue")}
+            {room.doctor !== "—" ? <span className="font-normal text-ink-subtle"> · {room.doctor}</span> : null}
+          </span>
+        </span>
+        {tone === "busy" && room.open ? <TriangleAlert className="h-4 w-4 shrink-0 text-red-600" aria-label={t("clinic.queueBusy")} role="img" /> : null}
+        <MapPin className={`h-4 w-4 shrink-0 ${isSel ? "text-emerald-600" : "text-ink-subtle"}`} aria-hidden="true" />
+      </button>
+    </li>
+  );
+});
+
 export default function Clinic3DClient() {
   const { t } = useI18n();
   const [selectedId, setSelectedId] = useState<string>("p404");
@@ -93,16 +153,16 @@ export default function Clinic3DClient() {
   const scrollRestoreFallbackRef = useRef<number | null>(null);
   const announceRafRef = useRef<number | null>(null);
   const announceTimerRef = useRef<number | null>(null);
-  const restoreGuardedScroll = () => {
+  const restoreGuardedScroll = useCallback(() => {
     const saved = guardWinRef.current;
     if (!saved) return;
     if (window.scrollX !== saved.x || window.scrollY !== saved.y) {
       window.scrollTo({ left: saved.x, top: saved.y, behavior: "auto" });
     }
-  };
+  }, []);
   // fallbackY chỉ dùng cho selectRoom(); guard-focus giữ nguyên semantics
   // cũ (chỉ restore khi guardWinRef còn set).
-  const queueGuardedScrollRestore = (fallbackY?: number) => {
+  const queueGuardedScrollRestore = useCallback((fallbackY?: number) => {
     scrollRestoreFallbackRef.current = fallbackY === undefined ? null : fallbackY;
     if (scrollRestoreRafRef.current !== null) cancelAnimationFrame(scrollRestoreRafRef.current);
     scrollRestoreRafRef.current = requestAnimationFrame(() => {
@@ -115,7 +175,7 @@ export default function Clinic3DClient() {
         window.scrollTo({ left: saved.x, top: saved.y, behavior: "auto" });
       }
     });
-  };
+  }, []);
   const guardFocusCapture = (e: React.SyntheticEvent<HTMLElement>) => {
     guardWinRef.current = { x: window.scrollX, y: window.scrollY };
     restoreGuardedScroll();
@@ -303,7 +363,7 @@ export default function Clinic3DClient() {
   }, [roomJourneyInfo, selectedId]);
   const nearestRooms = useMemo(() => getNearestRooms(selectedId, 5), [selectedId]);
   const relatedRooms = useMemo(() => getRelatedRooms(selectedId, 6), [selectedId]);
-  const announce = (msg: string) => {
+  const announce = useCallback((msg: string) => {
     setAnnouncement("");
     if (announceRafRef.current !== null) cancelAnimationFrame(announceRafRef.current);
     if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
@@ -316,7 +376,7 @@ export default function Clinic3DClient() {
         setAnnouncement("");
       }, 4000);
     });
-  };
+  }, []);
   const prevModeRef = useRef<ClinicMode>("overview");
   // startJourneyWalk đã tự announce "Bắt đầu hành trình..." — bỏ qua announce
   // mode mặc định ngay sau đó để thông điệp hành trình không bị ghi đè.
@@ -374,7 +434,7 @@ export default function Clinic3DClient() {
   }, [selectedId, sortedMatches, reducedMotion]);
   const openCount = CLINIC_ROOMS.filter((r) => r.open).length;
 
-  function selectRoom(id: string, fly = true) {
+  const selectRoom = useCallback((id: string, fly = true) => {
     void fly; // 3D: ClinicScene tự fly-to ở overview / aim ở journey-walk theo selectedId.
     // Giữ nguyên vị trí cuộn trang: click nút trong list khiến trình duyệt tự
     // cuộn trang để nút vào tầm nhìn (ảnh proof 08/09 canvas ngoài viewport).
@@ -393,9 +453,9 @@ export default function Clinic3DClient() {
       window.history.replaceState(null, "", url.toString());
     }
     queueGuardedScrollRestore(winY);
-  }
+  }, [journeyWalkActive, standardJourney, queueGuardedScrollRestore]);
 
-  function handleModeChange(next: ClinicMode, reason?: ModeRequestReason) {
+  const handleModeChange = useCallback((next: ClinicMode, reason?: ModeRequestReason) => {
     if (next === "overview") setJourneyWalkActive(false);
     setMode(next);
     // Vào walk bằng nút/phím 2: CHỈ respawn khi đã ở walk (tránh đệ quy
@@ -406,11 +466,11 @@ export default function Clinic3DClient() {
     // trong controls.ts = false và WASD/1/2 không ăn. Đưa focus về wrapper 3D
     // ngay trong handler (đồng bộ, trước re-render) để bàn phím đi bộ được liền.
     if (reason === "button" || reason === "key2") wrapperRef.current?.focus({ preventScroll: true });
-  }
+  }, [mode]);
 
-  function handleSceneSelect(id: string) {
+  const handleSceneSelect = useCallback((id: string) => {
     selectRoom(id);
-  }
+  }, [selectRoom]);
 
   function startJourneyWalk() {
     const ids = standardJourney.steps.map((st) => st.roomId);
@@ -518,6 +578,9 @@ export default function Clinic3DClient() {
   // re-subscribing on unrelated shell renders.
   const handleContextLost = useCallback(() => setGraphicsInterrupted(true), []);
   const handleContextRestored = useCallback(() => setGraphicsInterrupted(false), []);
+  const handleZoomLimits = useCallback((limits: { atMin: boolean; atMax: boolean }) => setZoomLimits(limits), []);
+  const handleSceneReady = useCallback(() => setSceneReady(true), []);
+  const handleSceneError = useCallback(() => setWebglError(true), []);
 
 
   return (
@@ -843,10 +906,10 @@ export default function Clinic3DClient() {
               wrapperRef={wrapperRef}
               onSelectRoom={handleSceneSelect}
               onModeChange={handleModeChange}
-              onZoomLimitChange={(limits) => setZoomLimits(limits)}
+              onZoomLimitChange={handleZoomLimits}
               announce={announce}
-              onReady={() => setSceneReady(true)}
-              onError={() => setWebglError(true)}
+              onReady={handleSceneReady}
+              onError={handleSceneError}
               onContextLost={handleContextLost}
               onContextRestored={handleContextRestored}
             />
@@ -1226,56 +1289,15 @@ export default function Clinic3DClient() {
               })()}
             </div>
             <ul ref={roomListRef} onFocusCapture={guardFocusCapture} onPointerDownCapture={(e) => { guardWinRef.current = { x: window.scrollX, y: window.scrollY }; void e; }} className="max-h-[340px] flex-1 divide-y divide-slate-100 overflow-y-auto overscroll-contain lg:max-h-none" aria-label={t("clinic.listCount", { n: sortedMatches.length })}>
-              {sortedMatches.map((room) => {
-                const isSel = room.id === selected.id;
-                const tone = waitTone(room.waitMins, room.queueNow);
-                const statusText = roomStatusText(room, { simulationNote: true, t });
-                const roomAriaLabel = !room.open
-                  ? `${room.code} — ${room.nameVi}, ${statusText}`
-                  : room.queueNow > 0
-                    ? (room.waitMins >= 20
-                        ? t("clinic.roomAriaBusy", { code: room.code, name: room.nameVi, status: statusText, n: room.queueNow, mins: room.waitMins })
-                        : t("clinic.roomAriaWait", { code: room.code, name: room.nameVi, status: statusText, n: room.queueNow, mins: room.waitMins }))
-                    : t("clinic.roomAriaNoQueue", { code: room.code, name: room.nameVi, status: statusText });
-                return (
-                  <li key={room.id}>
-                    <button
-                      type="button" onClick={() => selectRoom(room.id)}
-                      ref={isSel ? selectedRowRef : undefined}
-                      aria-current={isSel ? "true" : undefined}
-                      aria-label={roomAriaLabel}
-                      className={`flex min-h-[44px] w-full items-center gap-2.5 px-4 py-2.5 text-left transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-emerald-50 pl-3" : "hover:bg-canvas active:bg-surface-muted"}`}
-                    >
-                      <span className="h-8 w-2 shrink-0 rounded-full" style={{ background: CAT_STYLE[room.category].stroke }} />
-                      <span className="min-w-0 flex-1">
-                        <span className="flex items-center gap-1.5">
-                          <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{room.code}</span>
-                          <span
-                            className={`h-2.5 w-2.5 shrink-0 rounded-full ${room.open ? "bg-green-500" : "bg-slate-500"}`}
-                            aria-hidden="true"
-                          />
-                          <span title={room.nameVi} className="min-w-0 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
-                          {!room.open ? <span className="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-extrabold text-slate-700">{t("clinic.closed")}</span> : tone === "busy" ? <span className="shrink-0 rounded-full bg-red-100 px-1.5 py-0.5 text-[11px] font-extrabold text-red-800 ring-1 ring-red-300">{t("clinic.waitBusyBadge", { mins: room.waitMins })}</span> : tone === "warn" ? <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-900 ring-1 ring-amber-300">{t("clinic.waitBadge", { mins: room.waitMins })}</span> : null}
-                          {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
-                        </span>
-                        <span title={`${ZONE_LABELS[room.zone]} · ${room.hours}`} className="block truncate text-xs text-ink-muted">
-                          {ZONE_LABELS[room.zone]} · {room.hours}
-                        </span>
-                        <span className={`block truncate text-xs font-semibold ${!room.open ? "text-ink-subtle" : tone === "busy" ? "text-red-700" : tone === "warn" ? "text-warning" : "text-ink-muted"}`}>
-                          {!room.open
-                            ? t("clinic.closed")
-                            : room.queueNow > 0
-                              ? t("clinic.waitCardLine", { n: room.queueNow, mins: room.waitMins })
-                              : t("clinic.noQueue")}
-                          {room.doctor !== "—" ? <span className="font-normal text-ink-subtle"> · {room.doctor}</span> : null}
-                        </span>
-                      </span>
-                      {tone === "busy" && room.open ? <TriangleAlert className="h-4 w-4 shrink-0 text-red-600" aria-label={t("clinic.queueBusy")} role="img" /> : null}
-                      <MapPin className={`h-4 w-4 shrink-0 ${isSel ? "text-emerald-600" : "text-ink-subtle"}`} aria-hidden="true" />
-                    </button>
-                  </li>
-                );
-              })}
+              {sortedMatches.map((room) => (
+                <RoomRow
+                  key={room.id}
+                  room={room}
+                  isSel={room.id === selected.id}
+                  onSelect={selectRoom}
+                  selectedRowRef={selectedRowRef}
+                />
+              ))}
               {sortedMatches.length === 0 && (
                 <li className="px-4 py-8 text-center text-sm font-semibold text-ink-muted">
                   {openOnly && matches.length > 0

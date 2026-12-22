@@ -193,44 +193,40 @@ export interface ClinicFurnitureProps {
 }
 
 /**
- * One InstancedMesh per colour (PERF-OPT P2-C): kinds sharing a colour in
- * FURNITURE_KINDS share one mesh instead of one mesh per kind
- * (26 kinds -> 13 colours). A single unit BoxGeometry(1,1,1) scaled
- * per-instance via matrix (w / boxH / d), rotated by rotDeg (0 | 90),
- * centred at (cx, y0 + boxH/2, cz). No per-item meshes.
+ * PERF v93: ONE InstancedMesh for every coloured furniture box (was 13
+ * meshes, one per colour). Per-instance colour comes from `setColorAt`
+ * (`instanceColor` multiplied with the shared white material + baked
+ * vertex AO), so main pass + shadow pass both drop from 13 calls to 1.
+ * A single unit BoxGeometry(1,1,1) is scaled per-instance via matrix
+ * (w / boxH / d), rotated by rotDeg (0 | 90), centred at (cx, y0 + boxH/2, cz).
  *
  * Height note (furnitureSpec): for the ceiling-mounted `projector`,
  * `h` is its TOP height and `y0` (2.3) its base, so the visible box
  * thickness is `h - y0`. Every other kind has y0 = 0 and boxH = h.
- * That stays per-item inside the shared colour mesh.
+ * That stays per-item inside the shared mesh.
  */
-function ColorInstances({
-  color,
+function FurnitureInstances({
   items,
   geometry,
 }: {
-  color: string;
-  items: FurnitureObject[];
+  items: { item: FurnitureObject; color: string }[];
   geometry: THREE.BufferGeometry;
 }) {
   const meshRef = useRef<THREE.InstancedMesh | null>(null);
 
   // IMPROVE vòng57: unit box do ClinicFurniture sở hữu và truyền xuống, để mọi
-  // nhóm màu dùng CHUNG một BoxGeometry (trước đây mỗi nhóm tạo riêng).
-  // Colour straight from the spec catalogue (mirrors the 2D palette):
-  // medical equipment teal/blue, plants green, vehicles slate/grey,
-  // furniture wood/slate, street light yellow, etc.
+  // instance dùng CHUNG một BoxGeometry.
   // vertexColors: the shared unit box carries baked vertical AO shading
   // (top bright, base darker) so each piece reads as a lit volume.
   const material = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color,
+        color: "#ffffff",
         roughness: 0.8,
         metalness: 0.05,
         vertexColors: true,
       }),
-    [color],
+    [],
   );
 
   useLayoutEffect(() => {
@@ -242,8 +238,9 @@ function ColorInstances({
     const euler = new THREE.Euler();
     const position = new THREE.Vector3();
     const scale = new THREE.Vector3();
+    const tone = new THREE.Color();
 
-    items.forEach((o, i) => {
+    items.forEach(({ item: o, color }, i) => {
       const boxH = o.y0 > 0 ? Math.max(o.h - o.y0, 0.1) : o.h;
       euler.set(0, THREE.MathUtils.degToRad(o.rotDeg), 0);
       quaternion.setFromEuler(euler);
@@ -251,10 +248,13 @@ function ColorInstances({
       scale.set(o.w, boxH, o.d);
       matrix.compose(position, quaternion, scale);
       mesh.setMatrixAt(i, matrix);
+      // Catalogue colour is the same hex previously used as material.color.
+      mesh.setColorAt(i, tone.set(color));
     });
 
     mesh.count = items.length;
     mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     // Instanced bounds do not cover instances: never cull per-mesh.
     mesh.frustumCulled = false;
     mesh.castShadow = true;
@@ -288,18 +288,16 @@ function ColorInstances({
 }
 
 export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProps) {
-  // P2-C: group by FURNITURE_KINDS[kind].color, not by kind.
-  const groupedByColor = useMemo(() => {
-    const groups = new Map<string, FurnitureObject[]>();
+  // PERF v93: one flat list (item + catalogue colour) for the single
+  // instanced mesh; tree asset kinds stay on the GLB path below.
+  const boxItems = useMemo(() => {
+    const list: { item: FurnitureObject; color: string }[] = [];
     const base = objects ?? buildAllFurniture(CLINIC_ROOMS);
     for (const item of [...base, ...deriveVisualExtras(base)]) {
       if (ASSET_MODELS[item.kind]) continue;
-      const color = FURNITURE_KINDS[item.kind].color;
-      const bucket = groups.get(color);
-      if (bucket) bucket.push(item);
-      else groups.set(color, [item]);
+      list.push({ item, color: FURNITURE_KINDS[item.kind].color });
     }
-    return groups;
+    return list;
   }, [objects]);
 
   const groupedByAssetKind = useMemo(() => {
@@ -338,11 +336,7 @@ export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProp
 
   return (
     <group name="clinic-furniture">
-      {[...groupedByColor.entries()]
-        .filter(([, items]) => items.length > 0)
-        .map(([color, items]) => (
-          <ColorInstances key={color} color={color} items={items} geometry={unitBox} />
-        ))}
+      {boxItems.length > 0 ? <FurnitureInstances items={boxItems} geometry={unitBox} /> : null}
       {[...groupedByAssetKind.entries()].map(([kind, items]) => (
         <Suspense key={kind} fallback={null}>
           <AssetInstances kind={kind} items={items} />
