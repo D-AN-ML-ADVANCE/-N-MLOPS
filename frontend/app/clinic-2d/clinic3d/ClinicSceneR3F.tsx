@@ -507,6 +507,7 @@ const ClinicSceneR3F = forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 onZoomRoom={handleZoomRoom}
                 wallHeightScale={props.mode === "walk" ? 1 : WALL_GROUP_OVERVIEW_SCALE_Y}
                 labelCulling={props.mode === "walk"}
+                longWaitLabel={props.longWaitLabel}
               />
               <ClinicFurniture />
               {SPARK_ENABLED ? (

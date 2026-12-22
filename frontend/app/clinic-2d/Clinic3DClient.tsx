@@ -92,6 +92,7 @@ export default function Clinic3DClient() {
   const scrollRestoreRafRef = useRef<number | null>(null);
   const scrollRestoreFallbackRef = useRef<number | null>(null);
   const announceRafRef = useRef<number | null>(null);
+  const announceTimerRef = useRef<number | null>(null);
   const restoreGuardedScroll = () => {
     const saved = guardWinRef.current;
     if (!saved) return;
@@ -228,6 +229,7 @@ export default function Clinic3DClient() {
   useEffect(() => () => {
     if (scrollRestoreRafRef.current !== null) cancelAnimationFrame(scrollRestoreRafRef.current);
     if (announceRafRef.current !== null) cancelAnimationFrame(announceRafRef.current);
+    if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
   }, []);
 
   const selected = roomById(selectedId) ?? CLINIC_ROOMS[0];
@@ -304,9 +306,15 @@ export default function Clinic3DClient() {
   const announce = (msg: string) => {
     setAnnouncement("");
     if (announceRafRef.current !== null) cancelAnimationFrame(announceRafRef.current);
+    if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
     announceRafRef.current = requestAnimationFrame(() => {
       announceRafRef.current = null;
       setAnnouncement(msg);
+      // Status pill is transient: clear it so it does not sit over the map forever.
+      announceTimerRef.current = window.setTimeout(() => {
+        announceTimerRef.current = null;
+        setAnnouncement("");
+      }, 4000);
     });
   };
   const prevModeRef = useRef<ClinicMode>("overview");
@@ -502,6 +510,8 @@ export default function Clinic3DClient() {
   function zoomCentered(factor: number) {
     if (mode === "overview") sceneRef.current?.dollyBy(factor);
   }
+  const zoomInDisabled = zoomLimits.atMin || mode !== "overview";
+  const zoomOutDisabled = zoomLimits.atMax || mode !== "overview";
 
   // WebGL context loss is recoverable: hold a transient banner until the canvas
   // reports restoration. Stable identity keeps the scene's listener effect from
@@ -658,15 +668,15 @@ export default function Clinic3DClient() {
           <div role="group" aria-label={t("clinic.zoomControls")} className="flex shrink-0 items-center gap-1.5">
             <button
               type="button" onClick={() => zoomCentered(0.75)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-              aria-label={t("clinic.zoomIn")} aria-keyshortcuts="+" aria-disabled={zoomLimits.atMin || mode !== "overview" || undefined} title={mode === "walk" ? t("clinic.walkTitle") : zoomLimits.atMin ? t("clinic.zoomAtMax") : t("clinic.zoomInTitle")}
+              className={`flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${zoomInDisabled ? "cursor-not-allowed opacity-45" : "hover:bg-canvas active:bg-surface-muted"}`}
+              aria-label={t("clinic.zoomIn")} aria-keyshortcuts="+" aria-disabled={zoomInDisabled || undefined} title={mode === "walk" ? t("clinic.walkTitle") : zoomLimits.atMin ? t("clinic.zoomAtMax") : t("clinic.zoomInTitle")}
             >
               <Plus className="h-5 w-5" aria-hidden="true" />
             </button>
             <button
               type="button" onClick={() => zoomCentered(1.33)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-              aria-label={t("clinic.zoomOut")} aria-keyshortcuts="-" aria-disabled={zoomLimits.atMax || mode !== "overview" || undefined} title={mode === "walk" ? t("clinic.walkTitle") : zoomLimits.atMax ? t("clinic.zoomAtMin") : t("clinic.zoomOutTitle")}
+              className={`flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${zoomOutDisabled ? "cursor-not-allowed opacity-45" : "hover:bg-canvas active:bg-surface-muted"}`}
+              aria-label={t("clinic.zoomOut")} aria-keyshortcuts="-" aria-disabled={zoomOutDisabled || undefined} title={mode === "walk" ? t("clinic.walkTitle") : zoomLimits.atMax ? t("clinic.zoomAtMin") : t("clinic.zoomOutTitle")}
             >
               <Minus className="h-5 w-5" aria-hidden="true" />
             </button>
@@ -827,6 +837,7 @@ export default function Clinic3DClient() {
               mode={mode}
               reducedMotion={reducedMotion}
               initialRoomId={initialRoomId}
+              longWaitLabel={t("clinic.longWait")}
               journeyWalkActive={journeyWalkActive}
               routeFromRoomId={journeyWalkActive ? (standardJourney.steps[Math.max(0, standardJourney.steps.findIndex((st) => st.roomId === selected.id) - 1)]?.roomId ?? null) : null}
               wrapperRef={wrapperRef}

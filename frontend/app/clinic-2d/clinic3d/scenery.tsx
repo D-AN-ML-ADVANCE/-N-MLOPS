@@ -45,6 +45,8 @@ export interface ClinicSceneryProps {
    * Mặc định false = giữ hành vi cũ (chỉ ẩn nhãn bị filtering làm mờ).
    */
   labelCulling?: boolean;
+  /** Localized badge text for rooms with a long wait (parity 2D `clinic.longWait`). */
+  longWaitLabel?: string;
 }
 
 /** Floor palette from imperative ClinicScene.tsx (`CAT_HEX`). Same hexes as
@@ -184,6 +186,7 @@ const ATLAS_CELL_H = 160;
 
 function drawLabelCell(
   ctx: CanvasRenderingContext2D, spec: LabelSpec, status: LabelRoomStatus, ox: number, oy: number,
+  longWaitLabel: string,
 ): void {
   ctx.fillStyle = spec.bg;
   ctx.fillRect(ox, oy, spec.canvasW, spec.canvasH);
@@ -208,15 +211,17 @@ function drawLabelCell(
     ctx.fillText(line, ox + spec.canvasW / 2, oy + spec.canvasH * (lineBase + i * lineStep));
   });
   if (status.longWait) {
-    // Badge goc duoi-phai nhu 2D (#b45309, chu trang 'Cho lau').
-    const bw = 104, bh = 26, bx = ox + spec.canvasW - bw - 10, by = oy + spec.canvasH - bh - 10;
+    // Badge goc duoi-phai nhu 2D (#b45309, chu trang lay tu clinic.longWait);
+    // width theo measureText de chu EN/HI khong tran badge.
+    ctx.font = `800 ${Math.round(spec.canvasH * 0.13)}px system-ui, sans-serif`;
+    const bw = Math.min(216, Math.max(104, Math.ceil(ctx.measureText(longWaitLabel).width + 24)));
+    const bh = 26, bx = ox + spec.canvasW - bw - 10, by = oy + spec.canvasH - bh - 10;
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, bh, bh / 2);
     ctx.fillStyle = "#b45309"; ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff"; ctx.stroke();
     ctx.fillStyle = "#ffffff";
-    ctx.font = `800 ${Math.round(spec.canvasH * 0.13)}px system-ui, sans-serif`;
-    ctx.fillText("Chờ lâu", bx + bw / 2, by + bh / 2 + 1);
+    ctx.fillText(longWaitLabel, bx + bw / 2, by + bh / 2 + 1);
   }
 }
 
@@ -233,7 +238,7 @@ interface LabelAtlas {
  *  under frameloop="demand" (no per-frame matrix work, HIDDEN27-LABELMERGE
  *  spec item 3/4). Visibility (filter dim + walk distance cull) is the
  *  per-instance `iVisible` attribute, updated in-place by useFrame. */
-function buildLabelAtlas(labels: LabelSpec[], statusOf: (roomId: string) => LabelRoomStatus): LabelAtlas | null {
+function buildLabelAtlas(labels: LabelSpec[], statusOf: (roomId: string) => LabelRoomStatus, longWaitLabel: string): LabelAtlas | null {
   if (!labels.length) return null;
   const rows = Math.ceil(labels.length / ATLAS_COLS);
   const atlasW = ATLAS_COLS * ATLAS_CELL_W;
@@ -250,7 +255,7 @@ function buildLabelAtlas(labels: LabelSpec[], statusOf: (roomId: string) => Labe
     const row = Math.floor(i / ATLAS_COLS);
     const ox = col * ATLAS_CELL_W;
     const oy = row * ATLAS_CELL_H;
-    drawLabelCell(ctx, label, statusOf(label.roomId), ox, oy);
+    drawLabelCell(ctx, label, statusOf(label.roomId), ox, oy, longWaitLabel);
     positions.set([label.position.x, label.position.y, label.position.z], i * 3);
     scales.set([label.worldW, label.worldH], i * 2);
     // UV rect (flipY=true): v1 = top of the drawn rect, v0 = its bottom.
@@ -354,6 +359,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   const { selectedId, matchIds, filtering, route, showRoute, onSelectRoom, onZoomRoom } = props;
   const wallHeightScale = props.wallHeightScale ?? 1;
   const labelCulling = props.labelCulling ?? false;
+  const longWaitLabel = props.longWaitLabel ?? "Long wait";
   // HIDDEN28: nhan phong la 1 instanced atlas; trang thai an/hien (dim loc +
   // cull khoang cach walk) nam o thuoc tinh iVisible cua geometry, cap nhat
   // tai cho trong useFrame ben duoi ma khong re-render React.
@@ -567,8 +573,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       const room = byId.get(roomId);
       const open = room?.open ?? false;
       return { open, longWait: open && (room?.queueNow ?? 0) > 0 && (room?.waitMins ?? 0) >= 20 };
-    });
-  }, [spec]);
+    }, longWaitLabel);
+  }, [spec, longWaitLabel]);
 
   // Lane25 HANDOFF 4.4 / audit 35: exactly 5 NEW area sprites (<=5), no colliders,
   // no change to room labels. Positions from 2D SVG text (Clinic2DClient):

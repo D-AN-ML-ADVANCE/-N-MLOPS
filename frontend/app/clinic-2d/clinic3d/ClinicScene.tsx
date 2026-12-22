@@ -29,6 +29,8 @@ export interface ClinicSceneProps {
   initialRoomId: string | null;
   journeyWalkActive: boolean;
   routeFromRoomId: string | null;
+  /** Localized "long wait" label drawn on the 3D room label atlas. */
+  longWaitLabel: string;
   wrapperRef: RefObject<HTMLDivElement | null>;
   onSelectRoom(id: string, source: "mesh" | "keyboard"): void;
   onModeChange(mode: ClinicMode, reason?: ModeRequestReason): void;
