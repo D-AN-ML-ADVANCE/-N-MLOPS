@@ -2280,3 +2280,23 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Delivery build KHÔNG env **`ebCseg4XFhTVLM0flf-Xd`** (grep 8010 = 0), đã pin `v132`: `v130` **83/83**,
   `v131` **42/42**, `v132` **46/46**. `.next` là delivery build này; server 3000/8010/8000 đã dừng;
   cây track sạch; không còn todo mở. Chi tiết: `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`.
+
+## §60. PHIÊN 2026-12-22 (tiếp) — SWARM ROUND 7 / VÒNG 92: 3D I18N + TOAST + ZOOM
+
+- Swarm rule cũ: spawn `scene3d-92` (poodle) + `ux3d-92` (hare); cả 2 worker failed no report/không sửa file →
+  coordinator takeover 2 lane.
+- Fix commit **`88fad03`** (4 file, i18n `6ac75579` không đổi):
+  `scenery.tsx` `7509d268→5ad2d9f3`, `ClinicSceneR3F.tsx` `832f405b→5d23e919`, `ClinicScene.tsx`
+  `478c1f07→e81329f8`, `Clinic3DClient.tsx` `18897c2a→75b85056`.
+  1) 3D long-wait badge dùng `t("clinic.longWait")` qua prop `longWaitLabel` (trước hardcode `fillText("Chờ lâu")`),
+  badge width theo `measureText` cho EN/HI.
+  2) Toast `#clinic3d-live` tự ẩn sau 4s (timer clear khi announce mới/unmount) — trước đứng vĩnh viễn.
+  3) Nút zoom walk mode mờ `opacity-45 cursor-not-allowed` khớp `aria-disabled` — trước trông như active.
+- Gates mới: `gate_v92_longwait_i18n` trước 4 FAIL/6 → **6/6** (EN `Long wait` ×2, HI `लंबी प्रतीक्षा` ×2,
+  `Chờ lâu` 0); `gate_v92_shell` trước 3 FAIL/10 → **10/10** (toast op 1→0 sau 4s, hiện lại khi announce mới;
+  zoom walk op .45 cursor not-allowed; overview op 1). Regression test build `zKCjiEmuwlYDMqZ0iZN-m`:
+  `gate_v91` 31/31, `gate_v90` 9/9, `verify3d` 20/20, layout 41/41, polish 9/9, audit 42/42; tsc 0, eslint 0.
+  Ảnh `shots3d/r7_*`.
+- Delivery build KHÔNG env **`HkKUCeqvpqYpHO1Z6JlgM`** (grep 8010 = 0, grep fillText 'Chờ lâu' = 0), đã pin `v132`:
+  `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. `.next` là delivery này; server 3000/8010 đã dừng;
+  cây track sạch; không còn todo mở. Chi tiết: `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`.
