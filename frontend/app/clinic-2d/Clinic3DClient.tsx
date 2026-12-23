@@ -47,7 +47,9 @@ const CAT_STYLE: Record<ClinicCategory, { fill: string; stroke: string; solid: s
 // and the `f` keyboard shortcut (only when the map has focus).
 function toggleMapFullscreen(section: HTMLElement | null, wrapper: HTMLElement | null) {
   if (document.fullscreenElement) {
-    document.exitFullscreen().catch(() => {});
+    document.exitFullscreen()
+      .then(() => wrapper?.focus({ preventScroll: true }))
+      .catch(() => {});
   } else {
     section?.requestFullscreen?.()
       .then(() => wrapper?.focus({ preventScroll: true }))
@@ -92,8 +94,7 @@ const RoomRow = memo(function RoomRow({
               className={`h-2.5 w-2.5 shrink-0 rounded-full ${room.open ? "bg-green-500" : "bg-slate-500"}`}
               aria-hidden="true"
             />
-            <span title={room.nameVi} className="min-w-0 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
-            {!room.open ? <span className="shrink-0 rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-extrabold text-slate-700">{t("clinic.closed")}</span> : tone === "busy" ? <span className="shrink-0 rounded-full bg-red-100 px-1.5 py-0.5 text-[11px] font-extrabold text-red-800 ring-1 ring-red-300">{t("clinic.waitBusyBadge", { mins: room.waitMins })}</span> : tone === "warn" ? <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-extrabold text-amber-900 ring-1 ring-amber-300">{t("clinic.waitBadge", { mins: room.waitMins })}</span> : null}
+            <span title={room.nameVi} className="min-w-0 flex-1 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
             {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
           </span>
           <span title={`${ZONE_LABELS[room.zone]} · ${room.hours}`} className="block truncate text-xs text-ink-muted">
@@ -222,7 +223,18 @@ export default function Clinic3DClient() {
 
   // Track fullscreen state so the map button toggles enter/exit correctly.
   useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFsChange = () => {
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      if (!fs) {
+        // Exiting via the in-fullscreen close button removes the focused node;
+        // put keyboard focus back on the map frame instead of dropping it to <body>.
+        requestAnimationFrame(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body) wrapperRef.current?.focus({ preventScroll: true });
+        });
+      }
+    };
     document.addEventListener("fullscreenchange", onFsChange);
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
@@ -242,7 +254,9 @@ export default function Clinic3DClient() {
       }
       // Esc leaves fullscreen (browser native; explicit for engines that keep it).
       if (e.key === "Escape" && document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
+        document.exitFullscreen()
+          .then(() => wrapperRef.current?.focus({ preventScroll: true }))
+          .catch(() => {});
         return;
       }
       // `f` toggles map fullscreen only while focus is inside the map section,
@@ -593,6 +607,7 @@ export default function Clinic3DClient() {
         .route-line { animation: dashmove 1.1s linear infinite; }
         @media (prefers-reduced-motion: reduce) {
           .route-line { animation: none !important; }
+          #clinic3d-live, .skip-link { transition: none !important; }
         }
         .skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 50; transition: top .15s ease-in-out; }
         .skip-link:focus-visible { top: 1rem; }
@@ -601,7 +616,7 @@ export default function Clinic3DClient() {
           outline-offset: 2px;
         }
         @media (max-width: 639px) {
-          html { scroll-padding-top: 220px; }
+          html { scroll-padding-top: 12px; }
           .clinic-chip-row {
             -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
             mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
@@ -620,7 +635,7 @@ export default function Clinic3DClient() {
       `}</style>
 
       {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur">
+      <header className="relative z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur sm:sticky sm:top-0">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 sm:py-3">
           <Link href="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">
             <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.home")}
@@ -725,10 +740,10 @@ export default function Clinic3DClient() {
           </div>
           <span className="block min-w-0 shrink-0 basis-full truncate text-[11px] font-semibold leading-snug text-ink-muted sm:hidden">{mode === "walk" ? t("clinic.dragToWalk") : t("clinic.hintTouchShort")}</span>
           <span className="hidden min-w-0 flex-1 basis-full text-xs font-semibold leading-snug text-ink-muted md:block lg:basis-auto">{mode === "walk" ? t("clinic.hintWalk") : t("clinic.hintOverview")}</span>
-          <div className="flex min-w-0 basis-full items-center gap-2 sm:contents">
-          <span className="ml-auto min-w-0 flex-1 truncate whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900 ring-1 ring-emerald-200 sm:max-w-none sm:flex-none" id="clinic-room-result-count" role="status" aria-live="polite" title={filtering ? activeFilterSummary : undefined}>{t("clinic.resultsCount", { n: matches.length })}{filtering ? ` · ${activeFilterSummary}` : ""}</span>
+          <div className="flex min-w-0 basis-full flex-wrap items-center gap-2 sm:contents">
+          <span className="ml-auto min-w-0 flex-1 truncate whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900 ring-1 ring-emerald-200 max-sm:basis-32 sm:max-w-none sm:flex-none" id="clinic-room-result-count" role="status" aria-live="polite" title={filtering ? activeFilterSummary : undefined}>{t("clinic.resultsCount", { n: matches.length })}{filtering ? ` · ${activeFilterSummary}` : ""}</span>
           {/* zoom controls */}
-          <div role="group" aria-label={t("clinic.zoomControls")} className="flex shrink-0 items-center gap-1.5">
+          <div role="group" aria-label={t("clinic.zoomControls")} className="flex shrink-0 items-center gap-1.5 max-sm:ml-auto">
             <button
               type="button" onClick={() => zoomCentered(0.75)}
               className={`flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow focus:outline-none focus-visible:ring-2 focus:ring-emerald-500 ${zoomInDisabled ? "cursor-not-allowed opacity-45" : "hover:bg-canvas active:bg-surface-muted"}`}
@@ -799,7 +814,7 @@ export default function Clinic3DClient() {
 
       <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Map */}
-        <section ref={mapSectionRef} aria-label={t("clinic.map3dLabel")} className="relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dbeafe] shadow-sm lg:self-start">
+        <section ref={mapSectionRef} aria-label={t("clinic.map3dLabel")} className={`relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dbeafe] shadow-sm lg:self-start ${isFullscreen ? "flex h-full min-h-0 flex-col" : ""}`}>
           {isFullscreen && (
             <button
               type="button" onClick={toggleFullscreen}
@@ -811,7 +826,7 @@ export default function Clinic3DClient() {
             </button>
           )}
 
-          <div className={`relative ${isFullscreen ? "h-full" : ""}`}>
+          <div className={`relative ${isFullscreen ? "flex min-h-0 flex-1 flex-col" : ""}`}>
           <div className="absolute left-3 top-3 z-30 flex flex-wrap gap-1.5" role="group" aria-label={t("clinic.modeGroup")}>
             <button
               type="button"
@@ -885,7 +900,7 @@ export default function Clinic3DClient() {
             role="group"
             aria-label={`${t("clinic.viewportAria")} ${mode === "walk" ? t("clinic.modeAriaWalk") : t("clinic.modeAriaOverview")}`}
             aria-describedby="clinic3d-kb-help clinic3d-scene-desc"
-            className={`relative w-full touch-none select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset ${isFullscreen ? "h-full min-h-0" : "min-h-[320px] max-h-[62vh] aspect-[1216/812] lg:aspect-auto lg:h-[calc(100vh-240px)] lg:max-h-none lg:min-h-[420px]"}`}
+            className={`relative w-full touch-none select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset ${isFullscreen ? "min-h-0 flex-1" : "min-h-[320px] max-h-[62vh] aspect-[1216/812] lg:aspect-auto lg:h-[calc(100vh-240px)] lg:max-h-none lg:min-h-[420px]"}`}
           >
             <p id="clinic3d-scene-desc" className="sr-only">
               {t("clinic.sceneDesc3d", { n: CLINIC_ROOMS.length })}
@@ -929,7 +944,7 @@ export default function Clinic3DClient() {
           <div role="img" title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={t("clinic.pointsAria", { a: routeOriginLabel(selected), b: `${selected.code} — ${selected.nameVi}` })} className="absolute bottom-3 right-3 z-20 max-w-[55%] sm:max-w-[48%] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
             A: {routeOriginLabel(selected).charAt(0).toUpperCase() + routeOriginLabel(selected).slice(1)} · B: {selected.code} — {selected.nameVi}
           </div>
-          <div id="clinic3d-live" role="status" aria-live="polite" className={`pointer-events-none absolute left-3 top-[64px] z-30 max-w-[calc(100%-160px)] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow transition-opacity duration-500 ${announcement ? "opacity-100" : "opacity-0"}`}>
+          <div id="clinic3d-live" role="status" aria-live="polite" className={`pointer-events-none absolute left-3 top-[64px] z-30 max-w-[calc(100%-160px)] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow transition-opacity duration-500 motion-reduce:transition-none ${announcement ? "opacity-100" : "opacity-0"}`}>
             {announcement}
           </div>
           {mode === "walk" && isCoarse ? (
@@ -1238,7 +1253,7 @@ export default function Clinic3DClient() {
           </section>
 
           {/* Room list */}
-          <section id="clinic-room-list" tabIndex={-1} aria-label={t("clinic.roomListTitle")} className="flex min-h-0 flex-1 scroll-mt-[220px] flex-col rounded-2xl border border-border bg-surface shadow-sm sm:scroll-mt-0">
+          <section id="clinic-room-list" tabIndex={-1} aria-label={t("clinic.roomListTitle")} className="flex min-h-0 flex-1 scroll-mt-4 flex-col rounded-2xl border border-border bg-surface shadow-sm sm:scroll-mt-0">
             <div className="border-b border-slate-100 px-4 py-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="min-w-0 truncate text-base font-extrabold uppercase tracking-wide text-ink-muted">
@@ -1313,7 +1328,7 @@ export default function Clinic3DClient() {
 
       <footer className="mx-auto max-w-[1500px] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-1 text-xs leading-relaxed text-ink-muted">
         <p className="max-w-[55ch]">
-          {t("clinic.footerNote")} <Link href="/opds" className="inline-block rounded-sm py-1 font-bold text-success hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{t("clinic.opdQueue")}</Link>.
+          {t("clinic.footerNote")} <Link href="/opds" className="inline-flex min-h-[44px] items-center rounded-sm px-1 align-middle font-bold text-success hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{t("clinic.opdQueue")}</Link>.
         </p>
       </footer>
       </main>
