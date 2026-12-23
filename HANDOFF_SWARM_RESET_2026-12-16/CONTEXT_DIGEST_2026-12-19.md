@@ -151,6 +151,14 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
 - Delivery **`_UTx09bjPqpxa4-huWfOM`**, v130 83/83, v131 42/42, v132 46/46; test build `feNskl5JwxqiGOm5oWwpn`.
 - Xem `SWARM_ROUND11_VONG96_DEEP_3D_PERF_2D_A11Y.md` và `HANDOFF_CONTEXT_COMPRESS.md` §64.
 
+### Cập nhật vòng 97 (2026-12-23)
+- Commit `6058caa`: 3D overview 24→18 draw calls, walk 20→14, shadow 5→4 (ground 5→1, pick proxy
+  visible=false, tree GLB 2→1); walk label card 7.74%→1.53% viewport; 2D search typing 44.35→19.92ms/key
+  (memo RoomFurniture + hoist backdrop); fullscreen mobile canvas 320×568 108→367px / 568×320 3→219px;
+  announce Link copied + dedupe loading/zero-result live regions; footer 44px; route pill wrap.
+- Delivery **`1a4sUnL0tV3UWZTgdJ6iO`**, v130 83/83, v131 42/42, v132 46/46; test build `bZsdYG9czERCGXgnwclj7`.
+- Xem `SWARM_ROUND12_VONG97_PERF_A11Y.md` và `HANDOFF_CONTEXT_COMPRESS.md` §65.
+
 ## 6. File quan trọng
 - Handoff/report: `HANDOFF_SWARM_RESET_2026-12-16/{CONTEXT_DIGEST_2026-12-19,HANDOFF_CONTEXT_COMPRESS,RESUME}.md`,
   `{AUDIT_FIXES_V87_REPORT,CLINIC2D_AUDIT_FIXES_V86_REPORT,SWARM_ROUND4_VONG88_REPORT,IMPECCABLE_AUDIT_2026-12-20}.md`,

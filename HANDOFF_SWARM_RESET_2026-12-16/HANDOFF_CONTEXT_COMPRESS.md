@@ -2375,3 +2375,24 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Delivery build KHÔNG env **`_UTx09bjPqpxa4-huWfOM`** (grep 8010 static/server = 0; pin v132):
   `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. `.next` là delivery này; server 3000/8010 đã dừng;
   cây track sạch. Report: `SWARM_ROUND11_VONG96_DEEP_3D_PERF_2D_A11Y.md`.
+
+## §65. PHIÊN 2026-12-23 — SWARM ROUND 12 / VÒNG 97: 3D 24→18 CALLS + 2D PERF + FULLSCREEN A11Y
+
+- Base `536a01e`; lane `scene2d-97` (sauropod), `scene3d-97` (blowfish), `ux3d-97` (buffalo) đều hoàn tất;
+  test build `vlFblb35KiLT-dHq72g9m` → rebuild verify `bZsdYG9czERCGXgnwclj7`.
+- Fix commit **`6058caa`** (4 file, i18n `6ac75579`):
+  `Clinic2DClient.tsx` `c7f513fd→bc431c4f` (memo RoomFurniture + hoist MAP_BACKDROP: search typing
+  44.35→19.92ms/key; guard key `0` khi focus room; footer OPD 44px; route pill wrap tên dài),
+  `Clinic3DClient.tsx` `13ef2c5f→49a1c3fb` (fullscreen ≤639px compact: canvas 320×568 108→367px,
+  568×320 3→219px; announce Link copied; dedupe loading/zero-result live regions),
+  `scenery.tsx` `a0d71a92→1678d5c9` + `furniture3d.tsx` `95eb001a→f908c3e0` (ground 5→1 mesh, pick proxy
+  visible=false, GLB tree 2→1 InstancedMesh, walk label scale 15%: card max 7.74%→1.53%; overview 24→18
+  calls/11658 tris, walk 20→14/11598, shadow 5→4).
+- Gates: `gate_v97_live` 14 FAIL/29 → **29/29**; source 15/15 + mutation 4 FAIL/15; `gate_v97_scene3d`
+  5 FAIL/16 → **16/16** + negctl old-counts exit1; `gate_v97_ux3d` 6 FAIL/18 → **18/18** + sim/neg;
+  regression v96_2d 67/67, v96_3d 18/18 (shadow lower 5→4), v96_ux 23/23, meta 2/2, v95 44/44, v90 9/9,
+  v91 31/31, v92 6/6+10/10, v93 6/6+4/4, verify3d 20/20, layout 41/41, text2d 8/8, polish 9/9, audit 42/42,
+  r2features 34/34; tsc 0, eslint 0.
+- Delivery build KHÔNG env **`1a4sUnL0tV3UWZTgdJ6iO`** (từ source đã commit; grep 8010 static/server = 0),
+  pin v132: `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. `.next` là delivery này; server đã dừng;
+  cây track sạch. Report: `SWARM_ROUND12_VONG97_PERF_A11Y.md`.
