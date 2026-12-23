@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
@@ -494,8 +494,10 @@ function furnDoor(room: { zone: string; rect: { x: number; y: number; w: number;
   );
 }
 
-/** Detailed furniture shapes drawn inside each room cell (aria-hidden, pointer-events none). */
-function RoomFurniture({ room }: { room: (typeof CLINIC_ROOMS)[number] }) {
+/** Detailed furniture shapes drawn inside each room cell (aria-hidden, pointer-events none).
+ *  memo: `room` is a stable CLINIC_ROOMS entry, so selection/focus/search renders
+ *  skip reconciling all ~2.3k furniture SVG nodes inside the 48 room cells. */
+const RoomFurniture = memo(function RoomFurniture({ room }: { room: (typeof CLINIC_ROOMS)[number] }) {
   const kind = furnitureFor(room);
   const { x, y, w, h } = room.rect;
   const cx = x + w / 2;
@@ -908,7 +910,7 @@ function RoomFurniture({ room }: { room: (typeof CLINIC_ROOMS)[number] }) {
     { const e5 = extra5(x, y, w, h, kind); const e6 = extra6(x, y, w, h, kind); return (e5 || e6) ? (<g>{e5}{e6}</g>) : null; }
   })();
   return <g aria-hidden="true" pointerEvents="none">{body}{extra}</g>;
-}
+});
 const PROP_LIGHTS = [
   // SE light moved south-east of the east-exit lane (was 1120,792 whose glow
   // sat on the egress path); head now at x1196..1206 y826..842, clear of the
@@ -916,679 +918,12 @@ const PROP_LIGHTS = [
   { x: 245, y: 792 }, { x: 460, y: 792 }, { x: 880, y: 792 }, { x: 1190, y: 840 },
 ] as const;
 
-export default function Clinic2DClient() {
-  const { t, locale } = useI18n();
-  const [selectedId, setSelectedId] = useState<string>("p404");
-  const [query, setQuery] = useState("");
-  const [zone, setZone] = useState<ClinicZone | "all">("all");
-  const [category, setCategory] = useState<ClinicCategory | "all">("all");
-  const [openOnly, setOpenOnly] = useState(false);
-  const [showRoute, setShowRoute] = useState(true);
-  const [view, setView] = useState<ViewBox>(FULL_VIEW);
-  const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [linkCopied, setLinkCopied] = useState(false);
-  const [listSort, setListSort] = useState<ListSort>("relevance");
-  const selectedRowRef = useRef<HTMLButtonElement>(null);
-  const detailTitleRef = useRef<HTMLHeadingElement>(null);
-  const pendingDetailFocus = useRef(false);
-  const listItemRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
-  const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isCompact, setIsCompact] = useState(false);
-
-  const svgRef = useRef<SVGSVGElement>(null);
-  const mapSectionRef = useRef<HTMLElement>(null);
-  const searchRef = useRef<HTMLInputElement>(null);
-  const dragRef = useRef<{ sx: number; sy: number; vx: number; vy: number; moved: boolean } | null>(null);
-
-  // Read initial room from the ?room= deep link on mount and fly to it.
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const p = new URLSearchParams(window.location.search).get("room");
-    const room = p ? roomById(p) : undefined;
-    if (room) {
-      setSelectedId(room.id);
-      const w = 560;
-      const h = w * (FLOOR_H / FLOOR_W);
-      setView(clampView({
-        x: room.rect.x + room.rect.w / 2 - w / 2,
-        y: room.rect.y + room.rect.h / 2 - h / 2,
-        w,
-        h,
-      }));
-    }
-  }, []);
-
-  // Track fullscreen state so the map button toggles enter/exit correctly.
-  useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
-    document.addEventListener("fullscreenchange", onFsChange);
-    return () => document.removeEventListener("fullscreenchange", onFsChange);
-  }, []);
-
-  // "/" or Ctrl/Cmd+K jumps to the search box (unless typing in a field).
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
-      if (typing) return;
-      if (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
-        e.preventDefault();
-        searchRef.current?.focus();
-        searchRef.current?.select();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  // Batch20: on narrow screens collapse the sticky header to one title row +
-  // search (short placeholder, single-row hint hidden, chips scroll in one
-  // row) so the map is not pushed half a screen down. Filtering behaviour,
-  // counts, disabled states and 44px targets are unchanged; sm+ is untouched.
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 639px)");
-    const onChange = () => setIsCompact(mq.matches);
-    onChange();
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-
-  const selected = roomById(selectedId) ?? CLINIC_ROOMS[0];
-  // Base matches before the open-only filter: the empty state needs it to
-  // tell "no room matches the text/zone/category" from "matches exist but
-  // are all closed", and the open chip count must predict what tapping it
-  // shows under the current query/zone/category (not the global open count).
-  const baseMatches = useMemo(() => searchRooms(query, zone, category), [query, zone, category]);
-  const matches = useMemo(() => baseMatches.filter((r) => !openOnly || r.open), [baseMatches, openOnly]);
-  const openFilteredCount = useMemo(() => baseMatches.filter((r) => r.open).length, [baseMatches]);
-  const sortedMatches = useMemo(() => sortRooms(matches, listSort), [matches, listSort]);
-  const matchIds = useMemo(() => new Set(matches.map((r) => r.id)), [matches]);
-  const filtering = query.trim() !== "" || zone !== "all" || category !== "all" || openOnly;
-  // Live counts on each chip: respect the other filter + the query, so a
-  // count always predicts what tapping that chip will show.
-  const zoneCounts = useMemo(() => {
-    const base = searchRooms(query, "all", category).filter((r) => !openOnly || r.open);
-    return {
-      all: base.length,
-      west: base.filter((r) => r.zone === "west").length,
-      main: base.filter((r) => r.zone === "main").length,
-      east: base.filter((r) => r.zone === "east").length,
-    } as const;
-  }, [query, category, openOnly]);
-  const categoryCounts = useMemo(() => {
-    const base = searchRooms(query, zone, "all").filter((r) => !openOnly || r.open);
-    return {
-      all: base.length,
-      kham: base.filter((r) => r.category === "kham").length,
-      canlam: base.filter((r) => r.category === "canlam").length,
-      capcuu: base.filter((r) => r.category === "capcuu").length,
-      dichvu: base.filter((r) => r.category === "dichvu").length,
-      hanhchinh: base.filter((r) => r.category === "hanhchinh").length,
-      daotao: base.filter((r) => r.category === "daotao").length,
-    } as const;
-  }, [query, zone, openOnly]);
-  const clearFilters = () => { setQuery(""); setZone("all"); setCategory("all"); setOpenOnly(false); };
-  const activeFilterSummary = [
-    query.trim() ? t("clinic.filterQuery", { q: query.trim() }) : null,
-    zone !== "all" ? `${t("clinic.zoneLabel")} ${ZONE_LABELS[zone]}` : null,
-    category !== "all" ? `${t("clinic.categoryLabel")} ${CATEGORY_LABELS[category]}` : null,
-    openOnly ? t("clinic.onlyOpen") : null,
-  ].filter(Boolean).join(" · ");
-  // ("/" and Ctrl/Cmd+K focus-search handled by the effect above.)
-  const route = useMemo(() => (showRoute ? buildRoute(selected.id) : null), [selected.id, showRoute]);
-  // R3 relations (no extra state): recompute only when the selected room changes.
-  // Selecting any entry below calls the existing selectRoom(), so the map flies
-  // there and the main route stays entrance/east-bay -> newly selected room.
-  const roomJourneyInfo = useMemo(() => getRoomJourney(selectedId), [selectedId]);
-  const roomJourney = useMemo(() => {
-    if (!roomJourneyInfo) return null;
-    return {
-      journey: roomJourneyInfo.journey,
-      index: roomJourneyInfo.index,
-      current: roomById(selectedId) ?? CLINIC_ROOMS[0],
-      prev: roomJourneyInfo.previousRoomId ? roomById(roomJourneyInfo.previousRoomId) : undefined,
-      next: roomJourneyInfo.nextRoomId ? roomById(roomJourneyInfo.nextRoomId) : undefined,
-    };
-  }, [roomJourneyInfo, selectedId]);
-  const nearestRooms = useMemo(() => getNearestRooms(selectedId, 5), [selectedId]);
-  const relatedRooms = useMemo(() => getRelatedRooms(selectedId, 6), [selectedId]);
-
-  // Keep the selected row visible in the list when selection comes from the
-  // map, keyboard, a deep link or a filter change (not only from list clicks).
-  // Signature guard: React StrictMode re-runs mount effects, so a boolean
-  // "first run" ref flipped on run 1 made run 2 call scrollIntoView on load
-  // and scroll the whole page ~2665px down to P404. Remember the last
-  // selection/matches signature so the duplicated first run is a no-op.
-  const prevListSigRef = useRef<string | null>(null);
-  const firstListEffect = useRef(true);
-  useEffect(() => {
-    const sig = `${selectedId}|${sortedMatches.map((r) => r.id).join(",")}`;
-    if (prevListSigRef.current === sig) return;
-    prevListSigRef.current = sig;
-    if (firstListEffect.current) { firstListEffect.current = false; return; }
-    selectedRowRef.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [selectedId, sortedMatches]);
-  // Controls inside the detail panel (journey / nearest / related / reception
-  // note) are re-rendered for the newly selected room, so the button that was
-  // clicked disappears and focus would fall back to <body>. Move focus to the
-  // room heading when selection comes from one of those controls.
-  useEffect(() => {
-    if (!pendingDetailFocus.current) return;
-    pendingDetailFocus.current = false;
-    detailTitleRef.current?.focus();
-  }, [selectedId]);
-  const openCount = CLINIC_ROOMS.filter((r) => r.open).length;
-
-  // Mouse-wheel zoom (non-passive so the page does not scroll while zooming the map).
-  useEffect(() => {
-    const svg = svgRef.current;
-    if (!svg) return;
-    const onWheel = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) return; // keep the browser pinch-zoom shortcut working
-      e.preventDefault();
-      const pt = svgPoint(svg, e.clientX, e.clientY);
-      setView((v) => zoomAt(v, pt.x, pt.y, e.deltaY < 0 ? 0.82 : 1.22));
-    };
-    svg.addEventListener("wheel", onWheel, { passive: false });
-    return () => svg.removeEventListener("wheel", onWheel);
-  }, []);
-
-  function svgPoint(svg: SVGSVGElement, cx: number, cy: number) {
-    const r = svg.getBoundingClientRect();
-    const vb = svg.viewBox.baseVal;
-    // preserveAspectRatio defaults to "meet": the viewBox is centred with
-    // letterbox bars, so map client px through the rendered (scaled,
-    // centred) rect, not the element rect. The old proportional mapping
-    // mis-anchored wheel/pinch zoom everywhere off-centre.
-    const scale = Math.min(r.width / Math.max(vb.width, 1), r.height / Math.max(vb.height, 1));
-    const ox = (r.width - vb.width * scale) / 2;
-    const oy = (r.height - vb.height * scale) / 2;
-    return {
-      x: vb.x + (cx - r.left - ox) / Math.max(scale, 1e-6),
-      y: vb.y + (cy - r.top - oy) / Math.max(scale, 1e-6),
-    };
-  }
-
-  function vbScale(svg: SVGSVGElement): number {
-    const r = svg.getBoundingClientRect();
-    const vb = svg.viewBox.baseVal;
-    const s = Math.min(r.width / Math.max(vb.width, 1), r.height / Math.max(vb.height, 1));
-    return 1 / Math.max(s, 1e-6);
-  }
-
-  function zoomAt(v: ViewBox, px: number, py: number, factor: number): ViewBox {
-    const w = Math.min(MAX_VIEW_W, Math.max(MIN_VIEW_W, v.w * factor));
-    const h = w * (FLOOR_H / FLOOR_W);
-    const rx = (px - v.x) / v.w;
-    const ry = (py - v.y) / v.h;
-    return clampView({ x: px - rx * w, y: py - ry * h, w, h });
-  }
-
-  function centerOn(x: number, y: number, w = 560) {
-    const h = w * (FLOOR_H / FLOOR_W);
-    setView(clampView({ x: x - w / 2, y: y - h / 2, w, h }));
-  }
-
-  function selectRoom(id: string, fly = true, moveFocus = false) {
-    setSelectedId(id);
-    setShowRoute(true);
-    setLinkCopied(false);
-    if (moveFocus) pendingDetailFocus.current = true;
-    const room = roomById(id);
-    if (room) {
-      // Keep ?room= in sync so the current selection is shareable/bookmarkable.
-      const url = new URL(window.location.href);
-      url.searchParams.set("room", room.id);
-      window.history.replaceState(null, "", url.toString());
-    }
-    if (room && fly) centerOn(room.rect.x + room.rect.w / 2, room.rect.y + room.rect.h / 2);
-  }
-
-  function fallbackCopy(text: string, done: () => void) {
-    const ta = document.createElement("textarea");
-    ta.value = text;
-    ta.setAttribute("readonly", "");
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      document.execCommand("copy");
-      done();
-    } catch {
-      // Clipboard unavailable; leave the button label unchanged.
-    }
-    document.body.removeChild(ta);
-  }
-
-  function copyRoomLink() {
-    const url = new URL(window.location.href);
-    url.searchParams.set("room", selected.id);
-    const text = url.toString();
-    const done = () => setLinkCopied(true);
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
-    } else {
-      fallbackCopy(text, done);
-    }
-  }
-
-
-  function toggleFullscreen() {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    } else {
-      mapSectionRef.current?.requestFullscreen?.()
-        .then(() => svgRef.current?.focus({ preventScroll: true }))
-        .catch(() => {});
-    }
-  }
-
-  function zoomCentered(factor: number) {
-    setView((v) => zoomAt(v, v.x + v.w / 2, v.y + v.h / 2, factor));
-  }
-
-  function panBy(dx: number, dy: number) {
-    setView((v) => clampView({ ...v, x: v.x + dx, y: v.y + dy }));
-  }
-
-  // Keyboard pan/zoom for the map (zoom buttons + room list remain the alternative path).
-  const handleSvgKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
-    // f/Home/Enter bubble up from a focused room cell; only act when the svg
-    // itself has focus so Tabbing through rooms never triggers them.
-    // Guard map shortcuts that bubble up from a focused room cell. Arrows and
-    // zoom keys are included so panning/zooming does not fire while a room
-    // <g role=button> is focused (v87 keeps "0" as a documented nuance).
-    if ((e.key === "f" || e.key === "F" || e.key === "Home" || e.key === "Enter" ||
-      e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" ||
-      e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") && (e.target as Element).tagName !== "svg") return;
-    const stepX = view.w * 0.15;
-    const stepY = view.h * 0.15;
-    switch (e.key) {
-      case "ArrowLeft": e.preventDefault(); panBy(-stepX, 0); break;
-      case "ArrowRight": e.preventDefault(); panBy(stepX, 0); break;
-      case "ArrowUp": e.preventDefault(); panBy(0, -stepY); break;
-      case "ArrowDown": e.preventDefault(); panBy(0, stepY); break;
-      case "+": case "=": e.preventDefault(); zoomCentered(0.75); break;
-      case "-": case "_": e.preventDefault(); zoomCentered(1.33); break;
-      case "0": case "Home": e.preventDefault(); setView(FULL_VIEW); break;
-      case "f": case "F": e.preventDefault(); toggleFullscreen(); break;
-      // v87: aria-label + clinic.hint2d promise "Enter selects a room when the
-      // map is focused". Same convention as Enter in the search field: pick the
-      // first matching room (no-op when nothing matches).
-      case "Enter": if (sortedMatches[0]) { e.preventDefault(); selectRoom(sortedMatches[0].id); } break;
-      default: break;
-    }
-  };
-
-  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
-  const pinchStartRef = useRef<{ dist: number; view: ViewBox; cx: number; cy: number } | null>(null);
-  // Last touch tap (client px + time) for double-tap zoom; null after a zoom/pinch.
-  const lastTapRef = useRef<{ t: number; x: number; y: number } | null>(null);
-  const lastTouchZoomRef = useRef(0);
-
-  // Mouse double-click zoom into the clicked point (0.6 = one step in,
-  // same anchoring as wheel zoomAt). Room clicks already fired on the two
-  // preceding clicks (selectRoom without fly), so selection is preserved;
-  // a drag never produces dblclick in browsers, and dragRef.moved still
-  // guards room onClick. Touch double-tap is handled in onPointerUp.
-  const onDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!svgRef.current) return;
-    // Some browsers synthesize a compat dblclick right after a touch
-    // double-tap that already zoomed in onPointerUp; don't zoom twice.
-    if (lastTouchZoomRef.current > 0 && performance.now() - lastTouchZoomRef.current < 600) return;
-    const pt = svgPoint(svgRef.current, e.clientX, e.clientY);
-    setView((v) => zoomAt(v, pt.x, pt.y, 0.6));
-  };
-
-  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    (e.target as Element).setPointerCapture?.(e.pointerId);
-    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-    if (pointersRef.current.size === 1) {
-      dragRef.current = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
-      pinchStartRef.current = null;
-    } else if (pointersRef.current.size === 2 && svgRef.current) {
-      const pts = Array.from(pointersRef.current.values());
-      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      const mid = svgPoint(svgRef.current, (pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
-      pinchStartRef.current = { dist: d, view: { ...view }, cx: mid.x, cy: mid.y };
-      lastTapRef.current = null; // a pinch must not count as a double-tap
-      // Sentinel: blocks the room onClick (guarded by dragRef.moved) when
-      // fingers lift after a pinch, instead of selecting the room beneath.
-      dragRef.current = { sx: pts[0].x, sy: pts[0].y, vx: view.x, vy: view.y, moved: true };
-    }
-  };
-  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!pointersRef.current.has(e.pointerId) || !svgRef.current) return;
-    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-    // Two-finger pinch
-    if (pointersRef.current.size === 2 && pinchStartRef.current) {
-      const pts = Array.from(pointersRef.current.values());
-      const curDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      if (curDist > 10 && pinchStartRef.current.dist > 10) {
-        const factor = pinchStartRef.current.dist / curDist;
-        const initial = pinchStartRef.current.view;
-        const targetW = Math.min(MAX_VIEW_W, Math.max(MIN_VIEW_W, initial.w * factor));
-        const targetH = targetW * (FLOOR_H / FLOOR_W);
-        const rx = (pinchStartRef.current.cx - initial.x) / initial.w;
-        const ry = (pinchStartRef.current.cy - initial.y) / initial.h;
-        setView(clampView({
-          x: pinchStartRef.current.cx - rx * targetW,
-          y: pinchStartRef.current.cy - ry * targetH,
-          w: targetW,
-          h: targetH,
-        }));
-      }
-      return;
-    }
-
-    // Single-finger pan
-    const d = dragRef.current;
-    if (!d) return;
-    const dx = e.clientX - d.sx;
-    const dy = e.clientY - d.sy;
-    if (Math.hypot(dx, dy) > 4) d.moved = true;
-    if (!d.moved) return;
-    // Match svgPoint: px->unit scale is the "meet" rendering scale, so the
-    // map follows the finger 1:1 even with letterbox bars present.
-    const mpp = vbScale(svgRef.current);
-    const scaleX = mpp;
-    const scaleY = mpp;
-    setView((v) => clampView({ ...v, x: d.vx - dx * scaleX, y: d.vy - dy * scaleY }));
-  };
-  const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
-    pointersRef.current.delete(e.pointerId);
-    if (pointersRef.current.size < 2) pinchStartRef.current = null;
-    if (pointersRef.current.size === 1 && dragRef.current?.moved) {
-      // Re-anchor the sentinel to the remaining finger so a continuing
-      // drag pans from here (no jump) yet its release still suppresses click.
-      const rest = Array.from(pointersRef.current.values())[0];
-      dragRef.current = { sx: rest.x, sy: rest.y, vx: view.x, vy: view.y, moved: true };
-    }
-    const d = dragRef.current;
-    // Touch double-tap zoom: only a clean single tap (not a pan/pinch,
-    // which set moved / leave a finger down) within 300ms & 40px of the
-    // previous tap zooms, once, at the tap point. The following click
-    // still selects the room (fly=false) and does not undo the view.
-    if (e.pointerType === "touch" && pointersRef.current.size === 0) {
-      if (d?.moved) {
-        lastTapRef.current = null;
-      } else if (svgRef.current) {
-        const prev = lastTapRef.current;
-        const now = performance.now();
-        if (prev && now - prev.t < 300 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 40) {
-          lastTapRef.current = null;
-          lastTouchZoomRef.current = now;
-          const pt = svgPoint(svgRef.current, e.clientX, e.clientY);
-          setView((v) => zoomAt(v, pt.x, pt.y, 0.6));
-        } else {
-          lastTapRef.current = { t: now, x: e.clientX, y: e.clientY };
-        }
-      }
-    }
-    if (d) {
-      if (d.moved) window.setTimeout(() => { dragRef.current = null; }, 80);
-      else dragRef.current = null;
-    }
-  };
-  const onPointerCancel = (e: React.PointerEvent<SVGSVGElement>) => {
-    pointersRef.current.delete(e.pointerId);
-    pinchStartRef.current = null;
-    dragRef.current = null;
-  };
-
-  // Keyboard navigation for SVG rooms
-  const handleRoomKeyDown = (e: React.KeyboardEvent, roomId: string) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      selectRoom(roomId);
-    }
-  };
-
-  // Roving arrow-key navigation inside the room list (Enter/Space already
-  // activate the native buttons). Keeps focus on the list and avoids tabbing
-  // through up to 48 rows one by one.
-  const handleListKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, roomId: string) => {
-    const idx = sortedMatches.findIndex((r) => r.id === roomId);
-    if (idx < 0) return;
-    let nextIdx = idx;
-    if (e.key === "ArrowDown") nextIdx = Math.min(sortedMatches.length - 1, idx + 1);
-    else if (e.key === "ArrowUp") nextIdx = Math.max(0, idx - 1);
-    else if (e.key === "Home") nextIdx = 0;
-    else if (e.key === "End") nextIdx = sortedMatches.length - 1;
-    else return;
-    e.preventDefault();
-    const nextRoom = sortedMatches[nextIdx];
-    if (nextRoom && nextRoom.id !== roomId) listItemRefs.current.get(nextRoom.id)?.focus();
-  };
-
-  const polyline = route ? route.points.map((p) => `${p.x},${p.y}`).join(" ") : "";
-  // aria-only limit signalling for the zoom buttons: never the `disabled`
-  // attribute, so repeated clicks at a limit stay harmless no-ops (clamped
-  // by zoomAt) and the proven zoom chain is unaffected.
-  const atZoomInLimit = view.w <= MIN_VIEW_W + 1;
-  const atZoomOutLimit = view.w >= MAX_VIEW_W - 1;
-
-  return (
-    <>
-      <SkipLink />
-      <main id="main" lang={locale} className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
-      <a href="#clinic-room-list" className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">{t("clinic.skipRoomList")}</a>
-      <style>{`
-        @keyframes dashmove { to { stroke-dashoffset: -38; } }
-        .route-line { animation: dashmove 1.1s linear infinite; }
-        @media (prefers-reduced-motion: reduce) {
-          .route-line { animation: none !important; } .skip-link { transition: none !important; }
-        }
-        .skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 50; transition: top .15s ease-in-out; }
-        .skip-link:focus-visible { top: 1rem; }
-        .svg-room:focus-visible {
-          outline: 3px solid #059669;
-          outline-offset: 2px;
-        }
-        @media (max-width: 639px) {
-          html { scroll-padding-top: 220px; }
-          .clinic-chip-row {
-            -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-            mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
-            scroll-padding-left: 12px;
-            scroll-padding-right: 12px;
-            scroll-padding-block: 4px;
-            padding-block: 4px;
-            margin-block: -4px;
-            overscroll-behavior-x: contain;
-          }
-          .clinic-chip-row:focus-within {
-            -webkit-mask-image: none;
-            mask-image: none;
-          }
-        }
-      `}</style>
-
-      {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 sm:py-3">
-          <Link href="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">
-            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.home")}
-          </Link>
-          <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-200">
-              <MapPin className="h-5 w-5" aria-hidden="true" />
-            </div>
-            <div className="min-w-0">
-              <h1 className="truncate text-base font-extrabold leading-tight tracking-tight sm:text-lg">{t("clinic.pageTitle2d")}</h1>
-              <p className="hidden text-xs font-medium text-ink-muted sm:block">
-                {t("clinic.headerMeta2d", { rooms: CLINIC_ROOMS.length, open: openCount })}
-              </p>
-              <p className="truncate text-[11px] font-medium leading-snug text-ink-muted sm:hidden" aria-hidden="true">
-                {t("clinic.headerMetaShort", { rooms: CLINIC_ROOMS.length, open: openCount })}
-              </p>
-            </div>
-          </div>
-          <div className="relative ml-auto w-full shrink-0 sm:w-72 lg:w-80">
-            <label htmlFor="clinic-room-search" className="sr-only">{t("clinic.searchLabel")}</label>
-            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
-            <input
-              id="clinic-room-search"
-              ref={searchRef}
-              type="search" enterKeyHint="search" autoComplete="off" name="clinic-room-search"
-              inputMode="search" spellCheck={false} maxLength={80}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && sortedMatches[0]) { e.preventDefault(); selectRoom(sortedMatches[0].id); } }}
-              aria-describedby="clinic-room-result-count" placeholder={t("clinic.searchPlaceholder")}
-              className={`w-full rounded-full border border-border-strong bg-surface py-2 pl-9 ${isCompact ? "pr-12" : "pr-[104px]"} min-h-[44px] text-base sm:text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 placeholder:text-ink-subtle`}
-            />
-            {query && (
-              <button
-                type="button" onClick={() => setQuery("")}
-                className="absolute right-12 top-1/2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-                aria-label={t("clinic.clearSearch")}
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
-            )}
-            {!query && !filtering && (
-              <kbd aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-border-strong bg-canvas px-1.5 py-0.5 text-[11px] font-bold text-slate-700 sm:block" title={t("clinic.searchShortcutTitle")}>/</kbd>
-            )}
-            {filtering && (
-              <button
-                type="button" onClick={clearFilters}
-                className={`absolute right-1 top-1/2 ${isCompact ? "hidden" : "flex"} h-[44px] w-[44px] items-center justify-center rounded-full text-ink-muted hover:bg-surface-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
-                aria-label={t("clinic.clearFilters")}
-                title={t("clinic.clearFilters")}
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-                
-              </button>
-            )}
-          </div>
-        </div>
-        {/* Filters */}
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-2 gap-y-1.5 px-3 pb-2 sm:px-4 sm:pb-3">
-          <div className="clinic-chip-row -mr-3 flex min-w-0 basis-full flex-nowrap items-center gap-x-2 gap-y-1.5 overflow-x-auto pr-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:contents sm:mr-0 sm:pr-0">
-          <div role="group" aria-label={t("clinic.filterZone")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
-          <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-ink-muted sm:inline">{t("clinic.zoneLabel")}</span>
-          {([['all', t("clinic.allLabel"), t("clinic.allZones")], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map(([v, label, srLabel]) => (
-            <button
-              key={v}
-              type="button" onClick={() => setZone(v)}
-              disabled={zoneCounts[v] === 0 && zone !== v}
-              aria-pressed={zone === v}
-              title={zoneCounts[v] === 0 && zone !== v ? t("clinic.filterNoneTitle") : srLabel}
-              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${zone === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
-            >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{zone === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${zone === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{zoneCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: zoneCounts[v] })}</span>
-            </button>
-          ))}
-          </div>
-          <div role="group" aria-label={t("clinic.filterCategory")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
-          <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-ink-muted sm:inline">{t("clinic.categoryLabel")}</span>
-          {([['all', t("clinic.allLabel"), t("clinic.allCategories")], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map(([v, label, srLabel]) => (
-            <button
-              key={v}
-              type="button" onClick={() => setCategory(v)}
-              disabled={categoryCounts[v] === 0 && category !== v}
-              aria-pressed={category === v}
-              title={categoryCounts[v] === 0 && category !== v ? t("clinic.filterNoneTitle") : srLabel}
-              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${category === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
-            >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{category === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${category === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{categoryCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: categoryCounts[v] })}</span>
-            </button>
-          ))}
-          </div>
-          <div role="group" aria-label={t("clinic.filterOpen")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
-            <button
-              type="button" onClick={() => setOpenOnly((v) => !v)}
-              disabled={openFilteredCount === 0 && !openOnly}
-              aria-pressed={openOnly}
-              aria-label={`${t("clinic.onlyOpen")} (${openFilteredCount})`}
-              title={t("clinic.onlyOpen")}
-              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${openOnly ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
-            >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{openFilteredCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openFilteredCount })}</span>
-            </button>
-          </div>
-          </div>
-          <span className="block min-w-0 shrink-0 basis-full truncate text-[11px] font-semibold leading-snug text-ink-muted sm:hidden">{t("clinic.hintTouchShort")}</span>
-          <span className="hidden min-w-0 flex-1 basis-full text-xs font-semibold leading-snug text-ink-muted md:block lg:basis-auto">{t("clinic.hint2d")}</span>
-          <div className="flex min-w-0 basis-full items-center gap-2 sm:contents">
-          <span className="ml-auto min-w-0 flex-1 truncate whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900 ring-1 ring-emerald-200 sm:max-w-none sm:flex-none" id="clinic-room-result-count" role="status" aria-live="polite" title={filtering ? activeFilterSummary : undefined}>{t("clinic.resultsCount", { n: matches.length })}{filtering ? ` · ${activeFilterSummary}` : ""}</span>
-          {/* zoom controls */}
-          <div role="group" aria-label={t("clinic.zoomControls")} className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button" onClick={() => zoomCentered(0.75)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-              aria-label={t("clinic.zoomIn")} aria-keyshortcuts="+" aria-disabled={atZoomInLimit || undefined} title={atZoomInLimit ? t("clinic.zoomAtMax") : t("clinic.zoomInTitle")}
-            >
-              <Plus className="h-5 w-5" aria-hidden="true" />
-            </button>
-            <button
-              type="button" onClick={() => zoomCentered(1.33)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-              aria-label={t("clinic.zoomOut")} aria-keyshortcuts="-" aria-disabled={atZoomOutLimit || undefined} title={atZoomOutLimit ? t("clinic.zoomAtMin") : t("clinic.zoomOutTitle")}
-            >
-              <Minus className="h-5 w-5" aria-hidden="true" />
-            </button>
-            <button
-              type="button" onClick={toggleFullscreen}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-              aria-label={isFullscreen ? t("clinic.fullscreenExit") : t("clinic.fullscreenEnter")} aria-keyshortcuts="f"
-              title={isFullscreen ? t("clinic.fullscreenExitTitle") : t("clinic.fullscreenEnterTitle")}
-            >
-              {isFullscreen ? <Shrink className="h-5 w-5" aria-hidden="true" /> : <Scan className="h-5 w-5" aria-hidden="true" />}
-            </button>
-            <button
-              type="button" onClick={() => setView(FULL_VIEW)}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
-              aria-label={t("clinic.homeView")} aria-keyshortcuts="0" title={t("clinic.homeViewTitle")}
-            >
-              <Maximize2 className="h-4 w-4" aria-hidden="true" />
-            </button>
-          </div>
-          </div>
-        </div>
-      </header>
-
-      <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
-        {/* Map */}
-        <section ref={mapSectionRef} aria-label={t("clinic.map2dLabel")} className="relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dfe9f2] shadow-sm lg:self-start">
-          <p id="clinic2d-kb-help" className="sr-only">{t("clinic.kbHelp2d")}</p>
-          {isFullscreen && (
-            <button
-              type="button" onClick={toggleFullscreen}
-              className="absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-              aria-label={t("clinic.fullscreenExit")}
-              title={t("clinic.fullscreenExitTitle")}
-            >
-              <Shrink className="h-5 w-5" aria-hidden="true" />
-            </button>
-          )}
-          {/* Map box: legend + A/B pill live in a caption bar directly under
-              the SVG inside this relative wrapper. When they were absolutely
-              positioned over the map corners they covered 13 SVG labels
-              (room/parking/exit notes) at 1280 (impeccable audit
-              text-occlusion); the bar keeps them anchored to the map without
-              hiding any map text. */}
-          <div className={`relative ${isFullscreen ? "flex h-full flex-col" : ""}`}>
-          <div className={`relative ${isFullscreen ? "min-h-0 flex-1 overflow-hidden" : ""}`}>
-          <svg
-            ref={svgRef}
-            viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-            className={`block aspect-[1216/812] max-h-[62vh] min-h-[240px] w-full cursor-grab touch-none select-none focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:cursor-grabbing lg:aspect-auto lg:h-[calc(100vh-240px)] lg:max-h-none lg:min-h-0 ${isFullscreen ? "!h-full !max-h-none !min-h-0 !aspect-auto" : ""}`}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerCancel}
-            onDoubleClick={onDoubleClick}
-            tabIndex={0}
-            onKeyDown={handleSvgKeyDown}
-            aria-describedby="clinic2d-kb-help"
-            role="group"
-            aria-label={t("clinic.map2dDesc", { n: CLINIC_ROOMS.length })}
-          >
+// Static floor-plan backdrop (ground, corridors, zone labels, entrance, ER bay,
+// exits, lifts and outdoor props). Hoisted to a module constant so React reuses
+// the exact same element references across every selection/focus/search render
+// and can bail out of reconciling these ~470 decorative SVG nodes.
+const MAP_BACKDROP = (
+  <>
             {/* ground */}
             <rect x={-300} y={-200} width={1800} height={1260} fill="#cbd8e4" />
             <rect x={10} y={40} width={1180} height={756} rx={14} fill="#f4f7fb" stroke="#475569" strokeWidth={5} />
@@ -1951,6 +1286,685 @@ export default function Clinic2DClient() {
                 <path d="M 0 -9 L 0 -4" stroke="#64748b" strokeWidth={1.2} />
               </g>
             </g>
+  </>
+);
+
+export default function Clinic2DClient() {
+  const { t, locale } = useI18n();
+  const [selectedId, setSelectedId] = useState<string>("p404");
+  const [query, setQuery] = useState("");
+  const [zone, setZone] = useState<ClinicZone | "all">("all");
+  const [category, setCategory] = useState<ClinicCategory | "all">("all");
+  const [openOnly, setOpenOnly] = useState(false);
+  const [showRoute, setShowRoute] = useState(true);
+  const [view, setView] = useState<ViewBox>(FULL_VIEW);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [listSort, setListSort] = useState<ListSort>("relevance");
+  const selectedRowRef = useRef<HTMLButtonElement>(null);
+  const detailTitleRef = useRef<HTMLHeadingElement>(null);
+  const pendingDetailFocus = useRef(false);
+  const listItemRefs = useRef<Map<string, HTMLButtonElement | null>>(new Map());
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isCompact, setIsCompact] = useState(false);
+
+  const svgRef = useRef<SVGSVGElement>(null);
+  const mapSectionRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const dragRef = useRef<{ sx: number; sy: number; vx: number; vy: number; moved: boolean } | null>(null);
+
+  // Read initial room from the ?room= deep link on mount and fly to it.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const p = new URLSearchParams(window.location.search).get("room");
+    const room = p ? roomById(p) : undefined;
+    if (room) {
+      setSelectedId(room.id);
+      const w = 560;
+      const h = w * (FLOOR_H / FLOOR_W);
+      setView(clampView({
+        x: room.rect.x + room.rect.w / 2 - w / 2,
+        y: room.rect.y + room.rect.h / 2 - h / 2,
+        w,
+        h,
+      }));
+    }
+  }, []);
+
+  // Track fullscreen state so the map button toggles enter/exit correctly.
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  // "/" or Ctrl/Cmd+K jumps to the search box (unless typing in a field).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
+      if (typing) return;
+      if (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Batch20: on narrow screens collapse the sticky header to one title row +
+  // search (short placeholder, single-row hint hidden, chips scroll in one
+  // row) so the map is not pushed half a screen down. Filtering behaviour,
+  // counts, disabled states and 44px targets are unchanged; sm+ is untouched.
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 639px)");
+    const onChange = () => setIsCompact(mq.matches);
+    onChange();
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  const selected = roomById(selectedId) ?? CLINIC_ROOMS[0];
+  // Base matches before the open-only filter: the empty state needs it to
+  // tell "no room matches the text/zone/category" from "matches exist but
+  // are all closed", and the open chip count must predict what tapping it
+  // shows under the current query/zone/category (not the global open count).
+  const baseMatches = useMemo(() => searchRooms(query, zone, category), [query, zone, category]);
+  const matches = useMemo(() => baseMatches.filter((r) => !openOnly || r.open), [baseMatches, openOnly]);
+  const openFilteredCount = useMemo(() => baseMatches.filter((r) => r.open).length, [baseMatches]);
+  const sortedMatches = useMemo(() => sortRooms(matches, listSort), [matches, listSort]);
+  const matchIds = useMemo(() => new Set(matches.map((r) => r.id)), [matches]);
+  const filtering = query.trim() !== "" || zone !== "all" || category !== "all" || openOnly;
+  // Live counts on each chip: respect the other filter + the query, so a
+  // count always predicts what tapping that chip will show.
+  const zoneCounts = useMemo(() => {
+    const base = searchRooms(query, "all", category).filter((r) => !openOnly || r.open);
+    return {
+      all: base.length,
+      west: base.filter((r) => r.zone === "west").length,
+      main: base.filter((r) => r.zone === "main").length,
+      east: base.filter((r) => r.zone === "east").length,
+    } as const;
+  }, [query, category, openOnly]);
+  const categoryCounts = useMemo(() => {
+    const base = searchRooms(query, zone, "all").filter((r) => !openOnly || r.open);
+    return {
+      all: base.length,
+      kham: base.filter((r) => r.category === "kham").length,
+      canlam: base.filter((r) => r.category === "canlam").length,
+      capcuu: base.filter((r) => r.category === "capcuu").length,
+      dichvu: base.filter((r) => r.category === "dichvu").length,
+      hanhchinh: base.filter((r) => r.category === "hanhchinh").length,
+      daotao: base.filter((r) => r.category === "daotao").length,
+    } as const;
+  }, [query, zone, openOnly]);
+  const clearFilters = () => { setQuery(""); setZone("all"); setCategory("all"); setOpenOnly(false); };
+  const activeFilterSummary = [
+    query.trim() ? t("clinic.filterQuery", { q: query.trim() }) : null,
+    zone !== "all" ? `${t("clinic.zoneLabel")} ${ZONE_LABELS[zone]}` : null,
+    category !== "all" ? `${t("clinic.categoryLabel")} ${CATEGORY_LABELS[category]}` : null,
+    openOnly ? t("clinic.onlyOpen") : null,
+  ].filter(Boolean).join(" · ");
+  // ("/" and Ctrl/Cmd+K focus-search handled by the effect above.)
+  const route = useMemo(() => (showRoute ? buildRoute(selected.id) : null), [selected.id, showRoute]);
+  // R3 relations (no extra state): recompute only when the selected room changes.
+  // Selecting any entry below calls the existing selectRoom(), so the map flies
+  // there and the main route stays entrance/east-bay -> newly selected room.
+  const roomJourneyInfo = useMemo(() => getRoomJourney(selectedId), [selectedId]);
+  const roomJourney = useMemo(() => {
+    if (!roomJourneyInfo) return null;
+    return {
+      journey: roomJourneyInfo.journey,
+      index: roomJourneyInfo.index,
+      current: roomById(selectedId) ?? CLINIC_ROOMS[0],
+      prev: roomJourneyInfo.previousRoomId ? roomById(roomJourneyInfo.previousRoomId) : undefined,
+      next: roomJourneyInfo.nextRoomId ? roomById(roomJourneyInfo.nextRoomId) : undefined,
+    };
+  }, [roomJourneyInfo, selectedId]);
+  const nearestRooms = useMemo(() => getNearestRooms(selectedId, 5), [selectedId]);
+  const relatedRooms = useMemo(() => getRelatedRooms(selectedId, 6), [selectedId]);
+
+  // Keep the selected row visible in the list when selection comes from the
+  // map, keyboard, a deep link or a filter change (not only from list clicks).
+  // Signature guard: React StrictMode re-runs mount effects, so a boolean
+  // "first run" ref flipped on run 1 made run 2 call scrollIntoView on load
+  // and scroll the whole page ~2665px down to P404. Remember the last
+  // selection/matches signature so the duplicated first run is a no-op.
+  const prevListSigRef = useRef<string | null>(null);
+  const firstListEffect = useRef(true);
+  useEffect(() => {
+    const sig = `${selectedId}|${sortedMatches.map((r) => r.id).join(",")}`;
+    if (prevListSigRef.current === sig) return;
+    prevListSigRef.current = sig;
+    if (firstListEffect.current) { firstListEffect.current = false; return; }
+    selectedRowRef.current?.scrollIntoView({ block: "nearest", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [selectedId, sortedMatches]);
+  // Controls inside the detail panel (journey / nearest / related / reception
+  // note) are re-rendered for the newly selected room, so the button that was
+  // clicked disappears and focus would fall back to <body>. Move focus to the
+  // room heading when selection comes from one of those controls.
+  useEffect(() => {
+    if (!pendingDetailFocus.current) return;
+    pendingDetailFocus.current = false;
+    detailTitleRef.current?.focus();
+  }, [selectedId]);
+  const openCount = CLINIC_ROOMS.filter((r) => r.open).length;
+
+  // Mouse-wheel zoom (non-passive so the page does not scroll while zooming the map).
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) return; // keep the browser pinch-zoom shortcut working
+      e.preventDefault();
+      const pt = svgPoint(svg, e.clientX, e.clientY);
+      setView((v) => zoomAt(v, pt.x, pt.y, e.deltaY < 0 ? 0.82 : 1.22));
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, []);
+
+  function svgPoint(svg: SVGSVGElement, cx: number, cy: number) {
+    const r = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    // preserveAspectRatio defaults to "meet": the viewBox is centred with
+    // letterbox bars, so map client px through the rendered (scaled,
+    // centred) rect, not the element rect. The old proportional mapping
+    // mis-anchored wheel/pinch zoom everywhere off-centre.
+    const scale = Math.min(r.width / Math.max(vb.width, 1), r.height / Math.max(vb.height, 1));
+    const ox = (r.width - vb.width * scale) / 2;
+    const oy = (r.height - vb.height * scale) / 2;
+    return {
+      x: vb.x + (cx - r.left - ox) / Math.max(scale, 1e-6),
+      y: vb.y + (cy - r.top - oy) / Math.max(scale, 1e-6),
+    };
+  }
+
+  function vbScale(svg: SVGSVGElement): number {
+    const r = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    const s = Math.min(r.width / Math.max(vb.width, 1), r.height / Math.max(vb.height, 1));
+    return 1 / Math.max(s, 1e-6);
+  }
+
+  function zoomAt(v: ViewBox, px: number, py: number, factor: number): ViewBox {
+    const w = Math.min(MAX_VIEW_W, Math.max(MIN_VIEW_W, v.w * factor));
+    const h = w * (FLOOR_H / FLOOR_W);
+    const rx = (px - v.x) / v.w;
+    const ry = (py - v.y) / v.h;
+    return clampView({ x: px - rx * w, y: py - ry * h, w, h });
+  }
+
+  function centerOn(x: number, y: number, w = 560) {
+    const h = w * (FLOOR_H / FLOOR_W);
+    setView(clampView({ x: x - w / 2, y: y - h / 2, w, h }));
+  }
+
+  function selectRoom(id: string, fly = true, moveFocus = false) {
+    setSelectedId(id);
+    setShowRoute(true);
+    setLinkCopied(false);
+    if (moveFocus) pendingDetailFocus.current = true;
+    const room = roomById(id);
+    if (room) {
+      // Keep ?room= in sync so the current selection is shareable/bookmarkable.
+      const url = new URL(window.location.href);
+      url.searchParams.set("room", room.id);
+      window.history.replaceState(null, "", url.toString());
+    }
+    if (room && fly) centerOn(room.rect.x + room.rect.w / 2, room.rect.y + room.rect.h / 2);
+  }
+
+  function fallbackCopy(text: string, done: () => void) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand("copy");
+      done();
+    } catch {
+      // Clipboard unavailable; leave the button label unchanged.
+    }
+    document.body.removeChild(ta);
+  }
+
+  function copyRoomLink() {
+    const url = new URL(window.location.href);
+    url.searchParams.set("room", selected.id);
+    const text = url.toString();
+    const done = () => setLinkCopied(true);
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      mapSectionRef.current?.requestFullscreen?.()
+        .then(() => svgRef.current?.focus({ preventScroll: true }))
+        .catch(() => {});
+    }
+  }
+
+  function zoomCentered(factor: number) {
+    setView((v) => zoomAt(v, v.x + v.w / 2, v.y + v.h / 2, factor));
+  }
+
+  function panBy(dx: number, dy: number) {
+    setView((v) => clampView({ ...v, x: v.x + dx, y: v.y + dy }));
+  }
+
+  // Keyboard pan/zoom for the map (zoom buttons + room list remain the alternative path).
+  const handleSvgKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    // f/Home/Enter bubble up from a focused room cell; only act when the svg
+    // itself has focus so Tabbing through rooms never triggers them.
+    // Guard map shortcuts that bubble up from a focused room cell. Arrows and
+    // zoom keys are included so panning/zooming does not fire while a room
+    // <g role=button> is focused. "0" is guarded too, so resetting the view is
+    // only a map-focus shortcut (consistent with Home below).
+    if ((e.key === "f" || e.key === "F" || e.key === "Home" || e.key === "Enter" ||
+      e.key === "0" ||
+      e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" ||
+      e.key === "+" || e.key === "=" || e.key === "-" || e.key === "_") && (e.target as Element).tagName !== "svg") return;
+    const stepX = view.w * 0.15;
+    const stepY = view.h * 0.15;
+    switch (e.key) {
+      case "ArrowLeft": e.preventDefault(); panBy(-stepX, 0); break;
+      case "ArrowRight": e.preventDefault(); panBy(stepX, 0); break;
+      case "ArrowUp": e.preventDefault(); panBy(0, -stepY); break;
+      case "ArrowDown": e.preventDefault(); panBy(0, stepY); break;
+      case "+": case "=": e.preventDefault(); zoomCentered(0.75); break;
+      case "-": case "_": e.preventDefault(); zoomCentered(1.33); break;
+      case "0": case "Home": e.preventDefault(); setView(FULL_VIEW); break;
+      case "f": case "F": e.preventDefault(); toggleFullscreen(); break;
+      // v87: aria-label + clinic.hint2d promise "Enter selects a room when the
+      // map is focused". Same convention as Enter in the search field: pick the
+      // first matching room (no-op when nothing matches).
+      case "Enter": if (sortedMatches[0]) { e.preventDefault(); selectRoom(sortedMatches[0].id); } break;
+      default: break;
+    }
+  };
+
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartRef = useRef<{ dist: number; view: ViewBox; cx: number; cy: number } | null>(null);
+  // Last touch tap (client px + time) for double-tap zoom; null after a zoom/pinch.
+  const lastTapRef = useRef<{ t: number; x: number; y: number } | null>(null);
+  const lastTouchZoomRef = useRef(0);
+
+  // Mouse double-click zoom into the clicked point (0.6 = one step in,
+  // same anchoring as wheel zoomAt). Room clicks already fired on the two
+  // preceding clicks (selectRoom without fly), so selection is preserved;
+  // a drag never produces dblclick in browsers, and dragRef.moved still
+  // guards room onClick. Touch double-tap is handled in onPointerUp.
+  const onDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!svgRef.current) return;
+    // Some browsers synthesize a compat dblclick right after a touch
+    // double-tap that already zoomed in onPointerUp; don't zoom twice.
+    if (lastTouchZoomRef.current > 0 && performance.now() - lastTouchZoomRef.current < 600) return;
+    const pt = svgPoint(svgRef.current, e.clientX, e.clientY);
+    setView((v) => zoomAt(v, pt.x, pt.y, 0.6));
+  };
+
+  const onPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    (e.target as Element).setPointerCapture?.(e.pointerId);
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointersRef.current.size === 1) {
+      dragRef.current = { sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, moved: false };
+      pinchStartRef.current = null;
+    } else if (pointersRef.current.size === 2 && svgRef.current) {
+      const pts = Array.from(pointersRef.current.values());
+      const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const mid = svgPoint(svgRef.current, (pts[0].x + pts[1].x) / 2, (pts[0].y + pts[1].y) / 2);
+      pinchStartRef.current = { dist: d, view: { ...view }, cx: mid.x, cy: mid.y };
+      lastTapRef.current = null; // a pinch must not count as a double-tap
+      // Sentinel: blocks the room onClick (guarded by dragRef.moved) when
+      // fingers lift after a pinch, instead of selecting the room beneath.
+      dragRef.current = { sx: pts[0].x, sy: pts[0].y, vx: view.x, vy: view.y, moved: true };
+    }
+  };
+  const onPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!pointersRef.current.has(e.pointerId) || !svgRef.current) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // Two-finger pinch
+    if (pointersRef.current.size === 2 && pinchStartRef.current) {
+      const pts = Array.from(pointersRef.current.values());
+      const curDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      if (curDist > 10 && pinchStartRef.current.dist > 10) {
+        const factor = pinchStartRef.current.dist / curDist;
+        const initial = pinchStartRef.current.view;
+        const targetW = Math.min(MAX_VIEW_W, Math.max(MIN_VIEW_W, initial.w * factor));
+        const targetH = targetW * (FLOOR_H / FLOOR_W);
+        const rx = (pinchStartRef.current.cx - initial.x) / initial.w;
+        const ry = (pinchStartRef.current.cy - initial.y) / initial.h;
+        setView(clampView({
+          x: pinchStartRef.current.cx - rx * targetW,
+          y: pinchStartRef.current.cy - ry * targetH,
+          w: targetW,
+          h: targetH,
+        }));
+      }
+      return;
+    }
+
+    // Single-finger pan
+    const d = dragRef.current;
+    if (!d) return;
+    const dx = e.clientX - d.sx;
+    const dy = e.clientY - d.sy;
+    if (Math.hypot(dx, dy) > 4) d.moved = true;
+    if (!d.moved) return;
+    // Match svgPoint: px->unit scale is the "meet" rendering scale, so the
+    // map follows the finger 1:1 even with letterbox bars present.
+    const mpp = vbScale(svgRef.current);
+    const scaleX = mpp;
+    const scaleY = mpp;
+    setView((v) => clampView({ ...v, x: d.vx - dx * scaleX, y: d.vy - dy * scaleY }));
+  };
+  const onPointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) pinchStartRef.current = null;
+    if (pointersRef.current.size === 1 && dragRef.current?.moved) {
+      // Re-anchor the sentinel to the remaining finger so a continuing
+      // drag pans from here (no jump) yet its release still suppresses click.
+      const rest = Array.from(pointersRef.current.values())[0];
+      dragRef.current = { sx: rest.x, sy: rest.y, vx: view.x, vy: view.y, moved: true };
+    }
+    const d = dragRef.current;
+    // Touch double-tap zoom: only a clean single tap (not a pan/pinch,
+    // which set moved / leave a finger down) within 300ms & 40px of the
+    // previous tap zooms, once, at the tap point. The following click
+    // still selects the room (fly=false) and does not undo the view.
+    if (e.pointerType === "touch" && pointersRef.current.size === 0) {
+      if (d?.moved) {
+        lastTapRef.current = null;
+      } else if (svgRef.current) {
+        const prev = lastTapRef.current;
+        const now = performance.now();
+        if (prev && now - prev.t < 300 && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < 40) {
+          lastTapRef.current = null;
+          lastTouchZoomRef.current = now;
+          const pt = svgPoint(svgRef.current, e.clientX, e.clientY);
+          setView((v) => zoomAt(v, pt.x, pt.y, 0.6));
+        } else {
+          lastTapRef.current = { t: now, x: e.clientX, y: e.clientY };
+        }
+      }
+    }
+    if (d) {
+      if (d.moved) window.setTimeout(() => { dragRef.current = null; }, 80);
+      else dragRef.current = null;
+    }
+  };
+  const onPointerCancel = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    pinchStartRef.current = null;
+    dragRef.current = null;
+  };
+
+  // Keyboard navigation for SVG rooms
+  const handleRoomKeyDown = (e: React.KeyboardEvent, roomId: string) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      selectRoom(roomId);
+    }
+  };
+
+  // Roving arrow-key navigation inside the room list (Enter/Space already
+  // activate the native buttons). Keeps focus on the list and avoids tabbing
+  // through up to 48 rows one by one.
+  const handleListKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, roomId: string) => {
+    const idx = sortedMatches.findIndex((r) => r.id === roomId);
+    if (idx < 0) return;
+    let nextIdx = idx;
+    if (e.key === "ArrowDown") nextIdx = Math.min(sortedMatches.length - 1, idx + 1);
+    else if (e.key === "ArrowUp") nextIdx = Math.max(0, idx - 1);
+    else if (e.key === "Home") nextIdx = 0;
+    else if (e.key === "End") nextIdx = sortedMatches.length - 1;
+    else return;
+    e.preventDefault();
+    const nextRoom = sortedMatches[nextIdx];
+    if (nextRoom && nextRoom.id !== roomId) listItemRefs.current.get(nextRoom.id)?.focus();
+  };
+
+  const polyline = route ? route.points.map((p) => `${p.x},${p.y}`).join(" ") : "";
+  // aria-only limit signalling for the zoom buttons: never the `disabled`
+  // attribute, so repeated clicks at a limit stay harmless no-ops (clamped
+  // by zoomAt) and the proven zoom chain is unaffected.
+  const atZoomInLimit = view.w <= MIN_VIEW_W + 1;
+  const atZoomOutLimit = view.w >= MAX_VIEW_W - 1;
+
+  return (
+    <>
+      <SkipLink />
+      <main id="main" lang={locale} className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
+      <a href="#clinic-room-list" className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">{t("clinic.skipRoomList")}</a>
+      <style>{`
+        @keyframes dashmove { to { stroke-dashoffset: -38; } }
+        .route-line { animation: dashmove 1.1s linear infinite; }
+        @media (prefers-reduced-motion: reduce) {
+          .route-line { animation: none !important; } .skip-link { transition: none !important; }
+        }
+        .skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 50; transition: top .15s ease-in-out; }
+        .skip-link:focus-visible { top: 1rem; }
+        .svg-room:focus-visible {
+          outline: 3px solid #059669;
+          outline-offset: 2px;
+        }
+        @media (max-width: 639px) {
+          html { scroll-padding-top: 220px; }
+          .clinic-chip-row {
+            -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+            mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+            scroll-padding-left: 12px;
+            scroll-padding-right: 12px;
+            scroll-padding-block: 4px;
+            padding-block: 4px;
+            margin-block: -4px;
+            overscroll-behavior-x: contain;
+          }
+          .clinic-chip-row:focus-within {
+            -webkit-mask-image: none;
+            mask-image: none;
+          }
+        }
+      `}</style>
+
+      {/* Header */}
+      <header className="sticky top-0 z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 sm:py-3">
+          <Link href="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">
+            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.home")}
+          </Link>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-200">
+              <MapPin className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-extrabold leading-tight tracking-tight sm:text-lg">{t("clinic.pageTitle2d")}</h1>
+              <p className="hidden text-xs font-medium text-ink-muted sm:block">
+                {t("clinic.headerMeta2d", { rooms: CLINIC_ROOMS.length, open: openCount })}
+              </p>
+              <p className="truncate text-[11px] font-medium leading-snug text-ink-muted sm:hidden" aria-hidden="true">
+                {t("clinic.headerMetaShort", { rooms: CLINIC_ROOMS.length, open: openCount })}
+              </p>
+            </div>
+          </div>
+          <div className="relative ml-auto w-full shrink-0 sm:w-72 lg:w-80">
+            <label htmlFor="clinic-room-search" className="sr-only">{t("clinic.searchLabel")}</label>
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+            <input
+              id="clinic-room-search"
+              ref={searchRef}
+              type="search" enterKeyHint="search" autoComplete="off" name="clinic-room-search"
+              inputMode="search" spellCheck={false} maxLength={80}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && sortedMatches[0]) { e.preventDefault(); selectRoom(sortedMatches[0].id); } }}
+              aria-describedby="clinic-room-result-count" placeholder={t("clinic.searchPlaceholder")}
+              className={`w-full rounded-full border border-border-strong bg-surface py-2 pl-9 ${isCompact ? "pr-12" : "pr-[104px]"} min-h-[44px] text-base sm:text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 placeholder:text-ink-subtle`}
+            />
+            {query && (
+              <button
+                type="button" onClick={() => setQuery("")}
+                className="absolute right-12 top-1/2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
+                aria-label={t("clinic.clearSearch")}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            )}
+            {!query && !filtering && (
+              <kbd aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 rounded border border-border-strong bg-canvas px-1.5 py-0.5 text-[11px] font-bold text-slate-700 sm:block" title={t("clinic.searchShortcutTitle")}>/</kbd>
+            )}
+            {filtering && (
+              <button
+                type="button" onClick={clearFilters}
+                className={`absolute right-1 top-1/2 ${isCompact ? "hidden" : "flex"} h-[44px] w-[44px] items-center justify-center rounded-full text-ink-muted hover:bg-surface-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
+                aria-label={t("clinic.clearFilters")}
+                title={t("clinic.clearFilters")}
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+
+              </button>
+            )}
+          </div>
+        </div>
+        {/* Filters */}
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-2 gap-y-1.5 px-3 pb-2 sm:px-4 sm:pb-3">
+          <div className="clinic-chip-row -mr-3 flex min-w-0 basis-full flex-nowrap items-center gap-x-2 gap-y-1.5 overflow-x-auto pr-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:contents sm:mr-0 sm:pr-0">
+          <div role="group" aria-label={t("clinic.filterZone")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
+          <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-ink-muted sm:inline">{t("clinic.zoneLabel")}</span>
+          {([['all', t("clinic.allLabel"), t("clinic.allZones")], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map(([v, label, srLabel]) => (
+            <button
+              key={v}
+              type="button" onClick={() => setZone(v)}
+              disabled={zoneCounts[v] === 0 && zone !== v}
+              aria-pressed={zone === v}
+              title={zoneCounts[v] === 0 && zone !== v ? t("clinic.filterNoneTitle") : srLabel}
+              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${zone === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
+            >
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{zone === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${zone === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{zoneCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: zoneCounts[v] })}</span>
+            </button>
+          ))}
+          </div>
+          <div role="group" aria-label={t("clinic.filterCategory")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
+          <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-ink-muted sm:inline">{t("clinic.categoryLabel")}</span>
+          {([['all', t("clinic.allLabel"), t("clinic.allCategories")], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map(([v, label, srLabel]) => (
+            <button
+              key={v}
+              type="button" onClick={() => setCategory(v)}
+              disabled={categoryCounts[v] === 0 && category !== v}
+              aria-pressed={category === v}
+              title={categoryCounts[v] === 0 && category !== v ? t("clinic.filterNoneTitle") : srLabel}
+              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${category === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
+            >
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{category === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${category === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{categoryCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: categoryCounts[v] })}</span>
+            </button>
+          ))}
+          </div>
+          <div role="group" aria-label={t("clinic.filterOpen")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
+            <button
+              type="button" onClick={() => setOpenOnly((v) => !v)}
+              disabled={openFilteredCount === 0 && !openOnly}
+              aria-pressed={openOnly}
+              aria-label={`${t("clinic.onlyOpen")} (${openFilteredCount})`}
+              title={t("clinic.onlyOpen")}
+              className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${openOnly ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
+            >
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{openFilteredCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openFilteredCount })}</span>
+            </button>
+          </div>
+          </div>
+          <span className="block min-w-0 shrink-0 basis-full truncate text-[11px] font-semibold leading-snug text-ink-muted sm:hidden">{t("clinic.hintTouchShort")}</span>
+          <span className="hidden min-w-0 flex-1 basis-full text-xs font-semibold leading-snug text-ink-muted md:block lg:basis-auto">{t("clinic.hint2d")}</span>
+          <div className="flex min-w-0 basis-full items-center gap-2 sm:contents">
+          <span className="ml-auto min-w-0 flex-1 truncate whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900 ring-1 ring-emerald-200 sm:max-w-none sm:flex-none" id="clinic-room-result-count" role="status" aria-live="polite" title={filtering ? activeFilterSummary : undefined}>{t("clinic.resultsCount", { n: matches.length })}{filtering ? ` · ${activeFilterSummary}` : ""}</span>
+          {/* zoom controls */}
+          <div role="group" aria-label={t("clinic.zoomControls")} className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button" onClick={() => zoomCentered(0.75)}
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
+              aria-label={t("clinic.zoomIn")} aria-keyshortcuts="+" aria-disabled={atZoomInLimit || undefined} title={atZoomInLimit ? t("clinic.zoomAtMax") : t("clinic.zoomInTitle")}
+            >
+              <Plus className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button" onClick={() => zoomCentered(1.33)}
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
+              aria-label={t("clinic.zoomOut")} aria-keyshortcuts="-" aria-disabled={atZoomOutLimit || undefined} title={atZoomOutLimit ? t("clinic.zoomAtMin") : t("clinic.zoomOutTitle")}
+            >
+              <Minus className="h-5 w-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button" onClick={toggleFullscreen}
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              aria-label={isFullscreen ? t("clinic.fullscreenExit") : t("clinic.fullscreenEnter")} aria-keyshortcuts="f"
+              title={isFullscreen ? t("clinic.fullscreenExitTitle") : t("clinic.fullscreenEnterTitle")}
+            >
+              {isFullscreen ? <Shrink className="h-5 w-5" aria-hidden="true" /> : <Scan className="h-5 w-5" aria-hidden="true" />}
+            </button>
+            <button
+              type="button" onClick={() => setView(FULL_VIEW)}
+              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
+              aria-label={t("clinic.homeView")} aria-keyshortcuts="0" title={t("clinic.homeViewTitle")}
+            >
+              <Maximize2 className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+          </div>
+        </div>
+      </header>
+
+      <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+        {/* Map */}
+        <section ref={mapSectionRef} aria-label={t("clinic.map2dLabel")} className="relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dfe9f2] shadow-sm lg:self-start">
+          <p id="clinic2d-kb-help" className="sr-only">{t("clinic.kbHelp2d")}</p>
+          {isFullscreen && (
+            <button
+              type="button" onClick={toggleFullscreen}
+              className="absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              aria-label={t("clinic.fullscreenExit")}
+              title={t("clinic.fullscreenExitTitle")}
+            >
+              <Shrink className="h-5 w-5" aria-hidden="true" />
+            </button>
+          )}
+          {/* Map box: legend + A/B pill live in a caption bar directly under
+              the SVG inside this relative wrapper. When they were absolutely
+              positioned over the map corners they covered 13 SVG labels
+              (room/parking/exit notes) at 1280 (impeccable audit
+              text-occlusion); the bar keeps them anchored to the map without
+              hiding any map text. */}
+          <div className={`relative ${isFullscreen ? "flex h-full flex-col" : ""}`}>
+          <div className={`relative ${isFullscreen ? "min-h-0 flex-1 overflow-hidden" : ""}`}>
+          <svg
+            ref={svgRef}
+            viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+            className={`block aspect-[1216/812] max-h-[62vh] min-h-[240px] w-full cursor-grab touch-none select-none focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:cursor-grabbing lg:aspect-auto lg:h-[calc(100vh-240px)] lg:max-h-none lg:min-h-0 ${isFullscreen ? "!h-full !max-h-none !min-h-0 !aspect-auto" : ""}`}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerCancel}
+            onDoubleClick={onDoubleClick}
+            tabIndex={0}
+            onKeyDown={handleSvgKeyDown}
+            aria-describedby="clinic2d-kb-help"
+            role="group"
+            aria-label={t("clinic.map2dDesc", { n: CLINIC_ROOMS.length })}
+          >
+            {MAP_BACKDROP}
 
 {/* rooms */}
             {CLINIC_ROOMS.map((room) => {
@@ -2112,7 +2126,7 @@ export default function Clinic2DClient() {
               they never cover room, parking or exit labels (13 occlusions at
               1280 before this change). */}
           <div className="flex flex-col gap-2 border-t border-border-strong bg-white/95 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-            <div role="img" title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={t("clinic.pointsAria", { a: routeOriginLabel(selected), b: `${selected.code} — ${selected.nameVi}` })} className="max-w-full truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow sm:order-2 sm:max-w-[46%]">
+            <div role="img" title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={t("clinic.pointsAria", { a: routeOriginLabel(selected), b: `${selected.code} — ${selected.nameVi}` })} className="max-w-full whitespace-normal break-words rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold leading-snug text-white shadow sm:order-2 sm:max-w-[46%]">
               A: {routeOriginLabel(selected).charAt(0).toUpperCase() + routeOriginLabel(selected).slice(1)} · B: {selected.code} — {selected.nameVi}
             </div>
             <div className="min-w-0 sm:order-1 sm:max-w-[54%]">
@@ -2420,7 +2434,7 @@ export default function Clinic2DClient() {
 
       <footer className="mx-auto max-w-[1500px] px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-1 text-xs leading-relaxed text-ink-muted">
         <p className="max-w-[55ch]">
-          {t("clinic.footerNote")} <Link href="/opds" className="inline-block rounded-sm py-1 font-bold text-success hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{t("clinic.opdQueue")}</Link>.
+          {t("clinic.footerNote")} <Link href="/opds" className="inline-flex min-h-[44px] items-center rounded-sm py-1 align-middle font-bold text-success hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">{t("clinic.opdQueue")}</Link>.
         </p>
       </footer>
       </main>

@@ -20,6 +20,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, Suspense } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { useGLTF } from "@react-three/drei";
 import { useThree } from "@react-three/fiber";
 import { CLINIC_ROOMS, ROOM_FURNITURE } from "@/lib/clinic2d-data";
@@ -168,6 +169,54 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
     };
   }, [gltf.scene]);
   const meshRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
+  const mergedRef = useRef<THREE.InstancedMesh | null>(null);
+  // PERF v97: GLB tree có 2 primitive (woodBark + leafsGreen) cùng tham số PBR
+  // (metalness/roughness) và không có texture map: bake part.matrix + vertex
+  // colour (= material.color linear) rồi gộp thành 1 geometry + 1 material
+  // vertexColors -> 1 InstancedMesh (main 2->1 call, shadow 2->1 call). Nếu
+  // GLB sau này khác tham số/texture thì rơi về đường nhiều mesh như cũ.
+  const mergedParts = useMemo(() => {
+    if (parts.length < 2) return null;
+    const mats = parts.map((p) => p.material as THREE.MeshStandardMaterial);
+    const m0 = mats[0];
+    if (!m0 || !("color" in m0)) return null;
+    const sig = (m: THREE.MeshStandardMaterial) =>
+      [m.type, m.metalness, m.roughness, m.side, m.transparent, m.opacity, m.depthWrite,
+        m.map ? 1 : 0, m.normalMap ? 1 : 0, m.alphaMap ? 1 : 0, m.vertexColors ? 1 : 0,
+        m.emissive ? m.emissive.getHexString() : "", m.emissiveIntensity ?? 1].join("|");
+    const s0 = sig(m0);
+    if (!mats.every((m) => sig(m) === s0)) return null;
+    if (m0.map || m0.normalMap || m0.alphaMap || m0.vertexColors) return null;
+    const geos = parts.map((p, i) => {
+      const g = p.geometry.clone();
+      g.applyMatrix4(p.matrix);
+      const pos = g.getAttribute("position");
+      if (!pos) { g.dispose(); return null; }
+      const c = mats[i].color;
+      const arr = new Float32Array(pos.count * 3);
+      for (let k = 0; k < pos.count; k++) {
+        arr[k * 3] = c.r;
+        arr[k * 3 + 1] = c.g;
+        arr[k * 3 + 2] = c.b;
+      }
+      g.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+      return g;
+    });
+    if (geos.some((g) => g === null)) { geos.forEach((g) => g?.dispose()); return null; }
+    const merged = mergeGeometries(geos as THREE.BufferGeometry[], false);
+    geos.forEach((g) => g?.dispose());
+    if (!merged) return null;
+    const material = new THREE.MeshStandardMaterial({
+      color: "#ffffff",
+      vertexColors: true,
+      metalness: m0.metalness,
+      roughness: m0.roughness,
+      side: m0.side,
+      emissive: m0.emissive ? m0.emissive.clone() : new THREE.Color(0x000000),
+      emissiveIntensity: m0.emissiveIntensity ?? 1,
+    });
+    return { geometry: merged, material };
+  }, [parts]);
 
   useLayoutEffect(() => {
     if (!parts.length) return;
@@ -181,9 +230,7 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
     const itemChild = new THREE.Matrix4(); // T(offset) * S(uniform)
     const inst = new THREE.Matrix4();
     const nativeLong = Math.max(base.size.x, base.size.y, base.size.z) || 1;
-    parts.forEach((part, pi) => {
-      const mesh = meshRefs.current[pi];
-      if (!mesh) return;
+    const place = (mesh: THREE.InstancedMesh, partMatrix?: THREE.Matrix4) => {
       items.forEach((o, i) => {
         const boxH = o.y0 > 0 ? Math.max(o.h - o.y0, 0.1) : o.h;
         const specLong = Math.max(o.w, boxH, o.d);
@@ -194,7 +241,8 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
         offset.set(-base.center.x * uniform, -base.minY * uniform, -base.center.z * uniform);
         itemGroup.compose(pos, quat, one);
         itemChild.compose(offset, new THREE.Quaternion(), uniformScale.set(uniform, uniform, uniform));
-        inst.multiplyMatrices(itemGroup, itemChild).multiply(part.matrix);
+        inst.multiplyMatrices(itemGroup, itemChild);
+        if (partMatrix) inst.multiply(partMatrix);
         mesh.setMatrixAt(i, inst);
       });
       mesh.count = items.length;
@@ -202,33 +250,62 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
       mesh.frustumCulled = false;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-    });
+    };
+    if (mergedParts) {
+      // part.matrix đã bake vào merged geometry -> chỉ còn itemGroup * itemChild.
+      if (mergedRef.current) place(mergedRef.current);
+    } else {
+      parts.forEach((part, pi) => {
+        const mesh = meshRefs.current[pi];
+        if (mesh) place(mesh, part.matrix);
+      });
+    }
     shadowMapRef.current = gl.shadowMap;
     shadowMapRef.current.needsUpdate = true;
     invalidate();
-  }, [parts, items, base, gl, invalidate]);
+  }, [parts, mergedParts, items, base, gl, invalidate]);
 
-  // Chi giai phong instance buffer (geometry/material thuoc gltf cache).
+  // Chi giai phong instance buffer (geometry/material thuoc gltf cache);
+  // mergedParts (clone + material riêng) thì dispose bằng disposeOnce.
   useEffect(() => () => {
     meshRefs.current.forEach((m) => m?.dispose());
     meshRefs.current = [];
   }, []);
+  useEffect(() => () => {
+    if (mergedParts) {
+      disposeOnce(mergedParts.geometry);
+      disposeOnce(mergedParts.material);
+    }
+  }, [mergedParts]);
 
   if (!url || base.size.length() === 0 || !parts.length) return null;
   return (
     <group>
-      {parts.map((part, pi) => (
+      {mergedParts ? (
         <instancedMesh
-          key={`${kind}-${pi}`}
-          ref={(m) => { meshRefs.current[pi] = m; }}
-          args={[part.geometry, part.material, Math.max(1, items.length)]}
+          key={`${kind}-merged`}
+          ref={mergedRef}
+          args={[mergedParts.geometry, mergedParts.material, Math.max(1, items.length)]}
           dispose={null}
           frustumCulled={false}
           castShadow
           receiveShadow
           raycast={() => null}
         />
-      ))}
+      ) : (
+        parts.map((part, pi) => (
+          <instancedMesh
+            key={`${kind}-${pi}`}
+            ref={(m) => { meshRefs.current[pi] = m; }}
+            args={[part.geometry, part.material, Math.max(1, items.length)]}
+            dispose={null}
+            frustumCulled={false}
+            castShadow
+            receiveShadow
+            raycast={() => null}
+          />
+        ))
+      )}
     </group>
   );
 }

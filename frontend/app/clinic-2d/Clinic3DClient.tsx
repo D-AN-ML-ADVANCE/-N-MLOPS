@@ -21,7 +21,9 @@ import type { ClinicSceneHandle, ClinicSceneProps, ModeRequestReason } from "./c
 function SceneLoading() {
   const { t } = useI18n();
   return (
-    <div className="flex h-full w-full items-center justify-center bg-[#dbeafe]" role="status">
+    // Visual placeholder only: the shell already renders a single role="status"
+    // loading overlay, so this one must not announce the same text a second time.
+    <div className="flex h-full w-full items-center justify-center bg-[#dbeafe]" aria-hidden="true">
       <p className="rounded-full bg-white/90 px-4 py-2 text-sm font-bold text-slate-700 shadow">{t("clinic.loading3d")}</p>
     </div>
   );
@@ -1032,16 +1034,16 @@ export default function Clinic3DClient() {
           ) : null}
           </div>
 
-          <div className="m-3 rounded-xl border border-border-strong bg-white/95 px-3 py-2 shadow sm:absolute sm:bottom-3 sm:left-3 sm:m-0 sm:max-w-[44%]">
-            <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-ink-muted">{t("clinic.legendTitle")}</p>
-            <div className="flex flex-wrap gap-x-3 gap-y-1">
+          <div className={`m-3 rounded-xl border border-border-strong bg-white/95 px-3 py-2 shadow sm:absolute sm:bottom-3 sm:left-3 sm:m-0 sm:max-w-[44%] ${isFullscreen ? "max-sm:mx-3 max-sm:my-1.5 max-sm:overflow-hidden max-sm:px-2.5 max-sm:py-1.5" : ""}`}>
+            <p className={`mb-1 text-[11px] font-extrabold uppercase tracking-wide text-ink-muted ${isFullscreen ? "max-sm:sr-only" : ""}`}>{t("clinic.legendTitle")}</p>
+            <div className={`flex flex-wrap gap-x-3 gap-y-1 ${isFullscreen ? "max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:pb-0.5 max-sm:[scrollbar-width:none] max-sm:[&::-webkit-scrollbar]:hidden" : ""}`}>
               {(Object.keys(CAT_STYLE) as ClinicCategory[]).map((c) => (
-                <span key={c} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <span key={c} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-700">
                   <span className="inline-block h-3 w-3 rounded-sm border" style={{ background: CAT_STYLE[c].fill, borderColor: CAT_STYLE[c].stroke }} />
                   {CATEGORY_LABELS[c].split(" &")[0].split(" (")[0]}
                 </span>
               ))}
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+              <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-xs font-semibold text-slate-700">
                 <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-500" /> {t("clinic.openNow")}
                 <span className="ml-2 inline-block h-2.5 w-2.5 rounded-full bg-slate-500" /> {t("clinic.closed")}
               </span>
@@ -1058,7 +1060,7 @@ export default function Clinic3DClient() {
               WASD/QE/1/2/Home camera keys are untouched. In-flow duoi canvas
               nen khong che canvas tren mobile. */}
           <div
-            className="flex flex-wrap items-center gap-1.5 border-t border-border bg-white/95 px-3 py-2"
+            className={`flex flex-wrap items-center gap-1.5 border-t border-border bg-white/95 px-3 py-2 ${isFullscreen ? "max-sm:py-1.5" : ""}`}
             role="group"
             aria-label={t("clinic.pickerGroup")}
             aria-describedby="clinic-room-picker-hint"
@@ -1066,7 +1068,7 @@ export default function Clinic3DClient() {
             onFocusCapture={guardFocusCapture}
             onPointerDownCapture={(e) => { guardWinRef.current = { x: window.scrollX, y: window.scrollY }; void e; }}
           >
-            <label htmlFor="clinic-room-picker-select" className="text-xs font-extrabold uppercase tracking-wide text-ink-muted">{t("clinic.pickerSelect")}</label>
+            <label htmlFor="clinic-room-picker-select" className={`text-xs font-extrabold uppercase tracking-wide text-ink-muted ${isFullscreen ? "max-sm:sr-only" : ""}`}>{t("clinic.pickerSelect")}</label>
             <button
               type="button"
               onClick={() => stepKeyboardRoom(-1)}
@@ -1082,7 +1084,7 @@ export default function Clinic3DClient() {
               value={selected.id}
               onChange={(e) => selectRoom(e.target.value)}
               aria-label={t("clinic.pickerCurrentAria", { code: selected.code, name: selected.nameVi })}
-              className="min-h-[44px] max-w-full flex-1 basis-48 rounded-full border border-border-strong bg-surface px-3 py-2 text-sm font-bold text-slate-800 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 sm:flex-none sm:basis-auto"
+              className={`min-h-[44px] max-w-full flex-1 rounded-full border border-border-strong bg-surface px-3 py-2 text-sm font-bold text-slate-800 shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 sm:flex-none sm:basis-auto ${isFullscreen ? "max-sm:basis-24 max-sm:min-w-[104px]" : "basis-48"}`}
             >
               {CLINIC_ROOMS.map((r) => (
                 <option key={r.id} value={r.id}>{r.code} — {r.nameVi}</option>
@@ -1106,7 +1108,7 @@ export default function Clinic3DClient() {
             >
               <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.pickerCurrent")}
             </button>
-            <span id="clinic-room-picker-hint" className="w-full text-xs font-medium leading-snug text-ink-muted">
+            <span id="clinic-room-picker-hint" className={`w-full text-xs font-medium leading-snug text-ink-muted ${isFullscreen ? "max-sm:sr-only" : ""}`}>
               {t("clinic.pickerHint")}
             </span>
           </div>
@@ -1259,6 +1261,9 @@ export default function Clinic3DClient() {
               >
                 {linkCopied ? <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> : <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />} <span className="min-w-0">{linkCopied ? t("clinic.linkCopied") : t("clinic.copyLink")}</span>
               </button>
+              <span role="status" aria-live="polite" className="sr-only">
+                {linkCopied ? t("clinic.linkCopied") : ""}
+              </span>
             </div>
 
             {route && (
@@ -1307,7 +1312,7 @@ export default function Clinic3DClient() {
                     <option key={opt.value} value={opt.value}>{sortLabel(opt.value, t)}</option>
                   ))}
                 </select>
-                <span className="text-xs text-ink-subtle" aria-live="polite">
+                <span className="text-xs text-ink-subtle">
                   {sortedMatches.length === 0
                     ? t("clinic.listEmpty")
                     : listSort === "relevance"
