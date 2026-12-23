@@ -179,6 +179,16 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
   repeat Copy link announce. Delivery **`eH-HaABnKzYz2EmUX2rn6`**; test build `CaeqCYBUn7yayrDX88fGr`.
 - Xem `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md` và `HANDOFF_CONTEXT_COMPRESS.md` §68.
 
+### Cập nhật vòng 101 (2026-12-23) — TAKEOVER
+- Lane `scene2d-100` (swan) + `scene3d-100` (t-rex) dừng sau ~40 phút không diff → coordinator takeover.
+- Commit `194c31c`: journey prev/next grid 320 (`grid-cols-1 min-w-0`, `w-full min-w-0`, max right 331→274
+  ≤ aside 304) + 4 `<dt>` bọc `span.min-w-0.break-words` (EN 320 sw/cw 111/98→98/98). `Clinic2DClient.tsx`
+  `f717c7e6→fcb2b906`; i18n `6ac75579` không đổi.
+- Gate `$JCODE_SCRATCH_DIR/scene2d-101/gate_v101_2d_takeover.py`: BEFORE 4 FAIL/11 → **11/11 PASS**;
+  runtime sabotage control sensitive PASS. Verify build `KlqIlE3NskHxZn-qCMsoe`; delivery
+  **`I7CxBBvV2G3U08XIH2I3d`** (v130 83/83, v131 42/42, v132 46/46); tsc 0, eslint 0.
+- Xem `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `CONTEXT_HANDOFF_2026-12-23_V101.md` và §69.
+
 ## 6. File quan trọng
 - Handoff/report: `HANDOFF_SWARM_RESET_2026-12-16/{CONTEXT_DIGEST_2026-12-19,HANDOFF_CONTEXT_COMPRESS,RESUME}.md`,
   `{AUDIT_FIXES_V87_REPORT,CLINIC2D_AUDIT_FIXES_V86_REPORT,SWARM_ROUND4_VONG88_REPORT,IMPECCABLE_AUDIT_2026-12-20}.md`,
