@@ -2173,21 +2173,21 @@ export default function Clinic2DClient() {
 
             <dl className="mt-4 grid grid-cols-2 gap-2.5 text-sm">
               <div className="rounded-xl bg-canvas px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Stethoscope className="h-3.5 w-3.5" aria-hidden="true" /> {t("clinic.detailDoctor")}</dt>
+                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Stethoscope className="h-3.5 w-3.5" aria-hidden="true" /> <span className="min-w-0 break-words">{t("clinic.detailDoctor")}</span></dt>
                 <dd className="mt-0.5 font-bold text-slate-800">{selected.doctor === "—" ? t("clinic.roomFunction") : selected.doctor}</dd>
               </div>
               <div className="rounded-xl bg-canvas px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" /> {t("clinic.detailHours")}</dt>
+                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" /> <span className="min-w-0 break-words">{t("clinic.detailHours")}</span></dt>
                 <dd className="mt-0.5 font-bold text-slate-800">{selected.hours}{!selected.open ? <span className="block text-xs font-semibold text-ink-subtle">{t("clinic.detailOffHours")}</span> : null}</dd>
               </div>
               <div className="rounded-xl bg-canvas px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Users className="h-3.5 w-3.5" aria-hidden="true" /> {t("clinic.waitingSim")}</dt>
+                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Users className="h-3.5 w-3.5" aria-hidden="true" /> <span className="min-w-0 break-words">{t("clinic.waitingSim")}</span></dt>
                 <dd className={`mt-0.5 font-bold ${waitTone(selected.waitMins, selected.queueNow) === "busy" ? "text-red-700" : waitTone(selected.waitMins, selected.queueNow) === "warn" ? "text-amber-700" : "text-slate-800"}`}>{selected.queueNow > 0
                         ? t("clinic.waitPanelLine", { n: selected.queueNow, mins: selected.waitMins })
                         : t("clinic.noWaitingPerson")}</dd>
               </div>
               <div className="rounded-xl bg-canvas px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><MapPin className="h-3.5 w-3.5" aria-hidden="true" /> {t("clinic.detailLocation")}</dt>
+                <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><MapPin className="h-3.5 w-3.5" aria-hidden="true" /> <span className="min-w-0 break-words">{t("clinic.detailLocation")}</span></dt>
                 <dd className="mt-0.5 font-bold text-slate-800">{ZONE_LABELS[selected.zone]} · Tầng 1</dd>
               </div>
             </dl>
@@ -2224,17 +2224,17 @@ export default function Clinic2DClient() {
                   <span className="block text-xs font-semibold text-ink-muted">{t("clinic.journeyProgress", { n: roomJourney.index + 1, total: roomJourney.journey.steps.length })} <span aria-current="step">{roomJourney.current.code} — {roomJourney.current.nameVi}</span></span>
                 </p>
                 {roomJourney.journey.description ? <p className="mt-1 text-xs leading-5 text-ink-muted">{roomJourney.journey.description}</p> : null}
-                <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                <div className="mt-2 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
                   {roomJourney.prev ? (
-                    <button type="button" onClick={() => selectRoom(roomJourney.prev!.id, true, true)} aria-label={t("clinic.journeyPrevAria", { title: roomJourney.journey.title, code: roomJourney.prev.code, name: roomJourney.prev.nameVi })} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
+                    <button type="button" onClick={() => selectRoom(roomJourney.prev!.id, true, true)} aria-label={t("clinic.journeyPrevAria", { title: roomJourney.journey.title, code: roomJourney.prev.code, name: roomJourney.prev.nameVi })} className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
                       {t("clinic.journeyPrevLabel")} <span className="min-w-0 truncate">{roomJourney.prev.code} — {roomJourney.prev.nameVi}</span>
                     </button>
-                  ) : <span className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyFirstStepLabel")}>{t("clinic.journeyFirstStep")}</span>}
+                  ) : <span className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyFirstStepLabel")}>{t("clinic.journeyFirstStep")}</span>}
                   {roomJourney.next ? (
-                    <button type="button" onClick={() => selectRoom(roomJourney.next!.id, true, true)} aria-label={t("clinic.journeyNextAria", { title: roomJourney.journey.title, code: roomJourney.next.code, name: roomJourney.next.nameVi })} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-violet-600 bg-violet-700 px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
+                    <button type="button" onClick={() => selectRoom(roomJourney.next!.id, true, true)} aria-label={t("clinic.journeyNextAria", { title: roomJourney.journey.title, code: roomJourney.next.code, name: roomJourney.next.nameVi })} className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-full border border-violet-600 bg-violet-700 px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
                       {t("clinic.journeyNextLabel")} <span className="min-w-0 truncate">{roomJourney.next.code} — {roomJourney.next.nameVi}</span> →
                     </button>
-                  ) : <span className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyLastStepLabel")}>{t("clinic.journeyLastStep")}</span>}
+                  ) : <span className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyLastStepLabel")}>{t("clinic.journeyLastStep")}</span>}
                 </div>
               </section>
             )}
