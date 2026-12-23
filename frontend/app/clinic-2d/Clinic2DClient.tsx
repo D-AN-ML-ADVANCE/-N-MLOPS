@@ -917,7 +917,7 @@ const PROP_LIGHTS = [
 ] as const;
 
 export default function Clinic2DClient() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [selectedId, setSelectedId] = useState<string>("p404");
   const [query, setQuery] = useState("");
   const [zone, setZone] = useState<ClinicZone | "all">("all");
@@ -1374,7 +1374,7 @@ export default function Clinic2DClient() {
   return (
     <>
       <SkipLink />
-      <main id="main" lang="vi" className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
+      <main id="main" lang={locale} className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
       <a href="#clinic-room-list" className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">{t("clinic.skipRoomList")}</a>
       <style>{`
         @keyframes dashmove { to { stroke-dashoffset: -38; } }
@@ -1616,10 +1616,21 @@ export default function Clinic2DClient() {
             {[0, 1].map((i) => (<rect key={i} x={648 - i * 14} y={836 + i * 6} width={100 + i * 28} height={5} fill="#e2e8f0" stroke="#94a3b8" strokeWidth={1} />))}
             <text x={697} y={810} textAnchor="middle" fontSize={15} fontWeight={800} fill="#0f172a" stroke="#f8fafc" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">★ CỔNG CHÍNH — SẢNH P404</text>
             <text x={697} y={834} textAnchor="middle" fontSize={15} fontWeight={700} fill="#1e293b" stroke="#f8fafc" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">Bãi xe phía trước · Xe máy / ô tô</text>
-            {/* ER bay */}
-            <rect x={1012} y={458} width={178} height={74} fill="#fecaca" opacity={0.8} />
-            <text x={1101} y={474} textAnchor="middle" fontSize={15} fontWeight={800} fill="#991b1b" stroke="#fee2e2" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">BÃI XE CỨU THƯƠNG</text>
-            <text x={1095} y={500} textAnchor="middle" fontSize={15} fontWeight={700} fill="#7f1d1d" stroke="#fee2e2" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">Lối vào cấp cứu phía Đông →</text>
+            {/* ER bay: the label lives in the 34-unit gap between P604
+                (y438-530) and P605 (y564-656). At y458-532 the room cell
+                painted over it and its text collided with P604's "Cấp cứu
+                (ER)" label (bbox overlap 0.22-0.25, probe v95/v96). Keep
+                both lines below the P604 focus-ring edge (y539) and above
+                P605 so the bay stays readable and out of the room cells. */}
+            <rect x={1012} y={531} width={178} height={32} rx={6} fill="#fecaca" opacity={0.8} />
+            {/* Direct SVG labels must stay >=13px (audit gate v86), so both bay
+                lines use 13px inside the 34-unit P604/P605 gap. The second line
+                says "(Đông)" instead of "phía Đông" and is capped to 168 units
+                (Chromium 390px hints would render the old 27-char copy ~204
+                units wide, past x1190); y 548/559.5 keeps both bboxes inside
+                y530-564 and off P604/P605 text. */}
+            <text x={1101} y={548} textAnchor="middle" fontSize={13} fontWeight={800} fill="#991b1b" stroke="#fee2e2" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">BÃI XE CỨU THƯƠNG</text>
+            <text x={1101} y={559.5} textAnchor="middle" fontSize={13} fontWeight={700} fill="#7f1d1d" stroke="#fee2e2" strokeWidth={2.5} paintOrder="stroke" strokeLinejoin="round" textLength={168} lengthAdjust="spacingAndGlyphs">Lối vào cấp cứu (Đông) →</text>
             {/* compass + exits */}
             <g aria-hidden="true" transform="translate(1154 84)">
               <circle r={22} fill="#ffffff" stroke="#64748b" strokeWidth={2} />
@@ -1955,7 +1966,7 @@ export default function Clinic2DClient() {
               // its 14px row above the status line so it never sits on the
               // last name line (P305 is 2-line: badge overlapped line 2).
               const hasLongWaitBadge = room.open && room.queueNow > 0 && room.waitMins >= 20;
-              const bottomReserve = hasLongWaitBadge ? 32 : 15;
+              const bottomReserve = hasLongWaitBadge ? 39 : 15;
               const availH = Math.max(18, room.rect.h - 20 - bottomReserve);
               const fsByHeight = lineCount > 0
                 ? (availH - (lineCount - 1) * 3) / lineCount
@@ -1995,12 +2006,25 @@ export default function Clinic2DClient() {
                   <rect x={room.rect.x} y={room.rect.y} width={room.rect.w} height={room.rect.h} rx={8}
                     fill={st.fill} stroke={isSel ? "#059669" : st.stroke} strokeWidth={isSel ? 3.5 : 2} />
                   <RoomFurniture room={room} />
-                  {hasLongWaitBadge && (
-                    <g pointerEvents="none">
-                      <rect x={room.rect.x + room.rect.w - 68} y={room.rect.y + room.rect.h - 36} width={64} height={16} rx={8} fill="#b45309" stroke="#ffffff" strokeWidth={1} />
-                      <text x={room.rect.x + room.rect.w - 36} y={room.rect.y + room.rect.h - 24.5} textAnchor="middle" fontSize={11} fontWeight={800} fill="#ffffff">{t("clinic.longWait")}</text>
-                    </g>
-                  )}
+                  {hasLongWaitBadge && (() => {
+                    // Pill width follows the localized label: hi "लंबी प्रतीक्षा"
+                    // is ~96 units at 11px and used to spill ~16 units past the
+                    // fixed 64-wide pill; at 390px hinted metrics also make
+                    // "Long wait" 69 units wide, so min 74 + 8.2/char keeps a
+                    // margin. Pill top y+h-37 (height 15.5) + bottomReserve 39
+                    // (names shift up 3.5) leaves 1u above the status bbox and
+                    // 0.6u below P305's second name line.
+                    const badgeLabel = t("clinic.longWait");
+                    const badgeW = Math.min(room.rect.w - 8, Math.max(74, Math.ceil(badgeLabel.length * 8.2)));
+                    const badgeX = room.rect.x + room.rect.w - 4 - badgeW;
+                    const badgeY = room.rect.y + room.rect.h - 37;
+                    return (
+                      <g pointerEvents="none">
+                        <rect x={badgeX} y={badgeY} width={badgeW} height={15.5} rx={7.75} fill="#b45309" stroke="#ffffff" strokeWidth={1} />
+                        <text x={badgeX + badgeW / 2} y={badgeY + 11.5} textAnchor="middle" fontSize={11} fontWeight={800} fill="#ffffff"{...(badgeLabel.length > 12 ? { textLength: badgeW - 8, lengthAdjust: "spacingAndGlyphs" as const } : {})}>{badgeLabel}</text>
+                      </g>
+                    );
+                  })()}
                   <text x={room.rect.x + 8} y={room.rect.y + 16} fontSize={11} fontWeight={800} fill="#334155">{room.code}</text>
                   <circle cx={room.rect.x + room.rect.w - 10} cy={room.rect.y + 12} r={5}
                     fill={room.open ? "#22c55e" : "#94a3b8"} stroke="#ffffff" strokeWidth={1.5} />

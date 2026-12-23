@@ -23,6 +23,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -284,6 +285,15 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
     const contextStateRef = useRef<WebglContextState>({ lost: false, mounted: false });
     const [flyNonce, setFlyNonce] = useState(0);
     const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
+    // Điện thoại/tablet (pointer coarse hoặc viewport <=640px): cap DPR 1.5 như
+    // bản imperative cũ (controls.ts:7 "pixelRatio cap 2 (1.5 mobile)"), giảm
+    // ~44% pixel tô mỗi frame; desktop giữ cap 2. Tính 1 lần lúc mount.
+    const [dpr] = useState<[number, number]>(() => {
+      if (typeof window === "undefined" || typeof window.matchMedia !== "function") return [1, 2];
+      const coarse = window.matchMedia("(pointer: coarse)").matches;
+      const narrow = window.matchMedia("(max-width: 640px)").matches;
+      return [1, coarse || narrow ? 1.5 : 2];
+    });
     // Tâm phòng "override" cho handle flyToRoom / double-click zoom tới
     // phòng chưa (hoặc không) qua selectedId của shell; xoá khi selectedId đổi.
     const [overrideCenter, setOverrideCenter] = useState<Center | null>(null);
@@ -306,6 +316,16 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       };
     }, []);
 
+    // Shadow map tĩnh (onCreated đặt autoUpdate=false): vật castShadow đổi hình
+    // duy nhất khi mode đổi (overview wall=0.42 <-> walk wall=1 -> tường + cánh
+    // cửa scale lại). Xin three vẽ lại shadow map đúng commit này; các frame
+    // chỉ đổi camera (orbit/walk) bỏ toàn bộ shadow pass (5 draw call + 2048²).
+    // Cập nhật qua glRef (ref cục bộ) để không mutate giá trị trả từ hook.
+    useLayoutEffect(() => {
+      const gl = glRef.current;
+      if (gl) gl.shadowMap.needsUpdate = true;
+    }, [props.mode]);
+
 
     // onError latch 1 lần toàn cục; onReady không bao giờ phát sau onError
     // và không phát lần hai. Cả hai đều im lặng sau unmount.
@@ -327,6 +347,10 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       applyWebglContextLost(event, contextStateRef.current, () => propsRef.current.onContextLost?.());
     }, []);
     const onContextRestored = useCallback(() => {
+      // Shadow map is static (autoUpdate=false, xem onCreated): sau khi context
+      // mất/khôi phục phải xin three vẽ lại bản đồ bóng 1 lần.
+      const gl = glRef.current;
+      if (gl) gl.shadowMap.needsUpdate = true;
       applyWebglContextRestored(contextStateRef.current, () => propsRef.current.onContextRestored?.());
     }, []);
 
@@ -463,7 +487,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
         <ClinicSceneErrorBoundary onError={reportErrorOnce}>
           <Canvas
             shadows
-            dpr={[1, 2]}
+            dpr={dpr}
             gl={{ antialias: true, powerPreference: "high-performance" }}
             frameloop="demand" // demand + D1-D5 (PERF-OPT §4): idle 0 frame/giây, chỉ vẽ khi có tương tác/state đổi
             camera={{ fov: 50, position: [0, 34, 44], near: 0.1, far: 500 }}
@@ -472,8 +496,14 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               // still requests it, which logs a deprecation warning and falls
               // back anyway — pin the supported PCF filter explicitly.
               gl.shadowMap.type = THREE.PCFShadowMap;
+              // Shadow map tĩnh: hướng sáng + vật castShadow (tường/cửa/furniture/
+              // cây) không đổi khi camera bay/đi bộ dưới frameloop=demand, nên chỉ
+              // vẽ lại khi tường đổi tỉ lệ (overview <-> walk, xem scenery.tsx)
+              // hoặc sau context restore — bỏ 5 draw call + raster 2048² mỗi frame.
+              gl.shadowMap.autoUpdate = false;
+              gl.shadowMap.needsUpdate = true;
               camera.lookAt(0, 0, 0);
-              glRef.current = { canvas: gl.domElement };
+              glRef.current = { canvas: gl.domElement, shadowMap: gl.shadowMap };
               setCanvasEl(gl.domElement);
               // Canvas thô không lọt tab order (QA 3.7): wrapper của shell mới là focus target.
               gl.domElement.setAttribute("aria-hidden", "true");
@@ -536,6 +566,9 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
   },
 ));
 
-type WebGLRendererLike = { canvas: HTMLCanvasElement };
+type WebGLRendererLike = {
+  canvas: HTMLCanvasElement;
+  shadowMap: { autoUpdate: boolean; needsUpdate: boolean };
+};
 
 export default ClinicSceneR3F;

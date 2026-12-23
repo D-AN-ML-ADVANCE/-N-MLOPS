@@ -1014,7 +1014,17 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // Culling nhan theo khoang cach camera — chi khi wrapper bat labelCulling
   // (thuong la mode === "walk"). Ghi thang thuoc tinh iVisible (1 float/
   // instance), khong re-render React. Khi tat: khoi phuc dung logic loc cu.
-  useFrame(({ camera }) => {
+  // Shadow map tĩnh (ClinicSceneR3F đặt autoUpdate=false): vật castShadow chỉ
+  // đổi hình khi wallHeightScale đổi (overview 0.42 <-> walk 1: tường + cánh
+  // cửa scale lại). useFrame chạy TRƯỚC gl.render của R3F nên bật needsUpdate
+  // ở đây vừa bảo đảm frame đầu có bóng, vừa vẽ lại đúng frame đầu sau khi
+  // đổi mode; các frame chỉ đổi camera (orbit/walk) bỏ toàn bộ shadow pass.
+  const shadowScaleRef = useRef<number | null>(null);
+  useFrame(({ camera, gl }) => {
+    if (shadowScaleRef.current !== wallHeightScale) {
+      shadowScaleRef.current = wallHeightScale;
+      gl.shadowMap.needsUpdate = true;
+    }
     if (!labelAtlas) return;
     const attr = labelAtlas.geometry.getAttribute("iVisible") as THREE.InstancedBufferAttribute;
     const arr = attr.array as Float32Array;

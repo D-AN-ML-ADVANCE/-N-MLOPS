@@ -10,6 +10,14 @@ export const metadata: Metadata = {
     description:
       "Bản đồ 3D tương tác tầng 1 bệnh viện: 48 khoa phòng, xem tổng quan, đi bộ trong phòng và tìm đường từ cổng chính.",
     url: "/clinic-2d",
+    siteName: "QueueLess",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Bản đồ phòng khám 3D",
+    description:
+      "Bản đồ 3D tương tác tầng 1 bệnh viện: 48 khoa phòng, xem tổng quan, đi bộ trong phòng và tìm đường từ cổng chính.",
   },
   alternates: {
     canonical: "/clinic-2d",

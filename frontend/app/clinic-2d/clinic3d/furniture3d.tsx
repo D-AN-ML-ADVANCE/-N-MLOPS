@@ -21,6 +21,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, Suspense } from "react";
 import * as THREE from "three";
 import { useGLTF } from "@react-three/drei";
+import { useThree } from "@react-three/fiber";
 import { CLINIC_ROOMS, ROOM_FURNITURE } from "@/lib/clinic2d-data";
 import {
   buildAllFurniture,
@@ -123,6 +124,14 @@ const ASSET_MODELS: Partial<Record<FurnitureKind, string>> = {
 function AssetInstances({ kind, items }: { kind: FurnitureKind; items: FurnitureObject[] }) {
   const url = ASSET_MODELS[kind];
   const gltf = useGLTF(url as string);
+  // Static shadow map (ClinicSceneR3F sets autoUpdate=false): the GLB loads
+  // asynchronously inside Suspense fallback=null, so the first shadow pass on
+  // mount can run before these instanced trees exist (instrumented 3 shadow
+  // draws instead of 5). Request one shadow refresh + render as soon as the
+  // asset instances are laid out so the initial overview has tree shadows.
+  const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
+  const shadowMapRef = useRef<{ needsUpdate: boolean } | null>(null);
   // PERF v94: GLB tinh (vd tree_default: 2 primitive) truoc day clone scene
   // cho tung item -> moi cay 2 draw call main + 2 shadow (8 cay = 32 call ca
   // hai pass). Nay gom thanh 1 InstancedMesh / primitive: 2 call main + 2
@@ -194,7 +203,10 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
       mesh.castShadow = true;
       mesh.receiveShadow = true;
     });
-  }, [parts, items, base]);
+    shadowMapRef.current = gl.shadowMap;
+    shadowMapRef.current.needsUpdate = true;
+    invalidate();
+  }, [parts, items, base, gl, invalidate]);
 
   // Chi giai phong instance buffer (geometry/material thuoc gltf cache).
   useEffect(() => () => {

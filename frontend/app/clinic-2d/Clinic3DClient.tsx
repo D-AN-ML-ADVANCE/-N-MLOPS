@@ -117,7 +117,7 @@ const RoomRow = memo(function RoomRow({
 });
 
 export default function Clinic3DClient() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [selectedId, setSelectedId] = useState<string>("p404");
   const [query, setQuery] = useState("");
   const [zone, setZone] = useState<ClinicZone | "all">("all");
@@ -154,6 +154,17 @@ export default function Clinic3DClient() {
   const scrollRestoreFallbackRef = useRef<number | null>(null);
   const announceRafRef = useRef<number | null>(null);
   const announceTimerRef = useRef<number | null>(null);
+  // Clear search/filters buttons unmount after they are activated, which would
+  // drop keyboard focus to <body>. Move it to the search box (predictable,
+  // inside the sticky header) on the next frame after React commits the clear.
+  const clearFocusRafRef = useRef<number | null>(null);
+  const focusSearchAfterClear = useCallback(() => {
+    if (clearFocusRafRef.current !== null) cancelAnimationFrame(clearFocusRafRef.current);
+    clearFocusRafRef.current = requestAnimationFrame(() => {
+      clearFocusRafRef.current = null;
+      searchRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
   const restoreGuardedScroll = useCallback(() => {
     const saved = guardWinRef.current;
     if (!saved) return;
@@ -304,15 +315,10 @@ export default function Clinic3DClient() {
     if (scrollRestoreRafRef.current !== null) cancelAnimationFrame(scrollRestoreRafRef.current);
     if (announceRafRef.current !== null) cancelAnimationFrame(announceRafRef.current);
     if (announceTimerRef.current !== null) window.clearTimeout(announceTimerRef.current);
+    if (clearFocusRafRef.current !== null) cancelAnimationFrame(clearFocusRafRef.current);
   }, []);
 
   const selected = roomById(selectedId) ?? CLINIC_ROOMS[0];
-  // Keyboard room picker (lane25): khi không lọc thì index trong thứ tự
-  // catalogue ổn định CLINIC_ROOMS; khi đang lọc thì bước trong danh sách
-  // đã lọc (sortedMatches khai báo bên dưới, tính tại handler).
-  const kbRoomIndex = Math.max(0, CLINIC_ROOMS.findIndex((r) => r.id === selected.id));
-  const kbPrevRoom = CLINIC_ROOMS[(kbRoomIndex - 1 + CLINIC_ROOMS.length) % CLINIC_ROOMS.length];
-  const kbNextRoom = CLINIC_ROOMS[(kbRoomIndex + 1) % CLINIC_ROOMS.length];
   const matches = useMemo(
     () => searchRooms(query, zone, category).filter((r) => !openOnly || r.open),
     [query, zone, category, openOnly],
@@ -320,6 +326,22 @@ export default function Clinic3DClient() {
   const sortedMatches = useMemo(() => sortRooms(matches, listSort), [matches, listSort]);
   const matchIds = useMemo(() => new Set(matches.map((r) => r.id)), [matches]);
   const filtering = query.trim() !== "" || zone !== "all" || category !== "all" || openOnly;
+  // Keyboard room picker (lane25 / v96): the arrow keys step through the
+  // filtered list when a filter is active, so the prev/next aria-labels must
+  // use the SAME list. Previously they always used CLINIC_ROOMS, so a screen
+  // reader announced a different room than the one actually selected.
+  const pickerList = useMemo(() => (filtering ? sortedMatches : CLINIC_ROOMS), [filtering, sortedMatches]);
+  const kbRoomIndex = pickerList.findIndex((r) => r.id === selected.id);
+  const kbPrevRoom = pickerList.length === 0
+    ? CLINIC_ROOMS[0]
+    : kbRoomIndex >= 0
+      ? pickerList[(kbRoomIndex - 1 + pickerList.length) % pickerList.length]
+      : pickerList[pickerList.length - 1];
+  const kbNextRoom = pickerList.length === 0
+    ? CLINIC_ROOMS[0]
+    : kbRoomIndex >= 0
+      ? pickerList[(kbRoomIndex + 1) % pickerList.length]
+      : pickerList[0];
   // Live counts on each chip: respect the other filter + the query, so a
   // count always predicts what tapping that chip will show.
   const zoneCounts = useMemo(() => {
@@ -527,7 +549,7 @@ export default function Clinic3DClient() {
   // everywhere except typing targets (effect above). No modifier chord is
   // claimed globally. Enter/Space stay native (button click / select open).
   function stepKeyboardRoom(delta: number) {
-    const list = filtering ? sortedMatches : CLINIC_ROOMS;
+    const list = pickerList;
     if (list.length === 0) return;
     const current = list.findIndex((r) => r.id === selected.id);
     const base = current >= 0 ? current : (delta > 0 ? -1 : 0);
@@ -536,7 +558,7 @@ export default function Clinic3DClient() {
   }
   function handleRoomPickerKeyDown(e: React.KeyboardEvent<HTMLElement>) {
     if (e.altKey || e.ctrlKey || e.metaKey) return; // never steal browser/OS chords
-    const list = filtering ? sortedMatches : CLINIC_ROOMS;
+    const list = pickerList;
     const last = list.length - 1;
     switch (e.key) {
       case "ArrowLeft": e.preventDefault(); e.stopPropagation(); stepKeyboardRoom(-1); break;
@@ -600,7 +622,7 @@ export default function Clinic3DClient() {
   return (
     <>
       <SkipLink />
-      <main id="main" lang="vi" className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
+      <main id="main" lang={locale} className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
       <a href="#clinic-room-list" className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">{t("clinic.skipRoomList")}</a>
       <style>{`
         @keyframes dashmove { to { stroke-dashoffset: -38; } }
@@ -670,8 +692,8 @@ export default function Clinic3DClient() {
             />
             {query && (
               <button
-                type="button" onClick={() => setQuery("")}
-                className="absolute right-12 top-1/2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
+                type="button" onClick={() => { setQuery(""); focusSearchAfterClear(); }}
+                className={`absolute ${isCompact ? "right-1" : "right-12"} top-1/2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
                 aria-label={t("clinic.clearSearch")}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -682,7 +704,7 @@ export default function Clinic3DClient() {
             )}
             {filtering && (
               <button
-                type="button" onClick={clearFilters}
+                type="button" onClick={() => { clearFilters(); focusSearchAfterClear(); }}
                 className={`absolute right-1 top-1/2 ${isCompact ? "hidden" : "flex"} h-[44px] w-[44px] items-center justify-center rounded-full text-ink-muted hover:bg-surface-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
                 aria-label={t("clinic.clearFilters")}
                 title={t("clinic.clearFilters")}
@@ -1263,7 +1285,7 @@ export default function Clinic3DClient() {
                   
                   {filtering && (
                     <button
-                      type="button" onClick={clearFilters}
+                      type="button" onClick={() => { clearFilters(); focusSearchAfterClear(); }}
                       className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-primary px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
                     >
                       {t("clinic.viewAll")}
@@ -1318,7 +1340,7 @@ export default function Clinic3DClient() {
                   {openOnly && matches.length > 0
                     ? t("clinic.emptyOpen")
                     : t("clinic.emptySearch")}
-                  <button type="button" onClick={clearFilters} className="mx-auto mt-3 block rounded-full bg-primary px-4 py-2 min-h-[44px] text-sm font-bold text-white hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">{t("clinic.showAllRooms")}</button>
+                  <button type="button" onClick={() => { clearFilters(); focusSearchAfterClear(); }} className="mx-auto mt-3 block rounded-full bg-primary px-4 py-2 min-h-[44px] text-sm font-bold text-white hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">{t("clinic.showAllRooms")}</button>
                 </li>
               )}
             </ul>
