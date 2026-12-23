@@ -2352,3 +2352,26 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Delivery build KHÔNG env **`XZ54FDDMwB4eapaH-nStP`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**,
   `v132` **46/46**. `.next` là delivery này; server đã dừng; cây track sạch.
   Report: `SWARM_ROUND10_VONG95_3D_SHELL.md`.
+
+## §64. PHIÊN 2026-12-23 — SWARM ROUND 11 / VÒNG 96: DEEP 2D/3D A11Y + MOBILE PERF
+
+- Base `a11baf2`, test build `ZDmGQxG7tAIRu09Q5739T`; lane `scene2d-96` (dromedary), `scene3d-96` (hog),
+  `ux3d-96` (kitten). Kitten xong; dromedary/hog sửa file + viết gate/report rồi failed provider → coordinator
+  takeover thêm fix badge/bay 13px, shadow GLB trees, harness vi, verify.
+- Fix commit **`007f354`** (7 file, i18n `6ac75579`):
+  `Clinic2DClient.tsx` c7f513fd (main lang, ER bay 13px trong gap P604/P605 + textLength 168,
+  badge dynamic width/height/offset không đè tên/status 390px),
+  `Clinic3DClient.tsx` 13ef2c5f (main lang, compact clear-search không đè text, focus restore sau clear/View all,
+  picker prev/next aria-label dùng filtered list),
+  `clinic3d/ClinicSceneR3F.tsx` d7bb86cc + `scenery.tsx` a0d71a92 + `furniture3d.tsx` 95eb001a
+  (shadow map tĩnh autoUpdate=false, refresh mode/wall scale/context restore/GLB tree mount; mobile DPR 1.5),
+  `clinic-2d/layout.tsx` ea02b8a3 + `classic/page.tsx` 3463149f (social OG/Twitter route-specific).
+- Gates: `gate_v96_2d` before 37 FAIL/67 → **67/67**; `gate_v96_scene3d` before 6 FAIL/18 → **18/18**
+  (orbit 29→24 calls, walk 25→20, shadow 0 khi camera-only, mobile 712x640→534x480 / 572x640→429x480);
+  DPR negctl exit 1; `gate_v96_ux3d` before 10 FAIL/23 → **23/23**; `gate_v96_meta_social` before 2 FAIL/2 →
+  **2/2** + NEGCTL 2/2. Regression full suite: v95 44/44, v90 9/9, v91 31/31, v92 6/6+10/10, v93 6/6+4/4,
+  verify3d 20/20, layout 41/41, text2d 8/8, polish 9/9, audit 42/42, r2features 34/34 (rerun sau flake cũ
+  2D fullscreen 33/34); tsc 0, eslint 0.
+- Delivery build KHÔNG env **`_UTx09bjPqpxa4-huWfOM`** (grep 8010 static/server = 0; pin v132):
+  `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. `.next` là delivery này; server 3000/8010 đã dừng;
+  cây track sạch. Report: `SWARM_ROUND11_VONG96_DEEP_3D_PERF_2D_A11Y.md`.

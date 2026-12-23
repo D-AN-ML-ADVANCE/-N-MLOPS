@@ -143,6 +143,14 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
 - `nested-cards` 1 ở note chi tiết clinic (`#clinic-no-register-note`), `first-viewport-column-overflow` false-positive.
 - 2 dòng tên phòng P503 (`Y học cổ truyền` / `Vật lý trị liệu`) ép còn 10.58px trong map 2D (audit_ui smallText=6).
 
+### Cập nhật vòng 96 (2026-12-23)
+- Commit `007f354`: 2D `<main lang={locale}>` + ER bay 13px trong gap P604/P605 + long-wait badge EN/HI vừa pill
+  không đè tên/status 390px; 3D shell clear-search/focus/picker aria + main lang; 3D static shadow map
+  (orbit calls 29→24, walk 25→20, shadow 0 khi camera-only) + mobile DPR 1.5 (-43.8% pixels) + GLB tree shadow
+  refresh; social metadata route-specific cho `/clinic-2d` + `/clinic-2d/classic`.
+- Delivery **`_UTx09bjPqpxa4-huWfOM`**, v130 83/83, v131 42/42, v132 46/46; test build `feNskl5JwxqiGOm5oWwpn`.
+- Xem `SWARM_ROUND11_VONG96_DEEP_3D_PERF_2D_A11Y.md` và `HANDOFF_CONTEXT_COMPRESS.md` §64.
+
 ## 6. File quan trọng
 - Handoff/report: `HANDOFF_SWARM_RESET_2026-12-16/{CONTEXT_DIGEST_2026-12-19,HANDOFF_CONTEXT_COMPRESS,RESUME}.md`,
   `{AUDIT_FIXES_V87_REPORT,CLINIC2D_AUDIT_FIXES_V86_REPORT,SWARM_ROUND4_VONG88_REPORT,IMPECCABLE_AUDIT_2026-12-20}.md`,
