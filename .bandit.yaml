@@ -1,0 +1,3 @@
+# Bandit config: skip test code, raise threshold via CLI -ll in CI.
+exclude_dirs: [tests, .ci-venv, __pycache__]
+skips: []
