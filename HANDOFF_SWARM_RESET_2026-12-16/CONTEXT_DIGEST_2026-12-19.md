@@ -1,24 +1,25 @@
 # CONTEXT CAPSULE — QueueLess (nén cửa sổ ngữ cảnh, 2026-12-21)
 
-Bản tự chứa, đọc file này là đủ để tiếp tục. Lịch sử chi tiết: `HANDOFF_CONTEXT_COMPRESS.md` (§33–§61),
+Bản tự chứa, đọc file này là đủ để tiếp tục. Lịch sử chi tiết: `HANDOFF_CONTEXT_COMPRESS.md` (§33–§62),
 các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`,
-`SWARM_ROUND4_VONG88_REPORT.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`, `SWARM_ROUND8_PERF_VONG93_3D.md`, `IMPECCABLE_AUDIT_2026-12-20.md`).
+`SWARM_ROUND4_VONG88_REPORT.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`, `SWARM_ROUND8_PERF_VONG93_3D.md`, `SWARM_ROUND9_VONG94_3D_PERF.md`, `IMPECCABLE_AUDIT_2026-12-20.md`).
 
 ## 0. Vị trí & lệnh chuẩn
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
   **Tuyệt đối không đụng/push `main`.**
-- Commit mới nhất: **`41ea274`** (v93 perf: draw calls 107→83, scene/row memo, §61) + docs v93 (sau đó) trên `88fad03` (v92 3D long-wait i18n + toast + zoom, §60) trên `e7a3092` (v91, §59) trên `864a8ba` (v90 3D UX, §58) trên `4e1c9c9` (docs v89) trên `917b0fd` trên `6ba849e` (fix verify race/focus, §56) trên `5f99803`
+- Commit mới nhất: **`0e42f4e`** (v94 perf: draw calls 83→29, cây GLB instanced + atlas billboards + walls/selection merge, §62) + docs v94 (sau đó) trên `41ea274` (v93 perf, §61) trên `88fad03` (v92, §60) trên `e7a3092` (v91, §59) trên `864a8ba` (v90, §58) trên `4e1c9c9` (docs v89) trên `917b0fd` trên `6ba849e` (§56) trên `5f99803`
   (docs v88) trên `30fbd0b` (swarm round 4 / v88, §55) trên `9e6eceb` (docs v87) trên `b3a830e` (audit fixes v87, §54)
   trên `e53d3fe` (clinic-2d audit fixes v86, §53) trên `114a2a1`/`b24b287`/`5a385ba` (§51) trên `fb88c27` (§50).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/.bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint <files>`.
-- **Build delivery xanh: `s1v1LDc5POa7xDQuPl3Qn`** (KHÔNG env `NEXT_PUBLIC_API_URL`, dựng từ `41ea274`; `v132` đã pin).
-  `.next` hiện là delivery build này. Test build `9Tu61wkcM7yia8sD94Xo2`: `gate_v93_scene_perf` **6/6**
-  (draw calls 107→**83**, tris 21066), `gate_v93_shell_perf` 4/4, `gate_v90` 9/9, `gate_v91` 31/31,
-  `gate_v92_longwait_i18n` 6/6, `gate_v92_shell` 10/10, `verify3d` 20/20, layout 41/41, polish 9/9, audit 42/42;
-  tsc 0, eslint 0. Delivery audit: `v130` **83/83** · `v131` **42/42** · `v132` **46/46**; grep `8010` = 0.
+- **Build delivery xanh: `q9oDdXJG7aQpWhpGuhyNN`** (KHÔNG env `NEXT_PUBLIC_API_URL`, dựng từ `0e42f4e`; `v132` đã pin).
+  `.next` hiện là delivery build này. Test build `F3hgLU-gM6dwLwqPBKSnR`: draw calls **29** (v93: 83; v92: 107),
+  tris 21066; `gate_v93_scene_perf` 6/6, `verify3d` 20/20, `gate_v90` 9/9, `gate_v91` 31/31,
+  `gate_v92_longwait` 6/6, `gate_v92_shell` 10/10, `gate_v93_shell_perf` 4/4, layout 41/41, polish 9/9,
+  audit 42/42, r2features 34/34; tsc 0, eslint 0; pixel diff walk 0.000%.
+  Delivery audit: `v130` **83/83** · `v131` **42/42** · `v132` **46/46**; grep `8010` = 0.
 - Server test 3000/8010: **đã dừng** (curl = 000). Cây track sạch; **không còn todo nào đang mở**.
 
 ## 1. Baseline sha256 (16 ký tự)
@@ -117,6 +118,13 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
 - `ClinicSceneR3F` bọc `React.memo`, ổn định callback scene trong `Clinic3DClient`, `RoomRow` memoized.
 - `gate_v93_scene_perf` before FAIL (107 > 85) → **6/6 PASS**; regressions v90 9/9, v91 31/31, v92 6/6 + 10/10,
   verify3d 20/20 (83/21066), layout 41/41, polish 9/9, audit 42/42; tsc 0, eslint 0.
+
+## 4f. v94 (`0e42f4e`) — swarm round 9: scene perf
+- Cây GLB instanced theo primitive, walls 6→1 mesh, area labels 5 sprite→1 atlas, A/B markers→atlas + 2
+  InstancedMesh, selection 2 lineSegments→1 geometry. Draw calls **83→29 (-65.1%)**; so v92 107→29 (-72.9%).
+- Triangles overview 21066 không đổi; walk 19418→20504 (+5.6%); pixel diff walk 0.000%, overview ≤0.191%.
+- Gates: scene_perf 6/6, verify3d 20/20, v90 9/9, v91 31/31, v92 6/6 + 10/10, v93 shell 4/4, layout 41/41,
+  polish 9/9, audit 42/42, r2features 34/34; tsc 0, eslint 0. Shell lane không có thay đổi (không lỗi mới).
 
 ## 5. Còn mở (chỉ advisory/craft, không chặn release)
 - `overused-font` (Geist — quyết định thiết kế toàn app nếu muốn đổi).

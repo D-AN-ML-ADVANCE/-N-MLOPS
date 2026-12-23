@@ -2317,3 +2317,20 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Delivery build KHÔNG env **`s1v1LDc5POa7xDQuPl3Qn`** (grep 8010 = 0), đã pin `v132`: `v130` **83/83**,
   `v131` **42/42**, `v132` **46/46**. `.next` là delivery này; server 3000/8010 đã dừng; cây track sạch.
   Chi tiết: `SWARM_ROUND8_PERF_VONG93_3D.md`.
+
+## §62. PHIÊN 2026-12-23 — SWARM ROUND 9 / VÒNG 94: DRAW CALLS 83→29
+
+- Test build `1vZkbFgEsTmAs1usE6W8-`; spawn `scene3d-94` (kangaroo) + `ux3d-94` (hedgehog). Hedgehog treo 28m
+  không artifact → coordinator takeover shell: gate_r2_features 34/34, không có lỗi mới, không sửa shell.
+  Kangaroo sửa 2 file scene rồi dừng ở 51m; coordinator takeover verify + delivery.
+- Fix commit **`0e42f4e`** (2 file, i18n `6ac75579`): `furniture3d.tsx` `a1ec97d0→bca10cb6` (cây GLB
+  instanced theo primitive), `scenery.tsx` `5ad2d9f3→b3aaf435` (walls gộp 6→1, area labels 5 sprite→1 atlas,
+  A/B markers→atlas + 2 InstancedMesh, selection 2 lineSegments→1 geometry; helper billboard atlas dùng chung).
+- Kết quả (test build `F3hgLU-gM6dwLwqPBKSnR`): draw calls **83→29 (-65.1%)** overview (route off 78→27,
+  walk 52→23 desktop / 25 mobile); so với v92 107→29 (-72.9%). Triangles overview 21066 không đổi; walk
+  19418→20504 (+5.6% do walls all-or-nothing). Pixel diff walk 0.000%, overview 0.015–0.191%, meanDelta ≤0.101.
+  Gates: scene_perf 6/6, verify3d 20/20, v90 9/9, v91 31/31, v92 6/6 + 10/10, v93 shell 4/4, layout 41/41,
+  polish 9/9, audit 42/42, r2features 34/34 (rerun sau flake 2D fullscreen); tsc 0, eslint 0.
+- Delivery build KHÔNG env **`q9oDdXJG7aQpWhpGuhyNN`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**,
+  `v132` **46/46**. `.next` là delivery này; server 3000/8010 đã dừng; cây track sạch.
+  Report: `SWARM_ROUND9_VONG94_3D_PERF.md`.
