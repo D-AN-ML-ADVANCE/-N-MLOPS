@@ -2334,3 +2334,21 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Delivery build KHÔNG env **`q9oDdXJG7aQpWhpGuhyNN`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**,
   `v132` **46/46**. `.next` là delivery này; server 3000/8010 đã dừng; cây track sạch.
   Report: `SWARM_ROUND9_VONG94_3D_PERF.md`.
+
+## §63. PHIÊN 2026-12-23 — SWARM ROUND 10 / VÒNG 95: SHELL UX/A11Y FIXES
+
+- Test build `JeoTgsQ5Hpwsz3iXq00LS`; spawn 3 lane: `scene2d-95` (dolphin), `scene3d-95` (octopus),
+  `ux3d-95` (scorpion). Dolphin/octopus failed provider error không sửa file (dolphin ghi nhận bug 2D
+  BÃI XE CỨU THƯƠNG chồng phòng P604 "Cấp cứu" ratio 0.22-0.25 chưa sửa). Scorpion sửa shell + gate.
+- Fix commit **`790b929`** (`Clinic3DClient.tsx` 6da8f3b9→165080bc, i18n `6ac75579`):
+  header mobile non-sticky (<640px; desktop sticky), room row name không bị badge bóp còn 0px,
+  fullscreen picker trong viewport + exit/Escape focus về map frame, 320px result-count không clip,
+  footer OPD queue link 44px, reduced-motion tắt transition live toast + skip-link (`!important` do
+  rule cũ bị base rule ghi đè), room list scroll-mt-4.
+- Gate mới `$JCODE_SCRATCH_DIR/ux3d-95/gate_v95_ux3d.py`: pre-fix 25 FAIL/44 (3 fail regex hi = gate
+  harness, sửa còn 22 lỗi thật) → after **44/44 PASS**, `NEGCTL=1` **22 FAIL/44**. Regression test build
+  `_R5FqnAAZTgSPh1ONn88Z`: v90 9/9, v91 31/31, v92 6/6+10/10, v93 6/6+4/4, verify3d 20/20, layout 41/41,
+  polish 9/9, audit 42/42, r2features 34/34 (rerun sau flake 2D fullscreen); tsc 0, eslint 0.
+- Delivery build KHÔNG env **`XZ54FDDMwB4eapaH-nStP`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**,
+  `v132` **46/46**. `.next` là delivery này; server đã dừng; cây track sạch.
+  Report: `SWARM_ROUND10_VONG95_3D_SHELL.md`.

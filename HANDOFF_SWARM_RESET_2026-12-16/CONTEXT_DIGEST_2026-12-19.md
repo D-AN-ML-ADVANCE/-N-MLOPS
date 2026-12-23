@@ -1,24 +1,23 @@
 # CONTEXT CAPSULE — QueueLess (nén cửa sổ ngữ cảnh, 2026-12-21)
 
-Bản tự chứa, đọc file này là đủ để tiếp tục. Lịch sử chi tiết: `HANDOFF_CONTEXT_COMPRESS.md` (§33–§62),
+Bản tự chứa, đọc file này là đủ để tiếp tục. Lịch sử chi tiết: `HANDOFF_CONTEXT_COMPRESS.md` (§33–§63),
 các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`,
-`SWARM_ROUND4_VONG88_REPORT.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`, `SWARM_ROUND8_PERF_VONG93_3D.md`, `SWARM_ROUND9_VONG94_3D_PERF.md`, `IMPECCABLE_AUDIT_2026-12-20.md`).
+`SWARM_ROUND4_VONG88_REPORT.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`, `SWARM_ROUND8_PERF_VONG93_3D.md`, `SWARM_ROUND9_VONG94_3D_PERF.md`, `SWARM_ROUND10_VONG95_3D_SHELL.md`, `IMPECCABLE_AUDIT_2026-12-20.md`).
 
 ## 0. Vị trí & lệnh chuẩn
 - Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main` (frontend = `frontend/`, Next 16 + React 19;
   backend = FastAPI, **FROZEN**, không sửa code backend).
 - Nhánh git duy nhất được push: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`).
   **Tuyệt đối không đụng/push `main`.**
-- Commit mới nhất: **`0e42f4e`** (v94 perf: draw calls 83→29, cây GLB instanced + atlas billboards + walls/selection merge, §62) + docs v94 (sau đó) trên `41ea274` (v93 perf, §61) trên `88fad03` (v92, §60) trên `e7a3092` (v91, §59) trên `864a8ba` (v90, §58) trên `4e1c9c9` (docs v89) trên `917b0fd` trên `6ba849e` (§56) trên `5f99803`
+- Commit mới nhất: **`790b929`** (v95 shell UX/a11y: mobile header, room rows, fullscreen, 44px footer, reduced-motion, §63) + docs v95 (sau đó) trên `0e42f4e` (v94 perf 83→29, §62) trên `41ea274` (v93 perf, §61) trên `88fad03` (v92, §60) trên `e7a3092` (v91, §59) trên `864a8ba` (v90, §58) trên `4e1c9c9` (docs v89) trên `917b0fd` trên `6ba849e` (§56) trên `5f99803`
   (docs v88) trên `30fbd0b` (swarm round 4 / v88, §55) trên `9e6eceb` (docs v87) trên `b3a830e` (audit fixes v87, §54)
   trên `e53d3fe` (clinic-2d audit fixes v86, §53) trên `114a2a1`/`b24b287`/`5a385ba` (§51) trên `fb88c27` (§50).
 - `npx` hỏng → `./node_modules/.bin/<tool>` hoặc `node <path>`. TSC: `./node_modules/.bin/tsc --noEmit`.
 - Build: `./node_modules/.bin/next build` (coordinator ONLY; lane không build). Lint: `./node_modules/.bin/eslint <files>`.
-- **Build delivery xanh: `q9oDdXJG7aQpWhpGuhyNN`** (KHÔNG env `NEXT_PUBLIC_API_URL`, dựng từ `0e42f4e`; `v132` đã pin).
-  `.next` hiện là delivery build này. Test build `F3hgLU-gM6dwLwqPBKSnR`: draw calls **29** (v93: 83; v92: 107),
-  tris 21066; `gate_v93_scene_perf` 6/6, `verify3d` 20/20, `gate_v90` 9/9, `gate_v91` 31/31,
-  `gate_v92_longwait` 6/6, `gate_v92_shell` 10/10, `gate_v93_shell_perf` 4/4, layout 41/41, polish 9/9,
-  audit 42/42, r2features 34/34; tsc 0, eslint 0; pixel diff walk 0.000%.
+- **Build delivery xanh: `XZ54FDDMwB4eapaH-nStP`** (KHÔNG env `NEXT_PUBLIC_API_URL`, dựng từ `790b929`; `v132` đã pin).
+  `.next` hiện là delivery build này. Test build `_R5FqnAAZTgSPh1ONn88Z`: `gate_v95_ux3d` **44/44**
+  (NEGCTL 22 FAIL), `gate_v93_scene_perf` 6/6 (29 calls), `verify3d` 20/20, v90 9/9, v91 31/31,
+  v92 6/6+10/10, v93 shell 4/4, layout 41/41, polish 9/9, audit 42/42, r2features 34/34; tsc 0, eslint 0.
   Delivery audit: `v130` **83/83** · `v131` **42/42** · `v132` **46/46**; grep `8010` = 0.
 - Server test 3000/8010: **đã dừng** (curl = 000). Cây track sạch; **không còn todo nào đang mở**.
 
@@ -125,6 +124,15 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
 - Triangles overview 21066 không đổi; walk 19418→20504 (+5.6%); pixel diff walk 0.000%, overview ≤0.191%.
 - Gates: scene_perf 6/6, verify3d 20/20, v90 9/9, v91 31/31, v92 6/6 + 10/10, v93 shell 4/4, layout 41/41,
   polish 9/9, audit 42/42, r2features 34/34; tsc 0, eslint 0. Shell lane không có thay đổi (không lỗi mới).
+
+## 4g. v95 (`790b929`) — swarm round 10: shell UX/a11y
+- Header mobile non-sticky (<640px; desktop sticky); room row name không bị badge bóp; fullscreen picker
+  trong viewport + exit/Escape focus về map; 320px count pill không clip; footer OPD link 44px;
+  reduced-motion tắt transition toast + skip-link; scroll-mt-4.
+- Gate `gate_v95_ux3d`: pre 25 FAIL/44 (sửa harness hi còn 22 thật) → **44/44**; NEGCTL=1 **22 FAIL**.
+  Regression v90-v94 + layout/polish/audit/r2features xanh; tsc 0, eslint 0.
+- Còn mở ghi nhận từ dolphin (2D chưa sửa): SVG 2D `BÃI XE CỨU THƯƠNG` chồng nhãn phòng P604 "Cấp cứu"
+  ratio 0.22-0.25, chưa fix.
 
 ## 5. Còn mở (chỉ advisory/craft, không chặn release)
 - `overused-font` (Geist — quyết định thiết kế toàn app nếu muốn đổi).
