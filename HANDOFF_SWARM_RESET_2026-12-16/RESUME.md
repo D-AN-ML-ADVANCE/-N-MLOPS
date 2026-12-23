@@ -6,9 +6,9 @@
 
 ## Trạng thái hiện tại
 - Nhánh push duy nhất: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`). **KHÔNG đụng `main`.**
-- Commit mới nhất: **`13e7d0f`** (v98 cleanup: dọn 1.162 untracked rác, archive docs/tests ngoài repo, commit
-  CI-required requirements-ci/tests_pg/config + .gitignore; app code không đổi). Trước đó `6058caa` (v97),
-  `007f354` (v96), `790b929` (v95).
+- Commit mới nhất: **`7f5ae94`** (docs handoff v98; code cleanup **`13e7d0f`**: dọn 1.162 untracked rác,
+  archive docs/tests ngoài repo, commit CI-required requirements-ci/tests_pg/config + .gitignore; app code
+  không đổi). Trước đó `6058caa` (v97), `007f354` (v96), `790b929` (v95).
 - **Build delivery xanh: `1a4sUnL0tV3UWZTgdJ6iO`** (không env, gồm `6058caa`), `.next` là build này;
   test build `bZsdYG9czERCGXgnwclj7`: `gate_v97_2d` 29/29 (perf avg 19.92ms), `gate_v97_scene3d` 16/16
   + negctl old-counts exit1, `gate_v97_ux3d` 18/18; `gate_v96_2d` 67/67, `gate_v96_scene3d` 18/18 (shadow
