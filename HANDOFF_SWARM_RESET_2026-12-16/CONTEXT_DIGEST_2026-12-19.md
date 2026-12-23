@@ -167,6 +167,13 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
   ignore artifacts. Working tree giờ sạch hoàn toàn; delivery build vẫn `1a4sUnL0tV3UWZTgdJ6iO`.
 - Xem `CLEANUP_V98_PROJECT_SCAN.md` và `HANDOFF_CONTEXT_COMPRESS.md` §66.
 
+### Cập nhật vòng 99 (2026-12-23)
+- Commit `a970a6a`: 2D chip contrast 3.7→9.72 + pill/status/hint wrap; 3D shell clear X center, native
+  search cancel ẩn, short-viewport header non-sticky, touch lostpointercapture reset; 3D walk vehicles tách
+  khối (slab 9.94%→2.69%), marker cap 80.6%→7.8%, mobile walk label 50→92px.
+- Delivery **`ZDA2gbUAqignjcq6aFioL`**, v130 83/83, v131 42/42, v132 46/46; test build `389OwQ61E0yYO-S97VGis`.
+- Xem `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md` và `HANDOFF_CONTEXT_COMPRESS.md` §67.
+
 ## 6. File quan trọng
 - Handoff/report: `HANDOFF_SWARM_RESET_2026-12-16/{CONTEXT_DIGEST_2026-12-19,HANDOFF_CONTEXT_COMPRESS,RESUME}.md`,
   `{AUDIT_FIXES_V87_REPORT,CLINIC2D_AUDIT_FIXES_V86_REPORT,SWARM_ROUND4_VONG88_REPORT,IMPECCABLE_AUDIT_2026-12-20}.md`,

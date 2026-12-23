@@ -1,9 +1,9 @@
 # CONTEXT SNAPSHOT — 2026-12-23 (nén nhanh trước vòng 99)
 
-- Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main`, nhánh duy nhất **`tien-feature`**, HEAD **`48e2fd6`**
+- Repo: `/mnt/d/Hospital-Management-main/Hospital-Management-main`, nhánh duy nhất **`tien-feature`**, HEAD **`a970a6a`**
   (= origin, cây sạch, untracked = 0). KHÔNG đụng `main`; backend FROZEN.
-- Delivery build hiện tại: **`.next` = `1a4sUnL0tV3UWZTgdJ6iO`** (không env). Test build gần nhất `bZsdYG9czERCGXgnwclj7`.
-  Server 3000/8010 đã dừng. `v132_build_audit.cjs` pin `1a4sUnL0tV3UWZTgdJ6iO`; audit v130 83/83, v131 42/42, v132 46/46.
+- Delivery build hiện tại: **`.next` = `ZDA2gbUAqignjcq6aFioL`** (không env). Test build gần nhất `389OwQ61E0yYO-S97VGis`.
+  Server 3000/8010 đã dừng. `v132_build_audit.cjs` pin `ZDA2gbUAqignjcq6aFioL`; audit v130 83/83, v131 42/42, v132 46/46.
 - Code mới nhất: `6058caa` (v97): 3D draw calls overview 24→18, walk 20→14, shadow 5→4; walk label cap 15%
   (card 7.74%→1.53%); 2D search typing 44.35→19.92ms/key; fullscreen mobile compact; announce Link copied;
   dedupe live regions; footer 44px; route pill wrap. `13e7d0f`: cleanup v98 (xoá 1.162 untracked, archive

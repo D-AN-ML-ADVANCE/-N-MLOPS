@@ -2410,3 +2410,22 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   thêm `.e2e-run/`, `frontend/nul`, `frontend/perf_audit*.out`. Không sửa app source.
 - Kết quả: untracked **1.162 → 0**, `git status` sạch; delivery `.next/BUILD_ID` vẫn
   `1a4sUnL0tV3UWZTgdJ6iO`; v132 46/46; server 3000/8010 dừng. Report: `CLEANUP_V98_PROJECT_SCAN.md`.
+
+## §67. PHIÊN 2026-12-23 — SWARM ROUND 13 / VÒNG 99: A11Y 2D + WALK VISUAL 3D + SHELL FIXES
+
+- Base `92799e5`, test build `ruCw1keKXB8AQm6rDzAsy` → verify `389OwQ61E0yYO-S97VGis`; lane `scene2d-99`
+  (otter), `scene3d-99` (panda), `ux3d-99` (peacock). Fix commit **`a970a6a`** (4 file, i18n `6ac75579`).
+- 2D `Clinic2DClient.tsx` `bc431c4f→f717c7e6`: chip active count contrast 3.7→9.72; result-count pill
+  mobile wrap (sr-only summary) 320/390 hết cắt; selected-room status wrap; HI 320 touch hint wrap.
+- 3D shell `Clinic3DClient.tsx` `49a1c3fb→538861e1`: clear-filters X center; hide native WebKit search cancel;
+  short viewport (max-height 560) header non-sticky (overlap 315-340px→0); touch pads/joystick
+  `onLostPointerCapture` reset.
+- 3D scene `furnitureSpec.ts` `bace56b2→6344b5cc` (cars/motorcycles rot0 tách khối: slab 9.94%→2.69%/w156),
+  `scenery.tsx` `1678d5c9→f64c796b` (walk label pixel floor 50→92px narrow390; marker cap 80.6%→7.8%;
+  overview 18/11658, walk 14/11598 không đổi).
+- Gates: `gate_v99_live` 20 FAIL/55→**55/55** (+source 17/17, mutation 7 FAIL/17, runtime control PASS);
+  `gate_v99_scene3d` 3 FAIL/15→**15/15** (+negctl 3/3 FAIL exit1); `gate_v99_ux3d` 10 FAIL/18→**18/18**
+  (+sim 18/18, sim-neg 10 FAIL). Regression v97/v96/v95/v90-v94/verify3d/layout/text2d/polish/audit/
+  r2features 34/34 xanh; tsc 0, eslint 0.
+- Delivery KHÔNG env **`ZDA2gbUAqignjcq6aFioL`** (grep 8010 static/server = 0), pin v132: `v130` **83/83**,
+  `v131` **42/42**, `v132` **46/46**; server dừng. Report: `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`.
