@@ -2429,3 +2429,19 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   r2features 34/34 xanh; tsc 0, eslint 0.
 - Delivery KHÔNG env **`ZDA2gbUAqignjcq6aFioL`** (grep 8010 static/server = 0), pin v132: `v130` **83/83**,
   `v131` **42/42**, `v132` **46/46**; server dừng. Report: `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`.
+
+## §68. PHIÊN 2026-12-23 — SWARM ROUND 14 / VÒNG 100: A11Y 3D SHELL
+
+- Base `8cc3eb2`, test build `1Aj5ku9oC2iQTlRR5bYXM` → verify `CaeqCYBUn7yayrDX88fGr`; lane `scene2d-100`
+  (swan), `scene3d-100` (t-rex), `ux3d-100` (tiger). Coordinator dừng swan/t-rex sau ~40m chỉ probe
+  (không sửa file) để không chặn; chỉ `ux3d-100` có thay đổi.
+- Fix commit **`66b1740`** (1 file `Clinic3DClient.tsx` `538861e1→f00f53b1`, i18n `6ac75579`):
+  fullscreen Tab/Shift+Tab focus trap trong section; `#clinic-route-steps` `tabIndex={0}` (axe
+  scrollable-region-focusable); chip filter active count 3.68:1→6.7:1 (`bg-white text-emerald-800`);
+  repeat Copy link announce qua `announce()` (1 live region).
+- Gates: `gate_v100_ux3d` 6 FAIL/15→**15/15** (+sim 15/15, sim-neg 6 FAIL); regression v99 2d 55/55,
+  3d 15/15, ux 18/18; v97 29/29, 16/16, 18/18; v96 meta 2/2, 2d 67/67, 3d 18/18, ux 23/23; v95 44/44,
+  v90 9/9, v91 31/31, v92 6/6+10/10, v93 6/6+4/4, verify3d 20/20, layout 41/41, text2d 8/8, polish 9/9,
+  audit 42/42, r2features 34/34; tsc 0, eslint 0.
+- Delivery KHÔNG env **`eH-HaABnKzYz2EmUX2rn6`** (grep 8010 static/server = 0), pin v132: `v130` **83/83**,
+  `v131` **42/42**, `v132` **46/46**; server dừng. Report: `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`.
