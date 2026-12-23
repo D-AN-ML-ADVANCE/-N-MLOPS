@@ -231,6 +231,114 @@ interface LabelAtlas {
   texture: THREE.CanvasTexture;
 }
 
+/** Shared billboard material for instanced label atlases (room labels + area
+ *  signs + A/B markers). Vertex shader billboards the quad in view space from
+ *  the per-instance centre/scale/UV rect; fragment decodes the sRGB atlas
+ *  then re-encodes to the renderer output space (parity with SpriteMaterial). */
+function createBillboardAtlasMaterial(texture: THREE.CanvasTexture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: texture } },
+    vertexShader: /* glsl */ `
+      attribute vec3 iPos;
+      attribute vec2 iScale;
+      attribute vec4 iUvRect;
+      attribute float iVisible;
+      varying vec2 vUv;
+      varying float vVisible;
+      void main() {
+        vUv = mix(vec2(iUvRect.x, iUvRect.y), vec2(iUvRect.z, iUvRect.w), uv);
+        vVisible = iVisible;
+        vec4 mv = viewMatrix * vec4(iPos, 1.0);
+        mv.xy += position.xy * iScale;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      varying vec2 vUv;
+      varying float vVisible;
+      void main() {
+        if (vVisible < 0.5) discard;
+        gl_FragColor = texture2D(uMap, vUv);
+        // Parity spriteMaterial: decode atlas sRGB (CanvasTexture) roi encode
+        // lai theo output color space cua renderer, tranh nhan bi toi mau.
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.DoubleSide,
+  });
+}
+
+/** Generic coll-less billboard atlas: `cells` painted into a uniform grid of
+ *  cols x rows cells (cellW x cellH each), one instanced billboard per cell.
+ *  Used for the 5 fixed area signs (was 5 <sprite> = 5 draw calls) and the
+ *  A/B route markers (was 2 sprites + 2 textures). UV rects inset 2px to stop
+ *  mipmap bleed between neighbouring cells. */
+interface BillboardCell {
+  position: [number, number, number];
+  scale: [number, number];
+  paint: (ctx: CanvasRenderingContext2D, ox: number, oy: number) => void;
+}
+
+function buildBillboardAtlas(
+  cells: BillboardCell[],
+  cols: number,
+  cellW: number,
+  cellH: number,
+): LabelAtlas | null {
+  if (!cells.length) return null;
+  const rows = Math.ceil(cells.length / cols);
+  const atlasW = cols * cellW;
+  const atlasH = rows * cellH;
+  const canvas = document.createElement("canvas");
+  canvas.width = atlasW;
+  canvas.height = atlasH;
+  const ctx = canvas.getContext("2d")!;
+  const n = cells.length;
+  const positions = new Float32Array(n * 3);
+  const scales = new Float32Array(n * 2);
+  const uvRects = new Float32Array(n * 4);
+  const visible = new Float32Array(n).fill(1);
+  const insetU = 2 / atlasW;
+  const insetV = 2 / atlasH;
+  cells.forEach((cell, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const ox = col * cellW;
+    const oy = row * cellH;
+    cell.paint(ctx, ox, oy);
+    positions.set(cell.position, i * 3);
+    scales.set(cell.scale, i * 2);
+    uvRects.set(
+      [
+        ox / atlasW + insetU,
+        1 - (oy + cellH) / atlasH + insetV,
+        (ox + cellW) / atlasW - insetU,
+        1 - oy / atlasH - insetV,
+      ],
+      i * 4,
+    );
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3),
+  );
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+  geometry.setAttribute("iPos", new THREE.InstancedBufferAttribute(positions, 3));
+  geometry.setAttribute("iScale", new THREE.InstancedBufferAttribute(scales, 2));
+  geometry.setAttribute("iUvRect", new THREE.InstancedBufferAttribute(uvRects, 4));
+  geometry.setAttribute("iVisible", new THREE.InstancedBufferAttribute(visible, 1));
+  geometry.instanceCount = n;
+  return { geometry, material: createBillboardAtlasMaterial(texture), texture };
+}
+
 /** Build the room-label atlas + instanced billboard geometry/material.
  *  One instance per label, in spec.labels order. Billboard in the vertex
  *  shader (right/up taken from viewMatrix, centre+scale from instance
@@ -282,77 +390,46 @@ function buildLabelAtlas(labels: LabelSpec[], statusOf: (roomId: string) => Labe
   geometry.setAttribute("iVisible", new THREE.InstancedBufferAttribute(visible, 1));
   geometry.instanceCount = labels.length;
 
-  const material = new THREE.ShaderMaterial({
-    uniforms: { uMap: { value: texture } },
-    vertexShader: /* glsl */ `
-      attribute vec3 iPos;
-      attribute vec2 iScale;
-      attribute vec4 iUvRect;
-      attribute float iVisible;
-      varying vec2 vUv;
-      varying float vVisible;
-      void main() {
-        vUv = mix(vec2(iUvRect.x, iUvRect.y), vec2(iUvRect.z, iUvRect.w), uv);
-        vVisible = iVisible;
-        vec4 mv = viewMatrix * vec4(iPos, 1.0);
-        mv.xy += position.xy * iScale;
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform sampler2D uMap;
-      varying vec2 vUv;
-      varying float vVisible;
-      void main() {
-        if (vVisible < 0.5) discard;
-        gl_FragColor = texture2D(uMap, vUv);
-        // Parity spriteMaterial: decode atlas sRGB (CanvasTexture) roi encode
-        // lai theo output color space cua renderer, tranh nhan bi toi mau.
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-    transparent: true,
-    depthWrite: false,
-    depthTest: true,
-    side: THREE.DoubleSide,
-  });
+  const material = createBillboardAtlasMaterial(texture);
   return { geometry, material, texture };
 }
 
-/** Circular A/B marker texture — ported from ClinicScene.tsx `letterTexture`. */
-function letterTexture(letter: string, bg: string): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 128; c.height = 128;
-  const ctx = c.getContext("2d")!;
+/** Circular A/B marker painted into an atlas cell — ported from
+ *  ClinicScene.tsx `letterTexture` (128x128, circle + white ring + letter). */
+function drawLetterCell(
+  ctx: CanvasRenderingContext2D,
+  letter: string,
+  bg: string,
+  ox: number,
+  oy: number,
+): void {
   ctx.fillStyle = bg;
-  ctx.beginPath(); ctx.arc(64, 64, 58, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(ox + 64, oy + 64, 58, 0, Math.PI * 2); ctx.fill();
   ctx.lineWidth = 8; ctx.strokeStyle = "#ffffff"; ctx.stroke();
   ctx.fillStyle = "#ffffff";
   ctx.font = "900 64px system-ui, sans-serif";
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(letter, 64, 68);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  ctx.fillText(letter, ox + 64, oy + 68);
 }
 
-/** Area sign texture (lane25 HANDOFF 4.4 / audit 35): same CanvasTexture
- *  mechanism as roomLabelTexture, rounded pill + bold text. Purely visual. */
-function areaLabelTexture(text: string, bg: string, fg: string): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 512; c.height = 96;
-  const ctx = c.getContext("2d")!;
+/** Area sign painted into an atlas cell (lane25 HANDOFF 4.4 / audit 35): same
+ *  rounded pill + bold text as the old per-label CanvasTexture (512x96). */
+function drawAreaLabelCell(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  bg: string,
+  fg: string,
+  ox: number,
+  oy: number,
+): void {
   ctx.beginPath();
-  ctx.roundRect(4, 4, 504, 88, 44);
+  ctx.roundRect(ox + 4, oy + 4, 504, 88, 44);
   ctx.fillStyle = bg; ctx.fill();
   ctx.lineWidth = 6; ctx.strokeStyle = fg; ctx.stroke();
   ctx.fillStyle = fg;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.font = "900 40px system-ui, sans-serif";
-  ctx.fillText(text, 256, 50);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+  ctx.fillText(text, ox + 256, oy + 50);
 }
 
 export function ClinicScenery(props: ClinicSceneryProps) {
@@ -394,19 +471,26 @@ export function ClinicScenery(props: ClinicSceneryProps) {
 
   const spec = useMemo(() => buildSceneSpec({ rooms: CLINIC_ROOMS }), []);
 
-  // Walls: ONE merged mesh per category (6 draw calls), WALL_COLOR + baked AO shade.
-  const wallMeshes = useMemo(
-    () =>
-      (Object.keys(spec.wallsByCategory) as ClinicCategory[]).flatMap((cat) => {
-        const boxes = spec.wallsByCategory[cat];
-        if (!boxes.length) return [];
-        const geos = boxes.map((b) => boxGeometry(b, wallHeightScale));
-        const merged = mergeGeometries(geos, false);
-        geos.forEach((g) => g.dispose());
-        return merged ? [{ category: cat, geometry: addVerticalShade(merged, 0.8, 1.0) }] : [];
-      }),
-    [spec, wallHeightScale],
-  );
+  // Walls: PERF v94 — ONE mesh for ALL categories (was 6: one per category,
+  // all sharing WALL_COLOR + vertexColors). Shade is still baked per category
+  // first (identical vertex colours to before, same per-category bbox), then
+  // the shaded geometries are merged. Saves 5 draw calls in the main pass and
+  // 5 in the shadow pass (walls cast shadows).
+  const wallGeometry = useMemo(() => {
+    const inShaded: THREE.BufferGeometry[] = [];
+    for (const cat of Object.keys(spec.wallsByCategory) as ClinicCategory[]) {
+      const boxes = spec.wallsByCategory[cat];
+      if (!boxes.length) continue;
+      const geos = boxes.map((b) => boxGeometry(b, wallHeightScale));
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (merged) inShaded.push(addVerticalShade(merged, 0.8, 1.0));
+    }
+    if (!inShaded.length) return null;
+    const all = mergeGeometries(inShaded, false);
+    inShaded.forEach((g) => g.dispose());
+    return all;
+  }, [spec, wallHeightScale]);
 
   // Corridor + outdoor (apron/slab/entrance/ER yard): merged by spec colour.
   const corridorMeshes = useMemo(() => mergeByColor(spec.floors.corridor), [spec]);
@@ -588,7 +672,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const er = erYardRect();
     const mk = (key: string, text: string, bg: string, fg: string, px: number, py: number, y: number, w = 4.2) => {
       const pos = toWorld(px, py, y);
-      return { key, texture: areaLabelTexture(text, bg, fg), position: [pos.x, pos.y, pos.z] as [number, number, number], scale: [w, w * (96 / 512), 1] as [number, number, number] };
+      return { key, text, bg, fg, position: [pos.x, pos.y, pos.z] as [number, number, number], scale: [w, w * (96 / 512)] as [number, number] };
     };
     return [
       mk("area-west", "CÁNH TÂY", "#fef3c7", "#713f12", 117, 58, 3.4, 7),
@@ -598,6 +682,23 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       mk("er-yard", "BÃI XE CỨU THƯƠNG", "#fee2e2", "#991b1b", er.x + er.w / 2, er.y + er.h / 2, 2.8, 6.2),
     ];
   }, []);
+  // PERF v94: 5 <sprite> (5 draw call + 5 CanvasTexture) -> 1 atlas 512x480
+  // (5 cell 512x96 xep doc) + 1 InstancedBufferGeometry billboard (1 draw
+  // call, 1 texture). Cùng shader/UV inset như atlas nhãn phòng.
+  const areaAtlas = useMemo<LabelAtlas | null>(
+    () =>
+      buildBillboardAtlas(
+        areaLabels.map((a) => ({
+          position: a.position,
+          scale: a.scale,
+          paint: (ctx, ox, oy) => drawAreaLabelCell(ctx, a.text, a.bg, a.fg, ox, oy),
+        })),
+        1,
+        512,
+        96,
+      ),
+    [areaLabels],
+  );
 
   // Route ribbon + markers from the LIVE route prop (not the static spec).
   // Marker A parity 2D (DEEPEN-PARITY 30 / HANDOFF-FULLQUYEN 4.6): 2D con
@@ -614,12 +715,73 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     if (!route || route.points.length < 2) {
       if (showRoute) return [];
       const ms = routeMarkers(hiddenOriginPx, hiddenOriginPx);
-      return ms.slice(0, 1).map((m) => ({ ...m, texture: letterTexture(m.label, m.color) }));
+      return ms.slice(0, 1);
     }
     const ms = routeMarkers(route.points[0], route.points[route.points.length - 1]);
     const visible = showRoute ? ms : ms.slice(0, 1);
-    return visible.map((m) => ({ ...m, texture: letterTexture(m.label, m.color) }));
+    return visible;
   }, [showRoute, route, hiddenOriginPx]);
+  // PERF v94: A/B markers — 2 sprite texture -> 1 atlas 256x128 (2 cell 128x128)
+  // billboard instanced; 2 base + 2 pole mesh -> 2 InstancedMesh (instanceColor).
+  // Route bat: 6 draw call -> 3; route tat (chi A): 3 -> 3 (khong hoi quy).
+  const markerAtlas = useMemo<LabelAtlas | null>(
+    () =>
+      buildBillboardAtlas(
+        markers.map((m) => ({
+          position: [m.position.x, 2.25, m.position.z] as [number, number, number],
+          scale: [1.35, 1.35] as [number, number],
+          paint: (ctx, ox, oy) => drawLetterCell(ctx, m.label, m.color, ox, oy),
+        })),
+        markers.length,
+        128,
+        128,
+      ),
+    [markers],
+  );
+  const markerBaseGeometry = useMemo(() => new THREE.CylinderGeometry(0.55, 0.55, 0.07, 24), []);
+  const markerPoleGeometry = useMemo(() => new THREE.CylinderGeometry(0.045, 0.045, 2.0, 8), []);
+  const markerBaseMaterial = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.8, metalness: 0 }),
+    [],
+  );
+  const markerPoleMaterial = useMemo(
+    () => new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.75, depthWrite: false }),
+    [],
+  );
+  const markerBaseRef = useRef<THREE.InstancedMesh | null>(null);
+  const markerPoleRef = useRef<THREE.InstancedMesh | null>(null);
+  useLayoutEffect(() => {
+    const matrix = new THREE.Matrix4();
+    const color = new THREE.Color();
+    const base = markerBaseRef.current;
+    const pole = markerPoleRef.current;
+    if (base) {
+      markers.forEach((m, i) => {
+        matrix.makeTranslation(m.position.x, 0.12, m.position.z);
+        base.setMatrixAt(i, matrix);
+        base.setColorAt(i, color.set(m.color));
+      });
+      base.count = markers.length;
+      base.instanceMatrix.needsUpdate = true;
+      if (base.instanceColor) base.instanceColor.needsUpdate = true;
+      base.frustumCulled = false;
+      base.castShadow = false;
+      base.receiveShadow = false;
+    }
+    if (pole) {
+      markers.forEach((m, i) => {
+        matrix.makeTranslation(m.position.x, 1.0, m.position.z);
+        pole.setMatrixAt(i, matrix);
+        pole.setColorAt(i, color.set(m.color));
+      });
+      pole.count = markers.length;
+      pole.instanceMatrix.needsUpdate = true;
+      if (pole.instanceColor) pole.instanceColor.needsUpdate = true;
+      pole.frustumCulled = false;
+      pole.castShadow = false;
+      pole.receiveShadow = false;
+    }
+  }, [markers]);
 
   // Route ribbon merged (PERF-RIBBON.md): N segment boxes + N joint cylinders
   // baked into ONE geometry (route bật 2N+4 -> 5 draw calls). Geometry
@@ -712,21 +874,39 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     () => (selectedRoom ? rectToWorld(selectedRoom.rect) : null),
     [selectedRoom],
   );
-  const selectionEdges = useMemo(() => {
+  // PERF v94: 2 lineSegments (khung thể tích + khung sàn) -> 1 geometry gộp
+  // (dịch sẵn về toạ độ local của group đặt tại [cx, 0, cz]). Màu từng phần
+  // giữ nguyên bằng vertexColors (#059669 khung hộp, #34d399 khung sàn).
+  const selectionFrameGeometry = useMemo(() => {
     if (!selectedWorld) return null;
     const h = Math.max(WALL_H * wallHeightScale + 0.1, 0.2);
     const box = new THREE.BoxGeometry(selectedWorld.w + 0.3, h, selectedWorld.d + 0.3);
     const edges = new THREE.EdgesGeometry(box);
     box.dispose();
-    return edges;
+    const floorBox = new THREE.BoxGeometry(selectedWorld.w + 0.24, 0.1, selectedWorld.d + 0.24);
+    const floorEdges = new THREE.EdgesGeometry(floorBox);
+    floorBox.dispose();
+    const paintEdges = (geo: THREE.BufferGeometry, hex: string) => {
+      const pos = geo.getAttribute("position");
+      const col = new THREE.Color(hex);
+      const arr = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        arr[i * 3] = col.r;
+        arr[i * 3 + 1] = col.g;
+        arr[i * 3 + 2] = col.b;
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+      return geo;
+    };
+    edges.translate(0, h / 2, 0);
+    floorEdges.translate(0, 0.09, 0);
+    paintEdges(edges, "#059669");
+    paintEdges(floorEdges, "#34d399");
+    const merged = mergeGeometries([edges, floorEdges], false);
+    edges.dispose();
+    floorEdges.dispose();
+    return merged;
   }, [selectedWorld, wallHeightScale]);
-  const selectionFloorEdges = useMemo(() => {
-    if (!selectedWorld) return null;
-    const box = new THREE.BoxGeometry(selectedWorld.w + 0.24, 0.1, selectedWorld.d + 0.24);
-    const edges = new THREE.EdgesGeometry(box);
-    box.dispose();
-    return edges;
-  }, [selectedWorld]);
 
   // Hover highlight: thin sky outline over the room under the mouse so the
   // 3D map communicates "clickable" before the first click. Skipped for the
@@ -770,30 +950,30 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       chevronGeometry,
       chevronMaterial,
       ...(labelAtlas ? [labelAtlas.geometry, labelAtlas.material, labelAtlas.texture] : []),
-      ...areaLabels.map((a) => a.texture),
+      ...(areaAtlas ? [areaAtlas.geometry, areaAtlas.material, areaAtlas.texture] : []),
+      markerBaseGeometry,
+      markerPoleGeometry,
+      markerBaseMaterial,
+      markerPoleMaterial,
     ];
     return () => all.forEach(disposeOnce);
-  }, [corridorMeshes, outdoorMeshes, thresholdGeometry, leafGeometry, leafMaterial, pickGeometry, pickMaterial, floorGeometry, floorMaterial, chevronGeometry, chevronMaterial, labelAtlas, areaLabels]);
+  }, [corridorMeshes, outdoorMeshes, thresholdGeometry, leafGeometry, leafMaterial, pickGeometry, pickMaterial, floorGeometry, floorMaterial, chevronGeometry, chevronMaterial, labelAtlas, areaAtlas, markerBaseGeometry, markerPoleGeometry, markerBaseMaterial, markerPoleMaterial]);
   useEffect(() => {
-    const all = wallMeshes.map((m) => m.geometry);
+    const all = wallGeometry ? [wallGeometry] : [];
     return () => all.forEach(disposeOnce);
-  }, [wallMeshes]);
+  }, [wallGeometry]);
   useEffect(() => {
     const all = ribbonGeometry ? [ribbonGeometry] : [];
     return () => all.forEach(disposeOnce);
   }, [ribbonGeometry]);
   useEffect(() => {
-    const all = selectionEdges ? [selectionEdges] : [];
+    const all = selectionFrameGeometry ? [selectionFrameGeometry] : [];
     return () => all.forEach(disposeOnce);
-  }, [selectionEdges]);
+  }, [selectionFrameGeometry]);
   useEffect(() => {
-    const all = selectionFloorEdges ? [selectionFloorEdges] : [];
+    const all = markerAtlas ? [markerAtlas.geometry, markerAtlas.material, markerAtlas.texture] : [];
     return () => all.forEach(disposeOnce);
-  }, [selectionFloorEdges]);
-  useEffect(() => {
-    const all = markers.map((m) => m.texture);
-    return () => all.forEach(disposeOnce);
-  }, [markers]);
+  }, [markerAtlas]);
 
   // P2-B: room id from the raycast instance index (== CLINIC_ROOMS index).
   // Guard undefined: non-instanced hits / R3F builds without instanceId must
@@ -910,9 +1090,9 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         />
       )}
 
-      {/* Walls: one merged mesh per category */}
-      {wallMeshes.map((m) => (
-        <mesh key={`wall-${m.category}`} geometry={m.geometry} castShadow receiveShadow>
+      {/* Walls: ONE merged mesh over all categories (PERF v94) */}
+      {wallGeometry && (
+        <mesh geometry={wallGeometry} castShadow receiveShadow>
           <meshStandardMaterial
             color={WALL_COLOR}
             vertexColors
@@ -920,7 +1100,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
             metalness={0}
           />
         </mesh>
-      ))}
+      )}
 
       {/* Doorway thresholds (sills on the wall line): P1-A merged mesh */}
       {thresholdGeometry && (
@@ -960,19 +1140,20 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         />
       )}
 
-      {/* Lane25: 5 area/entry sprites only (west/main/east + gate + ER yard).
-          renderOrder 19 < room labels 20; depthTest like room labels; raycast off via sprite default no handler. No colliders added. */}
-      {areaLabels.map((a) => (
-        <sprite
-          key={a.key}
-          position={a.position}
-          scale={a.scale}
+      {/* Lane25: 5 area/entry signs (west/main/east + gate + ER yard) — PERF v94
+          one instanced atlas billboard (1 draw call, was 5 sprites). renderOrder
+          19 < room labels 20; depthTest like room labels; raycast off. */}
+      {areaAtlas && (
+        <mesh
+          geometry={areaAtlas.geometry}
+          material={areaAtlas.material}
           renderOrder={19}
+          frustumCulled={false}
+          castShadow={false}
+          receiveShadow={false}
           raycast={() => null}
-        >
-          <spriteMaterial map={a.texture} transparent depthWrite={false} depthTest />
-        </sprite>
-      ))}
+        />
+      )}
 
       {/* Pick proxies: P2-B one InstancedMesh over all rooms (invisible but
           raycastable boxes, one instance per CLINIC_ROOMS entry). visible=false
@@ -1010,16 +1191,13 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {/* Selection: emerald edges around the room volume + bright floor frame
           + a translucent vertical beacon so the chosen room is easy to find
           from the full-floor overview. Static: demand frameloop idle cost 0. */}
-      {selectedWorld && selectionEdges && selectionFloorEdges && (
+      {selectedWorld && selectionFrameGeometry && (
         <group name="clinic3d-selection">
           <lineSegments
-            geometry={selectionEdges}
-            position={[selectedWorld.cx, (WALL_H * wallHeightScale + 0.1) / 2, selectedWorld.cz]}
+            geometry={selectionFrameGeometry}
+            position={[selectedWorld.cx, 0, selectedWorld.cz]}
           >
-            <lineBasicMaterial color="#059669" />
-          </lineSegments>
-          <lineSegments geometry={selectionFloorEdges} position={[selectedWorld.cx, 0.09, selectedWorld.cz]}>
-            <lineBasicMaterial color="#34d399" />
+            <lineBasicMaterial vertexColors />
           </lineSegments>
           <mesh position={[selectedWorld.cx, 0.085, selectedWorld.cz]}>
             <boxGeometry args={[selectedWorld.w + 0.24, 0.03, selectedWorld.d + 0.24]} />
@@ -1052,21 +1230,42 @@ export function ClinicScenery(props: ClinicSceneryProps) {
               raycast={() => null}
             />
           )}
-          {markers.map((m) => (
-            <group key={`marker-${m.label}`} position={[m.position.x, 0, m.position.z]}>
-              <mesh position={[0, 0.12, 0]}>
-                <cylinderGeometry args={[0.55, 0.55, 0.07, 24]} />
-                <meshStandardMaterial color={m.color} roughness={0.8} />
-              </mesh>
-              <mesh position={[0, 1.0, 0]} raycast={() => null}>
-                <cylinderGeometry args={[0.045, 0.045, 2.0, 8]} />
-                <meshBasicMaterial color={m.color} transparent opacity={0.75} depthWrite={false} />
-              </mesh>
-              <sprite position={[0, 2.25, 0]} scale={[1.35, 1.35, 1]} renderOrder={30}>
-                <spriteMaterial map={m.texture} transparent depthWrite={false} />
-              </sprite>
-            </group>
-          ))}
+          {/* PERF v94: A/B markers — 1 InstancedMesh đế (màu instance), 1
+              InstancedMesh cột, 1 atlas billboard chữ A/B (tổng 3 draw call,
+              trước là 3/marker). Vị trí/tỉ lệ/màu giữ nguyên bản cũ. */}
+          {markers.length > 0 && (
+            <>
+              <instancedMesh
+                ref={markerBaseRef}
+                args={[markerBaseGeometry, markerBaseMaterial, markers.length]}
+                dispose={null}
+                frustumCulled={false}
+                castShadow={false}
+                receiveShadow={false}
+                raycast={() => null}
+              />
+              <instancedMesh
+                ref={markerPoleRef}
+                args={[markerPoleGeometry, markerPoleMaterial, markers.length]}
+                dispose={null}
+                frustumCulled={false}
+                castShadow={false}
+                receiveShadow={false}
+                raycast={() => null}
+              />
+              {markerAtlas && (
+                <mesh
+                  geometry={markerAtlas.geometry}
+                  material={markerAtlas.material}
+                  renderOrder={30}
+                  frustumCulled={false}
+                  castShadow={false}
+                  receiveShadow={false}
+                  raycast={() => null}
+                />
+              )}
+            </>
+          )}
         </group>
       )}
     </group>

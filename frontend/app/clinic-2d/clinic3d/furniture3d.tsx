@@ -123,9 +123,33 @@ const ASSET_MODELS: Partial<Record<FurnitureKind, string>> = {
 function AssetInstances({ kind, items }: { kind: FurnitureKind; items: FurnitureObject[] }) {
   const url = ASSET_MODELS[kind];
   const gltf = useGLTF(url as string);
-  // Mỗi instance cần một clone riêng: dùng chung một Object3D cho nhiều
-  // <primitive> sẽ khiến three chỉ giữ bản xuất hiện cuối. Tính bbox một
-  // lần trên mẫu gốc, clone scene con cho từng vị trí đặt.
+  // PERF v94: GLB tinh (vd tree_default: 2 primitive) truoc day clone scene
+  // cho tung item -> moi cay 2 draw call main + 2 shadow (8 cay = 32 call ca
+  // hai pass). Nay gom thanh 1 InstancedMesh / primitive: 2 call main + 2
+  // shadow cho toan bo cay. Geometry/vat lieu lay nguyen tu gltf cache (KHONG
+  // dispose — cache dung chung), ma tran instance = transform item * ma tran
+  // primitive, dung dung cong thuc cua <group><primitive> cu (T*R * T*S *
+  // matrixWorld cua mesh) nen hinh ve giong tung pixel.
+  const parts = useMemo(() => {
+    const root = gltf.scene;
+    root.updateMatrixWorld(true);
+    const out: {
+      geometry: THREE.BufferGeometry;
+      material: THREE.Material;
+      matrix: THREE.Matrix4;
+    }[] = [];
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material) || !mesh.geometry) return;
+      out.push({
+        geometry: mesh.geometry,
+        material: mesh.material as THREE.Material,
+        matrix: mesh.matrixWorld.clone(),
+      });
+    });
+    return out;
+  }, [gltf.scene]);
+  // bbox mot lan tren mau goc (nhu ban clone cu)
   const base = useMemo(() => {
     const box = new THREE.Box3().setFromObject(gltf.scene);
     return {
@@ -134,50 +158,65 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
       minY: box.min.y,
     };
   }, [gltf.scene]);
-  const instances = useMemo(
-    () =>
-      items.map(() => {
-        const cloned = gltf.scene.clone(true);
-        cloned.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) {
-            o.castShadow = true;
-            o.receiveShadow = true;
-            o.raycast = () => {};
-          }
-        });
-        return cloned;
-      }),
-    [gltf.scene, items],
-  );
-  if (!url || base.size.length() === 0) return null;
+  const meshRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
+
+  useLayoutEffect(() => {
+    if (!parts.length) return;
+    const one = new THREE.Vector3(1, 1, 1);
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    const offset = new THREE.Vector3();
+    const uniformScale = new THREE.Vector3();
+    const itemGroup = new THREE.Matrix4(); // T(pos) * RY(rot)
+    const itemChild = new THREE.Matrix4(); // T(offset) * S(uniform)
+    const inst = new THREE.Matrix4();
+    const nativeLong = Math.max(base.size.x, base.size.y, base.size.z) || 1;
+    parts.forEach((part, pi) => {
+      const mesh = meshRefs.current[pi];
+      if (!mesh) return;
+      items.forEach((o, i) => {
+        const boxH = o.y0 > 0 ? Math.max(o.h - o.y0, 0.1) : o.h;
+        const specLong = Math.max(o.w, boxH, o.d);
+        const uniform = specLong / nativeLong;
+        euler.set(0, THREE.MathUtils.degToRad(o.rotDeg), 0);
+        quat.setFromEuler(euler);
+        pos.set(o.cx, o.y0, o.cz);
+        offset.set(-base.center.x * uniform, -base.minY * uniform, -base.center.z * uniform);
+        itemGroup.compose(pos, quat, one);
+        itemChild.compose(offset, new THREE.Quaternion(), uniformScale.set(uniform, uniform, uniform));
+        inst.multiplyMatrices(itemGroup, itemChild).multiply(part.matrix);
+        mesh.setMatrixAt(i, inst);
+      });
+      mesh.count = items.length;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    });
+  }, [parts, items, base]);
+
+  // Chi giai phong instance buffer (geometry/material thuoc gltf cache).
+  useEffect(() => () => {
+    meshRefs.current.forEach((m) => m?.dispose());
+    meshRefs.current = [];
+  }, []);
+
+  if (!url || base.size.length() === 0 || !parts.length) return null;
   return (
     <group>
-      {items.map((o, i) => {
-        const boxH = o.y0 > 0 ? Math.max(o.h - o.y0, 0.1) : o.h;
-        const specSize = [o.w, boxH, o.d];
-        const native = [base.size.x, base.size.y, base.size.z];
-        const nativeLong = Math.max(native[0], native[1], native[2]);
-        const specLong = Math.max(specSize[0], specSize[1], specSize[2]);
-        const uniform = specLong / nativeLong;
-        const rot = THREE.MathUtils.degToRad(o.rotDeg);
-        return (
-          <group
-            key={`${kind}-${i}`}
-            position={[o.cx, o.y0, o.cz]}
-            rotation={[0, rot, 0]}
-          >
-            <primitive
-              object={instances[i]}
-              scale={uniform}
-              position={[
-                -base.center.x * uniform,
-                -base.minY * uniform,
-                -base.center.z * uniform,
-              ]}
-            />
-          </group>
-        );
-      })}
+      {parts.map((part, pi) => (
+        <instancedMesh
+          key={`${kind}-${pi}`}
+          ref={(m) => { meshRefs.current[pi] = m; }}
+          args={[part.geometry, part.material, Math.max(1, items.length)]}
+          dispose={null}
+          frustumCulled={false}
+          castShadow
+          receiveShadow
+          raycast={() => null}
+        />
+      ))}
     </group>
   );
 }
