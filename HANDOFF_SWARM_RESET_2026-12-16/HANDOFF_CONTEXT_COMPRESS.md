@@ -2445,3 +2445,17 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   audit 42/42, r2features 34/34; tsc 0, eslint 0.
 - Delivery KHÔNG env **`eH-HaABnKzYz2EmUX2rn6`** (grep 8010 static/server = 0), pin v132: `v130` **83/83**,
   `v131` **42/42**, `v132` **46/46**; server dừng. Report: `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`.
+
+## §69. PHIÊN 2026-12-23 — SWARM ROUND 15 / VÒNG 101: 2D JOURNEY CARD + DETAIL DT (TAKEOVER)
+
+- Base `a698dad`; lane `scene2d-100` (swan) dừng sau ~40m chỉ probe → coordinator takeover. Test build
+  `LgEh5KCCp3lHa-SdkbuWi` → verify `KlqIlE3NskHxZn-qCMsoe`.
+- Fix commit **`194c31c`** (`Clinic2DClient.tsx` `f717c7e6→fcb2b906`, i18n `6ac75579`): journey grid
+  `grid-cols-1 min-w-0` + buttons/placeholder `w-full min-w-0` (max right 331→274 ≤ aside 304 @320 EN/HI);
+  4 `<dt>` bọc `span.min-w-0.break-words` (EN 320 sw/cw 111/98→98/98).
+- Gate mới `$JCODE_SCRATCH_DIR/scene2d-101/gate_v101_2d_takeover.py`: BEFORE 4 FAIL/11 → **11/11 PASS**;
+  runtime sabotage control sensitive PASS (`maxBtnR 331`, `badDts 1`). Regression đầy đủ xanh (v100 ux
+  15/15, v99 55/15/18, v97 29/16/18, v96 67/18/23, v95 44/44, v90-v93, verify3d 20/20, layout 41/41,
+  text2d 8/8, polish 9/9, audit 42/42, r2features 34/34); tsc 0, eslint 0.
+- Delivery KHÔNG env **`I7CxBBvV2G3U08XIH2I3d`** (grep 8010 static/server = 0), pin v132: `v130` **83/83**,
+  `v131` **42/42**, `v132` **46/46**; server dừng. Report: `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`.
