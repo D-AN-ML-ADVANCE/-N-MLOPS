@@ -1037,6 +1037,15 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // labels stay under 4.5% (gate_v97 threshold). Overview (cull=false) always
   // restores factor 1, so overview pixels are unchanged. Area signs get the
   // same treatment (26% width cap) and hidden when the camera is inside them.
+  // v99: the width cap alone leaves labels tiny on narrow canvases (mobile
+  // canvas is ~356 CSS px wide -> 15% = 53 px; the 0.16 cell line font is
+  // ~5 px, unreadable). Floor the capped width at a legible pixel width,
+  // computed from the canvas CSS width; on wide desktop (>=640px) the 15%
+  // cap is already above that floor so pixels are unchanged. Same floor for
+  // area signs, and route A/B markers now use the same walk-only cap/hide
+  // (a 1.35 m billboard at 2.8 m filled 76% of the desktop width; at the
+  // origin it was hidden only because the plane passed through the camera).
+  // Overview (cull=false) always restores factor 1 / visible 1.
   const shadowScaleRef = useRef<number | null>(null);
   useFrame(({ camera, gl }) => {
     if (shadowScaleRef.current !== wallHeightScale) {
@@ -1047,6 +1056,10 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const camPos = camera.position;
     const persp = camera as THREE.PerspectiveCamera;
     const tanH = Math.tan((persp.fov * Math.PI) / 360) * persp.aspect;
+    const vw = Math.max(1, gl.domElement.clientWidth || 1);
+    const labelCoeff = Math.max(0.30, (2 * 96) / vw);
+    const areaCoeff = Math.max(0.52, (2 * 110) / vw);
+    const markerCoeff = Math.max(0.30, (2 * 72) / vw);
     if (labelAtlas) {
       const attr = labelAtlas.geometry.getAttribute("iVisible") as THREE.InstancedBufferAttribute;
       const arr = attr.array as Float32Array;
@@ -1073,7 +1086,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         let f = 1;
         if (cull) {
           const d = Math.sqrt(d2);
-          f = Math.min(1, Math.max(0.05, (0.30 * d * tanH) / Math.max(label.worldW, 1e-3)));
+          f = Math.min(1, Math.max(0.05, (labelCoeff * d * tanH) / Math.max(label.worldW, 1e-3)));
         }
         if (arr[i] !== v) { arr[i] = v; dirty = true; }
         const sx = base[i * 2] * f;
@@ -1105,7 +1118,39 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         let f = 1;
         if (cull) {
           const d = Math.sqrt(d2);
-          f = Math.min(1, Math.max(0.05, (0.52 * d * tanH) / Math.max(base[i * 2], 1e-3)));
+          f = Math.min(1, Math.max(0.05, (areaCoeff * d * tanH) / Math.max(base[i * 2], 1e-3)));
+        }
+        if (arr[i] !== v) { arr[i] = v; dirty = true; }
+        const sx = base[i * 2] * f;
+        const sy = base[i * 2 + 1] * f;
+        if (Math.abs(sc[i * 2] - sx) > 1e-4 || Math.abs(sc[i * 2 + 1] - sy) > 1e-4) {
+          sc[i * 2] = sx;
+          sc[i * 2 + 1] = sy;
+          dirtyScale = true;
+        }
+      }
+      if (dirty) attr.needsUpdate = true;
+      if (dirtyScale) scaleAttr.needsUpdate = true;
+    }
+    if (markerAtlas) {
+      const attr = markerAtlas.geometry.getAttribute("iVisible") as THREE.InstancedBufferAttribute;
+      const arr = attr.array as Float32Array;
+      const scaleAttr = markerAtlas.geometry.getAttribute("iScale") as THREE.InstancedBufferAttribute;
+      const sc = scaleAttr.array as Float32Array;
+      const posAttr = markerAtlas.geometry.getAttribute("iPos") as THREE.InstancedBufferAttribute;
+      const pp = posAttr.array as Float32Array;
+      const base = markerAtlas.baseScale;
+      let dirty = false;
+      let dirtyScale = false;
+      for (let i = 0; i < markers.length; i++) {
+        const dx = pp[i * 3] - camPos.x;
+        const dz = pp[i * 3 + 2] - camPos.z;
+        const d2 = dx * dx + dz * dz;
+        const v = cull && d2 < 0.2 ? 0 : 1;
+        let f = 1;
+        if (cull) {
+          const d = Math.sqrt(d2);
+          f = Math.min(1, Math.max(0.05, (markerCoeff * d * tanH) / Math.max(base[i * 2], 1e-3)));
         }
         if (arr[i] !== v) { arr[i] = v; dirty = true; }
         const sx = base[i * 2] * f;

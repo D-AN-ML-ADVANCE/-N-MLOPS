@@ -487,14 +487,20 @@ export function buildOutdoorFurniture(): FurnitureObject[] {
   out.push(outdoorObject("street_light", er.x + 8, er.y + 8, 0));
   out.push(outdoorObject("street_light", er.x + er.w - 8, er.y + er.h - 8, 0));
 
-  // Bãi Nam (phía tây đường vào): ô tô dọc, rot 90 (dài theo Z, 4.2m).
-  // Cả cột dời +40px nam: xe bắc nhất cũ py826 AABB z[17.8,22] chồng lane5
-  // và nối 3 xe thành cột kín z[17.8,27]; ở 866 mép bắc 824px = z19.8,
-  // hở lane5 (mép nam 816px) 8px=0.4m. Xe cuối 976->1016 vẫn trên apron/clamp.
-  for (const py of [866, 916, 966]) out.push(outdoorObject("car", 478, py, 90));
-  out.push(outdoorObject("car", 478, 1016, 90));
-  // Xe máy bãi Nam (phía đông): hàng nhỏ rot 90
-  for (const py of [830, 858, 886, 914]) out.push(outdoorObject("motorcycle", 908, py, 90));
+  // Bãi Nam (phía tây đường vào): 4 ô tô đỗ cạnh nhau, rot 0 (dài 4.2m
+  // theo X, rộng 1.8m=36px theo Z). PERF/QA v99: kiểu cũ rot 90 xếp cách
+  // 50px=2.5m theo Z trong khi xe dài 4.2m -> 4 hộp chồng lên nhau thành
+  // một dải xám liền 11.7m (và hàng xe máy bên đông thành tấm đen lớn
+  // chiếm 5.4% khung walk-spawn). Nay cách 44px=2.2m > 36px -> hở 8px,
+  // x=470 (mép đông 512px) vẫn hở lòng đường (560px) 48px, py 862..994
+  // nằm gọn trên apron (mép nam 1012px < 1060px).
+  for (const py of [862, 906, 950, 994]) out.push(outdoorObject("car", 470, py, 0));
+  // Xe máy bãi Nam (phía đông): 4 xe đỗ cạnh nhau, rot 0 (dài 2.0m=40px
+  // theo X, rộng 0.6m=12px theo Z), cách 20px=1.0m -> hở 8px. Kiểu cũ
+  // rot 90 cách 28px=1.4m < dài 2.0m -> chồng nhau thành tấm tối liền
+  // 5.6m ngay trục nhìn walk-spawn. Mép tây 888px vẫn hở lòng đường
+  // (835px) 53px và cây/đèn (mép đông 856px) 32px.
+  for (const py of [830, 850, 870, 890]) out.push(outdoorObject("motorcycle", 908, py, 0));
 
   // Ghế đá trước sảnh (hai bên bậc thềm x648..748, y836)
   out.push(outdoorObject("bench_stone", 612, 852, 0));

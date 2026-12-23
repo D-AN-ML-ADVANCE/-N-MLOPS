@@ -1855,7 +1855,7 @@ export default function Clinic2DClient() {
               title={zoneCounts[v] === 0 && zone !== v ? t("clinic.filterNoneTitle") : srLabel}
               className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${zone === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{zone === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${zone === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{zoneCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: zoneCounts[v] })}</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{zone === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${zone === v ? "bg-white text-emerald-900" : "bg-surface-muted text-slate-700"}`}>{zoneCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: zoneCounts[v] })}</span>
             </button>
           ))}
           </div>
@@ -1870,7 +1870,7 @@ export default function Clinic2DClient() {
               title={categoryCounts[v] === 0 && category !== v ? t("clinic.filterNoneTitle") : srLabel}
               className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${category === v ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{category === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${category === v ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{categoryCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: categoryCounts[v] })}</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{category === v && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{label}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${category === v ? "bg-white text-emerald-900" : "bg-surface-muted text-slate-700"}`}>{categoryCounts[v]}</span></span><span className="sr-only">{t("clinic.filterOptionSr", { label: srLabel, n: categoryCounts[v] })}</span>
             </button>
           ))}
           </div>
@@ -1883,14 +1883,14 @@ export default function Clinic2DClient() {
               title={t("clinic.onlyOpen")}
               className={`inline-flex min-h-[44px] items-center rounded-full px-3 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1 sm:px-3.5 sm:text-xs disabled:cursor-not-allowed disabled:opacity-40 ${openOnly ? "bg-primary text-white shadow-sm ring-1 ring-emerald-700" : "border border-border-strong bg-surface text-slate-700 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${openOnly ? "bg-white/20 text-white" : "bg-surface-muted text-slate-700"}`}>{openFilteredCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openFilteredCount })}</span>
+              <span aria-hidden="true" className="inline-flex items-center gap-1">{openOnly && <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}{t("clinic.openNow")}<span className={`rounded-full px-1.5 py-px text-[11px] font-extrabold tabular-nums ${openOnly ? "bg-white text-emerald-900" : "bg-surface-muted text-slate-700"}`}>{openFilteredCount}</span></span><span className="sr-only">{t("clinic.openOnlySr", { n: openFilteredCount })}</span>
             </button>
           </div>
           </div>
-          <span className="block min-w-0 shrink-0 basis-full truncate text-[11px] font-semibold leading-snug text-ink-muted sm:hidden">{t("clinic.hintTouchShort")}</span>
+          <span className="block min-w-0 shrink-0 basis-full text-[11px] font-semibold leading-snug text-ink-muted sm:hidden">{t("clinic.hintTouchShort")}</span>
           <span className="hidden min-w-0 flex-1 basis-full text-xs font-semibold leading-snug text-ink-muted md:block lg:basis-auto">{t("clinic.hint2d")}</span>
           <div className="flex min-w-0 basis-full items-center gap-2 sm:contents">
-          <span className="ml-auto min-w-0 flex-1 truncate whitespace-nowrap rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-900 ring-1 ring-emerald-200 sm:max-w-none sm:flex-none" id="clinic-room-result-count" role="status" aria-live="polite" title={filtering ? activeFilterSummary : undefined}>{t("clinic.resultsCount", { n: matches.length })}{filtering ? ` · ${activeFilterSummary}` : ""}</span>
+          <span className="ml-auto min-w-0 flex-1 rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-bold leading-snug text-emerald-900 ring-1 ring-emerald-200 sm:max-w-none sm:flex-none sm:truncate sm:px-2.5 sm:text-xs" id="clinic-room-result-count" role="status" aria-live="polite" title={filtering ? activeFilterSummary : undefined}>{t("clinic.resultsCount", { n: matches.length })}{filtering ? <span className="sr-only sm:not-sr-only"> · {activeFilterSummary}</span> : ""}</span>
           {/* zoom controls */}
           <div role="group" aria-label={t("clinic.zoomControls")} className="flex shrink-0 items-center gap-1.5">
             <button
@@ -2365,9 +2365,9 @@ export default function Clinic2DClient() {
               {(() => {
                 const tone = waitTone(selected.waitMins, selected.queueNow);
                 return (
-                  <p className={`mt-2 flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${!selected.open ? "bg-surface-muted text-ink-muted" : tone === "busy" ? "bg-red-50 text-red-800" : tone === "warn" ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900"}`} aria-live="polite">
-                    {tone === "busy" ? <TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-                    <span className="min-w-0 truncate">{selected.code} · {roomStatusText(selected, { simulationNote: true, t })}{selected.open && selected.queueNow > 0 ? ` ${t("clinic.waitInline", { mins: selected.waitMins })}` : ""}</span>
+                  <p className={`mt-2 flex items-start gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold ${!selected.open ? "bg-surface-muted text-ink-muted" : tone === "busy" ? "bg-red-50 text-red-800" : tone === "warn" ? "bg-amber-50 text-amber-900" : "bg-emerald-50 text-emerald-900"}`} aria-live="polite">
+                    {tone === "busy" ? <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                    <span className="min-w-0 leading-snug">{selected.code} · {roomStatusText(selected, { simulationNote: true, t })}{selected.open && selected.queueNow > 0 ? ` ${t("clinic.waitInline", { mins: selected.waitMins })}` : ""}</span>
                   </p>
                 );
               })()}

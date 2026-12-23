@@ -635,6 +635,20 @@ export default function Clinic3DClient() {
         }
         .skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 50; transition: top .15s ease-in-out; }
         .skip-link:focus-visible { top: 1rem; }
+        /* v99: the input already renders a 44px custom clear button; hide the
+           browser's own search cancel X so there is only one clear affordance. */
+        #clinic-room-search::-webkit-search-cancel-button,
+        #clinic-room-search::-webkit-search-decoration {
+          -webkit-appearance: none;
+          appearance: none;
+          display: none;
+        }
+        /* v99: on short viewports (landscape phones, 200% zoom) the sticky
+           header is taller than half the screen and covers the 3D map while
+           scrolling, so keep it in flow and let the map scroll into view. */
+        @media (max-height: 560px) {
+          main > header { position: relative !important; top: auto !important; }
+        }
         .svg-room:focus-visible {
           outline: 3px solid #059669;
           outline-offset: 2px;
@@ -707,7 +721,7 @@ export default function Clinic3DClient() {
             {filtering && (
               <button
                 type="button" onClick={() => { clearFilters(); focusSearchAfterClear(); }}
-                className={`absolute right-1 top-1/2 ${isCompact ? "hidden" : "flex"} h-[44px] w-[44px] items-center justify-center rounded-full text-ink-muted hover:bg-surface-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
+                className={`absolute right-1 top-1/2 -translate-y-1/2 ${isCompact ? "hidden" : "flex"} h-[44px] w-[44px] items-center justify-center rounded-full text-ink-muted hover:bg-surface-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
                 aria-label={t("clinic.clearFilters")}
                 title={t("clinic.clearFilters")}
               >
@@ -981,6 +995,7 @@ export default function Clinic3DClient() {
                 onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: 1, strafe: joy.x }); }}
                 onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                onLostPointerCapture={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 1, strafe: joy.x }); } }}
                 onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x }); } }}
                 onBlur={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
@@ -996,6 +1011,7 @@ export default function Clinic3DClient() {
                 onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: -1, strafe: joy.x }); }}
                 onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                onLostPointerCapture={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: -1, strafe: joy.x }); } }}
                 onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x }); } }}
                 onBlur={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
@@ -1029,6 +1045,7 @@ export default function Clinic3DClient() {
                 }}
                 onPointerUp={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
                 onPointerCancel={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
+                onLostPointerCapture={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
               />
             </>
           ) : null}
