@@ -2396,3 +2396,17 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Delivery build KHÔNG env **`1a4sUnL0tV3UWZTgdJ6iO`** (từ source đã commit; grep 8010 static/server = 0),
   pin v132: `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. `.next` là delivery này; server đã dừng;
   cây track sạch. Report: `SWARM_ROUND12_VONG97_PERF_A11Y.md`.
+
+## §66. PHIÊN 2026-12-23 — CLEANUP V98: QUÉT TOÀN PROJECT + DỌN 1.162 UNTRACKED
+
+- Swarm cũ 3 lane: `clean-backend` (deer), `clean-frontend` (duck), `clean-root-docs` (frog); coordinator
+  restore file được CI/code tham chiếu + commit.
+- Xoá: 928 loop snapshot backend tests (26,008,493 B; 926 `*_loopN.py` + 2 `*_perfN.py`), frontend `.e2e-run`
+  257 file + `nul` + `perf_audit2.out` (2,671,824 B), root junk 4 file/113 B (`$JCODE_SCRATCH_DIR` literal,
+  `pid.txt`, `scr_path.txt`, `r2_cprobe_async3.out`). Archive ngoài repo `/home/.../cleanup_archive_v98/`:
+  48 docs/backup (782,161 B) + 27 test backend unique (`backend_tests_kept/`).
+- Commit **`13e7d0f`** (16 file): thêm `backend/requirements-ci.in/.txt`, `backend/tests_pg/` 9 file,
+  `.bandit.yaml`, `.cargo/audit.toml`, `docs/ci-cd/README.md`, `docs/research-swarm/README.md`; `.gitignore`
+  thêm `.e2e-run/`, `frontend/nul`, `frontend/perf_audit*.out`. Không sửa app source.
+- Kết quả: untracked **1.162 → 0**, `git status` sạch; delivery `.next/BUILD_ID` vẫn
+  `1a4sUnL0tV3UWZTgdJ6iO`; v132 46/46; server 3000/8010 dừng. Report: `CLEANUP_V98_PROJECT_SCAN.md`.

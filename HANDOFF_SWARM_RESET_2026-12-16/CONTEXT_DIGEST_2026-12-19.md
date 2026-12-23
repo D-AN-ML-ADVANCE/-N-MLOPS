@@ -159,6 +159,14 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
 - Delivery **`1a4sUnL0tV3UWZTgdJ6iO`**, v130 83/83, v131 42/42, v132 46/46; test build `bZsdYG9czERCGXgnwclj7`.
 - Xem `SWARM_ROUND12_VONG97_PERF_A11Y.md` và `HANDOFF_CONTEXT_COMPRESS.md` §65.
 
+### Cleanup v98 (2026-12-23)
+- Commit `13e7d0f`: dọn 1.162 untracked (~28,7 MB) — 928 loop snapshot backend tests, frontend `.e2e-run`
+  (257 file) + `nul` + `perf_audit2.out`, root junk; archive docs/backups/27 test unique ngoài repo
+  `/home/vuduytien/.jcode/scratch/cleanup_archive_v98/`; commit CI-required `requirements-ci.*`, `tests_pg/`,
+  `.bandit.yaml`, `.cargo/audit.toml`, `docs/ci-cd/README.md`, `docs/research-swarm/README.md`; `.gitignore`
+  ignore artifacts. Working tree giờ sạch hoàn toàn; delivery build vẫn `1a4sUnL0tV3UWZTgdJ6iO`.
+- Xem `CLEANUP_V98_PROJECT_SCAN.md` và `HANDOFF_CONTEXT_COMPRESS.md` §66.
+
 ## 6. File quan trọng
 - Handoff/report: `HANDOFF_SWARM_RESET_2026-12-16/{CONTEXT_DIGEST_2026-12-19,HANDOFF_CONTEXT_COMPRESS,RESUME}.md`,
   `{AUDIT_FIXES_V87_REPORT,CLINIC2D_AUDIT_FIXES_V86_REPORT,SWARM_ROUND4_VONG88_REPORT,IMPECCABLE_AUDIT_2026-12-20}.md`,
