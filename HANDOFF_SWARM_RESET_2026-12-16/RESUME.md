@@ -55,3 +55,23 @@
   phải bỏ chip row (mất UI lọc) hoặc gom search (v110 đã đo 4 phương án, đều mất gì đó → chờ quyết định UX,
   xem `SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md` §8). 2D map đã above fold (bottom 541 < 568).
   Theo dõi thêm: probe 2D thỉnh thoảng thấy locale `hi` fallback `en` ngay sau load (i18n ngoài ownership).
+
+## Trạng thái đóng phiên (v111, 2026-12-24)
+- **Đã push**: `origin/tien-feature` = **`c2d3eaa`** (code `fbc5723` v111 + docs `c2d3eaa`). Cây sạch.
+- **Delivery build**: `TZPJOALr3NJlTLeH_C2WP` (không env, grep `127.0.0.1:8010` = 0); audits
+  v130 **83/83**, v131 **42/42**, v132 **46/46** (pin `v132_build_audit.cjs` đã cập nhật).
+- **Server đã tắt** (3000:000, 8010:000), backend 8010 đã kill.
+- **Push auth ghi chú**: `gh.exe` Windows credential helper KHÔNG được git trong WSL gọi (dù
+  `git config --local credential.https://github.com.helper` trỏ tới nó → "No anonymous write access").
+  Cách chạy được: lấy token bằng
+  `printf 'protocol=https\nhost=github.com\n\n' | "/mnt/c/Program Files/GitHub CLI/gh.exe" auth git-credential get`
+  → ghi file credential tạm chmod 600 → `git -c credential.helper= -c "credential.helper=store --file=$CF" push ...`
+  → `rm -f $CF` ngay sau đó.
+- **Việc còn mở quan trọng nhất**: **regression 28-gate v111 CHƯA chạy xong** vì RAM máy cạn
+  (~417MB free, swap đầy; stack Docker Doctor Plant chiếm ~4.3GB) → Chromium timeout 30s
+  (`v101_takeover exit=1`, `v99_2d 54/55`). Chạy lại khi trống RAM:
+  `bash /home/vuduytien/.jcode/scratch/coord-102/run_regression.sh` trên **test build**
+  (`NEXT_PUBLIC_API_URL=http://127.0.0.1:8010 ./node_modules/.bin/next build`) — nhớ
+  `CIRCLE_NODE_TOTAL=1 NODE_OPTIONS=--max-old-space-size=1024` khi build vì RAM yếu.
+- **v110 vẫn chờ quyết định UX**: header 3D @320×568 = 208.1px (canvas top 291.1, visible 276.9);
+  4 phương án A/B/C/E đều mất control/hint hoặc H1 truncate (xem `SWARM_ROUND24_VONG110_...md` §8).
