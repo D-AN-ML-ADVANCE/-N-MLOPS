@@ -1,19 +1,19 @@
-# CONTEXT SNAPSHOT — 2026-12-24 (HOT STATE, sau vòng 103) — nén tối đa
+# CONTEXT SNAPSHOT — 2026-12-24 (HOT STATE, sau vòng 104) — nén tối đa
 
 ## 1. Vị trí & git
 - Repo `/mnt/d/Hospital-Management-main/Hospital-Management-main`; nhánh duy nhất **`tien-feature`**; **KHÔNG đụng `main`**;
-  backend FROZEN. Code HEAD **`251dd36`** (v103), docs commit kế tiếp (= origin, cây sạch, untracked 0).
-- Trước đó: `ca13b8f` (v102), `194c31c` (v101), `66b1740` (v100), `a970a6a` (v99), `13e7d0f` (v98).
+  backend FROZEN. Code HEAD **`636069e`** (v104), docs commit kế tiếp (= origin, cây sạch, untracked 0).
+- Trước đó: `251dd36` (v103), `ca13b8f` (v102), `194c31c` (v101), `66b1740` (v100).
 
 ## 2. Build & audit
-- Delivery `.next` = **`L7Om-RYzxwHlbvHNifgd2`** (KHÔNG env, dựng từ `251dd36`); `v132_build_audit.cjs` pin đúng ID.
+- Delivery `.next` = **`1Tx43mpDUoqglk-dwnNch`** (KHÔNG env, dựng từ `636069e`); `v132_build_audit.cjs` pin đúng ID.
   Audits: `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. Server 3000/8010 **đã dừng**.
-- Verify build gần nhất: `eMiBPXT0A-k1FRtJbYaNP` (v103); build before `0Y7kWnCUe5ESanAoOdrSN` (v102).
-- i18n `lib/i18n.tsx` `6ac75579` (EN=HI=843, 0 key mới); `Clinic2DClient.tsx` **`de57cd9d38b572e0`** (v103);
-  `Clinic3DClient.tsx` `f00f53b13c30301b` (v100, không đổi từ đó).
+- Verify build gần nhất: `OHVs2mt0ee1s61jYOQ1iD` (v104); build before cho phép đo: `C5VhFeJkm4mKzHJurM7yG`.
+- i18n `lib/i18n.tsx` `6ac75579` (EN=HI=843, 0 key mới); `Clinic2DClient.tsx` **`7f35ac5c0b652adf`** (v104);
+  `Clinic3DClient.tsx` `ca79621805d363fa` (v104); `clinic2d-data.ts` `d42ff915e6d57e25` (v104).
 
-## 3. Kết quả xanh trên verify build v102
-- Gate v102 **11/11** (before 11 FAIL) + control sabotage **0/11 sensitive**; gate v103 **15/15** (before 9 FAIL) + control **0/12**.
+## 3. Kết quả xanh trên verify build v104 (`OHVs2mt0ee1s61jYOQ1iD`)
+- Gate v104c **3/3** (before 1/3, 2 FAIL) + control sabotage **1/3 sensitive**; gate v102 **11/11**, v103 **15/15**.
 - Regression 28 gate: v101 11/11, v99 2d 55/55 ux 18/18 3d 15/15, v97 29/29 18/18 16/16, v96 2d 67/67 ux 23/23
   3d 18/18, v100 ux 15/15, v90 9/9, v91 31/31, v92 6/6+10/10, v93 6/6+4/4, verify3d 20/20, layout 41/41,
   text2d 8/8, polish 9/9, audit 97/97, clinic_audit 42/42, v88 8/8, v97 src 15/15, v99 src 17/17,
@@ -26,6 +26,16 @@
      (trước: Tab khỏi control cuối rơi `<body>`) + restore focus về svg khi thoát fullscreen.
   3. `@media (max-height: 560px) { main > header { position: relative !important; top: auto !important } }`
      (map bị header che 80.5/97.5/100/80.8% tại 568x320, 740x360, 320x500, 400x460 → 0px).
+- v104 fix (`636069e`):
+  1. `clinic2d-data.ts`: precompute `searchNameVi/searchNameWords/searchKeywordWords/searchKeywordSquashed(Set)`;
+     `searchRooms` không normalize lại mỗi lần gọi; phrase bonus giữ ĐÚNG TUYỆT ĐỐI (`Set.has`).
+  2. `Clinic2DClient.tsx`: 1 `searchRooms(query,"all","all")` useMemo → `baseMatches` + `zoneCounts`/`categoryCounts`
+     (trước 3 pass/keystroke) ⇒ `normalize()` calls/keystroke BEFORE **131.0** → AFTER **1.0**; golden 22 query diff 0.
+  3. `Clinic3DClient.tsx` CSS-only: header `py-1.5`, journey `px-3 pt-2`/`p-2`, breadcrumb `hidden sm:inline`,
+     grid `p-3 gap-3` → canvas top @320×568 **539 → 471.1px** (EN visible 96.9px; HI 447.1/120.9).
+  Gate `coord-104/gate_v104c_searchwork.py`: BEFORE 1/3 → AFTER 3/3; control sabotage 1/3 sensitive.
+  **Loại**: `sceneFilter` debounce 160ms (diff worker) → `v100_ux3d` idle-static FAIL 3/3, kể cả sau khi seed
+  `ids: matchIds` → bỏ hẳn; build cuối `v100_ux3d` 15/15 ×3.
 - v103 fix (`251dd36`, diff của worker scene2d-102 do coordinator verify):
   1. `scroll-padding-top` động = header sticky thật + 8 (`headerRef` + ResizeObserver): 220/0 → 293/245/358/233px;
      trước đó skip link đưa `h3` room list lên top 12.5 trong khi header bottom 225 (bị che, 1280 EN/HI).
@@ -46,13 +56,15 @@
 - Lane rule: `scene2d` chỉ `Clinic2DClient.tsx`; `scene3d` chỉ `clinic3d/**`; `ux3d` chỉ `Clinic3DClient.tsx`;
   lane KHÔNG build/dev/commit/push/kill; ~15–20 phút không diff → coordinator takeover (2 vòng liền 3 lane đều idle).
 
-## 5. Việc còn mở (advisory, chưa fix)
-- 320×568: 2D map vẫn dưới fold (header 284px + card); 3D canvas top 539px.
-- 2D heading order H1 → H2(detail) → H3(room list) sibling-level; `journeyPlaceholder` 12px contrast 4.65 ở HI 320.
-- 2D SVG overview text 2–3px @320 (thiết kế); 2D search perf 19.92ms sát ngưỡng 20ms.
-- 3D: `bench_stone` góc west tối khi spawn; bóng chân 2 xe cuối chập nhẹ; shadow map tĩnh cần `needsUpdate`.
+## 5. Việc còn mở (đã đo lại ở v104)
+- 2D map @320×568 **đã above fold** (bottom 541.1 EN / 556.3 HI); heading order axe 0 (H1→H2→H3);
+  3D `bench_stone` meanLuma 49.9 — cả 3 KHÔNG cần sửa.
+- **3D debounce scene khi gõ search**: chưa làm (bản `sceneFilter` bị loại vì hồi quy idle-static) — cần gate riêng.
+- 3D canvas top @320×568 = 471px (visible 96.9px) — muốn hơn phải cắt header 308px.
+- `journeyPlaceholder` 12px contrast 4.65 ở HI 320; 2D SVG overview text 2–3px @320 (thiết kế);
+  bóng chân 2 xe cuối chập nhẹ; shadow map tĩnh cần `needsUpdate`.
 - i18n ngoài ownership: `hi` đôi khi fallback `en` ngay sau load (stored vẫn đúng).
 
 ## 6. Đọc thêm (chỉ khi cần)
-`CONTEXT_HANDOFF_2026-12-24_V102.md` (compact đầy đủ), `RESUME.md`, `HANDOFF_CONTEXT_COMPRESS.md` §70,
+`CONTEXT_HANDOFF_2026-12-24_V102.md` (compact đầy đủ), `RESUME.md`, `HANDOFF_CONTEXT_COMPRESS.md` §72,
 `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `CONTEXT_DIGEST_2026-12-19.md`.

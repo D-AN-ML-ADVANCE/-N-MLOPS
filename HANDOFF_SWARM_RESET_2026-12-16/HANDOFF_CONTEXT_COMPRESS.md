@@ -2496,3 +2496,32 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Verify build `eMiBPXT0A-k1FRtJbYaNP`: regression 28 gate xanh (`v96_source` 3 FAIL có sẵn ở HEAD);
   gate v102 recheck 11/11. Delivery KHÔNG env **`L7Om-RYzxwHlbvHNifgd2`** (grep 8010 = 0):
   `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. Report: `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`.
+
+## §72. PHIÊN 2026-12-24 — SWARM ROUND 18 / VÒNG 104: 2D BỎ 3 LẦN searchRooms/KEYSTROKE + 3D GỌN SHELL MOBILE
+
+- Base `25045aa` (v103). 3 lane (`scene2d-104` herb, `scene3d-104` bat, `ux3d-104` cat) chạy ~57 phút **0 diff,
+  0 report**; worker trùng (rose/ant/…) + 1 worker sửa `Clinic3DClient.tsx` sau freeze. Coordinator freeze cả 7
+  worker → takeover. Commit code **`636069e`**.
+- Đo lại 3 optional trước khi sửa: (a) 2D map @320×568 **đã above fold** (top 301.1 / bottom 541.1 EN; 316.3/556.3 HI)
+  → không sửa; (b) heading order H1→H2→H3, axe `heading-order` 0 → không sửa; (c) 3D `bench_stone` meanLuma 49.9
+  (ROI 114.3) trên ngưỡng tối → không sửa.
+- Fix 2D search: `clinic2d-data.ts` precompute `searchNameVi/searchNameWords/searchKeywordWords/
+  searchKeywordSquashed: Set<string>`; `searchRooms` không còn `normalizeVi()` mỗi lần gọi; phrase bonus giữ
+  ĐÚNG TUYỆT ĐỐI (`Set.has`) — bản nháp dùng `.includes()` substring đã bỏ dù golden y hệt.
+  `Clinic2DClient.tsx`: 1 `searchRooms(query,"all","all")` useMemo → `baseMatches` + `zoneCounts`/`categoryCounts`
+  (trước 3 pass/keystroke).
+- Fix 3D shell (CSS-only): header `py-1.5`, journey `px-3 pt-2`/`p-2`, breadcrumb `hidden sm:inline`, grid
+  `p-3 gap-3` → canvas top @320×568 **539 → 471.1px** (EN, visible 96.9px) / 447.1 (HI).
+- **Bài học đo (loại 2 gate sai)**: gate latency rev a (`"P101cardiox"`) chỉ **4/10** keystroke sinh sample vì list
+  co về 0 → p90 = max của 4 số; rev b (`"phongkham"`, 9/9 sample) lại **pass cả trên build chưa sửa** (median 11.6ms
+  EN). CDP ScriptDuration: BEFORE 11.71ms → AFTER 11.60ms (không tách được; không có long task).
+  Gate chốt dùng metric cấu trúc tất định: `normalize()` calls/keystroke — BEFORE **131.0** (3/3 trial) → AFTER **1.0**.
+- Gate `coord-104/gate_v104c_searchwork.py` (3 check): BEFORE **1/3** (2 FAIL) → AFTER **3/3**; control `--sabotage`
+  (mô phỏng 3 pass × 48 tên + 5 keyword) → **1/3, sensitive=True**. Golden 22 query diff 0 hai phía.
+  v102 recheck 11/11, v103 recheck 15/15; tsc 0, eslint 0.
+- **Change bị loại**: `sceneFilter` debounce 160ms (từ diff worker) làm `v100_ux3d` FAIL "overview canvas idle is
+  static" (3/3 lần); thử seed `ids: matchIds` vẫn FAIL → bỏ hẳn, chỉ giữ CSS. Build cuối `v100_ux3d` **15/15 × 3**.
+  Việc "3D debounce khi gõ search" còn mở, cần gate riêng.
+- Verify build `OHVs2mt0ee1s61jYOQ1iD`; BEFORE `C5VhFeJkm4mKzHJurM7yG`. Regression 28 gate xanh
+  (`v96_source` 9/12 có sẵn ở HEAD). Delivery KHÔNG env **`1Tx43mpDUoqglk-dwnNch`** (grep 8010 = 0):
+  `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. Report: `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`.

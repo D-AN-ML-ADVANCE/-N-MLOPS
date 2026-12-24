@@ -1,13 +1,14 @@
-# HANDOFF COMPACT — 2026-12-24 (sau vòng 103) — ĐỌC FILE NÀY TRƯỚC
+# HANDOFF COMPACT — 2026-12-24 (sau vòng 104) — ĐỌC FILE NÀY TRƯỚC
 
 ## Trạng thái (single source of truth)
 - Repo `/mnt/d/Hospital-Management-main/Hospital-Management-main`; nhánh **`tien-feature`** ONLY (không đụng `main`);
   backend **FROZEN**; cây sạch (0 untracked).
-- Code HEAD: **`251dd36`** (v103) — docs sẽ ở commit kế tiếp.
-- Delivery build (`.next`, không env): **`L7Om-RYzxwHlbvHNifgd2`**; `v132_build_audit.cjs` pin đúng ID này.
+- Code HEAD: **`636069e`** (v104) = origin/tien-feature.
+- Delivery build (`.next`, không env): **`1Tx43mpDUoqglk-dwnNch`**; `v132_build_audit.cjs` pin đúng ID này.
   Audits: `v130` 83/83, `v131` 42/42, `v132` 46/46. Server 3000/8010 **đã dừng**.
-- Verify test build gần nhất: `eMiBPXT0A-k1FRtJbYaNP`. i18n `lib/i18n.tsx` sha16 **`6ac75579`** (EN=HI=843, 0 key mới).
-  `Clinic2DClient.tsx` **`de57cd9d38b572e0`**, `Clinic3DClient.tsx` `f00f53b13c30301b`.
+- Verify test build gần nhất: `OHVs2mt0ee1s61jYOQ1iD`. i18n `lib/i18n.tsx` sha16 **`6ac75579`** (EN=HI=843, 0 key mới).
+  `Clinic2DClient.tsx` **`7f35ac5c0b652adf`**, `Clinic3DClient.tsx` `ca79621805d363fa`,
+  `clinic2d-data.ts` `d42ff915e6d57e25`.
 
 ## 8 lệnh phải thuộc (workflow mỗi vòng)
 1. Test build: `cd frontend && NEXT_PUBLIC_API_URL=http://127.0.0.1:8010 NODE_OPTIONS=--max-old-space-size=1536 ./node_modules/.bin/next build` (~2 phút).
@@ -35,18 +36,30 @@
   pad 220/0 → 293/245/358/233px; skip link h3 trước bị che ở 1280 h3Top 12.5 vs header 225) + `clearFilters()`
   focus lại search (trước rơi `<body>`) + placeholder journey contrast 4.76→cao hơn. Gate v103: BEFORE 6/15 → 15/15,
   control sabotage 0/12 sensitive.
+- v104 `636069e`: (1) 2D `clinic2d-data.ts` precompute `searchNameVi/searchNameWords/searchKeywordWords/
+  searchKeywordSquashed(Set)` + `searchRooms` không normalize lại; `Clinic2DClient.tsx` 1 `searchRooms` useMemo
+  thay 3 pass/keystroke → `normalize()` calls/key BEFORE **131.0** → AFTER **1.0** (golden 22 query diff 0).
+  (2) 3D shell CSS-only (header `py-1.5`, journey `px-3 pt-2`/`p-2`, breadcrumb `hidden sm:inline`, grid `p-3 gap-3`)
+  → canvas top @320×568 **539 → 471.1px** (EN visible 96.9px; HI 447.1/120.9). Gate
+  `coord-104/gate_v104c_searchwork.py` BEFORE 1/3 → AFTER 3/3; control sabotage 1/3 sensitive.
+  **ROI đo lại trước khi sửa**: 2D map đã above fold (bottom 541.1 < 568); heading order axe 0; `bench_stone`
+  meanLuma 49.9 → cả 3 không cần sửa. **Loại**: `sceneFilter` debounce 160ms làm `v100_ux3d` idle-static FAIL 3/3
+  (kể cả sau khi seed `ids: matchIds`) → bỏ, chỉ giữ CSS; build cuối `v100_ux3d` 15/15 ×3.
 
-## Regression trên verify build v102
+## Regression trên verify build v104 (`OHVs2mt0ee1s61jYOQ1iD`)
 v101 11/11; v99 2d 55/55 / ux 18/18 / 3d 15/15; v97 29/29 / 18/18 / 16/16; v96 2d 67/67 / ux 23/23 / 3d 18/18;
 v100 ux 15/15; v90 9/9; v91 31/31; v92 6/6+10/10; v93 6/6+4/4; verify3d 20/20; layout 41/41; text2d 8/8; polish 9/9;
 audit 97/97; clinic_audit 42/42; v88 8/8; v97 src 15/15; v99 src 17/17; r2_features 34/34 (flaky lần đầu 2 FAIL, rerun xanh).
 `v96_source` 9/12 FAIL là lỗi có sẵn ở HEAD (chạy trên file HEAD cho kết quả y hệt) — không phải hồi quy.
 
-## Việc còn mở / ứng viên vòng sau
-- 320×568: 2D map vẫn dưới fold (header 284px + journey/card); 3D canvas top 539px.
-- 2D heading order H1 → H2(detail) → H3(room list) sibling-level; `journeyPlaceholder` 12px contrast 4.65 ở HI 320.
-- 2D SVG overview text 2–3px @320 (thiết kế); 2D search perf 19.92ms sát ngưỡng 20ms.
-- 3D: `bench_stone` góc west tối khi spawn; bóng chân 2 xe cuối chập nhẹ; shadow map tĩnh cần `needsUpdate`.
+## Việc còn mở / ứng viên vòng sau (đã đo lại ở v104)
+- 2D map @320×568 **đã above fold** (bottom 541.1 EN / 556.3 HI) — không còn là việc mở.
+- 2D heading order: axe `heading-order` 0, H1→H2→H3 không nhảy cấp — chỉ còn nhận xét ngữ nghĩa.
+- 3D `bench_stone` west: meanLuma 49.9 (ROI 114.3) — trên ngưỡng tối, chỉ là thẩm mỹ.
+- **3D debounce scene khi gõ search**: chưa làm (bản `sceneFilter` bị loại vì hồi quy idle-static); cần gate riêng.
+- 3D canvas top @320×568 = 471px (visible 96.9px) — muốn nhiều hơn nữa phải cắt header 308px, cần cân nhắc UX.
+- `journeyPlaceholder` 12px contrast 4.65 ở HI 320; 2D SVG overview text 2–3px @320 (thiết kế);
+  bóng chân 2 xe cuối chập nhẹ; shadow map tĩnh cần `needsUpdate`.
 - i18n ngoài ownership: `hi` đôi khi fallback `en` ngay sau load (stored vẫn đúng).
 
 ## File handoff
