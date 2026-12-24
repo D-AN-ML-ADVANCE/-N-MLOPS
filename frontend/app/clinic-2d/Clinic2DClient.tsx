@@ -1310,8 +1310,35 @@ export default function Clinic2DClient() {
 
   const svgRef = useRef<SVGSVGElement>(null);
   const mapSectionRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const dragRef = useRef<{ sx: number; sy: number; vx: number; vy: number; moved: boolean } | null>(null);
+
+  // v102: keep scroll-padding-top in sync with the real sticky header height.
+  // The old CSS hard-coded 220px (<=639px) and 0px (sm+), but the header is
+  // 225-366px tall at 640-1280, so the skip link / anchor / focus scrolling
+  // parked the room-list heading and first rows UNDER the sticky header.
+  // When the header is not sticky (short viewports, max-height:560px rule)
+  // only a small breathing gap is left.
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof window === "undefined") return;
+    const apply = () => {
+      const pos = window.getComputedStyle(el).position;
+      const sticky = pos === "sticky" || pos === "fixed";
+      const h = sticky ? Math.ceil(el.getBoundingClientRect().height) : 0;
+      document.documentElement.style.scrollPaddingTop = `${h + 8}px`;
+    };
+    apply();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(apply) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", apply);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", apply);
+      document.documentElement.style.scrollPaddingTop = "";
+    };
+  }, []);
 
   // Read initial room from the ?room= deep link on mount and fly to it.
   useEffect(() => {
@@ -1437,7 +1464,14 @@ export default function Clinic2DClient() {
       daotao: base.filter((r) => r.category === "daotao").length,
     } as const;
   }, [query, zone, openOnly]);
-  const clearFilters = () => { setQuery(""); setZone("all"); setCategory("all"); setOpenOnly(false); };
+  const clearFilters = () => {
+    setQuery(""); setZone("all"); setCategory("all"); setOpenOnly(false);
+    // v102: the control that triggered the clear (empty-state "View all",
+    // list-header "View all", header clear-filters X) unmounts on the next
+    // render, which dropped keyboard focus to <body>. Keep users anchored on
+    // the search field; the result-count live region announces the reset.
+    searchRef.current?.focus();
+  };
   const activeFilterSummary = [
     query.trim() ? t("clinic.filterQuery", { q: query.trim() }) : null,
     zone !== "all" ? `${t("clinic.zoneLabel")} ${ZONE_LABELS[zone]}` : null,
@@ -1827,7 +1861,7 @@ export default function Clinic2DClient() {
       `}</style>
 
       {/* Header */}
-      <header className="sticky top-0 z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur">
+      <header ref={headerRef} className="sticky top-0 z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 sm:py-3">
           <Link href="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">
             <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.home")}
@@ -1862,7 +1896,7 @@ export default function Clinic2DClient() {
             />
             {query && (
               <button
-                type="button" onClick={() => setQuery("")}
+                type="button" onClick={() => { setQuery(""); searchRef.current?.focus(); }}
                 className="absolute right-12 top-1/2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500"
                 aria-label={t("clinic.clearSearch")}
               >
@@ -2210,7 +2244,7 @@ export default function Clinic2DClient() {
                   {selected.open && waitTone(selected.waitMins, selected.queueNow) === "busy" ? <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-900 ring-1 ring-amber-300"><TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t("clinic.waitBusyBadge", { mins: selected.waitMins })}</span> : null}
                   <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{ZONE_LABELS[selected.zone]}</span>
                 </div>
-                <h2 id="clinic-room-title" ref={detailTitleRef} tabIndex={-1} className="mt-1.5 scroll-mt-[220px] text-2xl font-extrabold leading-snug focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 sm:scroll-mt-24">{selected.nameVi}</h2>
+                <h2 id="clinic-room-title" ref={detailTitleRef} tabIndex={-1} className="mt-1.5 text-2xl font-extrabold leading-snug focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600">{selected.nameVi}</h2>
                 <p className="text-sm text-ink-muted"><span lang="en">{selected.nameEn}</span> · {CATEGORY_LABELS[selected.category]}</p>
               </div>
             </div>
@@ -2273,12 +2307,12 @@ export default function Clinic2DClient() {
                     <button type="button" onClick={() => selectRoom(roomJourney.prev!.id, true, true)} aria-label={t("clinic.journeyPrevAria", { title: roomJourney.journey.title, code: roomJourney.prev.code, name: roomJourney.prev.nameVi })} className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
                       {t("clinic.journeyPrevLabel")} <span className="min-w-0 truncate">{roomJourney.prev.code} — {roomJourney.prev.nameVi}</span>
                     </button>
-                  ) : <span className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyFirstStepLabel")}>{t("clinic.journeyFirstStep")}</span>}
+                  ) : <span className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-muted" aria-label={t("clinic.journeyFirstStepLabel")}>{t("clinic.journeyFirstStep")}</span>}
                   {roomJourney.next ? (
                     <button type="button" onClick={() => selectRoom(roomJourney.next!.id, true, true)} aria-label={t("clinic.journeyNextAria", { title: roomJourney.journey.title, code: roomJourney.next.code, name: roomJourney.next.nameVi })} className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-full border border-violet-600 bg-violet-700 px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
                       {t("clinic.journeyNextLabel")} <span className="min-w-0 truncate">{roomJourney.next.code} — {roomJourney.next.nameVi}</span> →
                     </button>
-                  ) : <span className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyLastStepLabel")}>{t("clinic.journeyLastStep")}</span>}
+                  ) : <span className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-muted" aria-label={t("clinic.journeyLastStepLabel")}>{t("clinic.journeyLastStep")}</span>}
                 </div>
               </section>
             )}
@@ -2366,7 +2400,7 @@ export default function Clinic2DClient() {
           </section>
 
           {/* Room list */}
-          <section id="clinic-room-list" aria-label={t("clinic.roomListTitle")} tabIndex={-1} className="flex min-h-0 flex-1 scroll-mt-[220px] flex-col rounded-2xl border border-border bg-surface shadow-sm sm:scroll-mt-0">
+          <section id="clinic-room-list" aria-label={t("clinic.roomListTitle")} tabIndex={-1} className="flex min-h-0 flex-1 flex-col rounded-2xl border border-border bg-surface shadow-sm">
             <div className="border-b border-slate-100 px-4 py-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="min-w-0 truncate text-base font-extrabold uppercase tracking-wide text-ink-muted">
