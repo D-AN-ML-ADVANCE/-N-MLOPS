@@ -353,7 +353,16 @@ export default function Clinic3DClient() {
     [query, zone, category, openOnly],
   );
   const sortedMatches = useMemo(() => sortRooms(matches, listSort), [matches, listSort]);
-  const matchIds = useMemo(() => new Set(matches.map((r) => r.id)), [matches]);
+  // v105: searchRooms() returns a fresh array per keystroke, so `new Set(...)`
+  // produced a new identity every key. The scenery effect keys on matchIds and
+  // calls invalidate(), so typing re-rendered the whole scene (18 WebGL draws)
+  // on 9/9 keys even when the matched rooms did not change (measured with a
+  // WebGL draw counter). Cache the Set by content signature so identity only
+  // changes when the match set really changes.
+  const matchSig = matches.map((r) => r.id).join(",");
+  // Derived from the signature alone, so the Set identity is stable while the
+  // matched rooms are unchanged and there is no missing-deps disable needed.
+  const matchIds = useMemo(() => new Set(matchSig ? matchSig.split(",") : []), [matchSig]);
   const filtering = query.trim() !== "" || zone !== "all" || category !== "all" || openOnly;
   // Keyboard room picker (lane25 / v96): the arrow keys step through the
   // filtered list when a filter is active, so the prev/next aria-labels must
