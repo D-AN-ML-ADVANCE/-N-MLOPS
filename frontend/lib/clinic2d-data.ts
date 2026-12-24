@@ -43,6 +43,11 @@ export interface ClinicRoom {
   /** Door point on the corridor (route target). */
   door: { x: number; y: number };
   keywords: string[];
+  /** Precomputed folded forms for search (no per-keystroke NFD work). */
+  searchNameVi: string;
+  searchNameWords: string[];
+  searchKeywordWords: string[];
+  searchKeywordSquashed: Set<string>;
 }
 
 /** Per-room furniture kind; client falls back to category defaults. */
@@ -181,10 +186,16 @@ export function normalizeVi(s: string): string {
 
 function toRoom(raw: Raw, rect: ClinicRoom["rect"], door: ClinicRoom["door"]): ClinicRoom {
   const [id, code, nameVi, nameEn, labelLines, zone, category, doctor, hours, services, open, queueNow, waitMins] = raw;
+  const keywords = [normalizeVi(nameVi), normalizeVi(nameEn), code.toLowerCase(), normalizeVi(doctor), ...services.map(normalizeVi)];
+  const searchNameVi = keywords[0];
   return {
     id, code, nameVi, nameEn, labelLines, zone, category, doctor, hours, services,
     open, queueNow, waitMins, rect, door,
-    keywords: [normalizeVi(nameVi), normalizeVi(nameEn), code.toLowerCase(), normalizeVi(doctor), ...services.map(normalizeVi)],
+    keywords,
+    searchNameVi,
+    searchNameWords: searchNameVi.split(/[^a-z0-9]+/),
+    searchKeywordWords: keywords.flatMap((k) => k.split(/[^a-z0-9]+/)),
+    searchKeywordSquashed: new Set(keywords.map((k) => k.replace(/[^a-z0-9]+/g, "-"))),
   };
 }
 
@@ -212,6 +223,12 @@ export function searchRooms(query: string, zone: ClinicZone | "all", category: C
   // then Vietnamese name, then any other field (English name, doctor, service).
   // A short term (<3 chars) only counts via code or a whole name word, so e.g.
   // "nh" cannot match inside "nhan" (staff) and "er" only matches the ER room.
+  // v104 perf: normalization (NFD strip) is precomputed once per room + per name
+  // word set instead of re-running on every keystroke, and the phrase token is
+  // computed once per query rather than once per room.
+  const phrase = terms.length > 1 ? terms.join(" ") : null;
+  const squashed = (s: string) => s.replace(/[^a-z0-9]+/g, "-");
+  const phraseSquashed = phrase ? squashed(phrase) : null;
   const scored = inScope
     .map((r) => {
       let score = 0;
@@ -220,18 +237,18 @@ export function searchRooms(query: string, zone: ClinicZone | "all", category: C
         if (code === term) score += 100;
         else if (code.includes(term)) score += 40;
         else if (term.length >= 3
-          ? normalizeVi(r.nameVi).includes(term)
-          : normalizeVi(r.nameVi).split(/[^a-z0-9]+/).includes(term)) score += 20;
+          ? r.searchNameVi.includes(term)
+          : r.searchNameWords.includes(term)) score += 20;
         else if (term.length >= 3 && r.keywords.some((k) => k.includes(term))) score += 5;
-        else if (r.keywords.some((k) => k.split(/[^a-z0-9]+/).includes(term))) score += 5;
+        else if (r.searchKeywordWords.includes(term)) score += 5;
         else return null;
       }
       // Whole-phrase hit on a name/service (e.g. query "x quang" vs the exact
       // service "X-quang" of P205) outranks a room merely containing both words.
-      if (terms.length > 1) {
-        const phrase = terms.join(" ");
-        const squashed = (s: string) => s.replace(/[^a-z0-9]+/g, "-");
-        if (r.keywords.some((k) => squashed(k) === squashed(phrase))) score += 10;
+      if (phraseSquashed !== null) {
+        // Exact whole-keyword match, as before (a Set keeps it O(1) instead of
+        // re-squashing every keyword of every room on every keystroke).
+        if (r.searchKeywordSquashed.has(phraseSquashed)) score += 10;
       }
       return { r, score };
     })

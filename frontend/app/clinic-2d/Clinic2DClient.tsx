@@ -1435,7 +1435,15 @@ export default function Clinic2DClient() {
   // tell "no room matches the text/zone/category" from "matches exist but
   // are all closed", and the open chip count must predict what tapping it
   // shows under the current query/zone/category (not the global open count).
-  const baseMatches = useMemo(() => searchRooms(query, zone, category), [query, zone, category]);
+  // v104 perf: one scored query pass serves the list AND both chip-count groups.
+  // searchRooms(query, "all", "all") ranks every room by the same score the
+  // scoped call would produce (zone/category only filter afterwards), so the
+  // three previous searchRooms() calls per keystroke collapse into one.
+  const queryMatches = useMemo(() => searchRooms(query, "all", "all"), [query]);
+  const baseMatches = useMemo(
+    () => queryMatches.filter((r) => (zone === "all" || r.zone === zone) && (category === "all" || r.category === category)),
+    [queryMatches, zone, category],
+  );
   const matches = useMemo(() => baseMatches.filter((r) => !openOnly || r.open), [baseMatches, openOnly]);
   const openFilteredCount = useMemo(() => baseMatches.filter((r) => r.open).length, [baseMatches]);
   const sortedMatches = useMemo(() => sortRooms(matches, listSort), [matches, listSort]);
@@ -1444,16 +1452,16 @@ export default function Clinic2DClient() {
   // Live counts on each chip: respect the other filter + the query, so a
   // count always predicts what tapping that chip will show.
   const zoneCounts = useMemo(() => {
-    const base = searchRooms(query, "all", category).filter((r) => !openOnly || r.open);
+    const base = queryMatches.filter((r) => (category === "all" || r.category === category) && (!openOnly || r.open));
     return {
       all: base.length,
       west: base.filter((r) => r.zone === "west").length,
       main: base.filter((r) => r.zone === "main").length,
       east: base.filter((r) => r.zone === "east").length,
     } as const;
-  }, [query, category, openOnly]);
+  }, [queryMatches, category, openOnly]);
   const categoryCounts = useMemo(() => {
-    const base = searchRooms(query, zone, "all").filter((r) => !openOnly || r.open);
+    const base = queryMatches.filter((r) => (zone === "all" || r.zone === zone) && (!openOnly || r.open));
     return {
       all: base.length,
       kham: base.filter((r) => r.category === "kham").length,
@@ -1463,7 +1471,7 @@ export default function Clinic2DClient() {
       hanhchinh: base.filter((r) => r.category === "hanhchinh").length,
       daotao: base.filter((r) => r.category === "daotao").length,
     } as const;
-  }, [query, zone, openOnly]);
+  }, [queryMatches, zone, openOnly]);
   const clearFilters = () => {
     setQuery(""); setZone("all"); setCategory("all"); setOpenOnly(false);
     // v102: the control that triggered the clear (empty-state "View all",

@@ -708,7 +708,7 @@ export default function Clinic3DClient() {
 
       {/* Header */}
       <header className="relative z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur sm:sticky sm:top-0">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 sm:py-3">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-1.5 sm:px-4 sm:py-3">
           <Link href="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">
             <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.home")}
           </Link>
@@ -850,11 +850,11 @@ export default function Clinic3DClient() {
         </div>
       </header>
 
-      <div className="mx-auto max-w-[1500px] px-4 pt-4">
-        <nav aria-label={t("clinic.journeyNavAria")} className="rounded-2xl border border-violet-200 bg-violet-50/70 p-3">
+      <div className="mx-auto max-w-[1500px] px-3 pt-2 sm:px-4 sm:pt-4">
+        <nav aria-label={t("clinic.journeyNavAria")} className="rounded-2xl border border-violet-200 bg-violet-50/70 p-2 sm:p-3">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs font-bold uppercase tracking-wide text-violet-900">{t("clinic.journeyTitle")}</p>
-            <span className="text-xs font-semibold text-ink-muted">Cổng → Tiếp đón → BHYT → Chờ → Khám → Cận lâm sàng → Nhà thuốc</span>
+            <span className="hidden text-xs font-semibold text-ink-muted sm:inline">Cổng → Tiếp đón → BHYT → Chờ → Khám → Cận lâm sàng → Nhà thuốc</span>
             <button type="button" onClick={startJourneyWalk} className="ml-auto inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-violet-700 px-4 py-2 text-sm font-extrabold text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
               <Footprints className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.journeyCta")}
             </button>
@@ -884,7 +884,7 @@ export default function Clinic3DClient() {
         </nav>
       </div>
 
-      <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-3 p-3 sm:gap-4 sm:p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Map */}
         <section ref={mapSectionRef} aria-label={t("clinic.map3dLabel")} className={`relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dbeafe] shadow-sm lg:self-start ${isFullscreen ? "flex h-full min-h-0 flex-col" : ""}`}>
           {isFullscreen && (
