@@ -1332,8 +1332,20 @@ export default function Clinic2DClient() {
   }, []);
 
   // Track fullscreen state so the map button toggles enter/exit correctly.
+  // v102: when fullscreen ends (Exit button, Esc, browser UI) the focused
+  // control can be removed with the fullscreen shell, dropping focus to
+  // <body>. Put it back on the map frame instead.
   useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onFsChange = () => {
+      const fs = Boolean(document.fullscreenElement);
+      setIsFullscreen(fs);
+      if (!fs) {
+        requestAnimationFrame(() => {
+          const active = document.activeElement;
+          if (!active || active === document.body) svgRef.current?.focus({ preventScroll: true });
+        });
+      }
+    };
     document.addEventListener("fullscreenchange", onFsChange);
     return () => document.removeEventListener("fullscreenchange", onFsChange);
   }, []);
@@ -1341,6 +1353,31 @@ export default function Clinic2DClient() {
   // "/" or Ctrl/Cmd+K jumps to the search box (unless typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // v102: keep keyboard focus inside the fullscreen map section. Without a
+      // trap, Tab past the last control lands on <body> (the rest of the page
+      // is hidden behind the fullscreen element), so keyboard users lose their
+      // place. Cycle between the first and last visible focusable control.
+      // Runs before the typing guard; browser/OS chords are never intercepted.
+      if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey && document.fullscreenElement === mapSectionRef.current) {
+        const fsEl = document.fullscreenElement as HTMLElement;
+        const focusables = Array.from(
+          fsEl.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        ).filter((el) => el.getClientRects().length > 0 && !el.closest('[aria-hidden="true"]'));
+        if (focusables.length > 0) {
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement;
+          const inside = !!active && fsEl.contains(active);
+          if (e.shiftKey) {
+            if (!inside || active === first) { e.preventDefault(); last.focus({ preventScroll: true }); }
+          } else if (!inside || active === last) {
+            e.preventDefault(); first.focus({ preventScroll: true });
+          }
+        }
+        return;
+      }
       const target = e.target as HTMLElement | null;
       const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
       if (typing) return;
@@ -1759,6 +1796,13 @@ export default function Clinic2DClient() {
         }
         .skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 50; transition: top .15s ease-in-out; }
         .skip-link:focus-visible { top: 1rem; }
+        /* v102: on short viewports (landscape phones, 200% zoom) the sticky
+           header is taller than half the screen and covers the 2D map while
+           scrolling (80-100% of the map hidden), so keep it in flow. Same rule
+           the 3D page uses since v99. */
+        @media (max-height: 560px) {
+          main > header { position: relative !important; top: auto !important; }
+        }
         .svg-room:focus-visible {
           outline: 3px solid #059669;
           outline-offset: 2px;
@@ -2314,7 +2358,7 @@ export default function Clinic2DClient() {
                   <Navigation className="h-4 w-4 shrink-0" aria-hidden="true" />
                   {t("clinic.routeSummary", { origin: route.originLabel, code: selected.code, meters: route.meters, minutes: route.minutes })}
                 </p>
-                <ol id="clinic-route-steps" aria-label={t("clinic.routeStepsAria", { from: route.originLabel, to: selected.code })} className="mt-2.5 max-h-48 list-decimal space-y-1.5 overflow-y-auto pl-5 pr-1 text-[15px] leading-6 text-slate-700 [scrollbar-width:thin] marker:font-bold marker:text-success sm:max-h-none sm:overflow-visible">
+                <ol id="clinic-route-steps" tabIndex={0} aria-label={t("clinic.routeStepsAria", { from: route.originLabel, to: selected.code })} className="mt-2.5 max-h-48 list-decimal space-y-1.5 overflow-y-auto overscroll-contain pl-5 pr-1 text-[15px] leading-6 text-slate-700 [scrollbar-width:thin] marker:font-bold marker:text-success focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 sm:max-h-none sm:overflow-visible">
                   {route.steps.map((s, i) => <li key={i}>{s}</li>)}
                 </ol>
               </div>
