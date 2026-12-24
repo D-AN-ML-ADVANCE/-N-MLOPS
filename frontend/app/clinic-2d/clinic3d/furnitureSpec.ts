@@ -496,11 +496,16 @@ export function buildOutdoorFurniture(): FurnitureObject[] {
   // nằm gọn trên apron (mép nam 1012px < 1060px).
   for (const py of [862, 906, 950, 994]) out.push(outdoorObject("car", 470, py, 0));
   // Xe máy bãi Nam (phía đông): 4 xe đỗ cạnh nhau, rot 0 (dài 2.0m=40px
-  // theo X, rộng 0.6m=12px theo Z), cách 20px=1.0m -> hở 8px. Kiểu cũ
-  // rot 90 cách 28px=1.4m < dài 2.0m -> chồng nhau thành tấm tối liền
-  // 5.6m ngay trục nhìn walk-spawn. Mép tây 888px vẫn hở lòng đường
-  // (835px) 53px và cây/đèn (mép đông 856px) 32px.
-  for (const py of [830, 850, 870, 890]) out.push(outdoorObject("motorcycle", 908, py, 0));
+  // theo X, rộng 0.6m=12px theo Z). v111: cách 20px -> 3 xe cuối chập
+  // silhouette trong khung walk-spawn (đo pixel: dải đen liền 625..780px,
+  // tâm xe 3 và 4 chồng nhau 13.4px; chiếu hình học cho -13.4px, khớp).
+  // Nay cách 30px=1.5m và dời đông x908->940: body gap 12.5px, bóng chân
+  // gap 16.7px (bóng đổ 0.513m/trục theo hướng đèn), xe cuối vẫn trong
+  // khung (mép đông màn 832.3 < 843), mép tây 920px hở cây/đèn (mép
+  // đông 856px) 64px, mép bắc 822px hở lane5 (816px) 6px, mép nam 924px
+  // gọn trên apron (<1060px), vẫn ngoài sân ER (x>=1180px).
+  // Gap `gap: 22` cũng không dùng: bóng chân 10.3px/trục > 8px hở.
+  for (const py of [828, 858, 888, 918]) out.push(outdoorObject("motorcycle", 940, py, 0));
 
   // Ghế đá trước sảnh (hai bên bậc thềm x648..748, y836)
   out.push(outdoorObject("bench_stone", 612, 852, 0));
