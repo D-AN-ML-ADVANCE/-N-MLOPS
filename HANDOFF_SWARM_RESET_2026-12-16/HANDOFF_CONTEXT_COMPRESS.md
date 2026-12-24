@@ -2459,3 +2459,23 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   text2d 8/8, polish 9/9, audit 42/42, r2features 34/34); tsc 0, eslint 0.
 - Delivery KHÔNG env **`I7CxBBvV2G3U08XIH2I3d`** (grep 8010 static/server = 0), pin v132: `v130` **83/83**,
   `v131` **42/42**, `v132` **46/46**; server dừng. Report: `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`.
+
+## §70. PHIÊN 2026-12-24 — SWARM ROUND 16 / VÒNG 102: 2D A11Y + FULLSCREEN TRAP + SHORT VIEWPORT
+
+- Base `8117c77`; 3 lane (`scene2d-102`, `scene3d-102`, `ux3d-102`) ~45 phút không diff → coordinator takeover.
+  Test build before `U-wCGOz0C7wS7bgoan-Wp` → verify `0Y7kWnCUe5ESanAoOdrSN`.
+- Fix commit **`ca13b8f`** (`Clinic2DClient.tsx` `fcb2b906→ff584558`, i18n `6ac75579`):
+  1. `#clinic-route-steps` `tabIndex={0}` + `overscroll-contain` + focus ring → axe serious
+     `scrollable-region-focusable` 1 → **0** (2D 320 EN/HI).
+  2. Fullscreen 2D focus trap `Tab`/`Shift+Tab` trong `document.fullscreenElement === mapSectionRef.current`
+     + restore focus về svg khi thoát (Tab trước đây rơi `<body>`).
+  3. `@media (max-height: 560px) { main > header { position: relative !important; top: auto !important } }` →
+     map bị header che 80.5% / 97.5% / 100% / 80.8% (568x320, 740x360, 320x500, 400x460) → **0 px**.
+- Gate `coord-102/gate_v102_2d_takeover.py`: BEFORE **0/11** (11 FAIL) → AFTER **11/11 PASS**;
+  control âm `control_runtime.py` → **0/11 pass, sensitive=True**. tsc 0, eslint 0.
+- Regression 28 gate trên verify build: v101 11/11, v99 2d 55/55 ux 18/18 3d 15/15, v97 29/29 18/18 16/16,
+  v96 2d 67/67 ux 23/23 3d 18/18, v100 ux 15/15, v90 9/9, v91 31/31, v92 6/6+10/10, v93 6/6+4/4, verify3d 20/20,
+  layout 41/41, text2d 8/8, polish 9/9, audit 97/97, clinic_audit 42/42, v88 8/8, v97 src 15/15, v99 src 17/17,
+  r2_features 34/34 (flaky 2 FAIL lần đầu, rerun xanh). `v96_source` 9/12 FAIL là lỗi có sẵn ở HEAD.
+- Delivery KHÔNG env **`SELKTXmhv7kzPdhI1tYZu`** (grep 8010 = 0), pin v132: `v130` **83/83**, `v131` **42/42**,
+  `v132` **46/46**; server dừng. Report: `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`.
