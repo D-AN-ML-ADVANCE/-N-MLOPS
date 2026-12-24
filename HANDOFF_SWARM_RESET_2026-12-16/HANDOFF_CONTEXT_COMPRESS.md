@@ -2567,3 +2567,28 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   `v96_source` 9/12 có sẵn ở HEAD.
 - Delivery KHÔNG env **`g-PePN21F1wE8yZb2BKBt`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**, `v132` **46/46**.
   Report: `SWARM_ROUND20_VONG106_3D_FOLD_ROW.md`.
+
+## §75. PHIÊN 2026-12-24 — SWARM ROUND 21 / VÒNG 107: 3D GOM NAV "LỘ TRÌNH KHÁM" SAU DISCLOSURE Ở <sm
+
+- Base `cf3addf` (v106). Coordinator tự làm. Commit code **`41bf891`**.
+- Đo ở 320×568 (code `cf3addf`): nav "Lộ trình khám" **142px EN / 118px HI** giữa header và map
+  (row1 68px title 147.7 + CTA 183 wrap; `ol` 7 pill 48px; padding 16px) → canvas top **438.1/414.1px**,
+  visible chỉ **129.9/152.9px**. 2D không có block này (map top 301.1px).
+- DOM emulation trước khi sửa: A (ẩn `ol`) nav 74 → top 370.1; **B (A + CTA icon 44px) nav 62 → top 358.1
+  visible 209.9**; C (ẩn hết) nav 18 → top 314.1. → chọn **B**.
+- Sửa `Clinic3DClient.tsx` (20 thêm / 6 bớt): state `journeyNavOpen`; dưới `sm` tiêu đề thành nút disclosure
+  44px (`aria-expanded`, `aria-controls="clinic3d-journey-steps"`, ChevronDown xoay, tôn trọng `reducedMotion`);
+  `ol#clinic3d-journey-steps` `hidden` tới khi mở + chọn bước tự đóng; CTA `w-11 px-0` + `span.sr-only`
+  + `aria-label` (vẫn 44×44, vẫn tên "Walk the journey"/"यात्रा पर चलें" cho `r2_features`).
+  sha16 `b49884e3 → 5b044e618a8eacb5`; i18n `6ac75579` không đổi.
+- Kết quả (build `N-O85umcEToDwhO7jODsA`): nav **142→62px EN / 118→62px HI**, canvas top
+  **438.1→359.1px EN / 414.1→359.1px HI**, visible **129.9→208.9px**; disclosure 195.7×44 EN / 148×44 HI;
+  mở ra 7 pill min 44px nav 118px, đóng lại 62px.
+- Gate `coord-104/gate_v107_3d_journey_collapse.py` (28 check en+hi): BEFORE **20/28 FAIL** (build
+  `IzXyeXuI-Up7_2fCp3fd3`) → AFTER **28/28 PASS**. tsc 0, eslint 0.
+- Regression: 27/28 xanh (chỉ `v96_source` 9/12 có sẵn ở HEAD); `v100_ux3d` 15/15, v104c 3/3, v105 4/4, v106 12/12.
+- **Sửa gate `v100_ux3d`**: check "overview canvas idle is static" so 2 screenshot canvas là flake (chính
+  screenshot làm canvas vẽ lại: idle 1.5s = 0 draw, 1 element screenshot = 18 draw) → đổi sang **đếm draw call
+  WebGL thật** (patch prototype, settle screenshot → reset → 900ms → `idle_draws == 0`). 15/15 ×3 (`idle_draws = 0`).
+- Delivery KHÔNG env **`NPPeaj-Q3pN4tYRs2hkc_`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**, `v132` **46/46**.
+  Report: `SWARM_ROUND21_VONG107_3D_JOURNEY_COLLAPSE.md`.
