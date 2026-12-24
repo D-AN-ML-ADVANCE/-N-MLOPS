@@ -1,7 +1,7 @@
 # RESUME — QueueLess UI/UX/3D (đọc file này trước)
 
-> **Đọc trước tiên: `CONTEXT_HANDOFF_2026-12-24_V102.md`** (mục lục cập nhật tới v110) — bản handoff compact
-> (trạng thái, 8 lệnh workflow, kết quả vòng 97–110, việc còn mở).
+> **Đọc trước tiên: `CONTEXT_HANDOFF_2026-12-24_V102.md`** (mục lục cập nhật tới v111) — bản handoff compact
+> (trạng thái, 8 lệnh workflow, kết quả vòng 97–111, việc còn mở).
 
 > **Đọc tiếp: `CONTEXT_DIGEST_2026-12-19.md`** — bản nén cửa sổ ngữ cảnh tự chứa (cập nhật 2026-12-21):
 > vị trí repo, lệnh chuẩn, sha baseline, công thức test browser thật, chuẩn chất lượng, việc đã xong tới v89,
@@ -9,11 +9,16 @@
 
 ## Trạng thái hiện tại
 - Nhánh push duy nhất: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`). **KHÔNG đụng `main`.**
-- Code mới nhất: **`c1d4490`** (v109: 3D thu nhịp dọc header <sm, canvas top 313→291px). Vòng 110 **không đổi
-  code app** (0 dòng) — chỉ sửa gate cũ `scene2d-96/gate_v96_source.py` trong scratch (9/12 → **15/15**,
-  control âm 3 sabotage đều đỏ). Docs mới nhất `afc52fb`.
+- Code mới nhất: **v111** — hàng 4 xe máy ngoài trời `x908→940`, `py 830..890 → 828,858,888,918` (pitch 20→30px)
+  trong `clinic3d/furnitureSpec.ts` (sha16 `960b0a6646f50c6b`): hết chập silhouette ở walk-spawn
+  (3 khối w156 → 4 khối w 40/56/72/89, gaps 42/28/13). Gate `coord-104/gate_v111_bike_row.py` BEFORE 3 fail/5
+  → AFTER **5/5**; clearance 6/6; tsc 0; eslint 0. Trước đó `c1d4490` (v109), `b0c5187` (v108), `41bf891` (v107).
+  Vòng 110 chỉ sửa gate cũ `v96_source` (9/12 → 15/15, 3 sabotage đỏ).
   Trước đó `b0c5187` (v108), `41bf891` (v107), `cf3addf` (v106).
-- **Build delivery xanh: `iqP1CmTcnMizCRocNGHUp`** (không env, gồm `c1d4490`), `.next` là build này;
+- **Build delivery xanh: `TZPJOALr3NJlTLeH_C2WP`** (không env, gồm v111), `.next` là build này;
+  **BẪY RAM**: máy chỉ còn ~417MB (stack Docker Doctor Plant ~4.3GB) → `next build` fail `ENOMEM`
+  (fix: `CIRCLE_NODE_TOTAL=1 NODE_OPTIONS=--max-old-space-size=1024`) và Playwright timeout 30s;
+  **regression 28-gate v111 CHƯA xong** (`v101_takeover` timeout, `v99_2d` 54/55) — chạy lại khi RAM trống.
   **BẪY**: regression phải chạy trên **test build** (`NEXT_PUBLIC_API_URL=http://127.0.0.1:8010`) — chạy trên
   delivery build (baked `:8000`) làm `audit_batch` đỏ 3 check chart/checkbox/Close vì bundle gọi sai cổng.
   verify build `3R7AHCS6hPiRSsSh0wTQH`: `gate_v109_3d_header_spacing` 23/23 (before 8/23 FAIL),
@@ -33,7 +38,7 @@
 - **Không còn todo nào đang mở**; server 3000/8010 đã dừng; cây track sạch.
 - **Working tree sạch hoàn toàn (untracked = 0)** sau cleanup v98; archive ở
   `/home/vuduytien/.jcode/scratch/cleanup_archive_v98/`; report `CLEANUP_V98_PROJECT_SCAN.md`.
-- Report chi tiết: `SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md`, `SWARM_ROUND23_VONG109_3D_HEADER_SPACING.md`, `SWARM_ROUND22_VONG108_3D_HEADER_BADGE.md`, `SWARM_ROUND21_VONG107_3D_JOURNEY_COLLAPSE.md`, `SWARM_ROUND20_VONG106_3D_FOLD_ROW.md`, `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`, `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`, `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`, `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`, `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`, `SWARM_ROUND12_VONG97_PERF_A11Y.md`,
+- Report chi tiết: `SWARM_ROUND25_VONG111_MOTORCYCLE_SILHOUETTE.md`, `SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md`, `SWARM_ROUND23_VONG109_3D_HEADER_SPACING.md`, `SWARM_ROUND22_VONG108_3D_HEADER_BADGE.md`, `SWARM_ROUND21_VONG107_3D_JOURNEY_COLLAPSE.md`, `SWARM_ROUND20_VONG106_3D_FOLD_ROW.md`, `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`, `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`, `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`, `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`, `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`, `SWARM_ROUND12_VONG97_PERF_A11Y.md`,
   `SWARM_ROUND11_VONG96_DEEP_3D_PERF_2D_A11Y.md`, `SWARM_ROUND10_VONG95_3D_SHELL.md`, `SWARM_ROUND9_VONG94_3D_PERF.md`, `SWARM_ROUND8_PERF_VONG93_3D.md`, `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`, `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND4_VONG88_REPORT.md`, `AUDIT_FIXES_V87_REPORT.md`,
   `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`, `IMPECCABLE_AUDIT_2026-12-20.md`, lịch sử `HANDOFF_CONTEXT_COMPRESS.md` §33–§57.
 

@@ -2653,3 +2653,27 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Delivery KHÔNG env **`iqP1CmTcnMizCRocNGHUp`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**, `v132` **46/46**.
   sha16 không đổi: 3D `5867e9cdbec8c5e8`, 2D `7f35ac5c0b652adf`, i18n `6ac755792bf3e1b3`, data `d42ff915e6d57e25`.
   Report: `SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md`.
+
+## §79. PHIÊN 2026-12-24 — SWARM ROUND 25 / VÒNG 111: HÀNG XE MÁY NGOÀI TRỜI TÁCH SILHOUETTE
+
+- Base `d1331fd` (v110). Sửa **1 file** `frontend/app/clinic-2d/clinic3d/furnitureSpec.ts` (sha16
+  `960b0a6646f50c6b`); 3D/2D/i18n/data không đổi. 2 lane swarm chạy song song (gate, clearance+tsc).
+- Đo được (walk-spawn 1280×900, canvas 850×660): mask thân xe tối → **3 khối** thay vì 4:
+  `500..547 (w48)`, `562..623 (w62)`, **`625..780 (w156)`** = xe 3+4 chập; column profile dải bóng không có
+  cột trống giữa x≈470..780. Đối tượng là **hàng xe máy** `x=908, py=[830,850,870,890]` (không phải ô tô x=470).
+- Nguyên nhân định lượng: chiếu perspective (cam 697,818,1.6 / yaw 85.5° / fov 50 / 850×660) cho gap xe 3→4
+  **−13.4px** (đo −13px); pitch 20px=1.0m, thân sâu 12px → hở 8px; bóng chân đổ **0.513m/trục = 10.3px**
+  (đèn `[28,60,28]`, elevation 22.92°) > 8px nên bóng cũng chập.
+- Fix: `x=940, py=[828,858,888,918]` (pitch 30px=1.5m, dời đông +32px). Chọn bằng quét có ràng buộc
+  (trong khung ≤843px, hở lane5 ≥4px, hở cây/đèn 856px, hở lòng đường, ngoài sân ER, trên apron):
+  body gap **12.5px**, bóng gap **16.7px**, mép đông 832.3, hở lane5 6px, hở cây/đèn 64px.
+- Gate `coord-104/gate_v111_bike_row.py` (lane dove): **BEFORE 3 failures / 5** (n=3, gaps [14,1], w=156)
+  → **AFTER 5/5 PASS** (w 40/56/72/89, gaps [42,28,13], mép đông 831). Negative control = ảnh BEFORE thật.
+- Lane eagle: `verify_bike_clearance.py` **6/6 PASS** (lane5 6px, cây/đèn 64px, lòng đường 85px, ER 280px,
+  apron margin nam 136px, 4 xe hở nhau 18px); `tsc --noEmit` exit 0; `eslint` exit 0 (1 lần ENOMEM rồi retry sạch).
+- **CẢNH BÁO RAM**: máy còn ~417MB (stack Docker Doctor Plant ~4.3GB), swap đầy → `next build` fail
+  `ENOMEM`/`ChunkLoadError` (fix: `CIRCLE_NODE_TOTAL=1 NODE_OPTIONS=--max-old-space-size=1024`), và
+  Playwright timeout 30s (`v101_takeover exit=1`, `v99_2d 54/55`) ⇒ **regression 28-gate v111 chưa chạy xong,
+  phải chạy lại khi RAM trống**.
+- Build: test `GsqtVYg_hzN9cyU8gudoS`; delivery KHÔNG env **`TZPJOALr3NJlTLeH_C2WP`** (grep 8010 = 0),
+  pin `v132_build_audit.cjs` đã cập nhật. Report: `SWARM_ROUND25_VONG111_MOTORCYCLE_SILHOUETTE.md`.
