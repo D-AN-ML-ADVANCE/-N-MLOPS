@@ -1,13 +1,13 @@
-# HANDOFF COMPACT — 2026-12-24 (sau vòng 108) — ĐỌC FILE NÀY TRƯỚC
+# HANDOFF COMPACT — 2026-12-24 (sau vòng 109) — ĐỌC FILE NÀY TRƯỚC
 
 ## Trạng thái (single source of truth)
 - Repo `/mnt/d/Hospital-Management-main/Hospital-Management-main`; nhánh **`tien-feature`** ONLY (không đụng `main`);
   backend **FROZEN**; cây sạch (0 untracked).
-- Code HEAD: **`b0c5187`** (v108) = origin/tien-feature.
-- Delivery build (`.next`, không env): **`XV8iaUnLVcVIba92mYTxI`**; `v132_build_audit.cjs` pin đúng ID này.
+- Code HEAD: **`c1d4490`** (v109) = origin/tien-feature.
+- Delivery build (`.next`, không env): **`8PA4ixMvtFka2SFIFpNIs`**; `v132_build_audit.cjs` pin đúng ID này.
   Audits: `v130` 83/83, `v131` 42/42, `v132` 46/46. Server 3000/8010 **đã dừng**.
-- Verify test build gần nhất: `MQ7vJvz4bodxZAuO7PGz9`. i18n `lib/i18n.tsx` sha16 **`6ac75579`** (EN=HI=843, 0 key mới).
-  `Clinic2DClient.tsx` **`7f35ac5c0b652adf`**, `Clinic3DClient.tsx` **`6c916c7a208fbad9`**,
+- Verify test build gần nhất: `3R7AHCS6hPiRSsSh0wTQH`. i18n `lib/i18n.tsx` sha16 **`6ac75579`** (EN=HI=843, 0 key mới).
+  `Clinic2DClient.tsx` **`7f35ac5c0b652adf`**, `Clinic3DClient.tsx` **`5867e9cdbec8c5e8`**,
   `clinic2d-data.ts` `d42ff915e6d57e25`.
 
 ## 8 lệnh phải thuộc (workflow mỗi vòng)
@@ -36,6 +36,10 @@
   pad 220/0 → 293/245/358/233px; skip link h3 trước bị che ở 1280 h3Top 12.5 vs header 225) + `clearFilters()`
   focus lại search (trước rơi `<body>`) + placeholder journey contrast 4.76→cao hơn. Gate v103: BEFORE 6/15 → 15/15,
   control sabotage 0/12 sensitive.
+- v109 `c1d4490`: thu nhịp dọc 2 hàng header 3D ở <sm (`gap-y-1.5→0.5`, `py-1.5→pt-1 pb-0.5`,
+  `pb-2→pb-1`, giữ `sm:` nguyên) → header 230.1→208.1px, canvas top 313.1→291.1px, visible
+  254.9→276.9px; chip row vẫn 52px, H1 không truncate, 3 nhóm filter còn đủ (4+7+1). Gate
+  `gate_v109_3d_header_spacing.py` BEFORE 8/23 FAIL → AFTER **23/23**.
 - v108 `b0c5187`: ẩn badge MapPin trang trí (aria-hidden) ở <sm (`hidden ... sm:flex`) để H1 cùng dòng
   Home → header 276.1→230.1px, canvas top 359.1→313.1px, visible 208.9→254.9px; H1 không truncate
   (185=185 EN / 198=198 HI); 1280 giữ nguyên (badge 40px, header 225). Loại: ẩn chip row (-50px nhưng mất
@@ -74,9 +78,9 @@ audit 97/97; clinic_audit 42/42; v88 8/8; v97 src 15/15; v99 src 17/17; r2_featu
 - 2D heading order: axe `heading-order` 0, H1→H2→H3 không nhảy cấp — chỉ còn nhận xét ngữ nghĩa.
 - 3D `bench_stone` west: meanLuma 49.9 (ROI 114.3) — trên ngưỡng tối, chỉ là thẩm mỹ.
 - 3D typing: ĐÃ xử lý ở v105 bằng cách ổn định `matchIds` (không cần debounce/timer).
-- 3D canvas top @320×568 giờ **313.1px** (visible **254.9px**) sau v108 (v107: nav gom còn 62px;
-  v108: bỏ badge 40px). Còn lại header 230.1px (home+title 44, search 44, chip 52, kết quả+zoom 44,
-  padding 46) — muốn thấp nữa phải bỏ chip row (mất UI lọc) hoặc gom search.
+- 3D canvas top @320×568 giờ **291.1px** (visible **276.9px**) sau v109. Header còn 208.1px
+  (home+title 44, search 44, chip 52, kết quả+zoom 44, padding 24) — muốn thấp nữa phải bỏ chip row
+  (mất UI lọc) hoặc gom search.
 - `v100_ux3d` "idle canvas static": ĐÃ sửa gate sang đếm draw call (0 draw/900ms), 15/15 ×3.
 - `journeyPlaceholder` 12px contrast 4.65 ở HI 320; 2D SVG overview text 2–3px @320 (thiết kế);
   bóng chân 2 xe cuối chập nhẹ; shadow map tĩnh cần `needsUpdate`.

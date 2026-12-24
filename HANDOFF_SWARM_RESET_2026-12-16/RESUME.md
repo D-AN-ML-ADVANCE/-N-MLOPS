@@ -1,7 +1,7 @@
 # RESUME — QueueLess UI/UX/3D (đọc file này trước)
 
-> **Đọc trước tiên: `CONTEXT_HANDOFF_2026-12-24_V102.md`** (mục lục cập nhật tới v108) — bản handoff compact
-> (trạng thái, 8 lệnh workflow, kết quả vòng 97–108, việc còn mở).
+> **Đọc trước tiên: `CONTEXT_HANDOFF_2026-12-24_V102.md`** (mục lục cập nhật tới v109) — bản handoff compact
+> (trạng thái, 8 lệnh workflow, kết quả vòng 97–109, việc còn mở).
 
 > **Đọc tiếp: `CONTEXT_DIGEST_2026-12-19.md`** — bản nén cửa sổ ngữ cảnh tự chứa (cập nhật 2026-12-21):
 > vị trí repo, lệnh chuẩn, sha baseline, công thức test browser thật, chuẩn chất lượng, việc đã xong tới v89,
@@ -9,10 +9,11 @@
 
 ## Trạng thái hiện tại
 - Nhánh push duy nhất: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`). **KHÔNG đụng `main`.**
-- Code mới nhất: **`b0c5187`** (v108: 3D ẩn badge trang trí ở <sm, canvas top 359→313px).
-  Trước đó `41bf891` (v107), `cf3addf` (v106), `4d22954` (v105).
-- **Build delivery xanh: `XV8iaUnLVcVIba92mYTxI`** (không env, gồm `b0c5187`), `.next` là build này;
-  verify build `MQ7vJvz4bodxZAuO7PGz9`: `gate_v108_3d_header_badge` 27/27 (before 8/27 FAIL),
+- Code mới nhất: **`c1d4490`** (v109: 3D thu nhịp dọc header <sm, canvas top 313→291px).
+  Trước đó `b0c5187` (v108), `41bf891` (v107), `cf3addf` (v106).
+- **Build delivery xanh: `8PA4ixMvtFka2SFIFpNIs`** (không env, gồm `c1d4490`), `.next` là build này;
+  verify build `3R7AHCS6hPiRSsSh0wTQH`: `gate_v109_3d_header_spacing` 23/23 (before 8/23 FAIL),
+  `gate_v108_3d_header_badge` 27/27 (before 8/27 FAIL),
   `gate_v107_3d_journey_collapse` 28/28 (before 20/28 FAIL),
   `gate_v106_3d_fold_row` 12/12 (before 4/12),
   `gate_v105_3d_typing_draws` 4/4 (before 8 render/4 đổi FAIL),
@@ -27,7 +28,7 @@
 - **Không còn todo nào đang mở**; server 3000/8010 đã dừng; cây track sạch.
 - **Working tree sạch hoàn toàn (untracked = 0)** sau cleanup v98; archive ở
   `/home/vuduytien/.jcode/scratch/cleanup_archive_v98/`; report `CLEANUP_V98_PROJECT_SCAN.md`.
-- Report chi tiết: `SWARM_ROUND22_VONG108_3D_HEADER_BADGE.md`, `SWARM_ROUND21_VONG107_3D_JOURNEY_COLLAPSE.md`, `SWARM_ROUND20_VONG106_3D_FOLD_ROW.md`, `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`, `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`, `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`, `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`, `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`, `SWARM_ROUND12_VONG97_PERF_A11Y.md`,
+- Report chi tiết: `SWARM_ROUND23_VONG109_3D_HEADER_SPACING.md`, `SWARM_ROUND22_VONG108_3D_HEADER_BADGE.md`, `SWARM_ROUND21_VONG107_3D_JOURNEY_COLLAPSE.md`, `SWARM_ROUND20_VONG106_3D_FOLD_ROW.md`, `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`, `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`, `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`, `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`, `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`, `SWARM_ROUND12_VONG97_PERF_A11Y.md`,
   `SWARM_ROUND11_VONG96_DEEP_3D_PERF_2D_A11Y.md`, `SWARM_ROUND10_VONG95_3D_SHELL.md`, `SWARM_ROUND9_VONG94_3D_PERF.md`, `SWARM_ROUND8_PERF_VONG93_3D.md`, `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`, `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND4_VONG88_REPORT.md`, `AUDIT_FIXES_V87_REPORT.md`,
   `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`, `IMPECCABLE_AUDIT_2026-12-20.md`, lịch sử `HANDOFF_CONTEXT_COMPRESS.md` §33–§57.
 
@@ -40,7 +41,6 @@
   **3D typing: ĐÃ xử lý ở v105** (ổn định `matchIds`, không cần debounce/timer).
   **`v100_ux3d` "overview canvas idle is static"**: ĐÃ sửa gate sang đếm draw call WebGL (0 draw/900ms);
   flake cũ là do chính screenshot vẽ lại canvas (idle 1.5s = 0 draw, 1 element screenshot = 18 draw). 15/15 ×3.
-  3D canvas top @320×568 = **313.1px** (visible **254.9px**) sau v108 (nav 62px + bỏ badge 40px);
-  còn lại header 230.1px — muốn thấp nữa phải bỏ chip row (mất UI lọc) hoặc gom search.
-  2D map đã above fold (bottom 541 < 568).
+  3D canvas top @320×568 = **291.1px** (visible **276.9px**) sau v109; header còn 208.1px — muốn thấp nữa
+  phải bỏ chip row (mất UI lọc) hoặc gom search. 2D map đã above fold (bottom 541 < 568).
   Theo dõi thêm: probe 2D thỉnh thoảng thấy locale `hi` fallback `en` ngay sau load (i18n ngoài ownership).

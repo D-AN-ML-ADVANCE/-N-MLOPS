@@ -2612,3 +2612,21 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Regression 27/28 xanh (chỉ `v96_source` 9/12 có sẵn ở HEAD); v107 28/28, v106 12/12, v105 4/4, v104c 3/3.
 - Delivery KHÔNG env **`XV8iaUnLVcVIba92mYTxI`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**, `v132` **46/46**.
   Report: `SWARM_ROUND22_VONG108_3D_HEADER_BADGE.md`.
+
+## §77. PHIÊN 2026-12-24 — SWARM ROUND 23 / VÒNG 109: 3D HEADER THU NHỊP DỌC Ở <sm
+
+- Base `b0c5187` (v108). Coordinator tự làm. Commit code **`c1d4490`**.
+- Đo ở 320×568: header 230.1px = row0 106 (`py-1.5` 6/6 + `gap-y-1.5` 6) + row1 123.1 (`pb-2` 8 + gap 6)
+  → canvas top 313.1px. DOM emulation (không chạm padding/mask chip row): trim padding ngoài → 220.1/301.1;
+  trim cả gap + padding → **208.1/291.1** (chọn).
+- Sửa `Clinic3DClient.tsx` (2 chuỗi class, mobile-only): hàng 1 `gap-y-1.5 px-3 py-1.5` →
+  `gap-y-0.5 px-3 pt-1 pb-0.5` (+`sm:gap-y-1.5 sm:px-4 sm:py-3`); hàng filter `gap-y-1.5 px-3 pb-2` →
+  `gap-y-0.5 px-3 pb-1` (+`sm:gap-y-1.5 sm:px-4 sm:pb-3`). sha16 `6c916c7a → 5867e9cdbec8c5e8`.
+- Kết quả (build `3R7AHCS6hPiRSsSh0wTQH`, en+hi): header **230.1→208.1px**, canvas top **313.1→291.1px**,
+  visible **254.9→276.9px**; chip row vẫn 52px; H1 không truncate; không tràn ngang; touch ≥ 44px; axe 0;
+  3 nhóm filter còn đủ (4 zone + 7 category + 1 open-only); 1280 giữ nguyên (header 225).
+- Gate `coord-104/gate_v109_3d_header_spacing.py` (23 check): BEFORE **8/23 FAIL** → AFTER **23/23 PASS**.
+  (2 FAIL đầu là kỳ vọng sai của gate: chip row có 3 nhóm filter, đã sửa.) tsc 0, eslint 0.
+- Regression 27/28 xanh (chỉ `v96_source` 9/12 có sẵn); v108 27/27, v107 28/28, v106 12/12, v105 4/4, v104c 3/3.
+- Delivery KHÔNG env **`8PA4ixMvtFka2SFIFpNIs`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**, `v132` **46/46**.
+  Report: `SWARM_ROUND23_VONG109_3D_HEADER_SPACING.md`.
