@@ -6,7 +6,7 @@ import Link from "next/link";
 import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
-  ArrowDownWideNarrow, ArrowLeft, Check, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, Link2, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
+  ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, Link2, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
   Route, Scan, Search, Shrink, Stethoscope, TriangleAlert, Users, X,
 } from "lucide-react";
 import {
@@ -207,6 +207,9 @@ export default function Clinic3DClient() {
   const [isCompact, setIsCompact] = useState(false);
   const [mode, setMode] = useState<ClinicMode>("overview");
   const [journeyWalkActive, setJourneyWalkActive] = useState(false);
+  // v107: below sm the journey step strip is collapsed behind a disclosure so the
+  // 3D canvas sits above the fold at 320x568 (nav was 142px, canvas top 438.1px).
+  const [journeyNavOpen, setJourneyNavOpen] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [sceneReady, setSceneReady] = useState(false);
   const [webglError, setWebglError] = useState(false);
@@ -865,13 +868,24 @@ export default function Clinic3DClient() {
       <div className="mx-auto max-w-[1500px] px-3 pt-2 sm:px-4 sm:pt-4">
         <nav aria-label={t("clinic.journeyNavAria")} className="rounded-2xl border border-violet-200 bg-violet-50/70 p-2 sm:p-3">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="text-xs font-bold uppercase tracking-wide text-violet-900">{t("clinic.journeyTitle")}</p>
+            {isCompact ? (
+              <button
+                type="button" onClick={() => setJourneyNavOpen((v) => !v)}
+                aria-expanded={journeyNavOpen} aria-controls="clinic3d-journey-steps"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-xs font-bold uppercase tracking-wide text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2"
+              >
+                <ChevronDown className={`h-4 w-4 shrink-0 ${journeyNavOpen ? (reducedMotion ? "rotate-180" : "rotate-180 transition-transform") : (reducedMotion ? "" : "transition-transform")}`} aria-hidden="true" />
+                {t("clinic.journeyTitle")}
+              </button>
+            ) : (
+              <p className="text-xs font-bold uppercase tracking-wide text-violet-900">{t("clinic.journeyTitle")}</p>
+            )}
             <span className="hidden text-xs font-semibold text-ink-muted sm:inline">Cổng → Tiếp đón → BHYT → Chờ → Khám → Cận lâm sàng → Nhà thuốc</span>
-            <button type="button" onClick={startJourneyWalk} className="ml-auto inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-violet-700 px-4 py-2 text-sm font-extrabold text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
-              <Footprints className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.journeyCta")}
+            <button type="button" onClick={startJourneyWalk} aria-label={isCompact ? t("clinic.journeyCta") : undefined} className={`ml-auto inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-violet-700 py-2 text-sm font-extrabold text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2 ${isCompact ? "w-11 px-0" : "px-4"}`}>
+              <Footprints className="h-4 w-4 shrink-0" aria-hidden="true" /> <span className={isCompact ? "sr-only" : ""}>{t("clinic.journeyCta")}</span>
             </button>
           </div>
-          <ol className="mt-2 flex gap-1.5 overflow-x-auto overscroll-x-contain pb-1" aria-label={t("clinic.journeyStepsAria", { title: standardJourney.title })}>
+          <ol id="clinic3d-journey-steps" className={`flex gap-1.5 overflow-x-auto overscroll-x-contain pb-1 ${isCompact && !journeyNavOpen ? "hidden" : "mt-2"}`} aria-label={t("clinic.journeyStepsAria", { title: standardJourney.title })}>
             {standardJourney.steps.map((step, i) => {
               const room = roomById(step.roomId);
               const isCurrent = step.roomId === selected.id;
@@ -880,7 +894,7 @@ export default function Clinic3DClient() {
                 <li key={`${step.roomId}-${i}`} className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => selectRoom(step.roomId)}
+                    onClick={() => { selectRoom(step.roomId); setJourneyNavOpen(false); }}
                     aria-current={isCurrent ? "step" : undefined}
                     aria-label={`${stepAria}${step.note ? `. ${step.note}` : ""}`}
                     className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-extrabold shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2 ${isCurrent ? "bg-violet-700 text-white" : "border border-violet-300 bg-surface text-violet-900 hover:bg-violet-100 active:bg-violet-200"}`}
