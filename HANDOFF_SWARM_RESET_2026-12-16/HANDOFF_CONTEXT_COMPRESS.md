@@ -2630,3 +2630,26 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Regression 27/28 xanh (chỉ `v96_source` 9/12 có sẵn); v108 27/27, v107 28/28, v106 12/12, v105 4/4, v104c 3/3.
 - Delivery KHÔNG env **`8PA4ixMvtFka2SFIFpNIs`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**, `v132` **46/46**.
   Report: `SWARM_ROUND23_VONG109_3D_HEADER_SPACING.md`.
+
+## §78. PHIÊN 2026-12-24 — SWARM ROUND 24 / VÒNG 110: SỬA GATE `v96_source` + BẪY BUILD ENV
+
+- Base `afc52fb` (v109). **0 dòng code app** — chỉ sửa gate scratch `scene2d-96/gate_v96_source.py`. Không có
+  commit code; docs mới nhất là commit này.
+- 3 FAIL của `v96_source` là **gate cũ**, không phải app lỗi:
+  1) gate so khớp tuyệt đối copy `"Lối vào cấp cứu phía Đông"`, source (từ v86) đã là `"Lối vào cấp cứu (Đông) →"`;
+  2) mô phỏng bỏ qua `textLength={168}` → dòng 2 rộng 183.75 "tràn" khoang 1012..1190 trong khi browser render 168;
+  3) gate hardcode `bottomReserve 32`, source dùng `hasLongWaitBadge ? 39 : 15` → dòng tên giả lập đặt thấp ~16u.
+  Probe DOM thật (`coord-104/probe_v110_badge_geom2.py`) xác nhận không đè.
+- Sửa gate: so khớp copy theo tiền tố + `text_of()`; thêm **S3f** (copy hiện tại) và **S3g** (`textLength == 168`);
+  parse `textLength` + `bottomReserve` từ source, truyền vào JS mô phỏng (cả P201 1 dòng và P305 2 dòng) →
+  thêm **S4f** (`39/15`).
+- Kết quả: **9/12 → 15/15 PASS** (exit 0), cùng code `afc52fb`. `v97_source` 15/15, `v99_source` 17/17.
+- **Control âm** (3 bản source cố tình làm hỏng): `bottomReserve 39→32` → FAIL S4f+S4d; bỏ `textLength={168}`
+  → FAIL S3g+S3e (w 183.75); `badgeY -37→-26` → FAIL S4e. Gate vẫn bắt đúng defect thật.
+- **Bẫy build env**: regression chạy trên delivery build (baked `:8000`) làm `audit_batch` đỏ 3 check
+  (admin charts, room checkbox, doctor Close 10x16) — rebuild test (`NEXT_PUBLIC_API_URL=:8010`) → **97/97**.
+  → regression PHẢI chạy trên test build; xong build lại delivery, BUILD_ID mới nên phải pin lại `v132`.
+- Regression (test build): **27/28 xanh**; `r2_features` 2 FAIL fullscreen API là flaky, chạy lại riêng **34/34**.
+- Delivery KHÔNG env **`iqP1CmTcnMizCRocNGHUp`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**, `v132` **46/46**.
+  sha16 không đổi: 3D `5867e9cdbec8c5e8`, 2D `7f35ac5c0b652adf`, i18n `6ac755792bf3e1b3`, data `d42ff915e6d57e25`.
+  Report: `SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md`.

@@ -1,7 +1,7 @@
 # RESUME — QueueLess UI/UX/3D (đọc file này trước)
 
-> **Đọc trước tiên: `CONTEXT_HANDOFF_2026-12-24_V102.md`** (mục lục cập nhật tới v109) — bản handoff compact
-> (trạng thái, 8 lệnh workflow, kết quả vòng 97–109, việc còn mở).
+> **Đọc trước tiên: `CONTEXT_HANDOFF_2026-12-24_V102.md`** (mục lục cập nhật tới v110) — bản handoff compact
+> (trạng thái, 8 lệnh workflow, kết quả vòng 97–110, việc còn mở).
 
 > **Đọc tiếp: `CONTEXT_DIGEST_2026-12-19.md`** — bản nén cửa sổ ngữ cảnh tự chứa (cập nhật 2026-12-21):
 > vị trí repo, lệnh chuẩn, sha baseline, công thức test browser thật, chuẩn chất lượng, việc đã xong tới v89,
@@ -9,9 +9,13 @@
 
 ## Trạng thái hiện tại
 - Nhánh push duy nhất: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`). **KHÔNG đụng `main`.**
-- Code mới nhất: **`c1d4490`** (v109: 3D thu nhịp dọc header <sm, canvas top 313→291px).
+- Code mới nhất: **`c1d4490`** (v109: 3D thu nhịp dọc header <sm, canvas top 313→291px). Vòng 110 **không đổi
+  code app** (0 dòng) — chỉ sửa gate cũ `scene2d-96/gate_v96_source.py` trong scratch (9/12 → **15/15**,
+  control âm 3 sabotage đều đỏ). Docs mới nhất `afc52fb`.
   Trước đó `b0c5187` (v108), `41bf891` (v107), `cf3addf` (v106).
-- **Build delivery xanh: `8PA4ixMvtFka2SFIFpNIs`** (không env, gồm `c1d4490`), `.next` là build này;
+- **Build delivery xanh: `iqP1CmTcnMizCRocNGHUp`** (không env, gồm `c1d4490`), `.next` là build này;
+  **BẪY**: regression phải chạy trên **test build** (`NEXT_PUBLIC_API_URL=http://127.0.0.1:8010`) — chạy trên
+  delivery build (baked `:8000`) làm `audit_batch` đỏ 3 check chart/checkbox/Close vì bundle gọi sai cổng.
   verify build `3R7AHCS6hPiRSsSh0wTQH`: `gate_v109_3d_header_spacing` 23/23 (before 8/23 FAIL),
   `gate_v108_3d_header_badge` 27/27 (before 8/27 FAIL),
   `gate_v107_3d_journey_collapse` 28/28 (before 20/28 FAIL),
@@ -21,14 +25,15 @@
   `gate_v103_2d_scrollpad_focus` 15/15 (+control sabotage 0/12),
   `gate_v102_2d_takeover` 11/11 (+control sabotage 0/11 sensitive);
   regression v101 11/11, v99 2d 55/55, ux 18/18, 3d 15/15; v97 29/29, 18/18, 16/16; v96 2d 67/67, ux 23/23,
-  3d 18/18; v100 ux 15/15, v90 9/9, v91 31/31, v92 6/6+10/10, v93 6/6+4/4, verify3d 20/20, layout 41/41,
-  text2d 8/8, polish 9/9, audit 97/97, clinic_audit 42/42, v88 8/8, r2_features 34/34; delivery audits:
+  3d 18/18, **v96_source 15/15** (gate sửa v110; trước 9/12); v100 ux 15/15, v90 9/9, v91 31/31, v92 6/6+10/10,
+  v93 6/6+4/4, verify3d 20/20, layout 41/41, text2d 8/8, polish 9/9, audit 97/97, clinic_audit 42/42, v88 8/8,
+  r2_features 34/34 (chạy lại riêng; trong chuỗi 27/28 bị flaky fullscreen API 2 check); delivery audits:
   v130 **83/83**, v131 **42/42**, v132 **46/46**; tsc 0, eslint 0; grep 8010 static/server = 0.
 - `lib/i18n.tsx` **`6ac75579`** EN=HI=**843**; 0 key mới; 0 object thiếu (v103→v104 không đổi).
 - **Không còn todo nào đang mở**; server 3000/8010 đã dừng; cây track sạch.
 - **Working tree sạch hoàn toàn (untracked = 0)** sau cleanup v98; archive ở
   `/home/vuduytien/.jcode/scratch/cleanup_archive_v98/`; report `CLEANUP_V98_PROJECT_SCAN.md`.
-- Report chi tiết: `SWARM_ROUND23_VONG109_3D_HEADER_SPACING.md`, `SWARM_ROUND22_VONG108_3D_HEADER_BADGE.md`, `SWARM_ROUND21_VONG107_3D_JOURNEY_COLLAPSE.md`, `SWARM_ROUND20_VONG106_3D_FOLD_ROW.md`, `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`, `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`, `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`, `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`, `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`, `SWARM_ROUND12_VONG97_PERF_A11Y.md`,
+- Report chi tiết: `SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md`, `SWARM_ROUND23_VONG109_3D_HEADER_SPACING.md`, `SWARM_ROUND22_VONG108_3D_HEADER_BADGE.md`, `SWARM_ROUND21_VONG107_3D_JOURNEY_COLLAPSE.md`, `SWARM_ROUND20_VONG106_3D_FOLD_ROW.md`, `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`, `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`, `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`, `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`, `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`, `SWARM_ROUND12_VONG97_PERF_A11Y.md`,
   `SWARM_ROUND11_VONG96_DEEP_3D_PERF_2D_A11Y.md`, `SWARM_ROUND10_VONG95_3D_SHELL.md`, `SWARM_ROUND9_VONG94_3D_PERF.md`, `SWARM_ROUND8_PERF_VONG93_3D.md`, `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`, `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND4_VONG88_REPORT.md`, `AUDIT_FIXES_V87_REPORT.md`,
   `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`, `IMPECCABLE_AUDIT_2026-12-20.md`, lịch sử `HANDOFF_CONTEXT_COMPRESS.md` §33–§57.
 
@@ -42,5 +47,6 @@
   **`v100_ux3d` "overview canvas idle is static"**: ĐÃ sửa gate sang đếm draw call WebGL (0 draw/900ms);
   flake cũ là do chính screenshot vẽ lại canvas (idle 1.5s = 0 draw, 1 element screenshot = 18 draw). 15/15 ×3.
   3D canvas top @320×568 = **291.1px** (visible **276.9px**) sau v109; header còn 208.1px — muốn thấp nữa
-  phải bỏ chip row (mất UI lọc) hoặc gom search. 2D map đã above fold (bottom 541 < 568).
+  phải bỏ chip row (mất UI lọc) hoặc gom search (v110 đã đo 4 phương án, đều mất gì đó → chờ quyết định UX,
+  xem `SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md` §8). 2D map đã above fold (bottom 541 < 568).
   Theo dõi thêm: probe 2D thỉnh thoảng thấy locale `hi` fallback `en` ngay sau load (i18n ngoài ownership).

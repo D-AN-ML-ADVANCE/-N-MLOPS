@@ -78,7 +78,11 @@
 - 3D typing: ĐÃ xử lý ở v105 (ổn định `matchIds`, không cần debounce).
 - 3D canvas top @320×568 giờ **291.1px** (visible 276.9px). Header còn 208.1px (home+title 44,
   search 44, chip 52, kết quả+zoom 44, padding 24) — muốn thấp nữa phải bỏ chip row (mất UI lọc).
+  v110 đo 4 phương án A/B/C/E đều mất control/hint hoặc H1 truncate → chờ quyết định UX.
   `v100_ux3d` idle-static ĐÃ đổi sang draw-count (15/15 ×3).
+- `v96_source` ĐÃ SỬA ở v110 (gate cũ) → 15/15, control âm 3 sabotage; regression phải chạy trên **test build**
+  (`NEXT_PUBLIC_API_URL=:8010`), delivery build baked `:8000` làm `audit_batch` đỏ 3 check.
+  Delivery mới nhất **`iqP1CmTcnMizCRocNGHUp`**.
 - `journeyPlaceholder` 12px contrast 4.65 ở HI 320; 2D SVG overview text 2–3px @320 (thiết kế);
   bóng chân 2 xe cuối chập nhẹ; shadow map tĩnh cần `needsUpdate`.
 - i18n ngoài ownership: `hi` đôi khi fallback `en` ngay sau load (stored vẫn đúng).

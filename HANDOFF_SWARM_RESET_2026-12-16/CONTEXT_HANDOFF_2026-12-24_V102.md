@@ -72,6 +72,10 @@ v101 11/11; v99 2d 55/55 / ux 18/18 / 3d 15/15; v97 29/29 / 18/18 / 16/16; v96 2
 v100 ux 15/15; v90 9/9; v91 31/31; v92 6/6+10/10; v93 6/6+4/4; verify3d 20/20; layout 41/41; text2d 8/8; polish 9/9;
 audit 97/97; clinic_audit 42/42; v88 8/8; v97 src 15/15; v99 src 17/17; r2_features 34/34 (flaky lần đầu 2 FAIL, rerun xanh).
 `v96_source` 9/12 FAIL là lỗi có sẵn ở HEAD (chạy trên file HEAD cho kết quả y hệt) — không phải hồi quy.
+**ĐÃ SỬA ở v110**: gate cũ so khớp copy cũ + hardcode `bottomReserve 32` + bỏ `textLength={168}` → sửa gate
+(parse từ source, thêm S3f/S3g/S4f) → **15/15 PASS**, control âm 3 sabotage đều đỏ.
+**BẪY**: regression phải chạy trên test build `NEXT_PUBLIC_API_URL=:8010`; trên delivery build (baked `:8000`)
+`audit_batch` đỏ 3 check (charts/checkbox/Close) vì bundle gọi sai cổng.
 
 ## Việc còn mở / ứng viên vòng sau (đã đo lại ở v104)
 - 2D map @320×568 **đã above fold** (bottom 541.1 EN / 556.3 HI) — không còn là việc mở.
@@ -80,7 +84,8 @@ audit 97/97; clinic_audit 42/42; v88 8/8; v97 src 15/15; v99 src 17/17; r2_featu
 - 3D typing: ĐÃ xử lý ở v105 bằng cách ổn định `matchIds` (không cần debounce/timer).
 - 3D canvas top @320×568 giờ **291.1px** (visible **276.9px**) sau v109. Header còn 208.1px
   (home+title 44, search 44, chip 52, kết quả+zoom 44, padding 24) — muốn thấp nữa phải bỏ chip row
-  (mất UI lọc) hoặc gom search.
+  (mất UI lọc) hoặc gom search. **v110 đã đo 4 phương án (A/B/C/E), đều mất control hoặc hint hoặc H1 bị
+  truncate → chờ quyết định UX** (`SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md` §8).
 - `v100_ux3d` "idle canvas static": ĐÃ sửa gate sang đếm draw call (0 draw/900ms), 15/15 ×3.
 - `journeyPlaceholder` 12px contrast 4.65 ở HI 320; 2D SVG overview text 2–3px @320 (thiết kế);
   bóng chân 2 xe cuối chập nhẹ; shadow map tĩnh cần `needsUpdate`.
