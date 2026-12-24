@@ -2525,3 +2525,27 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Verify build `OHVs2mt0ee1s61jYOQ1iD`; BEFORE `C5VhFeJkm4mKzHJurM7yG`. Regression 28 gate xanh
   (`v96_source` 9/12 có sẵn ở HEAD). Delivery KHÔNG env **`1Tx43mpDUoqglk-dwnNch`** (grep 8010 = 0):
   `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. Report: `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`.
+
+## §73. PHIÊN 2026-12-24 — SWARM ROUND 19 / VÒNG 105: 3D TYPING ỔN ĐỊNH matchIds
+
+- Base `d227401` (v104). Coordinator tự làm (không spawn lane). Commit code **`4d22954`**.
+- Đo được: gõ `"phongkham"` ở search 3D → **9/9 ký tự** render lại scene (18 WebGL draw/key) dù chỉ **4**
+  lần tập phòng khớp đổi. Nguyên nhân: `matchIds = useMemo(() => new Set(matches.map(r => r.id)), [matches])`
+  mà `searchRooms()` trả array mới mỗi lần gõ → `scenery.tsx` `invalidate()` theo `[filtering, matchIds, ...]`
+  chạy lại mỗi ký tự.
+- Sửa: `matchSig = matches.map(r => r.id).join(",")` + `matchIds = useMemo(() => new Set(matchSig ? matchSig.split(",") : []), [matchSig])`.
+  Identity Set chỉ đổi khi tập khớp đổi; không cần eslint-disable. sha16 `Clinic3DClient.tsx`
+  `ca796218→c28db278751f510b`; i18n `6ac75579` không đổi.
+- Gate `coord-104/gate_v105_3d_typing_draws.py` (đếm WebGL draw): BEFORE **8 render/4 đổi FAIL**
+  (build `FYyeIK2LexhgUBwLMs4zW`) → AFTER **4/4 PASS** (build `cK_XQbCQwT-2qRju17wLq`), 3/3 trial giống nhau;
+  idle-static sau khi gõ vẫn PASS; result count vẫn cập nhật; 0 page error. tsc 0, eslint 0.
+  `--sabotage` đã bỏ (Set chèn trong page JS không tới được scenery) → **control âm là build trước khi sửa**.
+- **Phát hiện**: `v100_ux3d` "overview canvas idle is static" là **flake của phép đo**: canvas pixels giống nhau
+  qua 6 screenshot (hash `10094cab`), idle 1.5s = **0 draw**, nhưng **1 element screenshot = 18 draw**
+  (full-page screenshot = 0 draw). Gate cũ không sửa trong vòng này.
+- Regression verify build: v101 11/11; v99 2d 55/55 ux 18/18 3d 15/15; v97 29/29 18/18 16/16; v96 2d 67/67
+  ux 23/23 3d 18/18; v100 ux 14/15 (chỉ flake trên); v95 9/9; v91 31/31; v92 6/6+10/10; v93 6/6+4/4;
+  verify3d 20/20; layout 41/41; text2d 8/8; polish 9/9; audit 97/97; clinic_audit 42/42; r2_features 34/34;
+  v97 src 15/15; v99 src 17/17. `v96_source` 9/12 = có sẵn ở HEAD.
+- Delivery KHÔNG env **`CiW30aASobvLObO3tubC7`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**,
+  `v132` **46/46**. Report: `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`.

@@ -1,6 +1,6 @@
 # RESUME — QueueLess UI/UX/3D (đọc file này trước)
 
-> **Đọc trước tiên: `CONTEXT_HANDOFF_2026-12-24_V102.md`** (mục lục cập nhật tới v104) — bản handoff compact
+> **Đọc trước tiên: `CONTEXT_HANDOFF_2026-12-24_V102.md`** (mục lục cập nhật tới v105) — bản handoff compact
 > (trạng thái, 8 lệnh workflow, kết quả vòng 97–103, việc còn mở).
 
 > **Đọc tiếp: `CONTEXT_DIGEST_2026-12-19.md`** — bản nén cửa sổ ngữ cảnh tự chứa (cập nhật 2026-12-21):
@@ -9,10 +9,11 @@
 
 ## Trạng thái hiện tại
 - Nhánh push duy nhất: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`). **KHÔNG đụng `main`.**
-- Code mới nhất: **`636069e`** (v104: 2D precompute folded search fields + 1 pass/keystroke; 3D gọn shell mobile).
-  Trước đó `251dd36` (v103), `ca13b8f` (v102), `194c31c` (v101), `66b1740` (v100).
-- **Build delivery xanh: `1Tx43mpDUoqglk-dwnNch`** (không env, gồm `636069e`), `.next` là build này;
-  verify build `OHVs2mt0ee1s61jYOQ1iD`: `gate_v104c_searchwork` 3/3 (before 1/3, control sabotage 1/3 sensitive),
+- Code mới nhất: **`4d22954`** (v105: 3D `matchIds` ổn định → typing chỉ render lại scene khi tập phòng khớp đổi).
+  Trước đó `636069e` (v104), `251dd36` (v103), `ca13b8f` (v102).
+- **Build delivery xanh: `CiW30aASobvLObO3tubC7`** (không env, gồm `4d22954`), `.next` là build này;
+  verify build `cK_XQbCQwT-2qRju17wLq`: `gate_v105_3d_typing_draws` 4/4 (before 8 render/4 đổi FAIL),
+  `gate_v104c_searchwork` 3/3 (before 1/3, control sabotage 1/3 sensitive),
   `gate_v103_2d_scrollpad_focus` 15/15 (+control sabotage 0/12),
   `gate_v102_2d_takeover` 11/11 (+control sabotage 0/11 sensitive);
   regression v101 11/11, v99 2d 55/55, ux 18/18, 3d 15/15; v97 29/29, 18/18, 16/16; v96 2d 67/67, ux 23/23,
@@ -23,7 +24,7 @@
 - **Không còn todo nào đang mở**; server 3000/8010 đã dừng; cây track sạch.
 - **Working tree sạch hoàn toàn (untracked = 0)** sau cleanup v98; archive ở
   `/home/vuduytien/.jcode/scratch/cleanup_archive_v98/`; report `CLEANUP_V98_PROJECT_SCAN.md`.
-- Report chi tiết: `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`, `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`, `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`, `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`, `SWARM_ROUND12_VONG97_PERF_A11Y.md`,
+- Report chi tiết: `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`, `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`, `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`, `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`, `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`, `SWARM_ROUND12_VONG97_PERF_A11Y.md`,
   `SWARM_ROUND11_VONG96_DEEP_3D_PERF_2D_A11Y.md`, `SWARM_ROUND10_VONG95_3D_SHELL.md`, `SWARM_ROUND9_VONG94_3D_PERF.md`, `SWARM_ROUND8_PERF_VONG93_3D.md`, `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`, `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND4_VONG88_REPORT.md`, `AUDIT_FIXES_V87_REPORT.md`,
   `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`, `IMPECCABLE_AUDIT_2026-12-20.md`, lịch sử `HANDOFF_CONTEXT_COMPRESS.md` §33–§57.
 
@@ -33,7 +34,9 @@
 - Còn lại chỉ advisory/design: Geist font, kicker eyebrow, 3 SVG annotation map (tiny-text), em-dash clinic (i18n),
   nested-cards 1 clinic, 2 dòng tên phòng P503 10.58px trong map. Shadow map 3D giờ tĩnh: nếu thêm mesh castShadow
   động sau này phải set `shadowMap.needsUpdate` (đã cover mode/wall scale, context restore, GLB trees).
-  **3D debounce scene khi gõ search: chưa làm** — bản `sceneFilter` 160ms đã bị loại vì làm `v100_ux3d`
-  "overview canvas idle is static" FAIL 3/3; cần gate riêng (idle-static sau khi gõ) trước khi thử lại.
-  3D canvas top @320×568 giờ 471px (còn 96.9px visible), 2D map đã above fold (bottom 541 < 568).
+  **3D typing: ĐÃ xử lý ở v105** (ổn định `matchIds`, không cần debounce/timer).
+  **`v100_ux3d` "overview canvas idle is static" là flake của phép đo** (idle 1.5s = 0 draw nhưng
+  1 element screenshot = 18 draw; canvas pixels không đổi) — không phải hồi quy app.
+  3D canvas top @320×568 = 471px (visible 96.9px); đo được hàng kết quả+zoom 3D 76px vs 44px của 2D (-32px nếu thu),
+  nav lộ trình 142px. 2D map đã above fold (bottom 541 < 568).
   Theo dõi thêm: probe 2D thỉnh thoảng thấy locale `hi` fallback `en` ngay sau load (i18n ngoài ownership).
