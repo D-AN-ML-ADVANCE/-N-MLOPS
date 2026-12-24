@@ -725,7 +725,11 @@ export default function Clinic3DClient() {
             <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.home")}
           </Link>
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-200">
+            {/* v108: below sm the 40px decorative badge forced the H1 onto its own line
+                (title block 40px + row gap), pushing the 3D canvas down. The badge is
+                aria-hidden decoration, so hiding it there costs no information and the
+                title fits beside the Home link: canvas top 359.1 -> 313.1px. */}
+            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-200 sm:flex">
               <MapPin className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
