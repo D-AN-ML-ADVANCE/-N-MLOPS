@@ -1,13 +1,13 @@
-# HANDOFF COMPACT — 2026-12-24 (sau vòng 107) — ĐỌC FILE NÀY TRƯỚC
+# HANDOFF COMPACT — 2026-12-24 (sau vòng 108) — ĐỌC FILE NÀY TRƯỚC
 
 ## Trạng thái (single source of truth)
 - Repo `/mnt/d/Hospital-Management-main/Hospital-Management-main`; nhánh **`tien-feature`** ONLY (không đụng `main`);
   backend **FROZEN**; cây sạch (0 untracked).
-- Code HEAD: **`41bf891`** (v107) = origin/tien-feature.
-- Delivery build (`.next`, không env): **`NPPeaj-Q3pN4tYRs2hkc_`**; `v132_build_audit.cjs` pin đúng ID này.
+- Code HEAD: **`b0c5187`** (v108) = origin/tien-feature.
+- Delivery build (`.next`, không env): **`XV8iaUnLVcVIba92mYTxI`**; `v132_build_audit.cjs` pin đúng ID này.
   Audits: `v130` 83/83, `v131` 42/42, `v132` 46/46. Server 3000/8010 **đã dừng**.
-- Verify test build gần nhất: `N-O85umcEToDwhO7jODsA`. i18n `lib/i18n.tsx` sha16 **`6ac75579`** (EN=HI=843, 0 key mới).
-  `Clinic2DClient.tsx` **`7f35ac5c0b652adf`**, `Clinic3DClient.tsx` **`5b044e618a8eacb5`**,
+- Verify test build gần nhất: `MQ7vJvz4bodxZAuO7PGz9`. i18n `lib/i18n.tsx` sha16 **`6ac75579`** (EN=HI=843, 0 key mới).
+  `Clinic2DClient.tsx` **`7f35ac5c0b652adf`**, `Clinic3DClient.tsx` **`6c916c7a208fbad9`**,
   `clinic2d-data.ts` `d42ff915e6d57e25`.
 
 ## 8 lệnh phải thuộc (workflow mỗi vòng)
@@ -36,6 +36,11 @@
   pad 220/0 → 293/245/358/233px; skip link h3 trước bị che ở 1280 h3Top 12.5 vs header 225) + `clearFilters()`
   focus lại search (trước rơi `<body>`) + placeholder journey contrast 4.76→cao hơn. Gate v103: BEFORE 6/15 → 15/15,
   control sabotage 0/12 sensitive.
+- v108 `b0c5187`: ẩn badge MapPin trang trí (aria-hidden) ở <sm (`hidden ... sm:flex`) để H1 cùng dòng
+  Home → header 276.1→230.1px, canvas top 359.1→313.1px, visible 208.9→254.9px; H1 không truncate
+  (185=185 EN / 198=198 HI); 1280 giữ nguyên (badge 40px, header 225). Loại: ẩn chip row (-50px nhưng mất
+  UI lọc zone/category) và `flex:1 1 0` cho khối tiêu đề (H1 truncate). Gate
+  `gate_v108_3d_header_badge.py` BEFORE 8/27 FAIL → AFTER **27/27**.
 - v107 `41bf891`: 3D gom nav "Lộ trình khám" sau disclosure ở <sm (nút 44px `aria-expanded` +
   `aria-controls`; `ol` 7 bước `hidden` tới khi mở, chọn bước tự đóng; CTA icon-only 44px giữ tên qua
   `aria-label` + `sr-only`) → nav 142→62px (EN) / 118→62px (HI), canvas top 438.1→359.1px (EN) /
@@ -69,8 +74,9 @@ audit 97/97; clinic_audit 42/42; v88 8/8; v97 src 15/15; v99 src 17/17; r2_featu
 - 2D heading order: axe `heading-order` 0, H1→H2→H3 không nhảy cấp — chỉ còn nhận xét ngữ nghĩa.
 - 3D `bench_stone` west: meanLuma 49.9 (ROI 114.3) — trên ngưỡng tối, chỉ là thẩm mỹ.
 - 3D typing: ĐÃ xử lý ở v105 bằng cách ổn định `matchIds` (không cần debounce/timer).
-- 3D canvas top @320×568 giờ **359.1px** (visible **208.9px**) sau v107 — nav lộ trình đã gom sau nút (62px).
-  Còn lại header 276.1px; muốn gần fold hơn phải cắt header (quyết định UX).
+- 3D canvas top @320×568 giờ **313.1px** (visible **254.9px**) sau v108 (v107: nav gom còn 62px;
+  v108: bỏ badge 40px). Còn lại header 230.1px (home+title 44, search 44, chip 52, kết quả+zoom 44,
+  padding 46) — muốn thấp nữa phải bỏ chip row (mất UI lọc) hoặc gom search.
 - `v100_ux3d` "idle canvas static": ĐÃ sửa gate sang đếm draw call (0 draw/900ms), 15/15 ×3.
 - `journeyPlaceholder` 12px contrast 4.65 ở HI 320; 2D SVG overview text 2–3px @320 (thiết kế);
   bóng chân 2 xe cuối chập nhẹ; shadow map tĩnh cần `needsUpdate`.

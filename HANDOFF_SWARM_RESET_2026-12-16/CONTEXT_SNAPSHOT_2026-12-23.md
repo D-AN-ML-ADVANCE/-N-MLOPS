@@ -1,16 +1,16 @@
-# CONTEXT SNAPSHOT — 2026-12-24 (HOT STATE, sau vòng 107) — nén tối đa
+# CONTEXT SNAPSHOT — 2026-12-24 (HOT STATE, sau vòng 108) — nén tối đa
 
 ## 1. Vị trí & git
 - Repo `/mnt/d/Hospital-Management-main/Hospital-Management-main`; nhánh duy nhất **`tien-feature`**; **KHÔNG đụng `main`**;
-  backend FROZEN. Code HEAD **`41bf891`** (v107), docs commit kế tiếp (= origin, cây sạch, untracked 0).
-- Trước đó: `f9f573f` (v106 docs), `cf3addf` (v106), `4d22954` (v105), `636069e` (v104).
+  backend FROZEN. Code HEAD **`b0c5187`** (v108), docs commit kế tiếp (= origin, cây sạch, untracked 0).
+- Trước đó: `8d6d620` (v107 docs), `41bf891` (v107), `cf3addf` (v106), `4d22954` (v105).
 
 ## 2. Build & audit
-- Delivery `.next` = **`NPPeaj-Q3pN4tYRs2hkc_`** (KHÔNG env, dựng từ `41bf891`); `v132_build_audit.cjs` pin đúng ID.
+- Delivery `.next` = **`XV8iaUnLVcVIba92mYTxI`** (KHÔNG env, dựng từ `b0c5187`); `v132_build_audit.cjs` pin đúng ID.
   Audits: `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. Server 3000/8010 **đã dừng**.
-- Verify build gần nhất: `N-O85umcEToDwhO7jODsA` (v107); before: `IzXyeXuI-Up7_2fCp3fd3`.
+- Verify build gần nhất: `MQ7vJvz4bodxZAuO7PGz9` (v108); before: `NPPeaj-Q3pN4tYRs2hkc_` (delivery v107).
 - i18n `lib/i18n.tsx` `6ac75579` (EN=HI=843, 0 key mới); `Clinic2DClient.tsx` **`7f35ac5c0b652adf`** (v104);
-  `Clinic3DClient.tsx` **`5b044e618a8eacb5`** (v107); `clinic2d-data.ts` `d42ff915e6d57e25` (v104).
+  `Clinic3DClient.tsx` **`6c916c7a208fbad9`** (v108); `clinic2d-data.ts` `d42ff915e6d57e25` (v104).
 
 ## 3. Kết quả xanh trên verify build v104 (`OHVs2mt0ee1s61jYOQ1iD`)
 - Gate v104c **3/3** (before 1/3, 2 FAIL) + control sabotage **1/3 sensitive**; gate v102 **11/11**, v103 **15/15**.
@@ -26,6 +26,9 @@
      (trước: Tab khỏi control cuối rơi `<body>`) + restore focus về svg khi thoát fullscreen.
   3. `@media (max-height: 560px) { main > header { position: relative !important; top: auto !important } }`
      (map bị header che 80.5/97.5/100/80.8% tại 568x320, 740x360, 320x500, 400x460 → 0px).
+- v108 fix (`b0c5187`): ẩn badge MapPin trang trí ở <sm (`hidden ... sm:flex`) → header 276.1→230.1px,
+  canvas top 359.1→313.1px, visible 208.9→254.9px; H1 không truncate. Gate
+  `gate_v108_3d_header_badge.py` BEFORE 8/27 → AFTER 27/27.
 - v107 fix (`41bf891`): 3D gom nav "Lộ trình khám" 142px sau disclosure <sm (nút 44px `aria-expanded`,
   `ol` `hidden` tới khi mở) → nav 142→62px EN / 118→62px HI, canvas top 438.1→359.1px,
   visible 129.9→208.9px. Gate `gate_v107_3d_journey_collapse.py` BEFORE 20/28 → AFTER 28/28.
@@ -71,8 +74,9 @@
 - 2D map @320×568 **đã above fold** (bottom 541.1 EN / 556.3 HI); heading order axe 0 (H1→H2→H3);
   3D `bench_stone` meanLuma 49.9 — cả 3 KHÔNG cần sửa.
 - 3D typing: ĐÃ xử lý ở v105 (ổn định `matchIds`, không cần debounce).
-- 3D canvas top @320×568 giờ **359.1px** (visible 208.9px). Còn lại header 276.1px;
-  muốn gần fold hơn phải cắt header (quyết định UX). `v100_ux3d` idle-static ĐÃ đổi sang draw-count (15/15 ×3).
+- 3D canvas top @320×568 giờ **313.1px** (visible 254.9px). Còn lại header 230.1px (home+title 44,
+  search 44, chip 52, kết quả+zoom 44, padding 46) — muốn thấp nữa phải bỏ chip row (mất UI lọc).
+  `v100_ux3d` idle-static ĐÃ đổi sang draw-count (15/15 ×3).
 - `journeyPlaceholder` 12px contrast 4.65 ở HI 320; 2D SVG overview text 2–3px @320 (thiết kế);
   bóng chân 2 xe cuối chập nhẹ; shadow map tĩnh cần `needsUpdate`.
 - i18n ngoài ownership: `hi` đôi khi fallback `en` ngay sau load (stored vẫn đúng).

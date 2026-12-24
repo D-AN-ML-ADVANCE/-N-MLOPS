@@ -2592,3 +2592,23 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   WebGL thật** (patch prototype, settle screenshot → reset → 900ms → `idle_draws == 0`). 15/15 ×3 (`idle_draws = 0`).
 - Delivery KHÔNG env **`NPPeaj-Q3pN4tYRs2hkc_`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**, `v132` **46/46**.
   Report: `SWARM_ROUND21_VONG107_3D_JOURNEY_COLLAPSE.md`.
+
+## §76. PHIÊN 2026-12-24 — SWARM ROUND 22 / VÒNG 108: 3D BỎ BADGE TRANG TRÍ 40px Ở <sm
+
+- Base `41bf891` (v107). Coordinator tự làm. Commit code **`b0c5187`**.
+- Đo ở 320×568 (code `41bf891`): header 3D **276.1px** = home link 44 | khối tiêu đề 40 (badge 40 + H1
+  xuống dòng riêng) | search 44 | chip 52 | hàng kết quả+zoom 44 | padding → canvas top 359.1px.
+- DOM emulation: ẩn chip row → 226.1/309.1 (loại: chip là UI lọc zone/category duy nhất trên mobile);
+  thêm ẩn hàng kết quả+zoom → 153/236 (loại); `flex:1 1 0` cho khối tiêu đề → 230.1/313.1 nhưng H1
+  truncate (scrollW 185 > clientW 142, loại); **ẩn badge MapPin trang trí (aria-hidden)** → 230.1/313.1,
+  H1 không truncate (185=185) → chọn.
+- Sửa `Clinic3DClient.tsx` (1 chỗ + comment): badge `flex` → `hidden ... sm:flex`.
+  sha16 `5b044e61 → 6c916c7a208fbad9`; i18n `6ac75579`, 2D `7f35ac5c` không đổi.
+- Kết quả (build `MQ7vJvz4bodxZAuO7PGz9`, en + hi như nhau): header **276.1→230.1px**, canvas top
+  **359.1→313.1px**, visible **208.9→254.9px**; chip row vẫn hiện (52); không tràn ngang; touch ≥ 44px;
+  axe 0; 1280 giữ nguyên (badge 40px, header 225).
+- Gate `coord-104/gate_v108_3d_header_badge.py` (27 check): BEFORE **8/27 FAIL** → AFTER **27/27 PASS**.
+  tsc 0, eslint 0.
+- Regression 27/28 xanh (chỉ `v96_source` 9/12 có sẵn ở HEAD); v107 28/28, v106 12/12, v105 4/4, v104c 3/3.
+- Delivery KHÔNG env **`XV8iaUnLVcVIba92mYTxI`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**, `v132` **46/46**.
+  Report: `SWARM_ROUND22_VONG108_3D_HEADER_BADGE.md`.
