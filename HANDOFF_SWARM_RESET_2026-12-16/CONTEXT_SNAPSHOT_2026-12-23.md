@@ -1,19 +1,19 @@
-# CONTEXT SNAPSHOT — 2026-12-24 (HOT STATE, sau vòng 102) — nén tối đa
+# CONTEXT SNAPSHOT — 2026-12-24 (HOT STATE, sau vòng 103) — nén tối đa
 
 ## 1. Vị trí & git
 - Repo `/mnt/d/Hospital-Management-main/Hospital-Management-main`; nhánh duy nhất **`tien-feature`**; **KHÔNG đụng `main`**;
-  backend FROZEN. Code HEAD **`ca13b8f`** (v102), docs commit kế tiếp (= origin, cây sạch, untracked 0).
-- Trước đó: `194c31c` (v101), `66b1740` (v100), `a970a6a` (v99), `13e7d0f` (v98), `6058caa` (v97).
+  backend FROZEN. Code HEAD **`251dd36`** (v103), docs commit kế tiếp (= origin, cây sạch, untracked 0).
+- Trước đó: `ca13b8f` (v102), `194c31c` (v101), `66b1740` (v100), `a970a6a` (v99), `13e7d0f` (v98).
 
 ## 2. Build & audit
-- Delivery `.next` = **`SELKTXmhv7kzPdhI1tYZu`** (KHÔNG env, dựng từ `ca13b8f`); `v132_build_audit.cjs` pin đúng ID.
+- Delivery `.next` = **`L7Om-RYzxwHlbvHNifgd2`** (KHÔNG env, dựng từ `251dd36`); `v132_build_audit.cjs` pin đúng ID.
   Audits: `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. Server 3000/8010 **đã dừng**.
-- Verify build gần nhất: `0Y7kWnCUe5ESanAoOdrSN` (v102); build before `U-wCGOz0C7wS7bgoan-Wp`.
-- i18n `lib/i18n.tsx` `6ac75579` (EN=HI=843, 0 key mới); `Clinic2DClient.tsx` **`ff584558fde1c7dc`** (v102);
+- Verify build gần nhất: `eMiBPXT0A-k1FRtJbYaNP` (v103); build before `0Y7kWnCUe5ESanAoOdrSN` (v102).
+- i18n `lib/i18n.tsx` `6ac75579` (EN=HI=843, 0 key mới); `Clinic2DClient.tsx` **`de57cd9d38b572e0`** (v103);
   `Clinic3DClient.tsx` `f00f53b13c30301b` (v100, không đổi từ đó).
 
 ## 3. Kết quả xanh trên verify build v102
-- Gate mới v102 **11/11** (before 11 FAIL) + control sabotage **0/11 sensitive**.
+- Gate v102 **11/11** (before 11 FAIL) + control sabotage **0/11 sensitive**; gate v103 **15/15** (before 9 FAIL) + control **0/12**.
 - Regression 28 gate: v101 11/11, v99 2d 55/55 ux 18/18 3d 15/15, v97 29/29 18/18 16/16, v96 2d 67/67 ux 23/23
   3d 18/18, v100 ux 15/15, v90 9/9, v91 31/31, v92 6/6+10/10, v93 6/6+4/4, verify3d 20/20, layout 41/41,
   text2d 8/8, polish 9/9, audit 97/97, clinic_audit 42/42, v88 8/8, v97 src 15/15, v99 src 17/17,
@@ -26,6 +26,12 @@
      (trước: Tab khỏi control cuối rơi `<body>`) + restore focus về svg khi thoát fullscreen.
   3. `@media (max-height: 560px) { main > header { position: relative !important; top: auto !important } }`
      (map bị header che 80.5/97.5/100/80.8% tại 568x320, 740x360, 320x500, 400x460 → 0px).
+- v103 fix (`251dd36`, diff của worker scene2d-102 do coordinator verify):
+  1. `scroll-padding-top` động = header sticky thật + 8 (`headerRef` + ResizeObserver): 220/0 → 293/245/358/233px;
+     trước đó skip link đưa `h3` room list lên top 12.5 trong khi header bottom 225 (bị che, 1280 EN/HI).
+  2. `clearFilters()` focus lại `#clinic-room-search`; trước đó focus rơi `<body>` vì nút View all/X unmount.
+  3. Placeholder journey `text-ink-subtle`→`text-ink-muted` (contrast 4.76→cao hơn); bỏ `scroll-mt-[220px]` tay.
+  Gate v103: BEFORE 6/15 (9 FAIL) → AFTER **15/15**, control sabotage 0/12 sensitive.
 
 ## 4. Workflow mỗi vòng (bắt buộc, coordinator ONLY)
 1. Test build: `cd frontend && NEXT_PUBLIC_API_URL=http://127.0.0.1:8010 NODE_OPTIONS=--max-old-space-size=1536 ./node_modules/.bin/next build` (~2 phút).

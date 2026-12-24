@@ -1,13 +1,13 @@
-# HANDOFF COMPACT — 2026-12-24 (sau vòng 102) — ĐỌC FILE NÀY TRƯỚC
+# HANDOFF COMPACT — 2026-12-24 (sau vòng 103) — ĐỌC FILE NÀY TRƯỚC
 
 ## Trạng thái (single source of truth)
 - Repo `/mnt/d/Hospital-Management-main/Hospital-Management-main`; nhánh **`tien-feature`** ONLY (không đụng `main`);
   backend **FROZEN**; cây sạch (0 untracked).
-- Code HEAD: **`ca13b8f`** (v102) — docs sẽ ở commit kế tiếp.
-- Delivery build (`.next`, không env): **`SELKTXmhv7kzPdhI1tYZu`**; `v132_build_audit.cjs` pin đúng ID này.
+- Code HEAD: **`251dd36`** (v103) — docs sẽ ở commit kế tiếp.
+- Delivery build (`.next`, không env): **`L7Om-RYzxwHlbvHNifgd2`**; `v132_build_audit.cjs` pin đúng ID này.
   Audits: `v130` 83/83, `v131` 42/42, `v132` 46/46. Server 3000/8010 **đã dừng**.
-- Verify test build gần nhất: `0Y7kWnCUe5ESanAoOdrSN`. i18n `lib/i18n.tsx` sha16 **`6ac75579`** (EN=HI=843, 0 key mới).
-  `Clinic2DClient.tsx` **`ff584558fde1c7dc`**, `Clinic3DClient.tsx` `f00f53b13c30301b`.
+- Verify test build gần nhất: `eMiBPXT0A-k1FRtJbYaNP`. i18n `lib/i18n.tsx` sha16 **`6ac75579`** (EN=HI=843, 0 key mới).
+  `Clinic2DClient.tsx` **`de57cd9d38b572e0`**, `Clinic3DClient.tsx` `f00f53b13c30301b`.
 
 ## 8 lệnh phải thuộc (workflow mỗi vòng)
 1. Test build: `cd frontend && NEXT_PUBLIC_API_URL=http://127.0.0.1:8010 NODE_OPTIONS=--max-old-space-size=1536 ./node_modules/.bin/next build` (~2 phút).
@@ -31,6 +31,10 @@
 - v102 `ca13b8f`: 2D route-steps `tabIndex=0` (axe serious scrollable-region-focusable 1→0), fullscreen
   Tab/Shift+Tab focus trap + restore focus khi thoát, short-viewport (≤560px) header non-sticky (map bị che
   80.5/97.5/100/80.8% → 0px). Gate v102: BEFORE 0/11 → AFTER 11/11; control sabotage 0/11 sensitive.
+- v103 `251dd36`: 2D `scroll-padding-top` động theo header sticky thật (`headerRef` + ResizeObserver,
+  pad 220/0 → 293/245/358/233px; skip link h3 trước bị che ở 1280 h3Top 12.5 vs header 225) + `clearFilters()`
+  focus lại search (trước rơi `<body>`) + placeholder journey contrast 4.76→cao hơn. Gate v103: BEFORE 6/15 → 15/15,
+  control sabotage 0/12 sensitive.
 
 ## Regression trên verify build v102
 v101 11/11; v99 2d 55/55 / ux 18/18 / 3d 15/15; v97 29/29 / 18/18 / 16/16; v96 2d 67/67 / ux 23/23 / 3d 18/18;

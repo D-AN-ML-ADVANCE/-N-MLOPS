@@ -2479,3 +2479,20 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   r2_features 34/34 (flaky 2 FAIL lần đầu, rerun xanh). `v96_source` 9/12 FAIL là lỗi có sẵn ở HEAD.
 - Delivery KHÔNG env **`SELKTXmhv7kzPdhI1tYZu`** (grep 8010 = 0), pin v132: `v130` **83/83**, `v131` **42/42**,
   `v132` **46/46**; server dừng. Report: `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`.
+
+## §71. PHIÊN 2026-12-24 — SWARM ROUND 17 / VÒNG 103: 2D SCROLL-PADDING + CLEAR-FILTERS FOCUS
+
+- Base `008217c`. Worker `scene2d-102` (dromedary) nộp diff sau khi coordinator đã push v102 → đã stop cả
+  `dromedary` và `hog`; coordinator verify diff như vòng mới. `Clinic2DClient.tsx` `ca13b8f→251dd36`
+  (sha16 `ff584558→de57cd9d`), i18n `6ac75579` không đổi.
+- Fix:
+  1. `scroll-padding-top` hard-code 220px/0 → `headerRef` + ResizeObserver đặt `headerHeight + 8`
+     (293/245/358/233px ở 320/390/768/1280); trước đó skip link đưa `h3` room list lên `top 12.5` trong khi
+     header bottom 225 (bị che hoàn toàn, 1280 EN/HI).
+  2. `clearFilters()` focus lại `#clinic-room-search` (trước rơi `<body>` khi nút View all / X unmount).
+  3. Placeholder journey `text-ink-subtle`→`text-ink-muted` (contrast 4.76→cao hơn); bỏ `scroll-mt-[220px]`.
+- Gate `coord-102/gate_v103_2d_scrollpad_focus.py`: BEFORE **6/15** (9 FAIL) → AFTER **15/15**;
+  control `control_v103_runtime.py` → **0/12 pass, sensitive=True**. tsc 0, eslint 0.
+- Verify build `eMiBPXT0A-k1FRtJbYaNP`: regression 28 gate xanh (`v96_source` 3 FAIL có sẵn ở HEAD);
+  gate v102 recheck 11/11. Delivery KHÔNG env **`L7Om-RYzxwHlbvHNifgd2`** (grep 8010 = 0):
+  `v130` **83/83**, `v131` **42/42**, `v132` **46/46**. Report: `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`.

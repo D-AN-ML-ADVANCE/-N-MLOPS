@@ -198,6 +198,13 @@ các report trong cùng thư mục (`AUDIT_FIXES_V87_REPORT.md`, `CLINIC2D_AUDIT
   regression 28 gate xanh; tsc 0, eslint 0.
 - Xem `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `CONTEXT_HANDOFF_2026-12-24_V102.md` và §70.
 
+### Cập nhật vòng 103 (2026-12-24) — VERIFY DIFF WORKER
+- Commit `251dd36`: 2D `scroll-padding-top` động theo header sticky (220/0 → 293/245/358/233px; skip link
+  h3 bị che ở 1280 trước đó) + `clearFilters()` giữ focus ở `#clinic-room-search` (trước rơi `<body>`).
+- Gate v103 BEFORE 6/15 → **15/15**, control sabotage 0/12 sensitive; verify `eMiBPXT0A-k1FRtJbYaNP`;
+  delivery **`L7Om-RYzxwHlbvHNifgd2`** (v130 83/83, v131 42/42, v132 46/46); regression 28 gate xanh.
+- Xem `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md` và §71.
+
 ## 6. File quan trọng
 - Handoff/report: `HANDOFF_SWARM_RESET_2026-12-16/{CONTEXT_DIGEST_2026-12-19,HANDOFF_CONTEXT_COMPRESS,RESUME}.md`,
   `{AUDIT_FIXES_V87_REPORT,CLINIC2D_AUDIT_FIXES_V86_REPORT,SWARM_ROUND4_VONG88_REPORT,IMPECCABLE_AUDIT_2026-12-20}.md`,
