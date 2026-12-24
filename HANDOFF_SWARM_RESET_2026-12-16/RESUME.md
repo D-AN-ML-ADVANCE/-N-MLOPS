@@ -1,6 +1,6 @@
 # RESUME — QueueLess UI/UX/3D (đọc file này trước)
 
-> **Đọc trước tiên: `CONTEXT_HANDOFF_2026-12-24_V102.md`** (mục lục cập nhật tới v105) — bản handoff compact
+> **Đọc trước tiên: `CONTEXT_HANDOFF_2026-12-24_V102.md`** (mục lục cập nhật tới v106) — bản handoff compact
 > (trạng thái, 8 lệnh workflow, kết quả vòng 97–103, việc còn mở).
 
 > **Đọc tiếp: `CONTEXT_DIGEST_2026-12-19.md`** — bản nén cửa sổ ngữ cảnh tự chứa (cập nhật 2026-12-21):
@@ -9,10 +9,11 @@
 
 ## Trạng thái hiện tại
 - Nhánh push duy nhất: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`). **KHÔNG đụng `main`.**
-- Code mới nhất: **`4d22954`** (v105: 3D `matchIds` ổn định → typing chỉ render lại scene khi tập phòng khớp đổi).
-  Trước đó `636069e` (v104), `251dd36` (v103), `ca13b8f` (v102).
-- **Build delivery xanh: `CiW30aASobvLObO3tubC7`** (không env, gồm `4d22954`), `.next` là build này;
-  verify build `cK_XQbCQwT-2qRju17wLq`: `gate_v105_3d_typing_draws` 4/4 (before 8 render/4 đổi FAIL),
+- Code mới nhất: **`cf3addf`** (v106: 3D hàng kết quả + zoom về 1 hàng 44px, canvas top 471→439px).
+  Trước đó `4d22954` (v105), `636069e` (v104), `251dd36` (v103).
+- **Build delivery xanh: `g-PePN21F1wE8yZb2BKBt`** (không env, gồm `cf3addf`), `.next` là build này;
+  verify build `Slpl0xohGjLPkjeCLQ7dq`: `gate_v106_3d_fold_row` 12/12 (before 4/12),
+  `gate_v105_3d_typing_draws` 4/4 (before 8 render/4 đổi FAIL),
   `gate_v104c_searchwork` 3/3 (before 1/3, control sabotage 1/3 sensitive),
   `gate_v103_2d_scrollpad_focus` 15/15 (+control sabotage 0/12),
   `gate_v102_2d_takeover` 11/11 (+control sabotage 0/11 sensitive);
@@ -24,7 +25,7 @@
 - **Không còn todo nào đang mở**; server 3000/8010 đã dừng; cây track sạch.
 - **Working tree sạch hoàn toàn (untracked = 0)** sau cleanup v98; archive ở
   `/home/vuduytien/.jcode/scratch/cleanup_archive_v98/`; report `CLEANUP_V98_PROJECT_SCAN.md`.
-- Report chi tiết: `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`, `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`, `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`, `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`, `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`, `SWARM_ROUND12_VONG97_PERF_A11Y.md`,
+- Report chi tiết: `SWARM_ROUND20_VONG106_3D_FOLD_ROW.md`, `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`, `SWARM_ROUND18_VONG104_2D_SEARCHWORK_3D_FOLD.md`, `SWARM_ROUND17_VONG103_2D_SCROLLPAD_FOCUS.md`, `SWARM_ROUND16_VONG102_2D_A11Y_FULLSCREEN_SHORT.md`, `SWARM_ROUND15_VONG101_2D_JOURNEY_DT.md`, `SWARM_ROUND14_VONG100_3D_SHELL_A11Y.md`, `SWARM_ROUND13_VONG99_ACCESSIBILITY_WALK_A11Y.md`, `SWARM_ROUND12_VONG97_PERF_A11Y.md`,
   `SWARM_ROUND11_VONG96_DEEP_3D_PERF_2D_A11Y.md`, `SWARM_ROUND10_VONG95_3D_SHELL.md`, `SWARM_ROUND9_VONG94_3D_PERF.md`, `SWARM_ROUND8_PERF_VONG93_3D.md`, `SWARM_ROUND7_VONG92_3D_I18N_TOAST_ZOOM.md`, `SWARM_ROUND6_VONG91_3D_WALK_MOBILE.md`, `SWARM_ROUND5_VONG90_3D_UX.md`, `SWARM_ROUND4_VONG88_REPORT.md`, `AUDIT_FIXES_V87_REPORT.md`,
   `CLINIC2D_AUDIT_FIXES_V86_REPORT.md`, `IMPECCABLE_AUDIT_2026-12-20.md`, lịch sử `HANDOFF_CONTEXT_COMPRESS.md` §33–§57.
 
@@ -37,6 +38,6 @@
   **3D typing: ĐÃ xử lý ở v105** (ổn định `matchIds`, không cần debounce/timer).
   **`v100_ux3d` "overview canvas idle is static" là flake của phép đo** (idle 1.5s = 0 draw nhưng
   1 element screenshot = 18 draw; canvas pixels không đổi) — không phải hồi quy app.
-  3D canvas top @320×568 = 471px (visible 96.9px); đo được hàng kết quả+zoom 3D 76px vs 44px của 2D (-32px nếu thu),
-  nav lộ trình 142px. 2D map đã above fold (bottom 541 < 568).
+  3D canvas top @320×568 = **439px** (visible ~129px) sau v106; còn header 276.1px + nav lộ trình 142px
+  (gom nav → ~296px, cần quyết định UX). 2D map đã above fold (bottom 541 < 568).
   Theo dõi thêm: probe 2D thỉnh thoảng thấy locale `hi` fallback `en` ngay sau load (i18n ngoài ownership).

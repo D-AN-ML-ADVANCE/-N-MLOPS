@@ -2549,3 +2549,21 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   v97 src 15/15; v99 src 17/17. `v96_source` 9/12 = có sẵn ở HEAD.
 - Delivery KHÔNG env **`CiW30aASobvLObO3tubC7`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**,
   `v132` **46/46**. Report: `SWARM_ROUND19_VONG105_3D_TYPING_RENDER.md`.
+
+## §74. PHIÊN 2026-12-24 — SWARM ROUND 20 / VÒNG 106: 3D THU HÀNG KẾT QUẢ + ZOOM VỀ 1 HÀNG 44px
+
+- Base `3c3743e` (v105 docs). Coordinator tự làm. Commit code **`cf3addf`**.
+- Đo ở 320×568 (v105): hàng kết quả + zoom 3D **76px** (2D 44px) vì wrapper `flex-wrap` + span
+  `whitespace-nowrap max-sm:basis-32` → pill chiếm nguyên dòng (w 296 h 24), zoom (4×44 = 194) xuống dòng dưới.
+  3D cũng in ` · ${activeFilterSummary}` trực tiếp thay vì `sr-only sm:not-sr-only` như 2D.
+- Sửa `Clinic3DClient.tsx`: bỏ `flex-wrap`; pill dùng typography 2D (`flex-1 px-2 py-1 text-[11px] leading-snug
+  sm:truncate sm:px-2.5 sm:text-xs`, bỏ `whitespace-nowrap`/`basis-32`); summary bọc
+  `<span className="sr-only sm:not-sr-only">`. sha16 `c28db278→b49884e390c9d405`; i18n `6ac75579` không đổi.
+- Kết quả: row **76→44px**, header **308.1→276.1px**, canvas top **471.1→439.1px (EN)** /
+  **447.1→415.1px (HI)**; pill không tràn (94=94); zoom vẫn 44px; summary vẫn sr-readable.
+- Gate `coord-104/gate_v106_3d_fold_row.py` (12 check en+hi): BEFORE **4/12** (build `9vqrS27FIlEXh6nW1069f`)
+  → AFTER **12/12** (build `Slpl0xohGjLPkjeCLQ7dq`). tsc 0, eslint 0.
+- Regression: xanh như v105; `v100_ux3d` 14/15 (chỉ `idle is static` flake — rerun 3 lần **15/15**);
+  `v96_source` 9/12 có sẵn ở HEAD.
+- Delivery KHÔNG env **`g-PePN21F1wE8yZb2BKBt`** (grep 8010 = 0): `v130` **83/83**, `v131` **42/42**, `v132` **46/46**.
+  Report: `SWARM_ROUND20_VONG106_3D_FOLD_ROW.md`.
