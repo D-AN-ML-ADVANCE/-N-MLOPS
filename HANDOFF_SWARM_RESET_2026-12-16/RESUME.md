@@ -58,7 +58,9 @@
   Theo dõi thêm: probe 2D thỉnh thoảng thấy locale `hi` fallback `en` ngay sau load (i18n ngoài ownership).
 
 ## Trạng thái đóng phiên (v111, 2026-12-24)
-- **Đã push**: `origin/tien-feature` = **`6c29207`** (code `fbc5723` v111 + docs `c2d3eaa` + docs đóng phiên `6c29207`). Cây sạch.
+- **Đã push**: `origin/tien-feature` = **`3051f46`** (v113 code+docs; trước đó `e000ccc` docs F1/F2/F3,
+  `1a7baec` docs §9, `6f54a88` docs v111b, `fbc5723` code v111). Cây sạch.
+- **Delivery build hiện tại**: `44rPRD92OWcMp5PGfnOFt` (0 refs `:8010`), pin `v132_build_audit.cjs` khớp; audits 83/83 · 42/42 · 46/46.
 - **Regression 28-gate v111 ĐÃ chạy xong** (test build `vlduGnJITeooN2NPtHjEH`, `coord-102/regression_v111b.txt`):
   **27/28 xanh** — v101 11/11, v99 2d 55/55 / ux 18/18 / src 17/17, v97 29/29 / 18/18 / 16/16 / src 15/15,
   v96 2d 66/67 (FAIL `hi` locale flake → chạy lại riêng **67/67**), ux 23/23, 3d 18/18, **src 15/15**,
