@@ -15,7 +15,8 @@
   → AFTER **5/5**; clearance 6/6; tsc 0; eslint 0. Trước đó `c1d4490` (v109), `b0c5187` (v108), `41bf891` (v107).
   Vòng 110 chỉ sửa gate cũ `v96_source` (9/12 → 15/15, 3 sabotage đỏ).
   Trước đó `b0c5187` (v108), `41bf891` (v107), `cf3addf` (v106).
-- **Build delivery xanh: `TZPJOALr3NJlTLeH_C2WP`** (không env, gồm v111), `.next` là build này;
+- **Build delivery xanh: `r9_otzIAIPK7JgUWa43XO`** (không env, gồm v111, build lại sau regression — trước đó
+  `TZPJOALr3NJlTLeH_C2WP` cùng code), `.next` là build này;
   **BẪY RAM**: máy chỉ còn ~417MB (stack Docker Doctor Plant ~4.3GB) → `next build` fail `ENOMEM`
   (fix: `CIRCLE_NODE_TOTAL=1 NODE_OPTIONS=--max-old-space-size=1024`) và Playwright timeout 30s;
   **regression 28-gate v111 CHƯA xong** (`v101_takeover` timeout, `v99_2d` 54/55) — chạy lại khi RAM trống.
@@ -64,8 +65,8 @@
   v100 ux 15/15, v95 9/9, v91 31/31, v92 6/6 + 10/10, v93 6/6 + 4/4, verify3d 20/20, r2_layout 41/41,
   r2_2d_text 8/8, r2_polish 9/9, **r2_features 34/34**, **audit_batch 97/97**, clinic_audit 42/42, v88 8/8.
   → Regression v111 coi như XANH (1 fail duy nhất là flake i18n ngoài ownership, đã chứng minh bằng rerun).
-- **Delivery build**: `TZPJOALr3NJlTLeH_C2WP` (không env, grep `127.0.0.1:8010` = 0); audits
-  v130 **83/83**, v131 **42/42**, v132 **46/46** (pin `v132_build_audit.cjs` đã cập nhật).
+- **Delivery build**: **`r9_otzIAIPK7JgUWa43XO`** (không env, grep `127.0.0.1:8010` = 0); audits
+  v130 **83/83**, v131 **42/42**, v132 **46/46** (pin `v132_build_audit.cjs` = id này).
 - **Server đã tắt** (3000:000, 8010:000), backend 8010 đã kill.
 - **Push auth ghi chú**: `gh.exe` Windows credential helper KHÔNG được git trong WSL gọi (dù
   `git config --local credential.https://github.com.helper` trỏ tới nó → "No anonymous write access").

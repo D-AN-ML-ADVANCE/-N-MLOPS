@@ -81,8 +81,9 @@
   v110 đo 4 phương án A/B/C/E đều mất control/hint hoặc H1 truncate → chờ quyết định UX.
 - **v111 XONG**: hàng xe máy `x940, py=828/858/888/918` (pitch 30px) → hết chập silhouette ở walk-spawn
   (BEFORE 3 khối w156 → AFTER 4 khối w 40/56/72/89, gaps 42/28/13); gate 5/5, clearance 6/6, tsc 0, eslint 0.
-  Delivery **`TZPJOALr3NJlTLeH_C2WP`** (audits 83/83 · 42/42 · 46/46).
-- **Thiếu**: regression 28-gate v111 chưa chạy xong vì RAM cạn (~417MB, stack Docker khác) → chạy lại khi trống RAM.
+  Delivery **`r9_otzIAIPK7JgUWa43XO`** (audits 83/83 · 42/42 · 46/46); regression 28-gate 27/28 +
+  v96_2d rerun 67/67 (flake `hi` locale) ⇒ XANH.
+- Regression 28-gate v111 **ĐÃ XONG** khi RAM trống (`coord-102/regression_v111b.txt`, test build `vlduGnJITeooN2NPtHjEH`).
   `v100_ux3d` idle-static ĐÃ đổi sang draw-count (15/15 ×3).
 - `v96_source` ĐÃ SỬA ở v110 (gate cũ) → 15/15, control âm 3 sabotage; regression phải chạy trên **test build**
   (`NEXT_PUBLIC_API_URL=:8010`), delivery build baked `:8000` làm `audit_batch` đỏ 3 check.

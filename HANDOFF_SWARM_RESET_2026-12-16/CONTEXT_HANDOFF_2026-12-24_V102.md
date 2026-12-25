@@ -88,8 +88,8 @@ audit 97/97; clinic_audit 42/42; v88 8/8; v97 src 15/15; v99 src 17/17; r2_featu
   truncate → chờ quyết định UX** (`SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md` §8).
 - 3D bóng 2 xe cuối chập silhouette: **ĐÃ SỬA ở v111** (hàng xe máy pitch 20→30px, `x908→940`):
   walk-spawn 3 khối w156 → 4 khối w 40/56/72/89; gate `coord-104/gate_v111_bike_row.py` 5/5 (before 3 fail/5),
-  clearance 6/6, tsc/eslint 0. Delivery `TZPJOALr3NJlTLeH_C2WP`.
-- **Còn thiếu**: regression 28-gate v111 dừng giữa chừng do RAM (máy ~417MB) — chạy lại khi RAM trống.
+  clearance 6/6, tsc/eslint 0. Delivery `r9_otzIAIPK7JgUWa43XO` (audits 83/83 · 42/42 · 46/46).
+- Regression 28-gate v111 **ĐÃ chạy xong** (RAM trống): 27/28 xanh, `v96_2d` flake `hi` locale → rerun 67/67.
 - `v100_ux3d` "idle canvas static": ĐÃ sửa gate sang đếm draw call (0 draw/900ms), 15/15 ×3.
 - `journeyPlaceholder` 12px contrast 4.65 ở HI 320; 2D SVG overview text 2–3px @320 (thiết kế);
   bóng chân 2 xe cuối chập nhẹ; shadow map tĩnh cần `needsUpdate`.
