@@ -2952,3 +2952,30 @@ tsc 0, eslint 0. Regression **28/28** (`audit_batch` fail 1 lần vì **backend 
 (`URLError: Connection refused`) — bật lại rồi chạy riêng **97/97**). Delivery
 **`myQJ6dkS97sUGjqsNs8vr`** (0 ref 8010 ngoài dev/cache), audits **83/83 · 42/42 · 46/46**.
 Cuối vòng ports `000`. Chi tiết `SWARM_ROUND31_VONG122_FOCUS_RING.md`.
+
+## §88. 2026-12-25 — V123: quét mở rộng 2 lớp lỗi vừa vá (focus indicator + CLS `isCompact`) — 0 bug mới
+
+Sau v122, quét xem 2 lớp lỗi vừa vá còn chỗ nào khác không. **Không sửa gì** (0 bug).
+
+**Lớp 1 — `focus:outline-none` làm mất focus ring (lỗi v122).** Script
+`coord-104/audit_focus_indicator.out`: toàn `frontend/app` + `components` có **84** dòng dùng
+`focus:outline-none`. Trong `app/clinic-2d` có **69** dòng, **100% có indicator thay thế**
+(`focus-visible:ring` / `focus:ring` / `focus-visible:outline-solid`). Ngoài clinic-2d còn **11**
+dòng "không có ring/outline": **10** trong đó dùng `focus:border-blue-500` (đổi màu viền =
+indicator hợp lệ), **1** còn lại là `app/reception/page.tsx:373` — banner `role=alert|status`
+với `tabIndex={-1}` (được focus bằng script khi có thông báo, **không tabbable**) ⇒ không cần
+ring. Kết luận: **0 element tabbable nào thiếu focus indicator**.
+
+**Lớp 2 — CLS do `isCompact` bật sau hydration (lỗi v121 ở 3D).** Trang 2D
+(`Clinic2DClient.tsx:1309` vẫn còn `isCompact`, effect `matchMedia` ở `:1426`) đo bằng
+`coord-104/probe_v123_cls_2d.py` trên delivery `myQJ6dkS97sUGjqsNs8vr`:
+- `/clinic-2d/classic@320x568` **CLS = 0**, 0 entry, 0 pageerror;
+- `/clinic-2d/classic@1280x900` CLS = **0.0001** (1 entry, chip row dịch x 884→876 = 6px);
+- `/clinic-2d@320x568` **CLS = 0**; `/clinic-2d@1280x900` 0.0001 (y hệt).
+
+Nguyên nhân 2D không bị: `isCompact` ở đây chỉ đổi 2 class (`pr-12` vs `pr-[104px]` cho input,
+`hidden` vs `flex` cho nút clear-filters) mà **không đổi geometry ở 320px** ⇒ không shift.
+Khác 3D v121 (nav 142→62px, CTA 193→54px ⇒ CLS 0.1353). ⇒ **không sửa** (giữ code cũ, tránh
+đổi thứ không hỏng).
+
+Chi tiết `SWARM_ROUND32_VONG123_LOP_LOI_MO_RONG.md`. Cây sạch, HEAD = `8d01194`.
