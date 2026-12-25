@@ -1269,12 +1269,12 @@ export default function Clinic3DClient() {
                     <button type="button" onClick={() => selectRoom(roomJourney.prev!.id)} aria-label={t("clinic.journeyPrevAria", { title: roomJourney.journey.title, code: roomJourney.prev.code, name: roomJourney.prev.nameVi })} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
                       {t("clinic.journeyPrevLabel")} <span className="min-w-0 truncate">{roomJourney.prev.code} — {roomJourney.prev.nameVi}</span>
                     </button>
-                  ) : <span className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyFirstStepLabel")}>{t("clinic.journeyFirstStep")}</span>}
+                  ) : <span className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-muted" aria-label={t("clinic.journeyFirstStepLabel")}>{t("clinic.journeyFirstStep")}</span>}
                   {roomJourney.next ? (
                     <button type="button" onClick={() => selectRoom(roomJourney.next!.id)} aria-label={t("clinic.journeyNextAria", { title: roomJourney.journey.title, code: roomJourney.next.code, name: roomJourney.next.nameVi })} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-violet-600 bg-violet-700 px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
                       {t("clinic.journeyNextLabel")} <span className="min-w-0 truncate">{roomJourney.next.code} — {roomJourney.next.nameVi}</span> →
                     </button>
-                  ) : <span className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-subtle" aria-label={t("clinic.journeyLastStepLabel")}>{t("clinic.journeyLastStep")}</span>}
+                  ) : <span className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-muted" aria-label={t("clinic.journeyLastStepLabel")}>{t("clinic.journeyLastStep")}</span>}
                 </div>
               </section>
             )}

@@ -60,7 +60,7 @@
 ## Trạng thái đóng phiên (v111, 2026-12-24)
 - **Đã push**: `origin/tien-feature` = **`3051f46`** (v113 code+docs; trước đó `e000ccc` docs F1/F2/F3,
   `1a7baec` docs §9, `6f54a88` docs v111b, `fbc5723` code v111). Cây sạch.
-- **Delivery build hiện tại**: `tH6rwWN7xN1zYXlW3Lhc4` (rebuild từ code v113 sau khi revert v114) (0 refs `:8010`), pin `v132_build_audit.cjs` khớp; audits 83/83 · 42/42 · 46/46.
+- **Delivery build hiện tại**: `ysIbWBPovKNZ8bgSxZxOk` (rebuild từ code v113 sau khi revert v114) (0 refs `:8010`), pin `v132_build_audit.cjs` khớp; audits 83/83 · 42/42 · 46/46.
 - **Regression 28-gate v111 ĐÃ chạy xong** (test build `vlduGnJITeooN2NPtHjEH`, `coord-102/regression_v111b.txt`):
   **27/28 xanh** — v101 11/11, v99 2d 55/55 / ux 18/18 / src 17/17, v97 29/29 / 18/18 / 16/16 / src 15/15,
   v96 2d 66/67 (FAIL `hi` locale flake → chạy lại riêng **67/67**), ux 23/23, 3d 18/18, **src 15/15**,
@@ -85,6 +85,14 @@
   File `Clinic2DClient.tsx` sha16 `f484a2126a3abf7e`. Gate 16/20 → 20/20, negctl 22/22,
   regression 28/28, audits 83/83 · 42/42 · 46/46, delivery `44rPRD92OWcMp5PGfnOFt`.
   Chi tiết `SWARM_ROUND26_VONG113_CLASSIC_HEADER_PARITY.md` + compress §82.
+- **v115 XONG (RSI optional sweep, 3 lane song song)**: contrast 0 fail (4 tổ hợp), axe
+  0 violation (4 tổ hợp), bóng chân 4 xe rời (gap 24.17/13.60/9.49px). Fix thật: chip journey
+  3D `text-ink-subtle` → `text-ink-muted`, contrast **4.76 → 7.58** (gate v119 12/14 → 14/14).
+  `Clinic3DClient.tsx` sha16 `2b2de2d2cea1d71d`. Regression 28/28 (sửa race 700ms trong
+  `gate_r2_features.py` → 34/34 ×3). Delivery **`ysIbWBPovKNZ8bgSxZxOk`**, audits 83/83 ·
+  42/42 · 46/46. Chi tiết `SWARM_ROUND28_VONG115_RSI_OPTIONAL.md` + compress §84.
+- **Còn latent (chưa làm)**: `furniture3d.tsx:390` thiếu `gl.shadowMap.needsUpdate = true` —
+  nếu furniture items đổi động thì bóng kẹt silhouette cũ (hiện chưa kích hoạt).
 - **v114 ĐÃ ĐO RỒI REVERT**: classic HI 223.3px vs 3D HI 208.1px — nguyên nhân hint HI 55 ký tự
   wrap 2 dòng vì classic thiếu `truncate`. Thêm `truncate` đạt 208.1 (gate v114 19/21 → 21/21)
   nhưng phá hợp đồng `scene2d-99/gate_v99_live.py` ("mobile touch hint not clipped", sw 333 > cw 296)

@@ -2771,3 +2771,42 @@ audits **83/83 · 42/42 · 46/46**. Server tắt. Regression 28/28 của v113 v�
 
 Bế tắc cần người dùng quyết: hoặc rút ngắn chuỗi HI `clinic.hintTouchShort` (~5 ký tự, i18n
 đang đóng băng), hoặc nới `gate_v99_live.py` cho phép ellipsis như 3D.
+
+## §84. 2026-12-25 — V115: RSI optional sweep, 3 lane song song + fix contrast chip journey
+
+User: "gọi swarm làm độc lập song song improve tiếp với RSI, agree all optional".
+
+**3 lane (đo, không sửa source):**
+- `ant` — contrast WCAG 320×568 en+hi, 2 trang: **0 fail** trên cả 4 tổ hợp
+  (627/627, 627/627, 476/476, 476/476 text node). Sửa được 1 bug của chính probe: Tailwind v4
+  trả màu `lab()/oklab()` khiến parser RGB fallback trắng → 73 "fail ratio=1" là dương tính giả
+  (kiểm chứng `probe_v118_verify_ratio1.py`: bg thật `lab(7.78 …)` xanh đậm). Advisory
+  "journeyPlaceholder 4.65" **đúng số, không phải vi phạm** (≥4.5), nhưng biên chỉ 0.15.
+- `bat` — axe-core (wcag2a/2aa/21a/21aa/best-practice) 4 tổ hợp: **0 violation**, heading
+  order 0 nhảy cấp. Tap target: 3D 1 (skip-link), classic 49 (1 skip-link + 48 phòng SVG
+  `g[role=button]`, hình học theo phòng, min 27.8×24.5) — không sửa vì phá bản đồ.
+- `herb` — bóng chân xe máy: mask bóng `80≤luma≤170`, 4 component rời, gap **24.17 / 13.60 /
+  9.49 px** ⇒ **KHÔNG chập**. Audit shadowMap: `ClinicSceneR3F.tsx:503 autoUpdate=false`
+  (đóng băng), 4 trigger refresh (:326 mode, :353 context restore, scenery.tsx:1053
+  wallHeightScale, furniture3d.tsx:264 GLB trees). **Rủi ro latent**: `FurnitureInstances`
+  (`furniture3d.tsx:360-390`) không set `gl.shadowMap.needsUpdate` → nếu items đổi động thì
+  bóng kẹt silhouette cũ. Fix phòng hờ 1 dòng ở `furniture3d.tsx:390` (chưa làm, chưa kích hoạt).
+
+**Fix thật v119:** chip journey 3D dùng `text-ink-subtle` (#62748e → 4.76, biên 0.26) trong khi
+classic cùng slot dùng `text-ink-muted` (#45556c → 7.4). Đổi 2 chip
+(`Clinic3DClient.tsx:1272,1277`), sha16 **`2b2de2d2cea1d71d`**.
+Gate `coord-104/gate_v119_3d_journey_contrast.py`: BEFORE 12/14 → **AFTER 14/14** (contrast
+4.76 → **7.58** cả en+hi, axe 0, không text <4.5, classic không đổi).
+
+**Đo slack header 3D (đóng v110 bằng số học):** `probe_v116_3d_header_slack.py` — 208.1px =
+44 (Home, touch target) + 2 + 44 (search) + 6 (pad) + 44 (chip row thật = 52 − mt/mb 4) + 2 +
+15.1 (hint) + 2 + 44 (count+zoom, zoom 44×44) + 4. **Không còn 1px cắt được** mà không mất
+control/touch target/chữ.
+
+**Regression:** 27/28 → `r2_features` fail `2d fullscreen: exit button shown`. Chẩn đoán
+(`probe_v121`): nút Exit mount sau `fullscreenchange`, đo 555/939/990ms, gate chỉ sleep 700ms
+⇒ race trong gate (classic page không import Clinic3DClient). Sửa gate dùng
+`wait_for_function(timeout=5000)` → **34/34 ×3** ⇒ 28/28.
+
+Delivery **`ysIbWBPovKNZ8bgSxZxOk`**, pin v132 khớp, audits **83/83 · 42/42 · 46/46**.
+Chi tiết `SWARM_ROUND28_VONG115_RSI_OPTIONAL.md`.
