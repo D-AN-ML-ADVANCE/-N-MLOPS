@@ -342,6 +342,18 @@ function FurnitureInstances({
 }) {
   const meshRef = useRef<THREE.InstancedMesh | null>(null);
 
+  // IMPROVE v120: shadow map tĩnh (ClinicSceneR3F đặt autoUpdate=false). Lần layout
+  // đầu chạy TRƯỚC shadow pass đầu tiên của three nên bản đồ bóng đã dựng từ ma
+  // trận đúng; nhưng nếu `items` đổi SAU đó (prop `objects` động) thì shadow map
+  // vẫn giữ silhouette cũ vì không ai xin vẽ lại. Các cụm castShadow khác đã làm
+  // việc này (scenery.tsx:1053, AssetInstances bên dưới, ClinicSceneR3F:326/353).
+  const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
+  // Alias qua ref y như AssetInstances (shadowMapRef) để không mutate giá trị
+  // trả từ hook (eslint react-hooks/immutability).
+  const shadowMapRef = useRef<{ needsUpdate: boolean } | null>(null);
+  const laidOutRef = useRef(false);
+
   // IMPROVE vòng57: unit box do ClinicFurniture sở hữu và truyền xuống, để mọi
   // instance dùng CHUNG một BoxGeometry.
   // vertexColors: the shared unit box carries baked vertical AO shading
@@ -387,7 +399,16 @@ function FurnitureInstances({
     mesh.frustumCulled = false;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-  }, [items]);
+
+    // Chỉ xin vẽ lại bản đồ bóng khi layout KHÔNG phải lần đầu (xem chú thích ở
+    // ref): lần đầu đã nằm trước shadow pass nên miễn phí, không thêm draw call.
+    if (laidOutRef.current) {
+      shadowMapRef.current = gl.shadowMap;
+      shadowMapRef.current.needsUpdate = true;
+      invalidate();
+    }
+    laidOutRef.current = true;
+  }, [items, gl, invalidate]);
 
   useEffect(
     () => () => {

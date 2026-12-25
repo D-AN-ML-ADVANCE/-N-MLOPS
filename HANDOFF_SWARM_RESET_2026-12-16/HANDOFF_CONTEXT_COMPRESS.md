@@ -2810,3 +2810,44 @@ control/touch target/chữ.
 
 Delivery **`ysIbWBPovKNZ8bgSxZxOk`**, pin v132 khớp, audits **83/83 · 42/42 · 46/46**.
 Chi tiết `SWARM_ROUND28_VONG115_RSI_OPTIONAL.md`.
+
+## §85. 2026-12-25 — V120: shadow map tĩnh không refresh khi items furniture đổi (đóng nốt latent v115)
+
+Tiếp nối lane `herb` vòng 115: `ClinicSceneR3F.tsx:503` đặt `gl.shadowMap.autoUpdate=false`;
+4 nơi xin refresh (mode :326, context restore :353, wallHeightScale scenery:1053,
+`AssetInstances` furniture3d:264) nhưng **`FurnitureInstances`** (mesh instanced của toàn bộ
+hộp furniture) thì không ⇒ nếu prop `objects` đổi sau lần layout đầu, bản đồ bóng giữ
+silhouette cũ.
+
+**Đo:** không có test hook expose scene graph → dùng build probe tạm (`ProbeFurniture` đổi
+`objects` sau 6s, **lọc bỏ `tree_outdoor`** để cô lập đường box-instance vì khi có cây thì
+`AssetInstances` refresh hộ, sẽ kết luận sai). Shadow draw đếm bằng cách patch
+`WebGL2RenderingContext.prototype` + phân biệt shadow pass bằng
+`getParameter(FRAMEBUFFER_BINDING) != null` (stack không dùng được vì bundle minify).
+- BEFORE (không guard, không cây): đổi items → 1 main frame / 17 main draw, **0 shadow draw**.
+- AFTER (có guard, không cây): → 1 main frame + **1 shadow frame / 3 shadow draw**, rồi idle 0.
+
+**Fix** (1 file `furniture3d.tsx`, +18/−1, sha16 `f908c3e0152bc047` → `2b78d478294c470e`):
+`FurnitureInstances` thêm `gl = useThree(s=>s.gl)`, `invalidate = useThree(s=>s.invalidate)`,
+`shadowMapRef`, `laidOutRef`; trong `useLayoutEffect` (deps `[items, gl, invalidate]`):
+`if (laidOutRef.current) { shadowMapRef.current = gl.shadowMap; shadowMapRef.current.needsUpdate = true; invalidate(); } laidOutRef.current = true;`
+- guard "chỉ từ lần 2" để mount **không thêm draw call** (mount đã build shadow map đúng);
+- alias qua `shadowMapRef` (giống `AssetInstances`) để eslint `react-hooks/immutability`
+  không báo "modifies `gl`" (bản đầu dính 2 lỗi → sửa → eslint 0).
+
+**Gate** `coord-104/gate_v120_shadow_refresh.py` 14 check (6 source + 8 runtime budget):
+BEFORE (source ở HEAD) **3/6 FAIL** → AFTER **14/14 PASS** (mount 2 shadow frame/7 draw,
+idle 0, đổi mode 1/4, walk idle 0, về overview 1/4, calls 22, tris 20490, 0 page error).
+
+**Regression** `coord-104/regression_v120.txt`: 26 xanh ngay, 2 đỏ `v97_scene3d` (15/16) +
+`v92_shell` (9/10) — **flake RAM** (llama-server ~2.0-2.2GB tự restart, available chỉ còn
+~0.45-0.65GB → Chromium timeout 30s); dừng tạm `doctor-plant-llama-cpp-1` rồi chạy lại:
+`v92_shell` **10/10**, `v97_scene3d` **16/16** ⇒ **28/28**.
+
+**Delivery** `FZITnMeImY58vHd-GqbJQ` (0 refs `:8010`), pin v132 cập nhật, audits
+**83/83 · 42/42 · 46/46**. tsc 0, eslint 0. Cuối: ports `000`, llama-cpp Up healthy.
+Chi tiết `SWARM_ROUND29_VONG120_SHADOW_REFRESH.md`.
+
+**Bài học vận hành:** (a) backend 8010 với SQLite đường dẫn tuyệt đối cần **4 gạch**
+`sqlite:////home/...`; (b) patch WebGL phải patch prototype, không phải context tự tạo;
+(c) RAM < ~700MB thì Chromium/timeout và cả `next build` (node ENOMEM) đều hỏng.
