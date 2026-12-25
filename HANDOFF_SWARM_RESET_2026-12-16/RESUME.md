@@ -57,7 +57,13 @@
   Theo dõi thêm: probe 2D thỉnh thoảng thấy locale `hi` fallback `en` ngay sau load (i18n ngoài ownership).
 
 ## Trạng thái đóng phiên (v111, 2026-12-24)
-- **Đã push**: `origin/tien-feature` = **`c2d3eaa`** (code `fbc5723` v111 + docs `c2d3eaa`). Cây sạch.
+- **Đã push**: `origin/tien-feature` = **`6c29207`** (code `fbc5723` v111 + docs `c2d3eaa` + docs đóng phiên `6c29207`). Cây sạch.
+- **Regression 28-gate v111 ĐÃ chạy xong** (test build `vlduGnJITeooN2NPtHjEH`, `coord-102/regression_v111b.txt`):
+  **27/28 xanh** — v101 11/11, v99 2d 55/55 / ux 18/18 / src 17/17, v97 29/29 / 18/18 / 16/16 / src 15/15,
+  v96 2d 66/67 (FAIL `hi` locale flake → chạy lại riêng **67/67**), ux 23/23, 3d 18/18, **src 15/15**,
+  v100 ux 15/15, v95 9/9, v91 31/31, v92 6/6 + 10/10, v93 6/6 + 4/4, verify3d 20/20, r2_layout 41/41,
+  r2_2d_text 8/8, r2_polish 9/9, **r2_features 34/34**, **audit_batch 97/97**, clinic_audit 42/42, v88 8/8.
+  → Regression v111 coi như XANH (1 fail duy nhất là flake i18n ngoài ownership, đã chứng minh bằng rerun).
 - **Delivery build**: `TZPJOALr3NJlTLeH_C2WP` (không env, grep `127.0.0.1:8010` = 0); audits
   v130 **83/83**, v131 **42/42**, v132 **46/46** (pin `v132_build_audit.cjs` đã cập nhật).
 - **Server đã tắt** (3000:000, 8010:000), backend 8010 đã kill.
@@ -67,11 +73,9 @@
   `printf 'protocol=https\nhost=github.com\n\n' | "/mnt/c/Program Files/GitHub CLI/gh.exe" auth git-credential get`
   → ghi file credential tạm chmod 600 → `git -c credential.helper= -c "credential.helper=store --file=$CF" push ...`
   → `rm -f $CF` ngay sau đó.
-- **Việc còn mở quan trọng nhất**: **regression 28-gate v111 CHƯA chạy xong** vì RAM máy cạn
-  (~417MB free, swap đầy; stack Docker Doctor Plant chiếm ~4.3GB) → Chromium timeout 30s
-  (`v101_takeover exit=1`, `v99_2d 54/55`). Chạy lại khi trống RAM:
-  `bash /home/vuduytien/.jcode/scratch/coord-102/run_regression.sh` trên **test build**
-  (`NEXT_PUBLIC_API_URL=http://127.0.0.1:8010 ./node_modules/.bin/next build`) — nhớ
-  `CIRCLE_NODE_TOTAL=1 NODE_OPTIONS=--max-old-space-size=1024` khi build vì RAM yếu.
+- **Việc còn mở quan trọng nhất**: ~~regression 28-gate v111 chưa xong~~ → **ĐÃ XONG ở phiên sau** (xem trên,
+  27/28 + rerun 67/67). Ghi chú RAM cũ: khi máy còn ~417MB (stack Docker Doctor Plant ~4.3GB),
+  Chromium timeout 30s (`v101_takeover exit=1`, `v99_2d 54/55`). Khi RAM trống (>5GB available) thì chạy bình thường;
+  build vẫn nên dùng `CIRCLE_NODE_TOTAL=1 NODE_OPTIONS=--max-old-space-size=2048` cho an toàn.
 - **v110 vẫn chờ quyết định UX**: header 3D @320×568 = 208.1px (canvas top 291.1, visible 276.9);
   4 phương án A/B/C/E đều mất control/hint hoặc H1 truncate (xem `SWARM_ROUND24_VONG110_...md` §8).

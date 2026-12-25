@@ -2677,3 +2677,21 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
   phải chạy lại khi RAM trống**.
 - Build: test `GsqtVYg_hzN9cyU8gudoS`; delivery KHÔNG env **`TZPJOALr3NJlTLeH_C2WP`** (grep 8010 = 0),
   pin `v132_build_audit.cjs` đã cập nhật. Report: `SWARM_ROUND25_VONG111_MOTORCYCLE_SILHOUETTE.md`.
+
+## §80. PHIÊN 2026-12-25 — V111 HOÀN TẤT: REGRESSION 28-GATE ĐÃ CHẠY (RAM TRỐNG)
+
+- Push nốt commit docs đóng phiên: `origin/tien-feature` = **`6c29207`** (code v111 `fbc5723`).
+- Test build API 8010: **`vlduGnJITeooN2NPtHjEH`** (`CIRCLE_NODE_TOTAL=1 NODE_OPTIONS=--max-old-space-size=2048`,
+  RAM lúc đó ~5.4GB available — hết bẫy ENOMEM của phiên trước).
+- **Regression 28-gate (`coord-102/regression_v111b.txt`): 27/28 xanh**
+  — v101 11/11; v99 2d 55/55, ux 18/18, src 17/17; v97 29/29, 18/18, 16/16, src 15/15; v96 2d 66/67
+  (**FAIL `hi` locale flake → chạy lại riêng 67/67**), ux 23/23, 3d 18/18, src 15/15; v100 ux 15/15;
+  v95 9/9; v91 31/31; v92 6/6 + 10/10; v93 6/6 + 4/4; verify3d 20/20; r2_layout 41/41; r2_2d_text 8/8;
+  r2_polish 9/9; **r2_features 34/34**; **audit_batch 97/97**; clinic_audit 42/42; v88 8/8.
+- Lane swarm `handoff-audit2` (chỉ đọc) đối chiếu docs v111: sha16 5 file khớp, toạ độ xe máy đúng,
+  gate v111 tái tạo được 100% offline (4 khối w 40/56/72/89, gaps 42/28/13, east 831, 0 fail/5),
+  clearance 6/6, tsc/eslint 0. **LỆCH duy nhất**: `RESUME.md:60` ghi `origin/tien-feature = c2d3eaa`
+  → đã sửa thành `6c29207` + bổ sung dòng regression.
+- Delivery rebuild lại sau regression (vì `.next` đang là test build): xem `.next/BUILD_ID`,
+  grep `127.0.0.1:8010` = 0, pin `v132_build_audit.cjs` cập nhật theo id mới, chạy lại v130/v131/v132.
+- Server đã tắt sau regression. Còn mở duy nhất: **v110 chờ quyết định UX** (header 3D 208.1px, A/B/C/E).
