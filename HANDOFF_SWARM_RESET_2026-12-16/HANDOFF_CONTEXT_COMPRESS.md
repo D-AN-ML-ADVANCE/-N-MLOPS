@@ -2745,3 +2745,29 @@ full regression **28/28 gate, 0 failure**.
 Delivery build cuối: **`44rPRD92OWcMp5PGfnOFt`** (0 refs `:8010`), pin `v132_build_audit.cjs`
 đã cập nhật, audits **83/83 · 42/42 · 46/46**. tsc/eslint exit 0. Server đã tắt.
 Chi tiết: `SWARM_ROUND26_VONG113_CLASSIC_HEADER_PARITY.md`.
+
+## §83. 2026-12-25 — V114: classic HI 223.3 vs 3D HI 208.1 — ĐO, SỬA, **REVERT**
+
+Sau v113 classic có parity EN (208.1) nhưng ở **HI** classic vẫn **223.3px** vs 3D 208.1px.
+Phân rã (`coord-104/probe_v120_hi_rows.py`): mọi hàng giống nhau trừ **hint 30.3px (2 dòng)
+vs 15.1px (1 dòng)**. Nguyên nhân: cùng chuỗi `clinic.hintTouchShort` (HI 55 ký tự) nhưng
+span 3D có `truncate`, classic không → HI wrap 2 dòng. EN chỉ 34 ký tự (193/296px) nên không đổi.
+
+Đã thử thêm `truncate` vào classic (`Clinic2DClient.tsx`, sha16 `e3bd6dbc5cd3e0f1`):
+gate v114 (`coord-104/gate_v114_classic_hint_truncate.py`) **19/21 → 21/21**, classic HI
+208.1px. **Nhưng full regression lộ gate cũ `scene2d-99/gate_v99_live.py` FAIL**:
+`[hi 320] mobile touch hint not clipped :: {'sw': 333, 'cw': 296}` — hợp đồng 2D cấm cắt hint
+mobile. Hai gate xung đột:
+- `gate_v109_3d_header_spacing.py`: header 3D ≤ 212px ⇒ 3D HI buộc cắt hint.
+- `gate_v99_live.py`: hint 2D mobile không được cắt ⇒ 2D HI buộc 2 dòng ⇒ 223.3px.
+
+Đo phương án (`probe_v123_hint_fit.py`, box 296px): tracking −0.55px → 295.3 (margin 0.7px,
+hại dấu Devanagari); 10.5px/10px → vừa nhưng dưới ngưỡng 11px. ⇒ **REVERT** về v113
+(sha16 `f484a2126a3abf7e`, `git diff 0a0976c` = 0 dòng). Chấp nhận classic HI 223.3px
+(2 dòng, không cắt chữ) hơn là cắt chữ để đối parity.
+
+Delivery rebuild từ code sạch: **`tH6rwWN7xN1zYXlW3Lhc4`** (0 refs `:8010`), pin v132 cập nhật,
+audits **83/83 · 42/42 · 46/46**. Server tắt. Regression 28/28 của v113 vẫn áp dụng (code y hệt).
+
+Bế tắc cần người dùng quyết: hoặc rút ngắn chuỗi HI `clinic.hintTouchShort` (~5 ký tự, i18n
+đang đóng băng), hoặc nới `gate_v99_live.py` cho phép ellipsis như 3D.
