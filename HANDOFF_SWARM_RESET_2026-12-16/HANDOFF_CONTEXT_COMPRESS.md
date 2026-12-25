@@ -2915,3 +2915,40 @@ cập nhật, audits **83/83 · 42/42 · 46/46**.
 
 **Việc mở:** (a) 10 chuỗi VI hardcode trong SVG 2D chờ quyết định user (cần thêm key i18n
 ⇒ vượt rule); (b) v114 HI `clinic.hintTouchShort` ngắn hơn vs nới `gate_v99_live.py`.
+
+## §87. 2026-12-25 — V122: bản đồ 2D focus được bằng Tab nhưng KHÔNG có focus ring (`focus:outline-none` nhiễm biến `--tw-outline-style`)
+
+Nối tiếp lane keyboard/focus v121 (bị kill giữa lúc chạy): coordinator chạy nốt
+`probe_v121_keyboard_focus.py` → có JSON 4 tổ hợp, lộ 2 nghi vấn: (a) `/clinic-2d/classic`
+`ringMissingCount: 1` — `<svg>` bản đồ tabIndex=0 focus được nhưng `outline: none`, `boxShadow:
+none`; (b) `skipLinkVisibleOnFocus: false`.
+
+**Kiểm chứng trước khi kết luận** (`probe_v122_svg_ring.py`):
+- skip-link **KHÔNG phải bug**: đọc bbox lúc 60ms thì y=0.34 (đang `transition 150ms`), sau khi
+  transition xong y=**16**, w184 h36 ⇒ hiển thị bình thường. Bỏ.
+- svg **là bug thật**: `:focus-visible` khớp, `outlineWidth 2px`, `outlineColor` emerald-600,
+  nhưng `outlineStyle = "none"` ⇒ không vẽ. Pixel: focus vs blur **0 px đổi**.
+
+**Nguyên nhân** (CSS thật trong bundle): `.focus\:outline-none:focus{--tw-outline-style:none;
+outline-style:none}` ghi đè biến dùng chung, rồi `.focus-visible\:outline-2:focus-visible{
+outline-style:var(--tw-outline-style)}` ⇒ `none`. Không phải thứ tự rule (offset 56685 < 57985)
+mà là **biến bị nhiễm**. Toàn repo chỉ 2 chỗ: `Clinic2DClient.tsx:2045` (svg) và `:2259`
+(`h2#clinic-room-title`, tabIndex=-1, đích của `detailTitleRef.focus()`).
+
+**Fix** (1 file, +2/−2, sha16 `f484a2126a3abf7e` → **`ebd42111a5d92891`**): bỏ `focus:outline-none`,
+đổi `focus-visible:outline` → `focus-visible:outline-solid` (Tailwind v4 có utility này). Vẫn
+chỉ hiện khi `:focus-visible`, không đổi layout (outline không chiếm chỗ).
+
+**Gate** `coord-104/gate_v122_focus_ring.py` 8 check (3 source + 5 runtime): BEFORE (delivery
+`eXofrmD_b9dP0yc1rJkmc`) **4 FAIL/8** (S1,S2, R2 outlineStyle none, R4 0 px) → AFTER (test build
+`J97F74lh83JsG2YDEbmZE`) **8/8** (outlineStyle solid, **858 px** band đổi). Control R3 = đo y hệt
+trên nút kế bên (`View full map`) → **390 px**, chứng minh phép đo không mù.
+
+**Bài học gỡ lỗi gate:** (a) `tagName` HTML là **CHỮ HOA** (`BUTTON`), SVG là chữ thường (`svg`)
+⇒ phải `.lower()`; (b) `blur()` reset điểm bắt đầu sequential-focus về `<body>` ⇒ muốn lấy phần
+tử kế bên phải **Shift+Tab**, không phải blur rồi Tab.
+
+tsc 0, eslint 0. Regression **28/28** (`audit_batch` fail 1 lần vì **backend 8010 đã chết**
+(`URLError: Connection refused`) — bật lại rồi chạy riêng **97/97**). Delivery
+**`myQJ6dkS97sUGjqsNs8vr`** (0 ref 8010 ngoài dev/cache), audits **83/83 · 42/42 · 46/46**.
+Cuối vòng ports `000`. Chi tiết `SWARM_ROUND31_VONG122_FOCUS_RING.md`.

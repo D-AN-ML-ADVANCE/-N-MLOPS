@@ -60,7 +60,7 @@
 ## Trạng thái đóng phiên (v111, 2026-12-24)
 - **Đã push**: `origin/tien-feature` = **`3051f46`** (v113 code+docs; trước đó `e000ccc` docs F1/F2/F3,
   `1a7baec` docs §9, `6f54a88` docs v111b, `fbc5723` code v111). Cây sạch.
-- **Delivery build hiện tại**: `eXofrmD_b9dP0yc1rJkmc` (v121: CLS + Escape), (0 refs `:8010`), pin `v132_build_audit.cjs` khớp; audits 83/83 · 42/42 · 46/46.
+- **Delivery build hiện tại**: `myQJ6dkS97sUGjqsNs8vr` (v122: focus ring 2D map), (0 refs `:8010`), pin `v132_build_audit.cjs` khớp; audits 83/83 · 42/42 · 46/46.
 - **Regression 28-gate v111 ĐÃ chạy xong** (test build `vlduGnJITeooN2NPtHjEH`, `coord-102/regression_v111b.txt`):
   **27/28 xanh** — v101 11/11, v99 2d 55/55 / ux 18/18 / src 17/17, v97 29/29 / 18/18 / 16/16 / src 15/15,
   v96 2d 66/67 (FAIL `hi` locale flake → chạy lại riêng **67/67**), ux 23/23, 3d 18/18, **src 15/15**,
@@ -100,6 +100,7 @@
   46/46. Chi tiết `SWARM_ROUND29_VONG120_SHADOW_REFRESH.md` + compress §85.
 - **v121 XONG (RSI round 2, swarm 4 lane đo)**: console/network **sạch** (8 combo ×112 step, 0 error/0 pageerror/0 requestfailed/0 ≥400; chỉ warn thư viện `THREE.Clock` three r186); i18n EN=HI=843, 0 thiếu, nhưng **10 chuỗi VI hardcode** ở SVG 2D (`Clinic2DClient.tsx:944-976`) — KHÔNG sửa (cần thêm key); **CLS 0.1353 @320×568** do `isCompact` bật sau hydration ⇒ **xoá `isCompact`, CSS `sm:` thuần** ⇒ CLS **0**; **Escape không đóng disclosure journey** (6 trial) ⇒ thêm nhánh Escape + `journeyNavOpenRef`. `Clinic3DClient.tsx` sha16 `2b2de2d2cea1d71d` → **`a4479768891aac35`**. Gate `gate_v121_cls_escape.py` BEFORE **5/14 FAIL** → AFTER **14/14** (R2 là control chống mù). Regression **28/28** ngay. Delivery **`eXofrmD_b9dP0yc1rJkmc`**, audits 83/83 · 42/42 · 46/46. Chi tiết `SWARM_ROUND30_VONG121_RSI_ROUND2.md` + compress §86.
 - **aria-live KHÔNG phải bug**: `#clinic-room-result-count` (role=status polite) đổi text thật 48→6→0→48 khi lọc/gõ/xoá; `#clinic3d-live` chỉ cho chọn phòng/đổi mode. Không cần sửa.
+- **v122 XONG (focus ring bản đồ 2D)**: chạy nốt `probe_v121_keyboard_focus` → lộ `<svg>` bản đồ 2D ở `/clinic-2d/classic` focus được (tabIndex=0) nhưng **không có focus ring**. Nguyên nhân: Tailwind v4 `focus:outline-none` set `--tw-outline-style: none`, rồi `focus-visible:outline-2` dùng `outline-style: var(--tw-outline-style)` ⇒ `none`. Fix: bỏ `focus:outline-none`, đổi sang `focus-visible:outline-solid` (2 dòng, cả svg và `h2#clinic-room-title`). `Clinic2DClient.tsx` sha16 `f484a2126a3abf7e` → **`ebd42111a5d92891`**. Gate `gate_v122_focus_ring.py` BEFORE **4 FAIL/8** → AFTER **8/8** (858 px band, control 390 px). skip-link `visibleOnFocus:false` là **đo sai** (đọc bbox giữa transition 150ms; settled y=16) — không phải bug. Regression **28/28** (`audit_batch` fail vì backend 8010 chết, chạy lại 97/97). Delivery **`myQJ6dkS97sUGjqsNs8vr`**, audits 83/83 · 42/42 · 46/46. Chi tiết `SWARM_ROUND31_VONG122_FOCUS_RING.md` + compress §87.
 - **Còn latent (chưa làm)**: 10 chuỗi VI hardcode trong SVG 2D (`Clinic2DClient.tsx:944-976`) chờ quyết định user (sửa cần thêm key i18n).
 - **v114 ĐÃ ĐO RỒI REVERT**: classic HI 223.3px vs 3D HI 208.1px — nguyên nhân hint HI 55 ký tự
   wrap 2 dòng vì classic thiếu `truncate`. Thêm `truncate` đạt 208.1 (gate v114 19/21 → 21/21)
