@@ -2709,3 +2709,39 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 
 ⇒ Không có phương án miễn phí. Trạng thái: v110 **chờ người dùng chọn** (A/B/C/E/F1/F2 hoặc dừng ở 208.1px).
 Docs commit `1a7baec` (push `origin/tien-feature`), server đã tắt.
+
+## §82. 2026-12-25 — V113: /clinic-2d/classic HEADER 284.1 → 208.1px (vá v108 bị bỏ sót)
+
+Đo đối chứng khi làm v110 phát hiện trang **2D classic** cao hơn hẳn trang 3D cùng viewport:
+`/clinic-2d` 208.1px vs `/clinic-2d/classic` **284.1px (en) / 299.3px (hi)** @320×568.
+Nguyên nhân gốc: **v108 chỉ vá `Clinic3DClient.tsx`**, classic chưa được vá → badge trang trí
+40×40 vẫn `flex` dưới `sm`, đẩy H1 xuống dòng riêng (title block 40px + gap), cộng padding
+`py-2`/`gap-y-2` lớn hơn shell 3D.
+
+Sửa **1 file** `frontend/app/clinic-2d/Clinic2DClient.tsx` (3 edit, 7+/3−, sha16
+**`f484a2126a3abf7e`**): badge → `hidden ... sm:flex`; header row → `gap-y-0.5 pt-1 pb-0.5`;
+filters row → `gap-y-0.5 pb-1`. Không key i18n mới, không xoá control nào.
+
+| chỉ số @320×568 | BEFORE | AFTER |
+|---|---|---|
+| classic header en | 284.1 | **208.1** |
+| classic header hi | 299.3 | **223.3** |
+| badge en | 40px | **0** |
+| sm 1280×900 | 225 | 225 (= 3D 225) |
+| 3D @320 (chống hồi quy chéo) | 208.1 | 208.1 |
+
+Gate `coord-104/gate_v113_classic_header.py`: **BEFORE 16/20 → AFTER 20/20**.
+Negative control `coord-104/negctl_v113_dom.py` (lane `blossom`, DOM injection, không rebuild):
+**22/22 PASS** — tiêm lại style cũ → header 284.1/299.3, badge 40 ⇒ S1/S4 lật FAIL, gate nhạy thật.
+
+**Bẫy build-env tái phạm (y hệt v110):** bước build lại `.next` để start server đã mất cờ
+`NEXT_PUBLIC_API_URL` → bản chạy regression là delivery bake `:8000` → `audit_batch` FAIL 3
+(admin charts / admin/rooms checkbox / doctor Close 10x16) + `r2_features` flake fullscreen.
+Chẩn đoán `probe_v119_admin_console.py`: console `Access to fetch at 'http://127.0.0.1:8000/
+admin/department-load' ... blocked by CORS` + "Flow data unavailable". Build lại đúng cờ
+(`Z4BLEshWGB8IoVRikFfj9`, 32 refs `:8010`) → audit_batch 97/97, r2_features 34/34 ×2,
+full regression **28/28 gate, 0 failure**.
+
+Delivery build cuối: **`44rPRD92OWcMp5PGfnOFt`** (0 refs `:8010`), pin `v132_build_audit.cjs`
+đã cập nhật, audits **83/83 · 42/42 · 46/46**. tsc/eslint exit 0. Server đã tắt.
+Chi tiết: `SWARM_ROUND26_VONG113_CLASSIC_HEADER_PARITY.md`.

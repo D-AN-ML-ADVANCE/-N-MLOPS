@@ -1870,12 +1870,16 @@ export default function Clinic2DClient() {
 
       {/* Header */}
       <header ref={headerRef} className="sticky top-0 z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur">
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 sm:px-4 sm:py-3">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-0.5 px-3 pt-1 pb-0.5 sm:gap-y-1.5 sm:px-4 sm:py-3">
           <Link href="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">
             <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.home")}
           </Link>
           <div className="flex min-w-0 items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-200">
+            {/* v113: v108 fixed this only on the 3D page. Below sm the 40px decorative
+                badge forced the H1 onto its own line (title block 40px + row gap); the
+                badge is aria-hidden decoration, so hiding it here costs no information.
+                Measured at 320x568: header 284.1 -> 236.1 (en) / 299.3 -> 251.3 (hi). */}
+            <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-lg shadow-emerald-200 sm:flex">
               <MapPin className="h-5 w-5" aria-hidden="true" />
             </div>
             <div className="min-w-0">
@@ -1928,7 +1932,7 @@ export default function Clinic2DClient() {
           </div>
         </div>
         {/* Filters */}
-        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-2 gap-y-1.5 px-3 pb-2 sm:px-4 sm:pb-3">
+        <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-2 gap-y-0.5 px-3 pb-1 sm:gap-y-1.5 sm:px-4 sm:pb-3">
           <div className="clinic-chip-row -mr-3 flex min-w-0 basis-full flex-nowrap items-center gap-x-2 gap-y-1.5 overflow-x-auto pr-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:contents sm:mr-0 sm:pr-0">
           <div role="group" aria-label={t("clinic.filterZone")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
           <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-ink-muted sm:inline">{t("clinic.zoneLabel")}</span>

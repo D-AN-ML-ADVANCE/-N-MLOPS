@@ -78,6 +78,11 @@
   27/28 + rerun 67/67). Ghi chú RAM cũ: khi máy còn ~417MB (stack Docker Doctor Plant ~4.3GB),
   Chromium timeout 30s (`v101_takeover exit=1`, `v99_2d 54/55`). Khi RAM trống (>5GB available) thì chạy bình thường;
   build vẫn nên dùng `CIRCLE_NODE_TOTAL=1 NODE_OPTIONS=--max-old-space-size=2048` cho an toàn.
+- **v113 XONG**: `/clinic-2d/classic` header **284.1 → 208.1px (en) / 299.3 → 223.3px (hi)**
+  @320×568 — vá fix v108 bị bỏ sót ở trang 2D (badge trang trí 40×40 + padding shell 3D).
+  File `Clinic2DClient.tsx` sha16 `f484a2126a3abf7e`. Gate 16/20 → 20/20, negctl 22/22,
+  regression 28/28, audits 83/83 · 42/42 · 46/46, delivery `44rPRD92OWcMp5PGfnOFt`.
+  Chi tiết `SWARM_ROUND26_VONG113_CLASSIC_HEADER_PARITY.md` + compress §82.
 - **v110 vẫn chờ quyết định UX**: header 3D @320×568 = 208.1px (canvas top 291.1, visible 276.9).
   7 phương án đã đo, KHÔNG cái nào miễn phí: A ẩn chip row 162.1/245.1; B disclosure (cùng lợi ích,
   nhưng cần i18n key mới — không có key generic "Bộ lọc"); C gom search cùng hàng H1 168.4 EN/162.1 HI
