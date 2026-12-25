@@ -2695,3 +2695,17 @@ Nguồn: `AUDIT_FIXES_V87_REPORT.md`; commit **`b3a830e`** (18 file).
 - Delivery rebuild lại sau regression (vì `.next` đang là test build): xem `.next/BUILD_ID`,
   grep `127.0.0.1:8010` = 0, pin `v132_build_audit.cjs` cập nhật theo id mới, chạy lại v130/v131/v132.
 - Server đã tắt sau regression. Còn mở duy nhất: **v110 chờ quyết định UX** (header 3D 208.1px, A/B/C/E).
+
+## §81. 2026-12-25 — ĐO NỐT 3 PHƯƠNG ÁN CHIP ROW CHO V110 (F1/F2/F3)
+
+`coord-104/probe_v112_chip_row_options.py` (DOM emulation 320×568, en+hi, delivery `r9_otzIAIPK7JgUWa43XO`):
+
+| phương án | headerH | canvasTop | visible | ghi chú |
+|---|---|---|---|---|
+| hiện tại (v109/v111) | 208.1 | 291.1 | 276.9 | — |
+| F1 thu gọn chip row (`max-height:0`) | **168.1** | **251.1** | **316.9** | hạ 40px nhưng cần nút mở lại → **cần i18n key mới** |
+| F2 dời chip row vào overlay map | **162.1** | **245.1** | 322.9 | che 52px đáy canvas, "visible" là ảo |
+| F3 chip row + hàng count/zoom cùng dòng | 208.1 | 291.1 | 276.9 | không cải thiện (chip vẫn 52px) |
+
+⇒ Không có phương án miễn phí. Trạng thái: v110 **chờ người dùng chọn** (A/B/C/E/F1/F2 hoặc dừng ở 208.1px).
+Docs commit `1a7baec` (push `origin/tien-feature`), server đã tắt.

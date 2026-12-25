@@ -78,5 +78,9 @@
   27/28 + rerun 67/67). Ghi chú RAM cũ: khi máy còn ~417MB (stack Docker Doctor Plant ~4.3GB),
   Chromium timeout 30s (`v101_takeover exit=1`, `v99_2d 54/55`). Khi RAM trống (>5GB available) thì chạy bình thường;
   build vẫn nên dùng `CIRCLE_NODE_TOTAL=1 NODE_OPTIONS=--max-old-space-size=2048` cho an toàn.
-- **v110 vẫn chờ quyết định UX**: header 3D @320×568 = 208.1px (canvas top 291.1, visible 276.9);
-  4 phương án A/B/C/E đều mất control/hint hoặc H1 truncate (xem `SWARM_ROUND24_VONG110_...md` §8).
+- **v110 vẫn chờ quyết định UX**: header 3D @320×568 = 208.1px (canvas top 291.1, visible 276.9).
+  7 phương án đã đo, KHÔNG cái nào miễn phí: A ẩn chip row 162.1/245.1; B disclosure (cùng lợi ích,
+  nhưng cần i18n key mới — không có key generic "Bộ lọc"); C gom search cùng hàng H1 168.4 EN/162.1 HI
+  (H1 truncate 185>94); E ẩn hint 15.1px → 191.0/274.0; **F1 thu gọn chip row 168.1/251.1 (cần key mới);**
+  **F2 dời chip row vào overlay map 162.1/245.1 (che 52px đáy canvas — visible ảo);** F3 chip row + hàng
+  count/zoom cùng dòng = 208.1 (không cải thiện). Chi tiết `SWARM_ROUND24_VONG110_...md` §8+§9.
