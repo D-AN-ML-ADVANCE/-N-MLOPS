@@ -65,3 +65,19 @@ r2_layout 41/41; r2_2d_text 8/8; r2_polish 9/9; audit_batch **97/97**; clinic_au
   E ẩn dòng hint 15.1px (191.0/274.0 — mất hướng dẫn cử chỉ). → chờ quyết định, không tự chọn.
 - 3D bóng chân 2 xe cuối chập silhouette + `shadowMap.needsUpdate` cho mesh castShadow động.
 - `journeyPlaceholder` 12px contrast 4.65 ở HI 320 (advisory).
+
+## 9. BỔ SUNG v112 — ĐO 3 PHƯƠNG ÁN CHIP ROW CHƯA TỪNG ĐO
+
+`coord-104/probe_v112_chip_row_options.py` (DOM emulation, 320×568, en + hi, delivery build):
+
+| phương án | headerH | canvasTop | visible | chips | H1 truncate | tràn ngang | mất gì |
+|---|---|---|---|---|---|---|---|
+| hiện tại (v109) | 208.1 | 291.1 | 276.9 | 296×52 | không | không | — |
+| **F1** thu gọn chip row (`max-height:0`) | **168.1** | **251.1** | **316.9** | 296×8 | không | không | cần nút mở lại → **cần i18n key mới** |
+| **F2** dời chip row vào overlay map | **162.1** | **245.1** | 322.9 | (rời header) | không | không | che 52px đáy canvas (visible đo được là ảo) |
+| F3 chip row + hàng count/zoom cùng dòng | 208.1 | 291.1 | 276.9 | 308×52 | không | không | không cải thiện gì |
+
+Kết luận: không có phương án nào vừa hạ header vừa **không** mất gì. F1 hạ 40px nhưng cần
+label cho trigger (i18n đóng băng, không có key generic "Bộ lọc"/"Filters" — chỉ có
+`clinic.filterZone` = "Filter by zone", lệch nghĩa). F2 hạ 46px nhưng chỉ dời chi phí
+sang việc che canvas. ⇒ v110 **vẫn là quyết định UX**, cần người dùng chọn.
