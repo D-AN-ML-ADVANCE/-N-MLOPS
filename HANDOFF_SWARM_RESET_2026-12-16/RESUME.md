@@ -60,7 +60,7 @@
 ## Trạng thái đóng phiên (v111, 2026-12-24)
 - **Đã push**: `origin/tien-feature` = **`3051f46`** (v113 code+docs; trước đó `e000ccc` docs F1/F2/F3,
   `1a7baec` docs §9, `6f54a88` docs v111b, `fbc5723` code v111). Cây sạch.
-- **Delivery build hiện tại**: `FZITnMeImY58vHd-GqbJQ` (rebuild từ code v113 sau khi revert v114) (0 refs `:8010`), pin `v132_build_audit.cjs` khớp; audits 83/83 · 42/42 · 46/46.
+- **Delivery build hiện tại**: `eXofrmD_b9dP0yc1rJkmc` (v121: CLS + Escape), (0 refs `:8010`), pin `v132_build_audit.cjs` khớp; audits 83/83 · 42/42 · 46/46.
 - **Regression 28-gate v111 ĐÃ chạy xong** (test build `vlduGnJITeooN2NPtHjEH`, `coord-102/regression_v111b.txt`):
   **27/28 xanh** — v101 11/11, v99 2d 55/55 / ux 18/18 / src 17/17, v97 29/29 / 18/18 / 16/16 / src 15/15,
   v96 2d 66/67 (FAIL `hi` locale flake → chạy lại riêng **67/67**), ux 23/23, 3d 18/18, **src 15/15**,
@@ -98,8 +98,9 @@
   `gate_v120_shadow_refresh.py` BEFORE 3/6 FAIL → AFTER **14/14**. Regression 28/28 (2 flake
   RAM chạy lại 10/10 + 16/16). Delivery **`FZITnMeImY58vHd-GqbJQ`**, audits 83/83 · 42/42 ·
   46/46. Chi tiết `SWARM_ROUND29_VONG120_SHADOW_REFRESH.md` + compress §85.
-- **Còn latent (chưa làm)**: `furniture3d.tsx:390` thiếu `gl.shadowMap.needsUpdate = true` —
-  nếu furniture items đổi động thì bóng kẹt silhouette cũ (hiện chưa kích hoạt).
+- **v121 XONG (RSI round 2, swarm 4 lane đo)**: console/network **sạch** (8 combo ×112 step, 0 error/0 pageerror/0 requestfailed/0 ≥400; chỉ warn thư viện `THREE.Clock` three r186); i18n EN=HI=843, 0 thiếu, nhưng **10 chuỗi VI hardcode** ở SVG 2D (`Clinic2DClient.tsx:944-976`) — KHÔNG sửa (cần thêm key); **CLS 0.1353 @320×568** do `isCompact` bật sau hydration ⇒ **xoá `isCompact`, CSS `sm:` thuần** ⇒ CLS **0**; **Escape không đóng disclosure journey** (6 trial) ⇒ thêm nhánh Escape + `journeyNavOpenRef`. `Clinic3DClient.tsx` sha16 `2b2de2d2cea1d71d` → **`a4479768891aac35`**. Gate `gate_v121_cls_escape.py` BEFORE **5/14 FAIL** → AFTER **14/14** (R2 là control chống mù). Regression **28/28** ngay. Delivery **`eXofrmD_b9dP0yc1rJkmc`**, audits 83/83 · 42/42 · 46/46. Chi tiết `SWARM_ROUND30_VONG121_RSI_ROUND2.md` + compress §86.
+- **aria-live KHÔNG phải bug**: `#clinic-room-result-count` (role=status polite) đổi text thật 48→6→0→48 khi lọc/gõ/xoá; `#clinic3d-live` chỉ cho chọn phòng/đổi mode. Không cần sửa.
+- **Còn latent (chưa làm)**: 10 chuỗi VI hardcode trong SVG 2D (`Clinic2DClient.tsx:944-976`) chờ quyết định user (sửa cần thêm key i18n).
 - **v114 ĐÃ ĐO RỒI REVERT**: classic HI 223.3px vs 3D HI 208.1px — nguyên nhân hint HI 55 ký tự
   wrap 2 dòng vì classic thiếu `truncate`. Thêm `truncate` đạt 208.1 (gate v114 19/21 → 21/21)
   nhưng phá hợp đồng `scene2d-99/gate_v99_live.py` ("mobile touch hint not clipped", sw 333 > cw 296)

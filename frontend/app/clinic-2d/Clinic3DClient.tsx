@@ -204,12 +204,17 @@ export default function Clinic3DClient() {
     queueGuardedScrollRestore();
   };
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isCompact, setIsCompact] = useState(false);
   const [mode, setMode] = useState<ClinicMode>("overview");
   const [journeyWalkActive, setJourneyWalkActive] = useState(false);
-  // v107: below sm the journey step strip is collapsed behind a disclosure so the
+  // v121: below sm the journey step strip is collapsed behind a disclosure so the
   // 3D canvas sits above the fold at 320x568 (nav was 142px, canvas top 438.1px).
   const [journeyNavOpen, setJourneyNavOpen] = useState(false);
+  // Ref đồng bộ state để handler keydown (deps []) đọc được mà không phải
+  // đăng ký lại listener mỗi lần mở/đóng disclosure.
+  const journeyNavOpenRef = useRef(false);
+  useEffect(() => {
+    journeyNavOpenRef.current = journeyNavOpen;
+  }, [journeyNavOpen]);
   const [announcement, setAnnouncement] = useState("");
   const [sceneReady, setSceneReady] = useState(false);
   const [webglError, setWebglError] = useState(false);
@@ -289,6 +294,13 @@ export default function Clinic3DClient() {
         return;
       }
       if (typing) return;
+      // v121: Escape đóng disclosure journey (ARIA APG: disclosure mở phải đóng
+      // được bằng Escape). Trước đây chỉ click toggle/step mới đóng.
+      if (e.key === "Escape" && journeyNavOpenRef.current) {
+        e.preventDefault();
+        setJourneyNavOpen(false);
+        return;
+      }
       if (e.key === "/" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) {
         e.preventDefault();
         searchRef.current?.focus();
@@ -322,13 +334,11 @@ export default function Clinic3DClient() {
   // search (short placeholder, single-row hint hidden, chips scroll in one
   // row) so the map is not pushed half a screen down. Filtering behaviour,
   // counts, disabled states and 44px targets are unchanged; sm+ is untouched.
-  useEffect(() => {
-    const mq = window.matchMedia("(max-width: 639px)");
-    const onChange = () => setIsCompact(mq.matches);
-    onChange();
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
+  // v121: the compact differences are plain `sm:` CSS now. They used to come
+  // from a matchMedia effect that flipped `isCompact` AFTER hydration, so at
+  // 320px the first paint was the desktop layout and the nav/CTA collapsed a
+  // moment later - a 0.1353 layout shift (probe_v121_perf_motion). CSS is
+  // decided before the first paint, so there is nothing left to shift.
 
   useEffect(() => {
     const rm = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -754,12 +764,12 @@ export default function Clinic3DClient() {
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && sortedMatches[0]) { e.preventDefault(); selectRoom(sortedMatches[0].id); } }}
               aria-describedby="clinic-room-result-count" placeholder={t("clinic.searchPlaceholder")}
-              className={`w-full rounded-full border border-border-strong bg-surface py-2 pl-9 ${isCompact ? "pr-12" : "pr-[104px]"} min-h-[44px] text-base sm:text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 placeholder:text-ink-subtle`}
+              className={`w-full rounded-full border border-border-strong bg-surface py-2 pl-9 pr-12 sm:pr-[104px] min-h-[44px] text-base sm:text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100 placeholder:text-ink-subtle`}
             />
             {query && (
               <button
                 type="button" onClick={() => { setQuery(""); focusSearchAfterClear(); }}
-                className={`absolute ${isCompact ? "right-1" : "right-12"} top-1/2 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
+                className={`absolute right-1 top-1/2 sm:right-12 flex h-[44px] w-[44px] -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
                 aria-label={t("clinic.clearSearch")}
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -771,7 +781,7 @@ export default function Clinic3DClient() {
             {filtering && (
               <button
                 type="button" onClick={() => { clearFilters(); focusSearchAfterClear(); }}
-                className={`absolute right-1 top-1/2 -translate-y-1/2 ${isCompact ? "hidden" : "flex"} h-[44px] w-[44px] items-center justify-center rounded-full text-ink-muted hover:bg-surface-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
+                className={`absolute right-1 top-1/2 hidden -translate-y-1/2 sm:flex h-[44px] w-[44px] items-center justify-center rounded-full text-ink-muted hover:bg-surface-muted hover:text-slate-800 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500`}
                 aria-label={t("clinic.clearFilters")}
                 title={t("clinic.clearFilters")}
               >
@@ -872,24 +882,21 @@ export default function Clinic3DClient() {
       <div className="mx-auto max-w-[1500px] px-3 pt-2 sm:px-4 sm:pt-4">
         <nav aria-label={t("clinic.journeyNavAria")} className="rounded-2xl border border-violet-200 bg-violet-50/70 p-2 sm:p-3">
           <div className="flex flex-wrap items-center gap-2">
-            {isCompact ? (
-              <button
-                type="button" onClick={() => setJourneyNavOpen((v) => !v)}
-                aria-expanded={journeyNavOpen} aria-controls="clinic3d-journey-steps"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-xs font-bold uppercase tracking-wide text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2"
-              >
-                <ChevronDown className={`h-4 w-4 shrink-0 ${journeyNavOpen ? (reducedMotion ? "rotate-180" : "rotate-180 transition-transform") : (reducedMotion ? "" : "transition-transform")}`} aria-hidden="true" />
-                {t("clinic.journeyTitle")}
-              </button>
-            ) : (
-              <p className="text-xs font-bold uppercase tracking-wide text-violet-900">{t("clinic.journeyTitle")}</p>
-            )}
+            <button
+              type="button" onClick={() => setJourneyNavOpen((v) => !v)}
+              aria-expanded={journeyNavOpen} aria-controls="clinic3d-journey-steps"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-xs font-bold uppercase tracking-wide text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2 sm:hidden"
+            >
+              <ChevronDown className={`h-4 w-4 shrink-0 ${journeyNavOpen ? (reducedMotion ? "rotate-180" : "rotate-180 transition-transform") : (reducedMotion ? "" : "transition-transform")}`} aria-hidden="true" />
+              {t("clinic.journeyTitle")}
+            </button>
+            <p className="hidden text-xs font-bold uppercase tracking-wide text-violet-900 sm:block">{t("clinic.journeyTitle")}</p>
             <span className="hidden text-xs font-semibold text-ink-muted sm:inline">Cổng → Tiếp đón → BHYT → Chờ → Khám → Cận lâm sàng → Nhà thuốc</span>
-            <button type="button" onClick={startJourneyWalk} aria-label={isCompact ? t("clinic.journeyCta") : undefined} className={`ml-auto inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-violet-700 py-2 text-sm font-extrabold text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2 ${isCompact ? "w-11 px-0" : "px-4"}`}>
-              <Footprints className="h-4 w-4 shrink-0" aria-hidden="true" /> <span className={isCompact ? "sr-only" : ""}>{t("clinic.journeyCta")}</span>
+            <button type="button" onClick={startJourneyWalk} aria-label={t("clinic.journeyCta")} className={`ml-auto inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full bg-violet-700 py-2 text-sm font-extrabold text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2 w-11 px-0 sm:w-auto sm:px-4`}>
+              <Footprints className="h-4 w-4 shrink-0" aria-hidden="true" /> <span className="sr-only sm:not-sr-only">{t("clinic.journeyCta")}</span>
             </button>
           </div>
-          <ol id="clinic3d-journey-steps" className={`flex gap-1.5 overflow-x-auto overscroll-x-contain pb-1 ${isCompact && !journeyNavOpen ? "hidden" : "mt-2"}`} aria-label={t("clinic.journeyStepsAria", { title: standardJourney.title })}>
+          <ol id="clinic3d-journey-steps" className={`gap-1.5 overflow-x-auto overscroll-x-contain pb-1 ${journeyNavOpen ? "mt-2 flex" : "hidden sm:flex mt-2"}`} aria-label={t("clinic.journeyStepsAria", { title: standardJourney.title })}>
             {standardJourney.steps.map((step, i) => {
               const room = roomById(step.roomId);
               const isCurrent = step.roomId === selected.id;

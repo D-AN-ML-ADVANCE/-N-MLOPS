@@ -2851,3 +2851,67 @@ Chi tiết `SWARM_ROUND29_VONG120_SHADOW_REFRESH.md`.
 **Bài học vận hành:** (a) backend 8010 với SQLite đường dẫn tuyệt đối cần **4 gạch**
 `sqlite:////home/...`; (b) patch WebGL phải patch prototype, không phải context tự tạo;
 (c) RAM < ~700MB thì Chromium/timeout và cả `next build` (node ENOMEM) đều hỏng.
+
+## §86. 2026-12-25 — V121: RSI round 2 bằng swarm 4 lane + 2 lane kiểm chứng (CLS 0.1353 → 0, Escape đóng disclosure)
+
+Mục tiêu: rà cellular 4 mặt (console/network, i18n, perf/motion, keyboard/focus) bằng swarm
+lane **chỉ đo**, rồi coordinator tự sửa. Không sửa `lib/i18n.tsx`, không thêm key i18n.
+
+**Lane đo (read-only)** — evidence trong `coord-104/probe_v121_*`:
+- `bird`/`clover` (console/network, 8 combo path×locale×viewport = 112 step):
+  `ready.ok=true` 8/8, **0 console.error, 0 pageerror, 0 requestfailed, 0 response≥400**.
+  Chỉ 1 cảnh báo thư viện: `THREE.Clock: This module has been deprecated...` (three r186
+  qua `@react-three/fiber`, không phải code của ta) ⇒ console/network **sạch**, không mục
+  nào để sửa.
+- `bug` (i18n): EN=HI=**843** key, 0 thiếu/0 rỗng/0 trùng; 0 key dùng mà thiếu trong dict;
+  4 key bỏ không (dead). **10 chuỗi tiếng Việt hardcode** trong JSX (chủ yếu nhãn SVG bản đồ
+  2D `Clinic2DClient.tsx:944-976`: "CÁNH TÂY — DỊCH VỤ KHÁM", "TÒA NHÀ CHÍNH",
+  "★ CỔNG CHÍNH — SẢNH P404", "BÃI XE CỨU THƯƠNG"...). Không sửa: muốn đúng phải thêm key
+  mới ⇒ bị rule vòng này cấm. Ghi lại làm việc mở dạng tin cậy (chủ ý thiết kế nhãn bản đồ
+  song ngữ hình ảnh, chưa từng được test i18n yêu cầu).
+- `cat` (perf/motion): reduced-motion OK, 0 long task nặng ở 1280×900 (mount 2 task,
+  total 565ms, max 396ms). Nhưng **CLS 0.1353 tại 320×568** (>0.1 "good" của Lighthouse):
+  1 entry lúc t≈479ms, 2 nguồn `resized_or_moved`: `div` grid (y 358.1→278.1, h 209.9→289.9,
+  tức nav co lại ~80px) và CTA "Walk the journey" (w 193→54). Nguyên nhân: `isCompact`
+  khởi tạo `false` (SSR/first paint) rồi effect `matchMedia("(max-width: 639px)")` mới bật
+  `true` sau hydration ⇒ frame đầu là layout desktop rồi mới bung sang compact.
+- `chicken`/`sunflower` (keyboard/focus): 25/25 focus ring OK, skip-link OK, ring contrast
+  19.87. **Escape KHÔNG đóng disclosure journey** — 6 trial (focus nút/tab trong `ol`/
+  body/header/search) đều `aria-expanded` vẫn `true`, `ol` vẫn hiện; positive control:
+  click toggle + click step vẫn đóng đúng ⇒ bug thật, không phải phép đo sai.
+  **aria-live KHÔNG phải bug**: `#clinic-room-result-count` (role=status, polite, visible)
+  đổi text thật `48 matching rooms` → `6 matching rooms · Zone: …` → `0 matching rooms ·
+  Keyword "xyz"` → `48`; `#clinic3d-live` chỉ dùng cho chọn phòng/đổi mode.
+
+**Fix (1 file `frontend/app/clinic-2d/Clinic3DClient.tsx`, +34/−27, sha16
+`2b2de2d2cea1d71d` → `a4479768891aac35`)**:
+1. CLS: **xoá hẳn `isCompact`** (state + effect `matchMedia`) — mọi khác biệt compact giờ
+   là CSS thuần `sm:` (`pr-12 sm:pr-[104px]`, clear-query `right-1 sm:right-12`,
+   clear-filters `hidden sm:flex`, disclosure `sm:hidden` + sibling `<p class="hidden sm:block">`,
+   CTA `w-11 px-0 sm:w-auto sm:px-4`, nhãn `sr-only sm:not-sr-only`, `ol` class
+   `${journeyNavOpen ? "mt-2 flex" : "hidden sm:flex mt-2"}` — bỏ `flex` ở base để tránh
+   xung đột `hidden`/`flex`). CSS quyết định trước first paint ⇒ không còn gì để shift.
+2. Escape: thêm `journeyNavOpenRef` (sync qua `useEffect`) + trước nhánh `/` trong window
+   keydown: `if (e.key === "Escape" && journeyNavOpenRef.current) { e.preventDefault();
+   setJourneyNavOpen(false); return; }`. Dùng ref thay vì thêm dep để listener `deps []`
+   không đăng ký lại.
+
+**Gate** `coord-104/gate_v121_cls_escape.py` 14 check (4 source + 10 runtime, gồm **R2 là
+control chống mù**: bơm CTA phình 300px phải thấy shift 0.2201):
+- BEFORE (build dựng từ HEAD, `StKL_Zr9Otz2L6709OhVC`): **5/14 FAIL** — S1, S2, S4,
+  R1 CLS 0.1353, R3 Escape. R2 PASS.
+- AFTER (build từ file fix): **14/14 PASS** — CLS **0** (0 entry), Escape đóng
+  (`aria-expanded=false`, `ol` display none), header 208.125 ≤212, nav 62 ≤68, disclosure
+  195.7×44 aria-expanded=false + aria-controls, CTA 44×44 tên "Walk the journey", mở ra 7
+  pill ≥44px, 0 page error. Chạy lại lần 2 trên build dựng lại từ file đã khôi phục:
+  **14/14** (CLS 0).
+
+**Regression** 28/28 xanh ngay (không flake; `v101_takeover` 11/11, `v99_2d` 55/55,
+`v97_scene3d` 16/16, `v96_2d` 67/67, `audit_batch` 97/97, `clinic_audit` 42/42,
+`r2_features` 34/34, ...). tsc 0, eslint 0.
+
+**Delivery** `eXofrmD_b9dP0yc1rJkmc` (0 ref 8010 ngoài `.next/dev` + `.next/cache`), pin v132
+cập nhật, audits **83/83 · 42/42 · 46/46**.
+
+**Việc mở:** (a) 10 chuỗi VI hardcode trong SVG 2D chờ quyết định user (cần thêm key i18n
+⇒ vượt rule); (b) v114 HI `clinic.hintTouchShort` ngắn hơn vs nới `gate_v99_live.py`.
