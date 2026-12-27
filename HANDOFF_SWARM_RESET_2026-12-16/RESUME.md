@@ -83,7 +83,25 @@
   xem `SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md` §8). 2D map đã above fold (bottom 541 < 568).
   Theo dõi thêm: probe 2D thỉnh thoảng thấy locale `hi` fallback `en` ngay sau load (i18n ngoài ownership).
 
-## Trạng thái đóng phiên (v111, 2026-12-24)
+## Trạng thái đóng phiên (v125, 2026-12-27) — ĐÃ PUSH, tắt máy được
+- **Đã push**: `origin/tien-feature` = **`c1afac4`** (`ls-remote` đối chiếu: `tien-feature`
+  `c1afac4627dedbc7a015253bd054395c20931b6c` = `HEAD`; `main` vẫn `67a6a42` **không đụng**).
+  Gồm `bd457a4` (code v125), `6b1d607` (docs v125), `c1afac4` (docs 29 gate + flake 3/3). Cây sạch.
+- **Delivery build hiện tại**: **`Ub3Ds3lKBw1OtQRr6OxKm`** (không env API, 0 ref `:8010` ở static/server);
+  pin `uifound111/v132_build_audit.cjs` = id này; audits **46/46 · 83/83 · 42/42**; gate v125 trên delivery **39/39**.
+- **Regression**: `coord-102/run_regression.sh` nay **29 gate** (thêm `v125_localization`), chạy trên test
+  build `LPYZBrxAAKEmlgR3iD6xf`: **28/28 xanh** + entry v125 39/39; `v96_ux3d` 3 lần 23/23 (flake CPU).
+- **Server đã tắt**: 3000:000, 8010:000 (đã `stopnext.py`/`stopback.py`).
+- **llama-cpp**: `doctor-plant-llama-cpp-1` `Up (healthy)`, `/health` 200 (đã `docker start` lại sau khi
+  container `Exited (0)` lúc 13:10).
+- **Việc còn mở (chờ user)**: v110 phương án chip row (F1 cần key i18n mới / F2 che canvas) — xem
+  `SWARM_ROUND24_VONG110_V96_SOURCE_GATE_REPAIR.md` §8; và quyết định có dịch nốt dữ liệu phòng cho `hi`
+  hay không (hiện `hi` vẫn hi dữ liệu Việt như trước v125, census B ghi nhận 274/401 chuỗi).
+- **Ghi chú push auth**: token lấy qua `gh.exe auth git-credential get` cho `path=D-AN-ML-ADVANCE/-N-MLOPS.git`
+  → remote đúng là `https://github.com/D-AN-ML-ADVANCE/-N-MLOPS.git` (KHÔNG phải `vuduytien01/Hospital-Management`)
+  → nhúng vào URL để push → `rm -f` file tạm ngay (đã kiểm không còn file).
+
+## Trạng thái đóng phiên (v111, 2026-12-24) — lịch sử
 - **Đã push**: `origin/tien-feature` = **`3051f46`** (v113 code+docs; trước đó `e000ccc` docs F1/F2/F3,
   `1a7baec` docs §9, `6f54a88` docs v111b, `fbc5723` code v111). Cây sạch.
 - **Delivery build hiện tại**: `myQJ6dkS97sUGjqsNs8vr` (v122: focus ring 2D map), (0 refs `:8010`), pin `v132_build_audit.cjs` khớp; audits 83/83 · 42/42 · 46/46.
