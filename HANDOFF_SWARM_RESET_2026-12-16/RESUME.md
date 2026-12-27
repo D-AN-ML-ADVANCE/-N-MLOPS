@@ -25,6 +25,7 @@
   Trả lời user: **48 phòng / 46 đang mở KHÔNG phải bug** (2 phòng `open:false`: P406 Da liễu, P506
   Khám tiền phẫu & Gây mê). Lưu ý vận hành: delivery build hiện tại = build này; regression phải chạy
   trên **test build** có `NEXT_PUBLIC_API_URL=http://127.0.0.1:8010` (đúng quy trình cũ).
+  Regression script nay **29 gate** (đã thêm `gate_v125_localization.py`).
 - **v124 (2026-12-27)** — 2D `/clinic-2d/classic` header **sticky che toàn bộ bản đồ ở text 200%**
   (WCAG 1.4.4): header 395.3px (en) / 410.4px (hi) = 69.6%/72.2% viewport 320×568, map visible **0/240**.
   Fix 1 dòng `Clinic2DClient.tsx:1879`: `sticky top-0` → `relative ... sm:sticky sm:top-0` (đối xứng 3D).

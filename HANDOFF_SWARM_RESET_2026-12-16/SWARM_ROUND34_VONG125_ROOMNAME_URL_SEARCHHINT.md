@@ -101,7 +101,9 @@ Số key i18n **không đổi** (843 mỗi locale).
 ### 4.4 Regression 28 gate (build test `LPYZBrxAAKEmlgR3iD6xf`)
 
 `coord-104/regression_v125_run3.log`: **28/28 exit 0** (v101 11/11 · v99_2d 55/55 · v97_2d 29/29 · v96_2d 67/67 · v100/v99/v97/v96_ux3d 15/18/18/23 · v99/v97/v96_scene3d 15/16/18 · v96/v97/v99_source 16/16/17 · v95_ux3d 9 · v91_walk 31 · v92_longwait 6 · v92_shell 10 · v93_scene_perf 6 · v93_shell_perf 4 · verify3d 20 · r2_layout 41 · r2_2d_text 8 · r2_polish 9 · r2_features 34 · audit_batch 97 · clinic_audit 42 · v88_polish 8).
-Lưu ý: run3 có 1 lần `v96_ux3d` FAIL “search Clear focus BODY” rồi chạy lại 23/23 và **không tái hiện** ở probe riêng (`_probe_v125_clear.py`: cả 2 route focus về `#clinic-room-search` sau Enter) ⇒ flake do tranh CPU, không phải lỗi logic.
+Lưu ý: run3 có 1 lần `v96_ux3d` FAIL “search Clear focus BODY” rồi chạy lại 23/23 và **không tái hiện** ở probe riêng (`_probe_v125_clear.py`: cả 2 route focus về `#clinic-room-search` sau Enter). Chạy lại `gate_v96_ux3d.py` **3 lần liên tiếp: 23/23 · 23/23 · 23/23** ⇒ flake do tranh CPU, không phải lỗi logic.
+
+`coord-102/run_regression.sh` đã thêm dòng `run v125_localization $S/coord-104/gate_v125_localization.py` ⇒ regression từ nay **29 gate**; verify entry mới qua đúng helper `run()` của script: `v125_localization exit=0 SUMMARY 0 failures / 39 | PASS 39`.
 
 ### 4.5 tsc / eslint
 

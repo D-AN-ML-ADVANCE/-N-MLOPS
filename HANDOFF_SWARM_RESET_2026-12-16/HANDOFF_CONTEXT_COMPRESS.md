@@ -3052,7 +3052,9 @@ cả `AMBULANCE BAY|Emergency entry`; ux3d-96 selector chip nhận `Cánh Tây`|
 r2_features nhận cả tên Việt/Anh.
 
 Regression **28/28 exit 0** (`coord-104/regression_v125_run3.log`; 1 flake v96_ux3d "Clear search focus
-BODY" chạy lại 23/23, probe riêng không tái hiện). tsc 0, eslint 0 (8 file).
+BODY" chạy lại 23/23, probe riêng không tái hiện, và **3/3 lần 23/23** sau đó ⇒ flake CPU).
+`coord-102/run_regression.sh` thêm `run v125_localization` ⇒ **29 gate** từ vòng này (verify qua
+helper `run()`: exit 0, 39/39). tsc 0, eslint 0 (8 file).
 Delivery **`Ub3Ds3lKBw1OtQRr6OxKm`** (0 ref 8010 trong static/server), audits **46/46 · 83/83 · 42/42**,
 gate v125 trên delivery **39/39**.
 
