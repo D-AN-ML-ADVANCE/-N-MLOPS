@@ -15,7 +15,7 @@ lỗi-rỗng-offline, và tràn chữ ở viewport nhỏ + zoom controls.
 | text zoom 200% + reflow | `coord-104/probe_v124_text_zoom.py/.out` | **1 nghi vấn: 2D header sticky 395.3/410.4px ở 320×568 text 200%** |
 | overflow 280/320×480 + zoom controls | `coord-104/probe_v124_overflow_extremes.py/.out` | 0 lỗi; 2 trang zoom in 3 / out 5 clamp đúng (aria-disabled ở min); 320×480 & 280 không tràn ngang (scrollW == clientW) |
 | error / empty / offline | `coord-104/probe_v124_error_empty.py/.out` | **0 API** (dữ liệu tĩnh trong bundle) ⇒ không có nhánh "API im lặng"; empty state có thông báo + nút "View all rooms"; 0 pageerror; 3D vẫn đổi hình đúng khi 0 kết quả |
-| state / URL / back | lane chết (provider body broke) — **chưa đo** | còn mở (xem §5) |
+| state / URL / back | `coord-104/probe_v124_state_url.py/.out` + `probe_v124_room_deeplink.py` + `probe_v124_room_with_filter.py` + `probe_v124_back_from_home.py` | **đo xong** sau khi lane chết: URL chỉ mang `?room=`, filter không vào URL; reload giữ phòng nhưng mất filter; Back rời trang ⇒ ghi nhận, không sửa (xem §6b) |
 
 Lưu ý ngoài phạm vi: chip row `426px` ở 320 là `overflow-x-auto` (cuộn ngang có chủ đích + mask
 mờ), 33/75 element "tràn" trong báo cáo lane là con của khung cuộn đó — **không phải bug**.
@@ -74,8 +74,35 @@ tsc 0, eslint 0 (`coord-104/tsc_v124.out`, `eslint_v124.out`).
 
 ## 6. Còn mở
 
-- Lane state/URL (deer lane chạy nốt phần text-zoom; frog chết giữa việc) — **chưa có số nào** về
-  Back/Forward/reload và deep-link; `Clinic2DClient` có `?room=` deep link (thấy ở effect `:1340`)
-  nên đây là việc đáng đo ở vòng sau.
 - 2 quyết định cũ vẫn chờ user: (a) v114 HI `hintTouchShort` vs nới `gate_v99_live.py`; (b) 10 chuỗi
   VI hardcode trong SVG 2D (cần thêm key i18n).
+
+## 6b. Lane state / URL / back — đo bù sau khi lane chết (4 script, 0 pageerror)
+
+`probe_v124_state_url.out` (3 tổ hợp: `/clinic-2d` 1280×900, `/clinic-2d/classic` 320×568 + 1280×900):
+
+| bước | URL | ghi chú |
+|---|---|---|
+| baseline → search "pharm" | **không đổi** (`/clinic-2d`) | count 48 → 1 |
+| chip zone | **không đổi** | chip chọn "Cánh Tây 0" (vì search còn) |
+| Walk mode | **không đổi** | mode chỉ trong state React |
+| chọn phòng P101/P104 | **`?room=p101`** (`?room=p104`) | `history.length` không tăng (2) ⇒ dùng `replaceState` |
+| Back (mở tab trực tiếp) | `about:blank` | không có entry riêng để lùi |
+| Back (đi từ `/`) | về `/` | mất toàn bộ filter + phòng vừa chọn |
+| Forward | `?room=p101` | khôi phục đúng phòng |
+| reload | giữ `?room=`, **mất search/chip** | count về 48 |
+
+`probe_v124_room_with_filter.out`: đang search "pharm" (count 1) → chọn P405 ⇒ `?room=p405` +
+search "pharm" vẫn giữ; **reload** ⇒ URL giữ `?room=p405`, title đúng "Nhà thuốc bệnh viện",
+nhưng `search=''` và count về `48`.
+
+`probe_v124_room_deeplink.out` (12 lượt: 2 trang × room `p101`/`p999`/`zzz` × 1280/320): `?room=p101`
+khôi phục "Nội tổng quát" cả 2 trang, 2 viewport, kể cả sau reload; id sai (`p999`, `zzz`) fallback
+về "Sảnh chính & Cổng vào" không lỗi — **0 pageerror trong 12 lượt**.
+
+⇒ Kết luận trung thực: **không phải bug vỡ** (deep-link `?room=` hoạt động đúng, thứ duy nhất vào
+URL là phòng). Đây là **khoảng trống UX**: search/chip không shareable, reload mất filter, Back rời
+khỏi trang thay vì gỡ filter từng bước. Muốn khác đi phải thêm `?q=`/`?zone=` + `pushState` (thay
+đổi hành vi điều hướng, nhiều gate a11y/history liên quan) ⇒ **cần user quyết định**, không tự sửa.
+- Ghi chú phép đo: khi search còn 1 kết quả, nút đầu trong `#clinic-room-list` là nút **"View all"**
+  (empty-state) chứ không phải phòng — probe đã lọc bỏ nút này trước khi click.

@@ -2985,7 +2985,7 @@ Chi tiết `SWARM_ROUND32_VONG123_LOP_LOI_MO_RONG.md`. Cây sạch, HEAD = `8d01
 **Lane đo (v124):** text zoom 200% + reflow (có finding), overflow 280/320×480 + zoom controls
 (0 lỗi: zoom in 3 / out 5 clamp, `aria-disabled` ở min, scrollW == clientW), error/empty/offline
 (**0 API** — dữ liệu tĩnh trong bundle; empty state có thông báo + "View all rooms"; 0 pageerror),
-state/URL/back (**lane chết**, chưa đo).
+state/URL/back (**đo bù bằng 4 probe sau khi lane chết**: URL chỉ mang `?room=` khi chọn phòng; search/chip/Walk không vào URL; reload giữ `?room=` nhưng mất filter (count về 48); Back rời trang về `/`; `?room=p101` deep-link OK 12/12 lượt, id sai fallback, 0 pageerror ⇒ khoảng trống UX, cần user quyết định).
 
 **Finding thật** (`coord-104/probe_v124_sticky_h1.out`, 320×568, `fontSize=200%`): 2D
 `/clinic-2d/classic` header `sticky` cao **395.3 (en) / 410.4 (hi) px = 69.6% / 72.2% viewport**,

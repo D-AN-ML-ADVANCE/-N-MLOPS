@@ -15,7 +15,7 @@
   desktop vẫn sticky); NC tiêm `position:sticky` → visible 0/240. tsc 0, eslint 0, regression **28/28**,
   delivery **`depRyDAaSwAm_B9Jg2epC`** (0 ref 8010), audits **83/83 · 42/42 · 46/46**.
   sha16 `Clinic2DClient.tsx` = **`8230ae310ac719de`**. Docs `SWARM_ROUND33_VONG124_2D_STICKY_TEXT200.md`, compress §89.
-  RSI 4 lane: overflow/zoom-controls 0 lỗi, error/empty/offline 0 lỗi (trang **0 API**), lane state/URL **chưa đo** (lane chết).
+  RSI 4 lane: overflow/zoom-controls 0 lỗi, error/empty/offline 0 lỗi (trang **0 API**), state/URL đo bù xong (URL chỉ mang `?room=`, filter không shareable, reload mất filter, Back rời trang; deep-link OK 12/12, 0 pageerror) ⇒ 3 quyết định chờ user: v114 HI hint, 10 chuỗi VI SVG 2D, và có làm `?q=`/`?zone=` không.
 - Nhánh push duy nhất: **`tien-feature`** (`git push origin HEAD:refs/heads/tien-feature`). **KHÔNG đụng `main`.**
 - Code mới nhất: **v111** — hàng 4 xe máy ngoài trời `x908→940`, `py 830..890 → 828,858,888,918` (pitch 20→30px)
   trong `clinic3d/furnitureSpec.ts` (sha16 `960b0a6646f50c6b`): hết chập silhouette ở walk-spawn
