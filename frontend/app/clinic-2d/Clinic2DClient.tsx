@@ -1869,7 +1869,14 @@ export default function Clinic2DClient() {
       `}</style>
 
       {/* Header */}
-      <header ref={headerRef} className="sticky top-0 z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur">
+      {/* v124: below sm the header must not be sticky. At text 200% (WCAG 1.4.4)
+          it grows to 395.3px (en) / 410.4px (hi) on a 568px viewport = 69.6% /
+          72.2% of the screen and covers the whole 240px map after scrolling
+          (map visible 0/240). The 3D page already uses `relative ... sm:sticky`
+          since v99/v107 for the same reason; this brings the 2D page in line.
+          The scroll-padding effect below reads the computed position, so it
+          keeps working for both states. */}
+      <header ref={headerRef} className="relative z-40 border-b border-border bg-white/95 shadow-[0_1px_0_0_rgba(15,23,42,0.04)] backdrop-blur sm:sticky sm:top-0">
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-x-3 gap-y-0.5 px-3 pt-1 pb-0.5 sm:gap-y-1.5 sm:px-4 sm:py-3">
           <Link href="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">
             <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.home")}
