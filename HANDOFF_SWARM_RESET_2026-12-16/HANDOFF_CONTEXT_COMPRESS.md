@@ -3004,3 +3004,58 @@ NC: tiêm `position:sticky` trên build đã sửa → visible **0/240** (tái h
 
 tsc 0, eslint 0. Regression **28/28 ngay lần đầu** (1695s). Delivery **`depRyDAaSwAm_B9Jg2epC`**
 (0 ref 8010), audits **83/83 · 42/42 · 46/46**. Chi tiết `SWARM_ROUND33_VONG124_2D_STICKY_TEXT200.md`.
+
+## §90. 2026-12-27 — V125: bản đồ clinic-2d localize tên phòng + filter vào URL + gợi ý tìm kiếm thật
+
+RSI 4 lane đo (test build trước vòng `depRyDAaSwAm_B9Jg2epC`, locale en):
+census chữ Việt `/clinic-2d` = **52 span zone-hours + 47 span tên phòng + 38 span bác sĩ + 1 aria
+"Steps: Khám có BHYT"**, `/clinic-2d/classic` thêm **48 `<title>`** tooltip; filter **không vào URL**
+(chỉ `?room=`); gợi ý empty-state `heart`/`eye` = **0 phòng**, `pediatric` 1, `cardiac` 1, HI
+`हृदय/बाल/आँख` = 48 (không lọc gì).
+
+**Scope C user chốt**: sửa hết chữ hiển thị + URL state + gợi ý thật, KHÔNG thêm key i18n
+(parity `en` = `hi` = 843 giữ nguyên).
+
+**Nguồn**: module mới `frontend/lib/clinic2d-i18n.ts` (491 dòng, `754a79b0df823c13`): `ROOM_LABEL_EN`
+48 mã phòng (soạn theo ngân sách 14 ký tự/ô), `TEXT_EN` 197 chuỗi, `MAP_COPY_VI/EN` 13 trường,
+helper `roomNameFor/roomNameAltFor/roomLabelLinesFor/doctorLabelFor/textFor/servicesFor/
+zoneLabelFor/categoryLabelFor/zoneShortFor/zoneLongFor/categoryShortFor/categoryLongFor/journeysFor/
+reasonFor/routeStepFor/routeOriginFor/floorLabelFor/roomFunctionFor/journeyChainFor/mapCopyFor`.
+Nhánh VI **byte-identical** chuỗi cũ.
+
+- `Clinic2DClient.tsx` (`84adcc7bf2f45d0a`): `const MAP_BACKDROP` → `function mapBackdropFor(copy: MapCopy)`
+  + `useMemo(..., [locale])`; room cell rName/rLines theo locale; A/B pill + route summary/steps
+  (`routeStepFor`); legend; chip zone/category; detail panel (tên, `span lang={en?"vi":"en"}` phụ,
+  zone, category, giờ, tầng, dịch vụ, journey/nearest/related); **URL** `?q ?zone ?category ?open ?room`
+  (mount đọc, chip `pushState`, gõ phím debounce 220ms `replaceState`, `popstate` khôi phục).
+- `Clinic3DClient.tsx` (`4e2a9edc77648d35`): tương tự + `journeyChainFor`, `routeStepFor` cho steps 3D
+  (trước còn chuỗi Việt), tiêu đề journey trong aria/announce; truyền `locale` xuống scene.
+- `sceneSpec.ts` (`fb68b21976e5dab8`) `labelSpecForRoom(room, locale = "vi")`;
+  `scenery.tsx` (`c7a3a3c29dd129f8`) prop `locale` + 5 biển area EN + spec rebuild theo `[sceneLocale]`;
+  `ClinicScene.tsx` (`b31ed5ef1e4340a5`) / `ClinicSceneR3F.tsx` (`e50ca8a9ba774e9c`) chuyển prop.
+- `lib/i18n.tsx` (`14fc3c52aec7c49a`): `clinic.emptySearch` EN “cardiac/pediatric/emergency”, HI
+  “cardiac/P604/ICU” (searchRooms không match Devanagari).
+
+**Gate mới** `coord-104/gate_v125_localization.py` **39 check** (A census en 0 Việt + self-test tiêm
+chuỗi; B control hi >40; C 48 ô nhãn vừa ô, fs min 9.92; D canvas fillText 145 text, 48 mã phòng,
+5 biển EN, control hi 92 dòng Việt; E URL round-trip 2D+3D: gõ/chip/Back/reload/deep-link;
+F empty-state click-through). Test build `LPYZBrxAAKEmlgR3iD6xf`: **39/39**; NEGCTL=1 (ghi lại
+48/96 nhãn Việt vào DOM) → A **FAIL 2 check** (37/39) ⇒ census đo đúng trang.
+
+**Lỗi tự gây ra, đã sửa trong vòng**: 4 nhãn EN tụt <11px (P105 9.9, P403 10.6, P501 10.6, P703 10.6)
+→ rút gọn `Digestive/Medicine`, `Dental/& Facial`, `Bone & Joint`, `Sterile/Supply`, v88 **8/8**;
+gõ phím 22.51ms > ngưỡng 20 vì pushState mỗi ký tự → debounce 220ms, avg **15.05ms**, v97 **29/29**.
+
+**Gate cũ sửa trung thực** (không nới): v97_source + v99_source nhận factory `mapBackdropFor` +
+memo per-locale; v96_source resolve bay copy từ `MAP_COPY_VI/EN` (thêm check EN); v96_2d regex nhận
+cả `AMBULANCE BAY|Emergency entry`; ux3d-96 selector chip nhận `Cánh Tây`|`West Wing`; v88 `/^(THANG|LIFT)/`;
+r2_features nhận cả tên Việt/Anh.
+
+Regression **28/28 exit 0** (`coord-104/regression_v125_run3.log`; 1 flake v96_ux3d "Clear search focus
+BODY" chạy lại 23/23, probe riêng không tái hiện). tsc 0, eslint 0 (8 file).
+Delivery **`Ub3Ds3lKBw1OtQRr6OxKm`** (0 ref 8010 trong static/server), audits **46/46 · 83/83 · 42/42**,
+gate v125 trên delivery **39/39**.
+
+**Trả lời user**: 48 phòng / 46 đang mở **KHÔNG phải bug** — 48 bản ghi, 2 phòng `open:false` là
+**P406 Da liễu** và **P506 Khám tiền phẫu & Gây mê**.
+Chi tiết `SWARM_ROUND34_VONG125_ROOMNAME_URL_SEARCHHINT.md`.

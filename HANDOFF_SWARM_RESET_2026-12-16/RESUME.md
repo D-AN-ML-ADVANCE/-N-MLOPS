@@ -8,6 +8,23 @@
 > việc còn mở (chỉ advisory), lệnh mở lại.
 
 ## Trạng thái hiện tại
+- **v125 (2026-12-27)** — bản đồ `/clinic-2d` + `/clinic-2d/classic` **localize hết chữ hiển thị**
+  (scope C user chốt): module mới `frontend/lib/clinic2d-i18n.ts` (`754a79b0df823c13`, 491 dòng,
+  `ROOM_LABEL_EN` 48 mã + `TEXT_EN` 197 chuỗi + `MAP_COPY_VI/EN` 13 trường + 22 helper; nhánh VI
+  byte-identical), `Clinic2DClient.tsx` (`84adcc7bf2f45d0a`) `MAP_BACKDROP` → `mapBackdropFor(copy)`
+  memo theo locale + **URL state** `?q ?zone ?category ?open ?room`, `Clinic3DClient.tsx`
+  (`4e2a9edc77648d35`) tương tự + `journeyChainFor` + `routeStepFor` cho steps 3D, `sceneSpec.ts`
+  (`fb68b21976e5dab8`) / `scenery.tsx` (`c7a3a3c29dd129f8`) / `ClinicScene.tsx` (`b31ed5ef1e4340a5`) /
+  `ClinicSceneR3F.tsx` (`e50ca8a9ba774e9c`) nhãn sprite + 5 biển 3D theo locale, `lib/i18n.tsx`
+  (`14fc3c52aec7c49a`) `clinic.emptySearch` en+hi (không đổi số key, parity 843).
+  Gate mới `coord-104/gate_v125_localization.py` **39/39** (census 0 chữ Việt ở en + self-test,
+  control hi >40, 48 nhãn vừa ô fs min 9.92, canvas EN 145 text, URL round-trip 2D+3D, gợi ý
+  empty-state ra kết quả); NEGCTL=1 → A FAIL 2/39 đúng thiết kế. tsc 0, eslint 0, regression **28/28**,
+  delivery **`Ub3Ds3lKBw1OtQRr6OxKm`** (0 ref 8010 static/server), audits **46/46 · 83/83 · 42/42**,
+  gate v125 trên delivery **39/39**. Docs `SWARM_ROUND34_VONG125_ROOMNAME_URL_SEARCHHINT.md`, compress §90.
+  Trả lời user: **48 phòng / 46 đang mở KHÔNG phải bug** (2 phòng `open:false`: P406 Da liễu, P506
+  Khám tiền phẫu & Gây mê). Lưu ý vận hành: delivery build hiện tại = build này; regression phải chạy
+  trên **test build** có `NEXT_PUBLIC_API_URL=http://127.0.0.1:8010` (đúng quy trình cũ).
 - **v124 (2026-12-27)** — 2D `/clinic-2d/classic` header **sticky che toàn bộ bản đồ ở text 200%**
   (WCAG 1.4.4): header 395.3px (en) / 410.4px (hi) = 69.6%/72.2% viewport 320×568, map visible **0/240**.
   Fix 1 dòng `Clinic2DClient.tsx:1879`: `sticky top-0` → `relative ... sm:sticky sm:top-0` (đối xứng 3D).
