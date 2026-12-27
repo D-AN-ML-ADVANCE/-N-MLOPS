@@ -31,6 +31,8 @@ export interface ClinicSceneProps {
   routeFromRoomId: string | null;
   /** Localized "long wait" label drawn on the 3D room label atlas. */
   longWaitLabel: string;
+  /** Active UI locale: room sprite lines and the 5 area signs follow it (v125). */
+  locale?: string;
   wrapperRef: RefObject<HTMLDivElement | null>;
   onSelectRoom(id: string, source: "mesh" | "keyboard"): void;
   onModeChange(mode: ClinicMode, reason?: ModeRequestReason): void;

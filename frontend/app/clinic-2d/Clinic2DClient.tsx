@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
@@ -9,13 +9,19 @@ import {
   Route, Scan, Search, Shrink, Stethoscope, TriangleAlert, Users, X,
 } from "lucide-react";
 import {
-  CATEGORY_LABELS, CLINIC_ROOMS, ENTRANCE_POINT, FLOOR_H, FLOOR_W, ZONE_LABELS,
+  CLINIC_ROOMS, ENTRANCE_POINT, FLOOR_H, FLOOR_W,
   buildRoute, roomById, routeOriginLabel, searchRooms, ROOM_FURNITURE,
   getNearestRooms, getRelatedRooms, getRoomJourney,
   type ClinicFurniture,
   type ClinicCategory, type ClinicZone,
 } from "@/lib/clinic2d-data";
 import { LIST_SORTS, roomStatusText, sortLabel, sortRooms, waitTone, type ListSort } from "@/lib/clinic-shared";
+import {
+  categoryLabelFor, categoryLongFor, categoryShortFor, doctorLabelFor, floorLabelFor, isEnLocale,
+  mapCopyFor, reasonFor, roomFunctionFor, roomLabelLinesFor, roomNameAltFor, roomNameFor,
+  routeOriginFor, routeStepFor, servicesFor, textFor, zoneLabelFor, zoneLongFor, zoneShortFor,
+  type MapCopy,
+} from "@/lib/clinic2d-i18n";
 
 // `stroke` is the SVG cell border (non-text, 3:1+ on white). `solid` backs
 // white icons/text, so it uses the darker 700 step that reaches 4.5:1.
@@ -922,7 +928,16 @@ const PROP_LIGHTS = [
 // exits, lifts and outdoor props). Hoisted to a module constant so React reuses
 // the exact same element references across every selection/focus/search render
 // and can bail out of reconciling these ~470 decorative SVG nodes.
-const MAP_BACKDROP = (
+/**
+ * v125: the map copy is localized, so the hoisted constant became a factory
+ * keyed by locale. Both dictionaries are built at most once per page and the
+ * element tree is reused for every selection/focus/search render, which keeps
+ * the v97 "static backdrop, ~470 decorative nodes not reconciled" property.
+ * The Vietnamese branch renders byte-identical text to the pre-v125 hardcoded
+ * strings so the v96/v97 source gates keep matching.
+ */
+function mapBackdropFor(copy: MapCopy) {
+  return (
   <>
             {/* ground */}
             <rect x={-300} y={-200} width={1800} height={1260} fill="#cbd8e4" />
@@ -941,16 +956,16 @@ const MAP_BACKDROP = (
             <rect x={1004} y={40} width={26} height={756} fill="#ffffff" opacity={0.7} />
 
             {/* zone labels */}
-            <text x={117} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#713f12" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">CÁNH TÂY — DỊCH VỤ KHÁM</text>
-            <text x={632} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">TÒA NHÀ CHÍNH</text>
-            <text x={1040} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#7f1d1d" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">CẤP CỨU &amp; PHẪU THUẬT</text>
+            <text x={117} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#713f12" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">{copy.zoneWest}</text>
+            <text x={632} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">{copy.zoneMain}</text>
+            <text x={1040} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#7f1d1d" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">{copy.zoneEast}</text>
 
             {/* entrance steps + road */}
             <rect x={560} y={796} width={275} height={40} fill="#94a3b8" />
             <rect x={560} y={796} width={275} height={40} fill="none" stroke="#64748b" strokeWidth={2} />
             {[0, 1].map((i) => (<rect key={i} x={648 - i * 14} y={836 + i * 6} width={100 + i * 28} height={5} fill="#e2e8f0" stroke="#94a3b8" strokeWidth={1} />))}
-            <text x={697} y={810} textAnchor="middle" fontSize={15} fontWeight={800} fill="#0f172a" stroke="#f8fafc" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">★ CỔNG CHÍNH — SẢNH P404</text>
-            <text x={697} y={834} textAnchor="middle" fontSize={15} fontWeight={700} fill="#1e293b" stroke="#f8fafc" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">Bãi xe phía trước · Xe máy / ô tô</text>
+            <text x={697} y={810} textAnchor="middle" fontSize={15} fontWeight={800} fill="#0f172a" stroke="#f8fafc" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">{copy.gate}</text>
+            <text x={697} y={834} textAnchor="middle" fontSize={15} fontWeight={700} fill="#1e293b" stroke="#f8fafc" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{copy.parking}</text>
             {/* ER bay: the label lives in the 34-unit gap between P604
                 (y438-530) and P605 (y564-656). At y458-532 the room cell
                 painted over it and its text collided with P604's "Cấp cứu
@@ -964,21 +979,21 @@ const MAP_BACKDROP = (
                 (Chromium 390px hints would render the old 27-char copy ~204
                 units wide, past x1190); y 548/559.5 keeps both bboxes inside
                 y530-564 and off P604/P605 text. */}
-            <text x={1101} y={548} textAnchor="middle" fontSize={13} fontWeight={800} fill="#991b1b" stroke="#fee2e2" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">BÃI XE CỨU THƯƠNG</text>
-            <text x={1101} y={559.5} textAnchor="middle" fontSize={13} fontWeight={700} fill="#7f1d1d" stroke="#fee2e2" strokeWidth={2.5} paintOrder="stroke" strokeLinejoin="round" textLength={168} lengthAdjust="spacingAndGlyphs">Lối vào cấp cứu (Đông) →</text>
+            <text x={1101} y={548} textAnchor="middle" fontSize={13} fontWeight={800} fill="#991b1b" stroke="#fee2e2" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{copy.bay1}</text>
+            <text x={1101} y={559.5} textAnchor="middle" fontSize={13} fontWeight={700} fill="#7f1d1d" stroke="#fee2e2" strokeWidth={2.5} paintOrder="stroke" strokeLinejoin="round" textLength={168} lengthAdjust="spacingAndGlyphs">{copy.bay2}</text>
             {/* compass + exits */}
             <g aria-hidden="true" transform="translate(1154 84)">
               <circle r={22} fill="#ffffff" stroke="#64748b" strokeWidth={2} />
               <path d="M0 -16 L5 4 L0 0 L-5 4 Z" fill="#dc2626" />
-              <text y={-26} textAnchor="middle" fontSize={12} fontWeight={800} fill="#334155">B</text>
+              <text y={-26} textAnchor="middle" fontSize={12} fontWeight={800} fill="#334155">{copy.compass}</text>
             </g>
-            <text x={16} y={802} fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={5} paintOrder="stroke">⇤ Lối thoát hiểm Tây</text>
-            <text x={1170} y={838} textAnchor="end" fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={5} paintOrder="stroke">⇥ Lối thoát hiểm Đông</text>
+            <text x={16} y={802} fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={5} paintOrder="stroke">{copy.exitWest}</text>
+            <text x={1170} y={838} textAnchor="end" fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={5} paintOrder="stroke">{copy.exitEast}</text>
             {/* lifts / stairs markers */}
             {[{ x: 620, y: 290 }, { x: 620, y: 542 }, { x: 620, y: 668 }].map((p, i) => (
               <g key={i} aria-hidden="true" transform={`translate(${p.x} ${p.y})`}>
                 <rect x={-29} y={-10} width={58} height={20} rx={4} fill="#334155" />
-                <text textAnchor="middle" dy={3.8} fontSize={11} fontWeight={800} fill="#ffffff">THANG ↑↓</text>
+                <text textAnchor="middle" dy={3.8} fontSize={11} fontWeight={800} fill="#ffffff">{copy.lift}</text>
               </g>
             ))}
 
@@ -1011,7 +1026,7 @@ const MAP_BACKDROP = (
                     <path d="M 6 -7 L 9 -2" stroke="#0f172a" strokeWidth={1.6} />
                   </g>
                 ))}
-                <text x={410} y={800} textAnchor="middle" fontSize={15} fontWeight={700} fill="#334155">{"B\u00c3I XE M\u00c1Y"}</text>
+                <text x={410} y={800} textAnchor="middle" fontSize={15} fontWeight={700} fill="#334155">{copy.motorbikeParking}</text>
               </g>
               <g>
                 <rect x={852} y={812} width={136} height={32} rx={6} fill="#cbd5e1" opacity={0.9} />
@@ -1029,7 +1044,7 @@ const MAP_BACKDROP = (
                     <rect x={9} y={8} width={6} height={3} rx={1} fill="#0f172a" />
                   </g>
                 ))}
-                <text x={920} y={808} textAnchor="middle" fontSize={15} fontWeight={700} fill="#1e293b" stroke="#cbd5e1" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{"B\u00c3I XE \u00d4 T\u00d4"}</text>
+                <text x={920} y={808} textAnchor="middle" fontSize={15} fontWeight={700} fill="#1e293b" stroke="#cbd5e1" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{copy.carParking}</text>
               </g>
               {[{ x: 250, y: 822 }, { x: 838, y: 798 }].map((t, i) => (
                 <g key={i} transform={`translate(${t.x} ${t.y})`}>
@@ -1287,7 +1302,8 @@ const MAP_BACKDROP = (
               </g>
             </g>
   </>
-);
+  );
+}
 
 export default function Clinic2DClient() {
   const { t, locale } = useI18n();
@@ -1340,10 +1356,21 @@ export default function Clinic2DClient() {
     };
   }, []);
 
-  // Read initial room from the ?room= deep link on mount and fly to it.
+  // v125: filter state is in the URL (?q= ?zone= ?category= ?open=) so a
+  // filtered view is shareable and Back steps through filter changes. ?room=
+  // stays on replaceState (selection is not a history step, that is v87).
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const p = new URLSearchParams(window.location.search).get("room");
+    const params = new URLSearchParams(window.location.search);
+    const q = params.get("q");
+    if (q) setQuery(q);
+    const z = params.get("zone");
+    if (z === "west" || z === "main" || z === "east") setZone(z);
+    const c = params.get("category") as ClinicCategory | null;
+    if (c && ["kham", "canlam", "capcuu", "dichvu", "hanhchinh", "daotao"].includes(c)) setCategory(c);
+    if (params.get("open") === "1") setOpenOnly(true);
+    // ?room=: fly to the room. A deep link wins over the default P404 view.
+    const p = params.get("room");
     const room = p ? roomById(p) : undefined;
     if (room) {
       setSelectedId(room.id);
@@ -1356,6 +1383,70 @@ export default function Clinic2DClient() {
         h,
       }));
     }
+  }, []);
+
+  // Mirror the filter state into the URL. Chips are discrete so they push a
+  // history entry (Back returns to the previous filter); typing is continuous,
+  // so a keystroke only replaces the current entry after a short idle and never
+  // pays for a history entry per character (v97 gate: typing sync update must
+  // stay under 20 ms average). The very first write is always a replaceState.
+  const urlSyncedRef = useRef(false);
+  const urlDiscreteRef = useRef({ zone, category, openOnly });
+  const urlTimerRef = useRef<number | null>(null);
+  const writeUrl = useCallback((q: string, z: string, c: string, o: boolean, push: boolean) => {
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    const setOrDelete = (key: string, value: string | null) => {
+      if (value) url.searchParams.set(key, value);
+      else url.searchParams.delete(key);
+    };
+    setOrDelete("q", q.trim() ? q.trim() : null);
+    setOrDelete("zone", z === "all" ? null : z);
+    setOrDelete("category", c === "all" ? null : c);
+    setOrDelete("open", o ? "1" : null);
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next === current) return;
+    if (push && urlSyncedRef.current) window.history.pushState(null, "", next);
+    else window.history.replaceState(null, "", next);
+    urlSyncedRef.current = true;
+  }, []);
+  useEffect(() => {
+    const prev = urlDiscreteRef.current;
+    const discreteChanged = prev.zone !== zone || prev.category !== category || prev.openOnly !== openOnly;
+    urlDiscreteRef.current = { zone, category, openOnly };
+    if (discreteChanged) {
+      if (urlTimerRef.current !== null) { window.clearTimeout(urlTimerRef.current); urlTimerRef.current = null; }
+      writeUrl(query, zone, category, openOnly, true);
+      return;
+    }
+    if (urlTimerRef.current !== null) window.clearTimeout(urlTimerRef.current);
+    urlTimerRef.current = window.setTimeout(() => {
+      urlTimerRef.current = null;
+      writeUrl(query, zone, category, openOnly, false);
+    }, 220);
+    return () => {
+      if (urlTimerRef.current !== null) { window.clearTimeout(urlTimerRef.current); urlTimerRef.current = null; }
+    };
+  }, [query, zone, category, openOnly, writeUrl]);
+
+  // Back/Forward: rebuild the filter state from the URL the browser restored.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onPop = () => {
+      const params = new URLSearchParams(window.location.search);
+      setQuery(params.get("q") ?? "");
+      const z = params.get("zone");
+      setZone(z === "west" || z === "main" || z === "east" ? z : "all");
+      const c = params.get("category") as ClinicCategory | null;
+      setCategory(c && ["kham", "canlam", "capcuu", "dichvu", "hanhchinh", "daotao"].includes(c) ? c : "all");
+      setOpenOnly(params.get("open") === "1");
+      const r = params.get("room");
+      const room = r ? roomById(r) : undefined;
+      if (room) setSelectedId(room.id);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
 
   // Track fullscreen state so the map button toggles enter/exit correctly.
@@ -1430,6 +1521,11 @@ export default function Clinic2DClient() {
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
+  // v125: the map copy and the catalog tables follow the active locale. The
+  // backdrop is built once per locale and then reused, so the v97 property
+  // (no reconciliation of ~470 decorative nodes per render) still holds.
+  const mapBackdrop = useMemo(() => mapBackdropFor(mapCopyFor(locale)), [locale]);
+
   const selected = roomById(selectedId) ?? CLINIC_ROOMS[0];
   // Base matches before the open-only filter: the empty state needs it to
   // tell "no room matches the text/zone/category" from "matches exist but
@@ -1482,8 +1578,8 @@ export default function Clinic2DClient() {
   };
   const activeFilterSummary = [
     query.trim() ? t("clinic.filterQuery", { q: query.trim() }) : null,
-    zone !== "all" ? `${t("clinic.zoneLabel")} ${ZONE_LABELS[zone]}` : null,
-    category !== "all" ? `${t("clinic.categoryLabel")} ${CATEGORY_LABELS[category]}` : null,
+    zone !== "all" ? `${t("clinic.zoneLabel")} ${zoneLabelFor(zone, locale)}` : null,
+    category !== "all" ? `${t("clinic.categoryLabel")} ${categoryLabelFor(category, locale)}` : null,
     openOnly ? t("clinic.onlyOpen") : null,
   ].filter(Boolean).join(" · ");
   // ("/" and Ctrl/Cmd+K focus-search handled by the effect above.)
@@ -1495,13 +1591,17 @@ export default function Clinic2DClient() {
   const roomJourney = useMemo(() => {
     if (!roomJourneyInfo) return null;
     return {
-      journey: roomJourneyInfo.journey,
+      journey: {
+        ...roomJourneyInfo.journey,
+        title: textFor(roomJourneyInfo.journey.title, locale),
+        description: textFor(roomJourneyInfo.journey.description, locale),
+      },
       index: roomJourneyInfo.index,
       current: roomById(selectedId) ?? CLINIC_ROOMS[0],
       prev: roomJourneyInfo.previousRoomId ? roomById(roomJourneyInfo.previousRoomId) : undefined,
       next: roomJourneyInfo.nextRoomId ? roomById(roomJourneyInfo.nextRoomId) : undefined,
     };
-  }, [roomJourneyInfo, selectedId]);
+  }, [roomJourneyInfo, selectedId, locale]);
   const nearestRooms = useMemo(() => getNearestRooms(selectedId, 5), [selectedId]);
   const relatedRooms = useMemo(() => getRelatedRooms(selectedId, 6), [selectedId]);
 
@@ -1943,7 +2043,7 @@ export default function Clinic2DClient() {
           <div className="clinic-chip-row -mr-3 flex min-w-0 basis-full flex-nowrap items-center gap-x-2 gap-y-1.5 overflow-x-auto pr-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:contents sm:mr-0 sm:pr-0">
           <div role="group" aria-label={t("clinic.filterZone")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
           <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-ink-muted sm:inline">{t("clinic.zoneLabel")}</span>
-          {([['all', t("clinic.allLabel"), t("clinic.allZones")], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map(([v, label, srLabel]) => (
+          {([['all', t("clinic.allLabel"), t("clinic.allZones")], ['west', zoneShortFor("west", locale), zoneLongFor("west", locale)], ['main', zoneShortFor("main", locale), zoneLongFor("main", locale)], ['east', zoneShortFor("east", locale), zoneLongFor("east", locale)]] as const).map(([v, label, srLabel]) => (
             <button
               key={v}
               type="button" onClick={() => setZone(v)}
@@ -1958,7 +2058,7 @@ export default function Clinic2DClient() {
           </div>
           <div role="group" aria-label={t("clinic.filterCategory")} className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:flex-wrap">
           <span aria-hidden="true" className="hidden text-[11px] font-bold uppercase tracking-wide text-ink-muted sm:inline">{t("clinic.categoryLabel")}</span>
-          {([['all', t("clinic.allLabel"), t("clinic.allCategories")], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map(([v, label, srLabel]) => (
+          {([['all', t("clinic.allLabel"), t("clinic.allCategories")], ['kham', categoryShortFor("kham", locale), categoryLongFor("kham", locale)], ['canlam', categoryShortFor("canlam", locale), categoryLongFor("canlam", locale)], ['capcuu', categoryShortFor("capcuu", locale), categoryLongFor("capcuu", locale)], ['dichvu', categoryShortFor("dichvu", locale), categoryLongFor("dichvu", locale)], ['hanhchinh', categoryShortFor("hanhchinh", locale), categoryLongFor("hanhchinh", locale)], ['daotao', categoryShortFor("daotao", locale), categoryLongFor("daotao", locale)]] as const).map(([v, label, srLabel]) => (
             <button
               key={v}
               type="button" onClick={() => setCategory(v)}
@@ -2061,15 +2161,19 @@ export default function Clinic2DClient() {
             role="group"
             aria-label={t("clinic.map2dDesc", { n: CLINIC_ROOMS.length })}
           >
-            {MAP_BACKDROP}
+            {mapBackdrop}
 
 {/* rooms */}
             {CLINIC_ROOMS.map((room) => {
               const st = CAT_STYLE[room.category];
+              // v125: name and short label lines follow the locale (the EN lines
+              // were authored against the measured per-cell width budget).
+              const rName = roomNameFor(room, locale);
+              const rLines = roomLabelLinesFor(room, locale);
               const isSel = room.id === selected.id;
               const dim = filtering && !matchIds.has(room.id) && !isSel;
-              const maxLen = Math.max(...room.labelLines.map((l) => l.length));
-              const lineCount = room.labelLines.length;
+              const maxLen = Math.max(...rLines.map((l) => l.length));
+              const lineCount = rLines.length;
               // Reserve the code row at the top (baseline y+16) and the status
               // strip at the bottom (baseline y+h-6); shrink fs by height too,
               // otherwise multi-line labels spill into both strips. Rooms with
@@ -2093,9 +2197,9 @@ export default function Clinic2DClient() {
                   role="button"
                   aria-label={room.queueNow > 0
                     ? (room.waitMins >= 20
-                      ? t("clinic.roomAriaBusy", { code: room.code, name: room.nameVi, status: statusLabel, n: room.queueNow, mins: room.waitMins })
-                      : t("clinic.roomAriaWait", { code: room.code, name: room.nameVi, status: statusLabel, n: room.queueNow, mins: room.waitMins }))
-                    : t("clinic.roomAriaNoQueue", { code: room.code, name: room.nameVi, status: statusLabel })}
+                      ? t("clinic.roomAriaBusy", { code: room.code, name: rName, status: statusLabel, n: room.queueNow, mins: room.waitMins })
+                      : t("clinic.roomAriaWait", { code: room.code, name: rName, status: statusLabel, n: room.queueNow, mins: room.waitMins }))
+                    : t("clinic.roomAriaNoQueue", { code: room.code, name: rName, status: statusLabel })}
                   aria-pressed={isSel}
                   aria-hidden={dim}
                   opacity={dim ? 0.22 : 1}
@@ -2105,7 +2209,7 @@ export default function Clinic2DClient() {
                   onFocus={() => setFocusedId(room.id)}
                   onBlur={() => setFocusedId((cur) => (cur === room.id ? null : cur))}
                 >
-                  <title>{`${room.code}: ${room.nameVi} (${room.nameEn}) — ${room.doctor}`}</title>
+                  <title>{`${room.code}: ${rName} (${roomNameAltFor(room, locale)}) — ${doctorLabelFor(room.doctor, locale)}`}</title>
                   {focusedId === room.id && (
                     <rect x={room.rect.x - 9} y={room.rect.y - 9} width={room.rect.w + 18} height={room.rect.h + 18} rx={12}
                       fill="none" stroke="#0f172a" strokeWidth={4} opacity={0.95} />
@@ -2139,8 +2243,8 @@ export default function Clinic2DClient() {
                   <text x={room.rect.x + 8} y={room.rect.y + 16} fontSize={11} fontWeight={800} fill="#334155">{room.code}</text>
                   <circle cx={room.rect.x + room.rect.w - 10} cy={room.rect.y + 12} r={5}
                     fill={room.open ? "#22c55e" : "#94a3b8"} stroke="#ffffff" strokeWidth={1.5} />
-                  {room.labelLines.map((line, i) => {
-                    const ly = cy + (i - (room.labelLines.length - 1) / 2) * (fs + 3) + fs * 0.35;
+                  {rLines.map((line, i) => {
+                    const ly = cy + (i - (rLines.length - 1) / 2) * (fs + 3) + fs * 0.35;
                     return (
                       <text key={i} x={room.rect.x + room.rect.w / 2} y={ly} textAnchor="middle"
                         fontSize={fs} fontWeight={800} fill="#0f172a" stroke="#ffffff" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">{line}</text>
@@ -2223,8 +2327,8 @@ export default function Clinic2DClient() {
               they never cover room, parking or exit labels (13 occlusions at
               1280 before this change). */}
           <div className="flex flex-col gap-2 border-t border-border-strong bg-white/95 px-3 py-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-            <div role="img" title={`A: ${routeOriginLabel(selected)} · B: ${selected.code} — ${selected.nameVi}`} aria-label={t("clinic.pointsAria", { a: routeOriginLabel(selected), b: `${selected.code} — ${selected.nameVi}` })} className="max-w-full whitespace-normal break-words rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold leading-snug text-white shadow sm:order-2 sm:max-w-[46%]">
-              A: {routeOriginLabel(selected).charAt(0).toUpperCase() + routeOriginLabel(selected).slice(1)} · B: {selected.code} — {selected.nameVi}
+            <div role="img" title={`A: ${routeOriginFor(routeOriginLabel(selected), locale)} · B: ${selected.code} — ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: routeOriginFor(routeOriginLabel(selected), locale), b: `${selected.code} — ${roomNameFor(selected, locale)}` })} className="max-w-full whitespace-normal break-words rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold leading-snug text-white shadow sm:order-2 sm:max-w-[46%]">
+              A: {routeOriginFor(routeOriginLabel(selected), locale).charAt(0).toUpperCase() + routeOriginFor(routeOriginLabel(selected), locale).slice(1)} · B: {selected.code} — {roomNameFor(selected, locale)}
             </div>
             <div className="min-w-0 sm:order-1 sm:max-w-[54%]">
               <p className="mb-1 text-[11px] font-extrabold uppercase tracking-wide text-ink-muted">{t("clinic.legendTitle")}</p>
@@ -2232,7 +2336,7 @@ export default function Clinic2DClient() {
                 {(Object.keys(CAT_STYLE) as ClinicCategory[]).map((c) => (
                   <span key={c} className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
                     <span className="inline-block h-3 w-3 rounded-sm border" style={{ background: CAT_STYLE[c].fill, borderColor: CAT_STYLE[c].stroke }} />
-                    {CATEGORY_LABELS[c].split(" &")[0].split(" (")[0]}
+                    {categoryShortFor(c, locale)}
                   </span>
                 ))}
                 <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
@@ -2261,21 +2365,21 @@ export default function Clinic2DClient() {
                     {roomStatusText(selected, { simulationNote: true, t })}
                   </span>
                   {selected.open && waitTone(selected.waitMins, selected.queueNow) === "busy" ? <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-900 ring-1 ring-amber-300"><TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t("clinic.waitBusyBadge", { mins: selected.waitMins })}</span> : null}
-                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{ZONE_LABELS[selected.zone]}</span>
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{zoneLabelFor(selected.zone, locale)}</span>
                 </div>
-                <h2 id="clinic-room-title" ref={detailTitleRef} tabIndex={-1} className="mt-1.5 text-2xl font-extrabold leading-snug focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600">{selected.nameVi}</h2>
-                <p className="text-sm text-ink-muted"><span lang="en">{selected.nameEn}</span> · {CATEGORY_LABELS[selected.category]}</p>
+                <h2 id="clinic-room-title" ref={detailTitleRef} tabIndex={-1} className="mt-1.5 text-2xl font-extrabold leading-snug focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600">{roomNameFor(selected, locale)}</h2>
+                <p className="text-sm text-ink-muted"><span lang={isEnLocale(locale) ? "vi" : "en"}>{roomNameAltFor(selected, locale)}</span> · {categoryLabelFor(selected.category, locale)}</p>
               </div>
             </div>
 
             <dl className="mt-4 grid grid-cols-2 gap-2.5 text-sm">
               <div className="rounded-xl bg-canvas px-3 py-2.5">
                 <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Stethoscope className="h-3.5 w-3.5" aria-hidden="true" /> <span className="min-w-0 break-words">{t("clinic.detailDoctor")}</span></dt>
-                <dd className="mt-0.5 font-bold text-slate-800">{selected.doctor === "—" ? t("clinic.roomFunction") : selected.doctor}</dd>
+                <dd className="mt-0.5 font-bold text-slate-800">{selected.doctor === "—" ? roomFunctionFor(locale) : doctorLabelFor(selected.doctor, locale)}</dd>
               </div>
               <div className="rounded-xl bg-canvas px-3 py-2.5">
                 <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Clock3 className="h-3.5 w-3.5" aria-hidden="true" /> <span className="min-w-0 break-words">{t("clinic.detailHours")}</span></dt>
-                <dd className="mt-0.5 font-bold text-slate-800">{selected.hours}{!selected.open ? <span className="block text-xs font-semibold text-ink-subtle">{t("clinic.detailOffHours")}</span> : null}</dd>
+                <dd className="mt-0.5 font-bold text-slate-800">{textFor(selected.hours, locale)}{!selected.open ? <span className="block text-xs font-semibold text-ink-subtle">{t("clinic.detailOffHours")}</span> : null}</dd>
               </div>
               <div className="rounded-xl bg-canvas px-3 py-2.5">
                 <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Users className="h-3.5 w-3.5" aria-hidden="true" /> <span className="min-w-0 break-words">{t("clinic.waitingSim")}</span></dt>
@@ -2285,7 +2389,7 @@ export default function Clinic2DClient() {
               </div>
               <div className="rounded-xl bg-canvas px-3 py-2.5">
                 <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><MapPin className="h-3.5 w-3.5" aria-hidden="true" /> <span className="min-w-0 break-words">{t("clinic.detailLocation")}</span></dt>
-                <dd className="mt-0.5 font-bold text-slate-800">{ZONE_LABELS[selected.zone]} · Tầng 1</dd>
+                <dd className="mt-0.5 font-bold text-slate-800">{zoneLabelFor(selected.zone, locale)} · {floorLabelFor(locale)}</dd>
               </div>
             </dl>
 
@@ -2299,14 +2403,14 @@ export default function Clinic2DClient() {
             {!selected.open && (
               <div id="clinic-closed-note" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" role="note">
                 <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p>{t("clinic.2dClosedNotice", { hours: selected.hours })}</p>
+                <p>{t("clinic.2dClosedNotice", { hours: textFor(selected.hours, locale) })}</p>
               </div>
             )}
 
             <div className="mt-3">
               <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">{t("clinic.detailServices")}</p>
               <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                {selected.services.map((s) => (
+                {servicesFor(selected.services, locale).map((s) => (
                   <li key={s} className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-slate-700">{s}</li>
                 ))}
               </ul>
@@ -2318,18 +2422,18 @@ export default function Clinic2DClient() {
                 <p className="text-xs font-bold uppercase tracking-wide text-violet-900">{t("clinic.journeyNextTitle")}</p>
                 <p className="mt-1 text-sm font-bold leading-snug text-slate-800">
                   {roomJourney.journey.title}
-                  <span className="block text-xs font-semibold text-ink-muted">{t("clinic.journeyProgress", { n: roomJourney.index + 1, total: roomJourney.journey.steps.length })} <span aria-current="step">{roomJourney.current.code} — {roomJourney.current.nameVi}</span></span>
+                  <span className="block text-xs font-semibold text-ink-muted">{t("clinic.journeyProgress", { n: roomJourney.index + 1, total: roomJourney.journey.steps.length })} <span aria-current="step">{roomJourney.current.code} — {roomNameFor(roomJourney.current, locale)}</span></span>
                 </p>
                 {roomJourney.journey.description ? <p className="mt-1 text-xs leading-5 text-ink-muted">{roomJourney.journey.description}</p> : null}
                 <div className="mt-2 grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
                   {roomJourney.prev ? (
-                    <button type="button" onClick={() => selectRoom(roomJourney.prev!.id, true, true)} aria-label={t("clinic.journeyPrevAria", { title: roomJourney.journey.title, code: roomJourney.prev.code, name: roomJourney.prev.nameVi })} className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
-                      {t("clinic.journeyPrevLabel")} <span className="min-w-0 truncate">{roomJourney.prev.code} — {roomJourney.prev.nameVi}</span>
+                    <button type="button" onClick={() => selectRoom(roomJourney.prev!.id, true, true)} aria-label={t("clinic.journeyPrevAria", { title: roomJourney.journey.title, code: roomJourney.prev.code, name: roomNameFor(roomJourney.prev, locale) })} className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-full border border-violet-300 bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-violet-900 shadow-sm hover:bg-violet-100 active:bg-violet-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
+                      {t("clinic.journeyPrevLabel")} <span className="min-w-0 truncate">{roomJourney.prev.code} — {roomNameFor(roomJourney.prev, locale)}</span>
                     </button>
                   ) : <span className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-muted" aria-label={t("clinic.journeyFirstStepLabel")}>{t("clinic.journeyFirstStep")}</span>}
                   {roomJourney.next ? (
-                    <button type="button" onClick={() => selectRoom(roomJourney.next!.id, true, true)} aria-label={t("clinic.journeyNextAria", { title: roomJourney.journey.title, code: roomJourney.next.code, name: roomJourney.next.nameVi })} className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-full border border-violet-600 bg-violet-700 px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
-                      {t("clinic.journeyNextLabel")} <span className="min-w-0 truncate">{roomJourney.next.code} — {roomJourney.next.nameVi}</span> →
+                    <button type="button" onClick={() => selectRoom(roomJourney.next!.id, true, true)} aria-label={t("clinic.journeyNextAria", { title: roomJourney.journey.title, code: roomJourney.next.code, name: roomNameFor(roomJourney.next, locale) })} className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center gap-1.5 rounded-full border border-violet-600 bg-violet-700 px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow-sm hover:bg-violet-800 active:bg-violet-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2">
+                      {t("clinic.journeyNextLabel")} <span className="min-w-0 truncate">{roomJourney.next.code} — {roomNameFor(roomJourney.next, locale)}</span> →
                     </button>
                   ) : <span className="inline-flex min-h-[44px] w-full min-w-0 items-center justify-center rounded-full bg-white/60 px-3 py-2 text-center text-xs font-semibold text-ink-muted" aria-label={t("clinic.journeyLastStepLabel")}>{t("clinic.journeyLastStep")}</span>}
                 </div>
@@ -2342,9 +2446,9 @@ export default function Clinic2DClient() {
                 <ul className="mt-1.5 space-y-1.5">
                   {nearestRooms.map(({ room, meters, minutes }) => (
                     <li key={room.id}>
-                      <button type="button" onClick={() => selectRoom(room.id, true, true)} aria-label={t("clinic.viewNearestAria", { code: room.code, name: room.nameVi, meters, minutes })} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                      <button type="button" onClick={() => selectRoom(room.id, true, true)} aria-label={t("clinic.viewNearestAria", { code: room.code, name: roomNameFor(room, locale), meters, minutes })} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
                         <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{room.code}</span>
-                        <span className="min-w-0 flex-1 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
+                        <span className="min-w-0 flex-1 truncate text-sm font-bold text-slate-800">{roomNameFor(room, locale)}</span>
                         <span className="shrink-0 text-xs font-semibold text-ink-muted">{t("clinic.walkDistance", { meters, minutes })}</span>
                       </button>
                     </li>
@@ -2359,11 +2463,11 @@ export default function Clinic2DClient() {
                 <ul className="mt-1.5 space-y-1.5">
                   {relatedRooms.map(({ room, reasons }) => (
                     <li key={room.id}>
-                      <button type="button" onClick={() => selectRoom(room.id, true, true)} aria-label={t("clinic.viewRelatedAria", { code: room.code, name: `${room.nameVi}${reasons.length ? `: ${reasons.join("; ")}` : ""}` })} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                      <button type="button" onClick={() => selectRoom(room.id, true, true)} aria-label={t("clinic.viewRelatedAria", { code: room.code, name: `${roomNameFor(room, locale)}${reasons.length ? `: ${reasons.map((x) => reasonFor(x, locale)).join("; ")}` : ""}` })} className="flex min-h-[44px] w-full items-center gap-2 rounded-xl border border-border bg-surface px-3 py-2 text-left shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
                         <span className="shrink-0 rounded bg-slate-900 px-1.5 py-0.5 text-[11px] font-extrabold text-white">{room.code}</span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
-                          {reasons.length ? <span className="block truncate text-xs font-medium text-ink-muted">{reasons.join(" · ")}</span> : null}
+                          <span className="block truncate text-sm font-bold text-slate-800">{roomNameFor(room, locale)}</span>
+                          {reasons.length ? <span className="block truncate text-xs font-medium text-ink-muted">{reasons.map((x) => reasonFor(x, locale)).join(" · ")}</span> : null}
                         </span>
                       </button>
                     </li>
@@ -2374,15 +2478,15 @@ export default function Clinic2DClient() {
 
             <div className="mt-4 grid grid-cols-2 gap-2">
               {canRegisterOnline(selected) ? (
-                <Link href="/register" title={`${t("clinic.registerTitle")} ${selected.code} — ${selected.nameVi}`} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-primary px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                <Link href="/register" title={`${t("clinic.registerTitle")} ${selected.code} — ${roomNameFor(selected, locale)}`} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-primary px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
                   {t("clinic.registerNow")}
                 </Link>
               ) : selected.open ? (
-                <button type="button" onClick={() => selectRoom("p203", true, true)} title={`${t("clinic.2dReceptionTitle")} ${selected.code} — ${selected.nameVi} ${t("clinic.2dNoOnline")}`} aria-describedby="clinic-no-register-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-800 shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
+                <button type="button" onClick={() => selectRoom("p203", true, true)} title={`${t("clinic.2dReceptionTitle")} ${selected.code} — ${roomNameFor(selected, locale)} ${t("clinic.2dNoOnline")}`} aria-describedby="clinic-no-register-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-800 shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
                   {t("clinic.2dReceptionNote")}
                 </button>
               ) : (
-                <Link href="/register" title={`${t("clinic.bookAheadTitle")} ${selected.code} — ${selected.nameVi}`} aria-describedby="clinic-closed-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-center text-sm font-extrabold leading-snug text-amber-900 shadow-sm hover:bg-amber-100 active:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
+                <Link href="/register" title={`${t("clinic.bookAheadTitle")} ${selected.code} — ${roomNameFor(selected, locale)}`} aria-describedby="clinic-closed-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-center text-sm font-extrabold leading-snug text-amber-900 shadow-sm hover:bg-amber-100 active:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
                   {t("clinic.bookAhead")}
                 </Link>
               )}
@@ -2398,7 +2502,7 @@ export default function Clinic2DClient() {
               </Link>
               <button
                 type="button" onClick={copyRoomLink}
-                title={t("clinic.copyLinkTitle", { code: selected.code, name: selected.nameVi })}
+                title={t("clinic.copyLinkTitle", { code: selected.code, name: roomNameFor(selected, locale) })}
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
               >
                 {linkCopied ? <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> : <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />} <span className="min-w-0" aria-live="polite">{linkCopied ? t("clinic.linkCopied") : t("clinic.copyLink")}</span>
@@ -2409,10 +2513,10 @@ export default function Clinic2DClient() {
               <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3.5">
                 <p className="flex items-center gap-2 text-sm font-extrabold leading-snug text-emerald-900">
                   <Navigation className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  {t("clinic.routeSummary", { origin: route.originLabel, code: selected.code, meters: route.meters, minutes: route.minutes })}
+                  {t("clinic.routeSummary", { origin: routeOriginFor(route.originLabel, locale), code: selected.code, meters: route.meters, minutes: route.minutes })}
                 </p>
-                <ol id="clinic-route-steps" tabIndex={0} aria-label={t("clinic.routeStepsAria", { from: route.originLabel, to: selected.code })} className="mt-2.5 max-h-48 list-decimal space-y-1.5 overflow-y-auto overscroll-contain pl-5 pr-1 text-[15px] leading-6 text-slate-700 [scrollbar-width:thin] marker:font-bold marker:text-success focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 sm:max-h-none sm:overflow-visible">
-                  {route.steps.map((s, i) => <li key={i}>{s}</li>)}
+                <ol id="clinic-route-steps" tabIndex={0} aria-label={t("clinic.routeStepsAria", { from: routeOriginFor(route.originLabel, locale), to: selected.code })} className="mt-2.5 max-h-48 list-decimal space-y-1.5 overflow-y-auto overscroll-contain pl-5 pr-1 text-[15px] leading-6 text-slate-700 [scrollbar-width:thin] marker:font-bold marker:text-success focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 sm:max-h-none sm:overflow-visible">
+                  {route.steps.map((s, i) => <li key={i}>{routeStepFor(s, selected, locale)}</li>)}
                 </ol>
               </div>
             )}
@@ -2495,11 +2599,11 @@ export default function Clinic2DClient() {
                             className={`h-2.5 w-2.5 shrink-0 rounded-full ${room.open ? "bg-green-500" : "bg-slate-500"}`}
                             aria-hidden="true"
                           />
-                          <span title={room.nameVi} className="min-w-0 truncate text-sm font-bold text-slate-800">{room.nameVi}</span>
+                          <span title={roomNameFor(room, locale)} className="min-w-0 truncate text-sm font-bold text-slate-800">{roomNameFor(room, locale)}</span>
                           {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
                         </span>
-                        <span title={`${ZONE_LABELS[room.zone]} · ${room.hours}`} className="block truncate text-xs text-ink-muted">
-                          {ZONE_LABELS[room.zone]} · {room.hours}
+                        <span title={`${zoneLabelFor(room.zone, locale)} · ${textFor(room.hours, locale)}`} className="block truncate text-xs text-ink-muted">
+                          {zoneLabelFor(room.zone, locale)} · {textFor(room.hours, locale)}
                         </span>
                         <span className={`block truncate text-xs font-semibold ${!room.open ? "text-ink-subtle" : tone === "busy" ? "text-red-700" : tone === "warn" ? "text-warning" : "text-ink-muted"}`}>
                           {!room.open
@@ -2507,7 +2611,7 @@ export default function Clinic2DClient() {
                             : room.queueNow > 0
                               ? t("clinic.waitCardLine", { n: room.queueNow, mins: room.waitMins })
                               : t("clinic.noQueue")}
-                          {room.doctor !== "—" ? <span className="font-normal text-ink-subtle"> · {room.doctor}</span> : null}
+                          {room.doctor !== "—" ? <span className="font-normal text-ink-subtle"> · {doctorLabelFor(room.doctor, locale)}</span> : null}
                         </span>
                       </span>
                       {tone === "busy" && room.open ? <TriangleAlert className="h-4 w-4 shrink-0 text-red-600" aria-label={t("clinic.queueBusy")} role="img" /> : null}

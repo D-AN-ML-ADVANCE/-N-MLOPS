@@ -47,6 +47,8 @@ export interface ClinicSceneryProps {
   labelCulling?: boolean;
   /** Localized badge text for rooms with a long wait (parity 2D `clinic.longWait`). */
   longWaitLabel?: string;
+  /** Active UI locale: drives the room sprite lines and the 5 area signs (v125). */
+  locale?: string;
 }
 
 /** Floor palette from imperative ClinicScene.tsx (`CAT_HEX`). Same hexes as
@@ -482,7 +484,11 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     return () => { canvas.style.cursor = prev; };
   }, [hoverId]);
 
-  const spec = useMemo(() => buildSceneSpec({ rooms: CLINIC_ROOMS }), []);
+  // v125: labels follow the locale, so the (cheap, pure) spec is rebuilt only
+  // when the locale changes. Geometry inputs are identical, so the vertex and
+  // wall builders below recompute the same values.
+  const sceneLocale = props.locale ?? "vi";
+  const spec = useMemo(() => buildSceneSpec({ rooms: CLINIC_ROOMS, locale: sceneLocale }), [sceneLocale]);
 
   // Walls: PERF v94 — ONE mesh for ALL categories (was 6: one per category,
   // all sharing WALL_COLOR + vertexColors). Shade is still baked per category
@@ -680,14 +686,18 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       const pos = toWorld(px, py, y);
       return { key, text, bg, fg, position: [pos.x, pos.y, pos.z] as [number, number, number], scale: [w, w * (96 / 512)] as [number, number] };
     };
+    // Copy per locale. The English strings were measured with the same 40px
+    // canvas font the cell painter uses (probe_v125_area3d): every one is
+    // <= 496px, the usable width of the 512px sign cell.
+    const en = sceneLocale === "en";
     return [
-      mk("area-west", "CÁNH TÂY", "#fef3c7", "#713f12", 117, 58, 3.4, 7),
-      mk("area-main", "TÒA CHÍNH", "#e2e8f0", "#1e293b", 632, 58, 3.4, 7),
-      mk("area-east-er", "CẤP CỨU · ĐÔNG", "#fee2e2", "#7f1d1d", 1040, 58, 3.4, 7),
-      mk("gate-main", "★ CỔNG CHÍNH — P404", "#f8fafc", "#0f172a", 697, 814, 2.2),
-      mk("er-yard", "BÃI XE CỨU THƯƠNG", "#fee2e2", "#991b1b", er.x + er.w / 2, er.y + er.h / 2, 2.8, 6.2),
+      mk("area-west", en ? "WEST WING" : "CÁNH TÂY", "#fef3c7", "#713f12", 117, 58, 3.4, 7),
+      mk("area-main", en ? "MAIN BUILDING" : "TÒA CHÍNH", "#e2e8f0", "#1e293b", 632, 58, 3.4, 7),
+      mk("area-east-er", en ? "EMERGENCY · EAST" : "CẤP CỨU · ĐÔNG", "#fee2e2", "#7f1d1d", 1040, 58, 3.4, 7),
+      mk("gate-main", en ? "★ MAIN GATE · P404" : "★ CỔNG CHÍNH — P404", "#f8fafc", "#0f172a", 697, 814, 2.2),
+      mk("er-yard", en ? "AMBULANCE BAY" : "BÃI XE CỨU THƯƠNG", "#fee2e2", "#991b1b", er.x + er.w / 2, er.y + er.h / 2, 2.8, 6.2),
     ];
-  }, []);
+  }, [sceneLocale]);
   // PERF v94: 5 <sprite> (5 draw call + 5 CanvasTexture) -> 1 atlas 512x480
   // (5 cell 512x96 xep doc) + 1 InstancedBufferGeometry billboard (1 draw
   // call, 1 texture). Cùng shader/UV inset như atlas nhãn phòng.

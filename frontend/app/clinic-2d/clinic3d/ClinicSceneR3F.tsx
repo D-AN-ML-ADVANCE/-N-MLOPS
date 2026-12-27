@@ -539,6 +539,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 wallHeightScale={props.mode === "walk" ? 1 : WALL_GROUP_OVERVIEW_SCALE_Y}
                 labelCulling={props.mode === "walk"}
                 longWaitLabel={props.longWaitLabel}
+                locale={props.locale}
               />
               <ClinicFurniture />
               {SPARK_ENABLED ? (
