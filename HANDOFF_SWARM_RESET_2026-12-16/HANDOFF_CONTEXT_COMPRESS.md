@@ -2979,3 +2979,28 @@ Khác 3D v121 (nav 142→62px, CTA 193→54px ⇒ CLS 0.1353). ⇒ **không sử
 đổi thứ không hỏng).
 
 Chi tiết `SWARM_ROUND32_VONG123_LOP_LOI_MO_RONG.md`. Cây sạch, HEAD = `8d01194`.
+
+## §89. 2026-12-27 — V124: RSI 4 lane; 2D header sticky che map ở text 200% → fixed
+
+**Lane đo (v124):** text zoom 200% + reflow (có finding), overflow 280/320×480 + zoom controls
+(0 lỗi: zoom in 3 / out 5 clamp, `aria-disabled` ở min, scrollW == clientW), error/empty/offline
+(**0 API** — dữ liệu tĩnh trong bundle; empty state có thông báo + "View all rooms"; 0 pageerror),
+state/URL/back (**lane chết**, chưa đo).
+
+**Finding thật** (`coord-104/probe_v124_sticky_h1.out`, 320×568, `fontSize=200%`): 2D
+`/clinic-2d/classic` header `sticky` cao **395.3 (en) / 410.4 (hi) px = 69.6% / 72.2% viewport**,
+sau khi cuộn tới map **visible 0/240**; 3D đã `relative` ở `<sm` ⇒ visible 320/320. Rule
+`max-height: 560px` không bắt vì vh = 568.
+
+**Fix** (`Clinic2DClient.tsx:1879`, sha16 `ebd42111a5d92891` → **`8230ae310ac719de`**): 1 dòng class
+`sticky top-0` → `relative ... sm:sticky sm:top-0` (đối xứng 3D). Effect `scrollPaddingTop` đọc
+computed position nên tự đúng. Không đụng i18n.
+
+**Gate** `coord-104/gate_v124_2d_sticky_occlusion.py` (12 check): BEFORE test build
+`or-Qzjz36KY56UaX_HcVh` **6 FAIL/12** (sticky, visible 0/240 en+hi, không-chồng-map fail 2) → AFTER
+test build `fpe5A0DrN4BPfvr8KNFv6` **12/12** (relative, visible 240/240, desktop vẫn sticky 225px).
+NC: tiêm `position:sticky` trên build đã sửa → visible **0/240** (tái hiện BEFORE). Một assertion
+đổi giữa đường: "header ≤ 60% viewport" (vôi ở text 200%) → "không chồng map ở scroll 0".
+
+tsc 0, eslint 0. Regression **28/28 ngay lần đầu** (1695s). Delivery **`depRyDAaSwAm_B9Jg2epC`**
+(0 ref 8010), audits **83/83 · 42/42 · 46/46**. Chi tiết `SWARM_ROUND33_VONG124_2D_STICKY_TEXT200.md`.
