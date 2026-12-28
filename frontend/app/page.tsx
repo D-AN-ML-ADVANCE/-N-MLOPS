@@ -18,60 +18,74 @@ import {
   type PortalRole,
 } from "@/lib/auth";
 
-type SectionCard = {
+type PortalCard = {
   key: "patient" | PortalRole;
   badge: string;
   titleKey: TranslationKey;
-  descriptionKey: TranslationKey;
-  criteriaKeys: readonly [TranslationKey, TranslationKey];
-  accent: { chip: string; badge: string };
+  oneLineKey: TranslationKey;
+  ctaKey: TranslationKey;
+  href: string;
+  accent: { badge: string; edge: string };
 };
 
-const SECTIONS: SectionCard[] = [
+const PORTALS: PortalCard[] = [
   {
     key: "patient",
     badge: "🧑‍🦽",
     titleKey: "sections.patient.title",
-    descriptionKey: "sections.patient.description",
-    criteriaKeys: ["sections.patient.criterion1", "sections.patient.criterion2"],
+    oneLineKey: "portals.patient.oneLine",
+    ctaKey: "sections.patient.cta",
+    href: "/login/patient",
     accent: {
-      chip: "border-emerald-200 bg-emerald-50 text-success",
       badge: "bg-emerald-100 text-success",
+      edge: "border-t-emerald-600",
     },
   },
   {
     key: "staff",
     badge: "🩺",
     titleKey: "sections.staff.title",
-    descriptionKey: "sections.staff.description",
-    criteriaKeys: ["sections.staff.criterion1", "sections.staff.criterion2"],
+    oneLineKey: "portals.staff.oneLine",
+    ctaKey: "sections.staff.cta",
+    href: "/login/staff",
     accent: {
-      chip: "border-blue-200 bg-blue-50 text-info",
       badge: "bg-blue-100 text-info",
+      edge: "border-t-blue-600",
     },
   },
   {
     key: "hospital",
     badge: "🏥",
     titleKey: "sections.hospital.title",
-    descriptionKey: "sections.hospital.description",
-    criteriaKeys: ["sections.hospital.criterion1", "sections.hospital.criterion2"],
+    oneLineKey: "portals.hospital.oneLine",
+    ctaKey: "sections.hospital.cta",
+    href: "/login/hospital",
     accent: {
-      chip: "border-violet-200 bg-violet-50 text-violet-700",
       badge: "bg-violet-100 text-violet-700",
+      edge: "border-t-violet-600",
     },
   },
   {
     key: "admin",
     badge: "📊",
     titleKey: "sections.admin.title",
-    descriptionKey: "sections.admin.description",
-    criteriaKeys: ["sections.admin.criterion1", "sections.admin.criterion2"],
+    oneLineKey: "portals.admin.oneLine",
+    ctaKey: "sections.admin.cta",
+    href: "/login/admin",
     accent: {
-      chip: "border-border-strong bg-surface-muted text-slate-700",
       badge: "bg-slate-900 text-white",
+      edge: "border-t-slate-500",
     },
   },
+];
+
+const STEPS: readonly {
+  titleKey: TranslationKey;
+  bodyKey: TranslationKey;
+}[] = [
+  { titleKey: "landing.step1.title", bodyKey: "landing.step1.body" },
+  { titleKey: "landing.step2.title", bodyKey: "landing.step2.body" },
+  { titleKey: "landing.step3.title", bodyKey: "landing.step3.body" },
 ];
 
 export default function HomePage() {
@@ -99,21 +113,17 @@ export default function HomePage() {
     }
   }
 
-  function signOutPortal() {
-    clearPortalSession();
-  }
-
-  function signOutPatient() {
-    clearPatientSession();
-  }
-
   return (
     <>
       <SkipLink />
       <main id="main" className="min-h-screen bg-background text-ink">
         <header className="border-b border-border bg-surface/90 backdrop-blur-xl">
-          <nav className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-4 sm:px-6">
-            <Link href="/" aria-current={pathname === "/" ? "page" : undefined} className="flex min-w-0 items-center gap-2 transition motion-reduce:transition-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:gap-3">
+          <nav className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-3 sm:px-6 sm:py-4">
+            <Link
+              href="/"
+              aria-current={pathname === "/" ? "page" : undefined}
+              className="flex min-w-0 items-center gap-2 transition motion-reduce:transition-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:gap-3"
+            >
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
                 Q
               </div>
@@ -128,13 +138,13 @@ export default function HomePage() {
             <div className="flex min-w-0 items-center gap-2 sm:gap-4">
               <Link
                 href="/opds"
-                className="py-1 text-xs font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hidden sm:inline"
+                className="hidden py-1 text-xs font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:inline"
               >
                 {t("nav.liveOpds")}
               </Link>
               <Link
                 href="/check-token"
-                className="py-1 text-xs font-semibold text-blue-600 transition motion-reduce:transition-none hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hidden sm:inline"
+                className="hidden py-1 text-xs font-semibold text-blue-600 transition motion-reduce:transition-none hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:inline"
               >
                 {t("nav.checkToken")}
               </Link>
@@ -143,144 +153,174 @@ export default function HomePage() {
           </nav>
         </header>
 
-        <div className="mx-auto max-w-5xl px-6 py-10 sm:py-12">
-          <div className="mx-auto max-w-2xl text-center">
+        <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
+          <section className="mx-auto max-w-2xl text-center">
             <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
-              {t("sections.kicker")}
+              {t("landing.kicker")}
             </p>
-            <h1 className="mt-2 text-3xl font-black leading-[1.15] tracking-tight text-ink sm:text-4xl">
-              {t("sections.title")}
+            <h1 className="mt-2 text-2xl font-black leading-[1.15] tracking-tight text-ink sm:text-4xl">
+              {t("landing.title")}
             </h1>
-            <p className="mt-3 text-body text-ink-muted">
-              {t("sections.subtitle")}
+            <p className="mt-2 text-sm leading-6 text-ink-muted sm:mt-3 sm:text-body">
+              {t("landing.subtitle")}
             </p>
-          </div>
 
-          <div className="mt-10 grid gap-5 sm:grid-cols-2">
-            {SECTIONS.map((section) => {
-              const isPortalCard = section.key !== "patient";
-              const role = isPortalCard ? (section.key as PortalRole) : null;
-              const signedInPortal = role && activePortal?.role === role;
-              const signedInPatient = section.key === "patient" && Boolean(activePatient);
+            <div className="mt-4 flex flex-col justify-center gap-2 sm:mt-6 sm:flex-row sm:gap-3">
+              <Link
+                href="/verify"
+                className="rounded-xl bg-primary px-5 py-2.5 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:px-6"
+              >
+                {t("landing.primaryCta")}
+              </Link>
+              <Link
+                href="/sections"
+                className="rounded-xl border border-border bg-surface px-5 py-2.5 text-center text-sm font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:px-6"
+              >
+                {t("landing.secondaryCta")}
+              </Link>
+            </div>
 
-              return (
-                <section
-                  key={section.key}
-                  className="panel flex flex-col p-6"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div
-                      aria-hidden="true"
-                      className={`flex h-11 w-11 items-center justify-center rounded-2xl text-xl ${section.accent.badge}`}
-                    >
-                      {section.badge}
+            <p className="mt-3 text-xs">
+              <Link
+                href="/opds"
+                className="inline-block py-1 font-semibold text-blue-600 underline transition motion-reduce:transition-none hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                {t("landing.liveBoardLink")}
+              </Link>
+            </p>
+          </section>
+
+          <section aria-labelledby="portals-heading" className="mt-6 sm:mt-8">
+            <h2
+              id="portals-heading"
+              className="text-center text-sm font-bold uppercase tracking-widest text-ink-subtle"
+            >
+              {t("portals.title")}
+            </h2>
+
+            <div className="mt-3 grid grid-cols-2 gap-3 sm:mt-4 lg:grid-cols-4">
+              {PORTALS.map((portal) => {
+                const isPortalCard = portal.key !== "patient";
+                const role = isPortalCard ? (portal.key as PortalRole) : null;
+                const signedInPortal = role && activePortal?.role === role;
+                const signedInPatient = portal.key === "patient" && Boolean(activePatient);
+
+                return (
+                  <section
+                    key={portal.key}
+                    className={`flex min-w-0 flex-col rounded-2xl border border-border border-t-4 bg-surface p-3 shadow-sm sm:p-4 ${portal.accent.edge}`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <div
+                        aria-hidden="true"
+                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-base ${portal.accent.badge}`}
+                      >
+                        {portal.badge}
+                      </div>
+                      <h3 className="min-w-0 break-words text-base font-extrabold leading-tight tracking-tight text-ink">
+                        {t(portal.titleKey)}
+                      </h3>
                     </div>
 
-                    {signedInPortal && (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
-                        {t("sections.signedInAs", { name: activePortal?.name || role || "" })}
-                      </span>
+                    <p className="mt-2 text-xs leading-5 text-ink-muted">
+                      {t(portal.oneLineKey)}
+                    </p>
+
+                    {(signedInPortal || signedInPatient) && (
+                      <p className="mt-2 truncate rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-success">
+                        {signedInPortal
+                          ? t("sections.signedInAs", { name: activePortal?.name || role || "" })
+                          : t("sections.patientSignedIn", { phone: activePatient?.phone || "" })}
+                      </p>
                     )}
-                    {signedInPatient && (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
-                        {t("sections.patientSignedIn", { phone: activePatient?.phone || "" })}
-                      </span>
-                    )}
-                  </div>
 
-                  <h2 className="mt-4 text-xl font-extrabold leading-snug tracking-tight text-ink">
-                    {t(section.titleKey)}
-                  </h2>
-                  <p className="mt-2 text-sm leading-6 text-ink-muted">
-                    {t(section.descriptionKey)}
-                  </p>
-
-                  <ul className="mt-4 space-y-2">
-                    {section.criteriaKeys.map((criterionKey) => (
-                      <li
-                        key={criterionKey}
-                        className={`rounded-xl border px-3 py-2 text-xs font-semibold ${section.accent.chip}`}
-                      >
-                        {t(criterionKey)}
-                      </li>
-                    ))}
-                  </ul>
-
-                  <div className="mt-5 flex flex-col gap-2">
-                    {section.key === "patient" ? (
-                      activePatient ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={openPatientQueue}
-                            disabled={busy}
-                            className="rounded-xl bg-primary px-5 py-3 text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                    <div className="mt-3 flex flex-col gap-2">
+                      {portal.key === "patient" ? (
+                        activePatient ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={openPatientQueue}
+                              disabled={busy}
+                              className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                            >
+                              {busy ? t("common.loading") : t("sections.patientContinue")}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={clearPatientSession}
+                              aria-label={`${t("login.signOut")}: ${t("sections.patient.title")}`}
+                              className="rounded-lg border border-border px-3 py-2 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            >
+                              {t("login.signOut")}
+                            </button>
+                          </>
+                        ) : (
+                          <Link
+                            href="/login/patient"
+                            className="rounded-lg bg-primary px-3 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                           >
-                            {busy ? t("common.loading") : t("sections.patientContinue")}
-                          </button>
+                            {t("sections.patient.cta")}
+                          </Link>
+                        )
+                      ) : signedInPortal && role ? (
+                        <>
+                          <Link
+                            href={ROLE_ROUTES[role]}
+                            className="rounded-lg bg-blue-600 px-3 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          >
+                            {t("sections.continue")}
+                          </Link>
                           <button
                             type="button"
-                            onClick={signOutPatient}
-                            aria-label={`${t("login.signOut")}: ${t("sections.patient.title")}`}
-                            className="rounded-xl border border-border px-5 py-2.5 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            onClick={clearPortalSession}
+                            aria-label={`${t("login.signOut")}: ${t(portal.titleKey)}`}
+                            className="rounded-lg border border-border px-3 py-2 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                           >
                             {t("login.signOut")}
                           </button>
                         </>
                       ) : (
-                        <>
-                          <Link
-                            href="/login/patient"
-                            className="rounded-xl bg-primary px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-                          >
-                            {t("sections.patient.cta")}
-                          </Link>
-                          <Link
-                            href="/check-token"
-                            className="rounded-xl border border-border px-5 py-2.5 text-center text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-emerald-300 hover:text-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-                          >
-                            {t("sections.patient.secondary")}
-                          </Link>
-                        </>
-                      )
-                    ) : signedInPortal && role ? (
-                      <>
                         <Link
-                          href={ROLE_ROUTES[role]}
-                          className="rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          href={portal.href}
+                          className="rounded-lg bg-blue-600 px-3 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
-                          {t("sections.continue")}
+                          {t(portal.ctaKey)}
                         </Link>
-                        <button
-                          type="button"
-                          onClick={signOutPortal}
-                          aria-label={`${t("login.signOut")}: ${t(section.titleKey)}`}
-                          className="rounded-xl border border-border px-5 py-2.5 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                        >
-                          {t("login.signOut")}
-                        </button>
-                      </>
-                    ) : (
-                      <Link
-                        href={role ? LOGIN_ROUTES[role] : "/login/patient"}
-                        className="rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                      >
-                        {t(
-                          section.key === "staff"
-                            ? "sections.staff.cta"
-                            : section.key === "hospital"
-                              ? "sections.hospital.cta"
-                              : "sections.admin.cta"
-                        )}
-                      </Link>
-                    )}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
+                      )}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          </section>
 
-          <p className="mx-auto mt-8 max-w-2xl text-center text-xs leading-5 text-ink-muted">
+          <section aria-labelledby="how-heading" className="mt-8 sm:mt-12">
+            <h2
+              id="how-heading"
+              className="text-center text-xl font-black tracking-tight text-ink sm:text-2xl"
+            >
+              {t("landing.howTitle")}
+            </h2>
+
+            <ol className="mt-4 grid gap-3 sm:grid-cols-3">
+              {STEPS.map((step, index) => (
+                <li key={step.titleKey} className="panel p-4 sm:p-5">
+                  <span className="text-xs font-black tracking-wider text-blue-600">
+                    {t("how.stepLabel", { number: String(index + 1).padStart(2, "0") })}
+                  </span>
+                  <h3 className="mt-1 text-base font-bold text-ink">
+                    {t(step.titleKey)}
+                  </h3>
+                  <p className="mt-1 text-xs leading-6 text-ink-muted">
+                    {t(step.bodyKey)}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <p className="mx-auto mt-6 max-w-2xl text-center text-xs leading-5 text-ink-muted">
             {t("sections.issuedNote")}
           </p>
 

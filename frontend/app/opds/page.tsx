@@ -186,10 +186,13 @@ export default function Home() {
   // Announced only when the board data really changes, so the live region does
   // not speak on every 8 s poll.
   const [announcement, setAnnouncement] = useState("");
+  // Polite notice shown once after a failed poll starts succeeding again.
+  const [recoveryNote, setRecoveryNote] = useState("");
 
   const inFlight = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const lastFingerprint = useRef<string | null>(null);
+  const hadFailure = useRef(false);
 
   const fetchOpds = useCallback(async () => {
     if (inFlight.current) {
@@ -211,6 +214,7 @@ export default function Home() {
         signal: controller.signal,
       });
       if (!response.ok) {
+        hadFailure.current = true;
         setFailure(failureFromStatus(response.status, "error.offlineTitle"));
         return;
       }
@@ -220,6 +224,10 @@ export default function Home() {
       setFailure(null);
       const stamped = new Date();
       setLastUpdated(stamped);
+      if (hadFailure.current) {
+        hadFailure.current = false;
+        setRecoveryNote(t("live.recovered", { time: formatClock(stamped) }));
+      }
       if (lastFingerprint.current !== fingerprint) {
         lastFingerprint.current = fingerprint;
         setAnnouncement(t("live.updated", { time: formatClock(stamped) }));
@@ -228,6 +236,7 @@ export default function Home() {
       const mapped = classifyFailure(err, "error.offlineTitle");
       if (!mapped) return;
       console.error("Error fetching live OPDs:", err);
+      hadFailure.current = true;
       setFailure(mapped);
     } finally {
       inFlight.current = false;
@@ -498,22 +507,29 @@ export default function Home() {
             </div>
 
             {/* Refresh control */}
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <div
                 aria-live="off"
-                className="rounded-xl border border-border bg-canvas px-4 py-2 text-xs text-ink-subtle font-medium"
+                className="flex items-center gap-2 rounded-xl border border-border bg-canvas px-4 py-2 text-xs text-ink-subtle font-medium"
               >
                 {lastUpdated ? (
-                  <span>
-                    {t("live.updated", { time: formatClock(lastUpdated) })}
-                  </span>
+                  <>
+                    <span>
+                      {t("live.lastUpdated", { time: formatClock(lastUpdated) })}
+                    </span>
+                    {failure && (
+                      <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                        {t("live.staleChip")}
+                      </span>
+                    )}
+                  </>
                 ) : (
                   <span>{t("live.fetching")}</span>
                 )}
               </div>
-              {/* Single polite status: fires once per real data change, not per poll. */}
-              <p role="status" className="sr-only">
-                {announcement}
+              {/* Polite live region: data changes and the recovery notice. */}
+              <p role="status" aria-live="polite" className="sr-only">
+                {recoveryNote || announcement}
               </p>
               <button
                 type="button"
@@ -531,11 +547,41 @@ export default function Home() {
             </div>
           </div>
 
-          {/* ERROR NOTICE */}
-          {failure && (
+          {/* STALE NOTICE: previous numbers stay on screen but are marked old. */}
+          {failure && lastUpdated && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mt-8 rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-900"
+            >
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="font-bold">{t("state.staleTitle")}</p>
+                  <p className="mt-1 text-xs font-medium">
+                    {t("state.staleBody", { time: formatClock(lastUpdated) })}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRefreshing(true);
+                      fetchOpds();
+                    }}
+                    disabled={isRefreshing}
+                    className="rounded-xl border border-amber-300 bg-surface px-4 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isRefreshing ? t("common.retrying") : t("state.retryRefresh")}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* HARD FAILURE: no good data exists to show yet. */}
+          {failure && !lastUpdated && (
             <div
               role="alert"
-              aria-live="polite"
               className="mt-8 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800"
             >
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

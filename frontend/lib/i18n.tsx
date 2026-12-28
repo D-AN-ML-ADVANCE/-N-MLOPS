@@ -985,6 +985,35 @@ const en = {
   "doctorRoom.waitingTitle": "Waiting in this room ({n})",
   "doctorRoom.waitingHint": "Only one visit can be called at a time per room — the server blocks a second call while one is active.",
   "doctorRoom.waitingEmpty": "Nobody is waiting in this room.",
+
+  // Landing page + shared portal cards (home and /sections).
+  "landing.kicker": "Live OPD wait times",
+  "landing.title": "Know the queue before you go.",
+  "landing.subtitle":
+    "See live OPD waits, get a digital token on your phone, and arrive when it is your turn.",
+  "landing.primaryCta": "Get my token",
+  "landing.secondaryCta": "Compare all four portals",
+  "landing.howTitle": "How it works",
+  "landing.step1.title": "Check the live board",
+  "landing.step1.body":
+    "See which departments are open and how many patients are waiting.",
+  "landing.step2.title": "Verify your mobile",
+  "landing.step2.body":
+    "A one-time code confirms your number, then you pick a department.",
+  "landing.step3.title": "Follow your token",
+  "landing.step3.body":
+    "Track your position and walk in when your number is near.",
+  "landing.liveBoardLink": "Open the live OPD board",
+  "portals.title": "Open your portal",
+  "portals.patient.oneLine": "Book a token and track your place",
+  "portals.staff.oneLine": "Run today's OPD queue",
+  "portals.hospital.oneLine": "Set up departments and OPD hours",
+  "portals.admin.oneLine": "Watch flow and bottlenecks",
+  "live.lastUpdated": "Last updated {time}",
+  "live.staleChip": "Older data",
+  "live.recovered": "Live again, updated {time}",
+  "live.pollNote":
+    "This board refreshes by itself every few seconds while the tab is open.",
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -1927,6 +1956,34 @@ const hi: Record<TranslationKey, string> = {
   "doctorRoom.waitingTitle": "इस कक्ष में प्रतीक्षा ({n})",
   "doctorRoom.waitingHint": "प्रति कक्ष एक समय में केवल एक विज़िट बुलाई जा सकती है — एक सक्रिय रहने पर सर्वर दूसरी कॉल रोकता है।",
   "doctorRoom.waitingEmpty": "इस कक्ष में कोई प्रतीक्षा में नहीं।",
+
+  "landing.kicker": "लाइव OPD प्रतीक्षा समय",
+  "landing.title": "जाने से पहले कतार जानें।",
+  "landing.subtitle":
+    "लाइव OPD प्रतीक्षा देखें, फ़ोन पर डिजिटल टोकन लें और अपनी बारी पर पहुँचें।",
+  "landing.primaryCta": "मेरा टोकन लें",
+  "landing.secondaryCta": "चारों पोर्टल देखें",
+  "landing.howTitle": "यह कैसे काम करता है",
+  "landing.step1.title": "लाइव बोर्ड देखें",
+  "landing.step1.body":
+    "देखें कौन से विभाग खुले हैं और कितने मरीज़ प्रतीक्षा में हैं।",
+  "landing.step2.title": "मोबाइल सत्यापित करें",
+  "landing.step2.body":
+    "वन-टाइम कोड से नंबर सत्यापित करें, फिर विभाग चुनें।",
+  "landing.step3.title": "अपना टोकन देखें",
+  "landing.step3.body":
+    "अपनी स्थिति देखें और नंबर पास आने पर पहुँचें।",
+  "landing.liveBoardLink": "लाइव OPD बोर्ड खोलें",
+  "portals.title": "अपना पोर्टल खोलें",
+  "portals.patient.oneLine": "टोकन लें और अपनी स्थिति देखें",
+  "portals.staff.oneLine": "आज की OPD कतार चलाएँ",
+  "portals.hospital.oneLine": "विभाग और OPD समय सेट करें",
+  "portals.admin.oneLine": "प्रवाह और भीड़ देखें",
+  "live.lastUpdated": "अंतिम अपडेट {time}",
+  "live.staleChip": "पुराना डेटा",
+  "live.recovered": "फिर लाइव, अपडेट {time}",
+  "live.pollNote":
+    "यह बोर्ड टैब खुला रहने पर हर कुछ सेकंड में स्वयं रीफ़्रेश होता है।",
 };
 
 const dictionaries: Record<Locale, Record<TranslationKey, string>> = { en, hi };

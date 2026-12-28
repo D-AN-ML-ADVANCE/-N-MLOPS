@@ -283,6 +283,15 @@ export default function SectionsPage() {
           <p className="mx-auto mt-8 max-w-2xl text-center text-xs leading-5 text-ink-muted">
             {t("sections.issuedNote")}
           </p>
+
+          <p className="mt-3 text-center text-xs">
+            <Link
+              href="/"
+              className="inline-block py-1 font-semibold text-ink-subtle underline transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              {t("common.backHome")}
+            </Link>
+          </p>
         </div>
       </main>
     </>
