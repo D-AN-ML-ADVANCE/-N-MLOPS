@@ -13,7 +13,12 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://queueless-web-4i0a.onrender.com";
+// Coordinator-granted narrow exception for UI-FOUNDATION (round 2, item 1):
+// strip trailing slash / empty env exactly like app/robots.ts + app/sitemap.ts.
+// metadataBase: new URL("") throws, and a trailing slash yields double-slash
+// canonical/OG URLs. Rest of layout.tsx remains UI-HOME lane, untouched.
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://queueless-web-4i0a.onrender.com")
+  .replace(/\/+$/, "");
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -24,6 +29,13 @@ export const metadata: Metadata = {
   description:
     "Real-time OPD queues, priority-aware digital tokens, and live wait times for hospital outpatients.",
   applicationName: "QueueLess",
+  // Home canonical. Next replaces (does not deep-merge) `alternates`, so every
+  // other route declares its own canonical in its segment layout and never
+  // inherits this one (app/not-found.tsx is the one exception; robots.txt
+  // already keeps error URLs out of crawl paths).
+  alternates: {
+    canonical: "/",
+  },
   openGraph: {
     title: "QueueLess — Smart Hospital Queue & OPD Flow",
     description:

@@ -8,8 +8,9 @@ const HOSPITAL_TIME_ZONE = "Asia/Kolkata";
  * React reports a hydration mismatch. Pinning the locale and hospital timezone
  * keeps both renders identical.
  */
-export function formatClock(value: Date | string | number | null): string {
-  if (value === null) return "";
+export function formatClock(value: Date | string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return "";
 
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return "";
@@ -19,13 +20,14 @@ export function formatClock(value: Date | string | number | null): string {
     hour: "2-digit",
     minute: "2-digit",
     second: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).format(date);
 }
 
 /** 24 Oct 2026, 09:41 (hospital time). */
-export function formatDateTime(value: Date | string | number | null): string {
-  if (value === null) return "";
+export function formatDateTime(value: Date | string | number | null | undefined): string {
+  if (value === null || value === undefined) return "";
+  if (typeof value === "boolean") return "";
 
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return "";
@@ -37,6 +39,6 @@ export function formatDateTime(value: Date | string | number | null): string {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
   }).format(date);
 }

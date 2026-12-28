@@ -1,0 +1,23 @@
+PASS api logins admin=true staff=true
+PASS seed-demo P101/P102/P103 status=200 [{"id":1,"code":"P101"},{"id":2,"code":"P102"},{"id":3,"code":"P103"}]
+PASS shift open P101 status=409
+PASS shift open P102 status=409
+PASS snapshot API has P101+P102 ["P102","P101","P103"]
+INFO P101 waiting_before=1 version=3
+PASS staff login via form http://127.0.0.1:3199/doctor
+PASS twin header shows Streaming/Polling 
+PASS twin shows P101 room card (snapshot rendered) COORDINATION TWIN · UC08 Live room load Streaming · updated 14:08:00 Reception desk ↗ Sign out Service General Medicine Orthopedics Cardiology Dental [PERSON_NAME] Gastroenterology Snapshot 13 Dec 2026, 07:08 · recommended: P102 P102recommended Room 
+INFO mode_before_abort=Streaming stream_reqs=1
+INFO route abort installed for /rooms/stream; reloading twin
+PAGE-ERR Failed to load resource: net::ERR_FAILED
+INFO after reload+abort mode=Polling stream_reqs=2
+PASS create visit via API status=200 {"id":2,"patient_id":2,"name":"Probe Patient","phone":"9900000603","service":"general","token_number":2,"status":"awaiting_assignment","priority":"regular","symptoms":null,"created_at":"2026-12-13T08:
+PASS assign visit to P101 via API status=200 {"id":2,"assignment_id":2,"patient_id":2,"token_number":2,"room_id":1,"room_code":"P101","shift_id":1,"status":"active","reason":null,"assigned_at":"2026-12-13T08:38:06.763709","closed_at":null,"room_version":4}
+INFO P101 waiting_after_api=2 (before=1)
+PASS API waiting_count increased before=1 after=2
+INFO dom_waiting_immediately=1
+INFO poll check dom_waiting=2 expected=2 text_mode=Polling
+PASS page updates via poll after stream abort (waiting_count in DOM) dom=2 expected=2
+INFO mode_after_abort=Polling stream_reqs_total=2
+PASS header shows Polling after abort (or updated anyway) COORDINATION TWIN · UC08 Live room load Polling · updated 14:08:08 Reception desk ↗ Sign out Service General Medicine Orthopedics Cardiology Dental [PERSON_NAME] Gastroenterology Snapshot 13 Dec 2026,
+OVERALL PASS

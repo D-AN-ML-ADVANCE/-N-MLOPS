@@ -22,6 +22,7 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from models.user import User  # noqa: F401  (ensures the table is registered)
+from database import resolve_app_env  # noqa: E402
 
 ALGORITHM = "HS256"
 PBKDF2_ITERATIONS = 260_000
@@ -34,10 +35,42 @@ LOGIN_WINDOW_SECONDS = 60
 
 PORTAL_ROLES = ("admin", "hospital", "staff")
 
-_configured_secret = os.getenv("AUTH_SECRET", "").strip().strip('"').strip("'")
+_MIN_SECRET_LEN = 16
+APP_ENV = resolve_app_env()
+IS_PRODUCTION = APP_ENV == "production"
+_configured_secret = os.getenv("AUTH_SECRET", "").strip()
+if len(_configured_secret) >= 2 and _configured_secret[0] == _configured_secret[-1] and _configured_secret[0] in "\"'":
+    _configured_secret = _configured_secret[1:-1].strip()
 # Dev fallback: an ephemeral secret keeps prod honest (set AUTH_SECRET) while
-# still signing correctly within this process.
-_SECRET = _configured_secret or secrets.token_hex(32)
+# still signing correctly within this process. A short configured secret is
+# rejected in favour of the ephemeral one: a guessable secret (e.g. the
+# placeholder in .env.example) would let anyone forge admin tokens.
+_PLACEHOLDER_SECRETS = {"change-me-to-a-long-random-string", "change-me", "changeme", "secret"}
+_PROD_FORBIDDEN_SECRET_MARKERS = ("test", "not-for-production", "change-me", "changeme", "placeholder")
+
+
+def _secret_is_valid(value: str) -> bool:
+    lowered = value.lower()
+    return (
+        len(value) >= _MIN_SECRET_LEN
+        and lowered not in _PLACEHOLDER_SECRETS
+        and not any(marker in lowered for marker in _PROD_FORBIDDEN_SECRET_MARKERS)
+    )
+
+
+# Fail fast in production: an ephemeral/placeholder secret would silently
+# invalidate every session (and diverge between workers/processes).
+if IS_PRODUCTION and not _secret_is_valid(_configured_secret):
+    raise RuntimeError(
+        "AUTH_SECRET must be set to a long (>=16 chars) non-placeholder "
+        "random value when APP_ENV=production."
+    )
+
+_SECRET = (
+    _configured_secret
+    if len(_configured_secret) >= _MIN_SECRET_LEN and _configured_secret.lower() not in _PLACEHOLDER_SECRETS
+    else secrets.token_hex(32)
+)
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -54,16 +87,30 @@ def hash_pin(pin: str) -> str:
     return f"pbkdf2_sha256${PBKDF2_ITERATIONS}${salt}${digest.hex()}"
 
 
+_MAX_PBKDF2_ITERATIONS = 1_000_000
+_MAX_STORED_LEN = 512
+
 def verify_pin(pin: str, stored: str) -> bool:
     try:
+        if not isinstance(pin, str) or not isinstance(stored, str):
+            return False
+        if not pin or not stored or len(stored) > _MAX_STORED_LEN:
+            return False
         algorithm, iterations, salt, expected = stored.split("$")
         if algorithm != "pbkdf2_sha256":
             return False
+        iterations_i = int(iterations)
+        if not (1 <= iterations_i <= _MAX_PBKDF2_ITERATIONS):
+            return False
+        salt_bytes = bytes.fromhex(salt)
+        expected_bytes = bytes.fromhex(expected)
+        if not salt_bytes or not expected_bytes:
+            return False
         candidate = hashlib.pbkdf2_hmac(
-            "sha256", pin.encode("utf-8"), bytes.fromhex(salt), int(iterations)
+            "sha256", pin.encode("utf-8"), salt_bytes, iterations_i
         )
-        return hmac.compare_digest(candidate.hex(), expected)
-    except (ValueError, TypeError):
+        return hmac.compare_digest(candidate, expected_bytes)
+    except (ValueError, TypeError, OverflowError):
         return False
 
 
@@ -80,10 +127,20 @@ def create_token(
     phone: str | None = None,
     minutes: int | None = None,
 ) -> str:
+    if kind not in {"staff", "patient"}:
+        raise ValueError(f"unknown token kind: {kind!r}")
+    if not isinstance(subject, str) or not subject:
+        raise ValueError("token subject is required")
+    if kind == "staff" and role not in PORTAL_ROLES:
+        raise ValueError(f"staff token requires a portal role, got {role!r}")
+    if kind == "patient" and not phone:
+        raise ValueError("patient token requires a phone claim")
     if minutes is None:
         minutes = (
             STAFF_TOKEN_TTL_MINUTES if kind == "staff" else PATIENT_TOKEN_TTL_MINUTES
         )
+    # Clamp TTL: a caller bug must not mint a near-permanent session.
+    minutes = max(1, min(int(minutes), 24 * 60))
     now = datetime.now(timezone.utc)
     payload: dict = {
         "kind": kind,
@@ -110,6 +167,12 @@ def decode_token(token: str, expected_kind: str) -> dict:
         raise HTTPException(status_code=401, detail="Invalid session token.")
 
     if claims.get("kind") != expected_kind:
+        raise HTTPException(status_code=401, detail="Invalid session token.")
+    if not claims.get("sub"):
+        raise HTTPException(status_code=401, detail="Invalid session token.")
+    if expected_kind == "staff" and claims.get("role") not in PORTAL_ROLES:
+        raise HTTPException(status_code=401, detail="Invalid session token.")
+    if expected_kind == "patient" and not claims.get("phone"):
         raise HTTPException(status_code=401, detail="Invalid session token.")
     return claims
 
@@ -169,6 +232,10 @@ def optional_access_token(
         return None
     if decoded.get("kind") == "staff" and decoded.get("role") not in PORTAL_ROLES:
         return None
+    if not decoded.get("sub"):
+        return None
+    if decoded.get("kind") == "patient" and not decoded.get("phone"):
+        return None
     return decoded
 
 
@@ -196,9 +263,13 @@ def require_patient_or_role(*roles: str):
             raise HTTPException(status_code=401, detail="Invalid session token.")
 
         if claims.get("kind") == "patient":
+            if not claims.get("phone") or not claims.get("sub"):
+                raise HTTPException(status_code=401, detail="Invalid session token.")
             return claims
-        if claims.get("kind") == "staff" and claims.get("role") in roles:
+        if claims.get("kind") == "staff" and claims.get("role") in roles and claims.get("sub"):
             return claims
+        if claims.get("kind") == "staff":
+            raise HTTPException(status_code=401, detail="Invalid session token.")
         raise HTTPException(status_code=403, detail="You do not have access to this record.")
 
     return dependency
@@ -206,11 +277,18 @@ def require_patient_or_role(*roles: str):
 
 def claims_may_access(claims: dict, patient) -> bool:
     """True when a token is allowed to read/modify a specific patient row."""
-    if claims is None:
+    if not claims or patient is None:
         return False
-    if claims.get("kind") == "patient":
-        return claims.get("phone") == patient.phone
-    return claims.get("role") in ("staff", "admin")
+    kind = claims.get("kind")
+    if kind == "patient":
+        claim_phone = claims.get("phone")
+        patient_phone = getattr(patient, "phone", None)
+        if not claim_phone or not patient_phone:
+            return False
+        return hmac.compare_digest(str(claim_phone), str(patient_phone))
+    if kind == "staff":
+        return claims.get("role") in PORTAL_ROLES
+    return False
 
 
 # --------------------------------------------------
@@ -221,15 +299,41 @@ _login_attempts: dict[str, list[float]] = {}
 _login_lock = Lock()
 
 
+def _rate_limit_key(employee_code: str) -> str:
+    return "".join(str(employee_code).split()).upper()
+
+
+def _prune_stale_locked(now: float) -> None:
+    # Caller holds _login_lock. Drop expired buckets for ALL keys so the dict
+    # cannot grow unboundedly from distinct bogus employee codes: entries
+    # for codes never seen again are otherwise never revisited/pruned.
+    stale = [
+        k for k, stamps in _login_attempts.items()
+        if not any(now - s < LOGIN_WINDOW_SECONDS for s in stamps)
+    ]
+    for k in stale:
+        del _login_attempts[k]
+
+
 def check_login_rate_limit(employee_code: str) -> None:
+    key = _rate_limit_key(employee_code)
+    if not key:
+        # Whitespace-only identifier normalizes to '' (loop4-D): never a
+        # shared bucket -- no real account has an empty code, and the
+        # handler rejects it as bad credentials anyway.
+        return
     now = time.monotonic()
     with _login_lock:
+        _prune_stale_locked(now)
         attempts = [
             stamp
-            for stamp in _login_attempts.get(employee_code, [])
+            for stamp in _login_attempts.get(key, [])
             if now - stamp < LOGIN_WINDOW_SECONDS
         ]
-        _login_attempts[employee_code] = attempts
+        if attempts:
+            _login_attempts[key] = attempts
+        else:
+            _login_attempts.pop(key, None)
         if len(attempts) >= LOGIN_MAX_ATTEMPTS:
             raise HTTPException(
                 status_code=429,
@@ -238,10 +342,21 @@ def check_login_rate_limit(employee_code: str) -> None:
 
 
 def record_login_failure(employee_code: str) -> None:
+    key = _rate_limit_key(employee_code)
+    if not key:
+        return  # see check_login_rate_limit: '' is never a bucket
+    now = time.monotonic()
     with _login_lock:
-        _login_attempts.setdefault(employee_code, []).append(time.monotonic())
+        _prune_stale_locked(now)
+        attempts = [
+            stamp
+            for stamp in _login_attempts.get(key, [])
+            if now - stamp < LOGIN_WINDOW_SECONDS
+        ]
+        attempts.append(now)
+        _login_attempts[key] = attempts
 
 
 def reset_login_attempts(employee_code: str) -> None:
     with _login_lock:
-        _login_attempts.pop(employee_code, None)
+        _login_attempts.pop(_rate_limit_key(employee_code), None)

@@ -1,0 +1,20 @@
+# QueueLess frontend-only ignore (Giai doan 1, Root Directory = frontend/).
+# Duoc Vercel uu tien hon .vercelignore o repo root khi Root Directory la frontend/.
+# Patterns tuong doi theo thu muc frontend/.
+node_modules/
+.next/
+out/
+build/
+dist/
+.vercel/
+__pycache__/
+.pytest_cache/
+*.log
+*.tsbuildinfo
+tsconfig.tsbuildinfo
+.env
+.env.local
+.env.*.local
+.e2e-run/
+coverage/
+.wrangler/

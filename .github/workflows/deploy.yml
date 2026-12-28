@@ -1,0 +1,61 @@
+# QueueLess deploy - Render API trigger (manual, environment-gated).
+# This workflow does NOT deploy code by itself; it calls Render's deploy hook
+# when a human dispatches it from the Actions tab (environment: production
+# requires approval in repo Settings > Environments). Frontend on Render is
+# redeployed via Render Blueprint auto-deploy on push to main; Cloudflare
+# Pages likewise. To go manual-only, disable auto-deploy in Render settings
+# and dispatch this workflow after merging to main.
+name: Deploy (Render API, manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      service_id:
+        description: "Render service id (optional override)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy-api:
+    name: Trigger Render deploy (API service)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: production
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      SERVICE_ID: ${{ inputs.service_id || secrets.RENDER_API_SERVICE_ID }}
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - name: Validate configuration
+        run: |
+          if [ -z "$RENDER_API_KEY" ] || [ -z "$SERVICE_ID" ]; then
+            echo "::error::RENDER_API_KEY / RENDER_API_SERVICE_ID secrets are not set. See docs/ci-cd/README.md."
+            exit 1
+          fi
+      - name: Trigger deploy via Render API
+        run: |
+          curl -fsS -X POST "https://api.render.com/v1/services/$SERVICE_ID/deploys" \
+            -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"clearCache":"do_not_clear"}'
+          echo "Deploy triggered for service $SERVICE_ID"
+      - name: Wait for health endpoint
+        env:
+          HEALTH_URL: ${{ vars.RENDER_API_HEALTH_URL || 'https://queueless-api-kbty.onrender.com/health' }}
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS "$HEALTH_URL"; then echo "Healthy."; exit 0; fi
+            sleep 20
+          done
+          echo "::error::API did not become healthy at $HEALTH_URL"
+          exit 1

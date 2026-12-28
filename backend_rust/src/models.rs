@@ -28,7 +28,7 @@ pub struct Department {
 pub struct Doctor {
     pub id: i64,
     pub name: String,
-    pub specialization: String,
+    pub specialization: Option<String>,
     pub room_number: String,
     pub is_available: bool,
     pub department_id: i64,
@@ -55,6 +55,9 @@ pub struct Patient {
     pub symptoms: Option<String>,
     pub priority: Option<String>,
     pub created_at: Option<NaiveDateTime>,
+    // IST calendar day of created_at (Python patients.token_day). Stored as
+    // TEXT 'YYYY-MM-DD' in SQLite; Option so pre-migration rows read as None.
+    pub token_day: Option<String>,
 }
 
 // ----------------------------------------------------
@@ -113,11 +116,12 @@ pub struct DepartmentOut {
 pub struct DoctorOut {
     pub id: i64,
     pub name: String,
-    pub specialization: String,
+    pub specialization: Option<String>,
     pub room_number: String,
     pub is_available: bool,
     pub department_id: i64,
-    pub department_name: String,
+    pub department_name: Option<String>,
+    pub department_code: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -180,6 +184,98 @@ pub struct AdminDepartmentItem {
     pub completed: i64,
     pub total: i64,
     pub current_token: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DepartmentCreateReq {
+    pub code: String,
+    pub name: String,
+    pub description: Option<String>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DepartmentUpdateReq {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub is_active: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ScheduleUpdateReq {
+    pub timing: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DoctorCreateReq {
+    pub name: String,
+    pub specialization: Option<String>,
+    pub room_number: String,
+    pub department_id: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DoctorUpdateReq {
+    pub name: Option<String>,
+    pub specialization: Option<String>,
+    pub room_number: Option<String>,
+    pub department_id: Option<i64>,
+    pub is_available: Option<bool>,
+}
+
+// Historical demo dataset (backend/models/demo.py). Dates are stored by
+// SQLite as TEXT 'YYYY-MM-DD' and present as 0/1, so read them as
+// String/i64 and convert safely in the handler (never unwrap on request path).
+#[derive(Debug, Clone, FromRow)]
+pub struct DemoVisit {
+    pub id: i64,
+    pub patient_ref: String,
+    pub name: String,
+    pub age: i64,
+    pub arrival_date: String,
+    pub departure_date: String,
+    pub service: String,
+    pub satisfaction: Option<i64>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DemoServiceWeekly {
+    pub id: i64,
+    pub week: i64,
+    pub month: i64,
+    pub service: String,
+    pub available_beds: i64,
+    pub patients_request: i64,
+    pub patients_admitted: i64,
+    pub patients_refused: i64,
+    pub patient_satisfaction: Option<i64>,
+    pub staff_morale: Option<i64>,
+    pub event: Option<String>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DemoStaff {
+    pub id: i64,
+    pub staff_ref: String,
+    pub name: String,
+    pub role: String,
+    pub service: String,
+    pub department_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DemoStaffShift {
+    pub id: i64,
+    pub staff_id: i64,
+    pub week: i64,
+    pub present: i64,
+}
+
+#[derive(Debug, Clone, FromRow)]
+pub struct DemoImportMeta {
+    pub id: i64,
+    pub key: String,
+    pub value: String,
 }
 
 #[derive(Debug, Serialize)]

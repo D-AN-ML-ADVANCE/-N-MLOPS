@@ -1,0 +1,882 @@
+"use client";
+
+/**
+ * scenery.tsx — R3F static scenery for /clinic-2d (lane scenery, HANDOFF-3D-R3F).
+ *
+ * Render INSIDE the root-owned <Canvas> (root lo Canvas/CameraRig/controls).
+ * This component owns ONLY: lights, merged walls, floors, doorways + door
+ * leaves, room-label sprites, pick proxies, selection outline, route ribbon.
+ *
+ * Geometry source of truth: ./sceneSpec `buildSceneSpec({ rooms: CLINIC_ROOMS })`
+ * (wallsByCategory / floors / doorLeaves / labels), `routeRibbon`, `routeMarkers`,
+ * `doorwayForRoom`, `rectToWorld`. Colours: walls per category = CAT_COLORS,
+ * room floors = CAT_HEX palette copied from the imperative ClinicScene.tsx
+ * (values identical to CAT_COLORS today). NO shadow maps: root should mount
+ * <Canvas shadows={false}>; lights here never cast.
+ */
+
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { CLINIC_ROOMS, roomById, type ClinicCategory, type RouteResult } from "@/lib/clinic2d-data";
+import {
+  buildSceneSpec, routeRibbon, routeMarkers, doorwayForRoom, rectToWorld, toWorld,
+  erYardRect,
+  CAT_COLORS, WALL_H, WALL_T, DOOR_H_M, DOOR_W_PX, S,
+  MAIN_ORIGIN_PX, ER_ORIGIN_PX,
+  type BoxSpec, type LabelSpec,
+} from "./sceneSpec";
+
+export interface ClinicSceneryProps {
+  selectedId: string;
+  matchIds: ReadonlySet<string>;
+  filtering: boolean;
+  route: RouteResult | null;
+  showRoute: boolean;
+  onSelectRoom(id: string, source: "mesh" | "keyboard"): void;
+  onZoomRoom(id: string): void;
+  /** Scales wall/leaf height when baked into geometry (overview lowering). Default 1. */
+  wallHeightScale?: number;
+  /**
+   * Culling nhãn theo khoảng cách (walk): khi true, ẩn nhãn phòng KHÔNG
+   * phải selected ở xa camera > 12 m — đúng bản imperative ClinicScene.tsx.
+   * Scenery không nhận prop `mode`: wrapper truyền labelCulling={mode === "walk"}.
+   * Mặc định false = giữ hành vi cũ (chỉ ẩn nhãn bị filtering làm mờ).
+   */
+  labelCulling?: boolean;
+}
+
+/** Floor palette from imperative ClinicScene.tsx (`CAT_HEX`). Same hexes as
+ *  sceneSpec CAT_COLORS at time of writing; kept separate so floor dimming
+ *  can diverge without touching walls. */
+const CAT_HEX: Record<ClinicCategory, string> = {
+  kham: "#dcfce7", canlam: "#dbeafe", capcuu: "#fee2e2",
+  dichvu: "#fef3c7", hanhchinh: "#e2e8f0", daotao: "#ede9fe",
+};
+// P2-A: dim bằng phai màu về slab ngay dưới sàn (sceneSpec FLOOR_COLOR),
+// KHÔNG về fog #dbeafe (trùng CAT_HEX canlam -> không dim). Lerp t=0.7 cho
+// parity thị giác DTO=0 so với opacity 0.3 cũ trên slab (PERF-P2A-FLOOR.md).
+const DIM_FLOOR_TARGET = "#e8eef4";
+
+// Audit vòng54: cleanup chạy lại (StrictMode double-effect/rebuild) phải idempotent.
+// Trước đây all.forEach(x => x.dispose()) dispose cùng object 2 lần.
+const disposedObjects = new WeakSet<object>();
+function disposeOnce(resource: { dispose: () => void }) {
+  if (disposedObjects.has(resource)) return;
+  disposedObjects.add(resource);
+  resource.dispose();
+}
+const DIM_FLOOR_LERP = 0.7;
+
+/** One BoxSpec -> translated unit-box geometry. `heightScale` scales both the
+ *  box height and its base (y0), so lintels stay above the doorway hole. */
+function boxGeometry(b: BoxSpec, heightScale = 1): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(1, 1, 1);
+  const h = Math.max(b.h * heightScale, 0.001);
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(b.cx, (b.y0 + b.h / 2) * heightScale, b.cz),
+    new THREE.Quaternion(),
+    new THREE.Vector3(Math.max(b.w, 0.001), h, Math.max(b.d, 0.001)),
+  );
+  g.applyMatrix4(m);
+  return g;
+}
+
+/** Merge BoxSpecs grouped by spec colour -> one geometry per colour. */
+function mergeByColor(boxes: BoxSpec[], heightScale = 1): { color: string; geometry: THREE.BufferGeometry }[] {
+  const byColor = new Map<string, BoxSpec[]>();
+  for (const b of boxes) (byColor.get(b.color) ?? byColor.set(b.color, []).get(b.color)!).push(b);
+  const out: { color: string; geometry: THREE.BufferGeometry }[] = [];
+  for (const [color, list] of byColor) {
+    const geos = list.map((b) => boxGeometry(b, heightScale));
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    if (merged) out.push({ color, geometry: merged });
+  }
+  return out;
+}
+
+/** Parity 2D -> texture nhan 3D (lane25, khong tang mesh/sprite/draw call):
+ *  cham trang thai goc tren-phai theo `open` (xanh #22c55e / xam #94a3b8,
+ *  nhu circle 2D), vien net dut khi dong, va badge 'Cho lau' khi du dieu
+ *  kien 2D `open && queueNow > 0 && waitMins >= 20` (Clinic2DClient
+ *  hasLongWaitBadge). Canvas/sprite giu nguyen kich thuoc spec; chi cac
+ *  nhan co badge moi dich cac dong ten len de tranh de len badge. */
+interface LabelRoomStatus { open: boolean; longWait: boolean }
+
+/**
+ * HIDDEN28-LABELATLAS: 48 per-room CanvasTextures + 48 <sprite> (48 draw
+ * calls) -> 1 atlas CanvasTexture (8x6 cells of 256x160 = 2048x960, handled
+ * by disp cell painter below drawing EXACTLY like the old
+ * roomLabelTexture) + 1 InstancedBufferGeometry billboard mesh (1 draw
+ * call). Cell height is 160 for every room; 1-line labels (canvasH=128)
+ * only use the top 128px of their cell and their UV rect height is scaled
+ * by canvasH/160, so world aspect/text stay identical to the old sprites.
+ * UV rects are inset 2px to stop mipmap bleed from neighbouring cells.
+ */
+const ATLAS_COLS = 8;
+const ATLAS_CELL_W = 256;
+const ATLAS_CELL_H = 160;
+
+function drawLabelCell(
+  ctx: CanvasRenderingContext2D, spec: LabelSpec, status: LabelRoomStatus, ox: number, oy: number,
+): void {
+  ctx.fillStyle = spec.bg;
+  ctx.fillRect(ox, oy, spec.canvasW, spec.canvasH);
+  ctx.lineWidth = 8; ctx.strokeStyle = status.open ? "#334155" : "#94a3b8";
+  if (!status.open) ctx.setLineDash([18, 10]);
+  ctx.strokeRect(ox + 4, oy + 4, spec.canvasW - 8, spec.canvasH - 8);
+  ctx.setLineDash([]);
+  // Cham mo/dong goc tren-phai (parity circle 2D r=5 tai x+w-10,y+12).
+  ctx.beginPath();
+  ctx.arc(ox + spec.canvasW - 24, oy + 24, 10, 0, Math.PI * 2);
+  ctx.fillStyle = status.open ? "#22c55e" : "#94a3b8";
+  ctx.fill();
+  ctx.lineWidth = 4; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+  ctx.fillStyle = spec.fg;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `900 ${Math.round(spec.canvasH * 0.3)}px system-ui, sans-serif`;
+  ctx.fillText(spec.code, ox + spec.canvasW / 2, oy + spec.canvasH * 0.3);
+  const lineBase = status.longWait ? 0.56 : 0.62;
+  const lineStep = status.longWait ? 0.17 : 0.2;
+  spec.lines.forEach((line, i) => {
+    ctx.font = `700 ${Math.round(spec.canvasH * 0.16)}px system-ui, sans-serif`;
+    ctx.fillText(line, ox + spec.canvasW / 2, oy + spec.canvasH * (lineBase + i * lineStep));
+  });
+  if (status.longWait) {
+    // Badge goc duoi-phai nhu 2D (#b45309, chu trang 'Cho lau').
+    const bw = 104, bh = 26, bx = ox + spec.canvasW - bw - 10, by = oy + spec.canvasH - bh - 10;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, bh / 2);
+    ctx.fillStyle = "#b45309"; ctx.fill();
+    ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `800 ${Math.round(spec.canvasH * 0.13)}px system-ui, sans-serif`;
+    ctx.fillText("Chờ lâu", bx + bw / 2, by + bh / 2 + 1);
+  }
+}
+
+interface LabelAtlas {
+  geometry: THREE.InstancedBufferGeometry;
+  material: THREE.ShaderMaterial;
+  texture: THREE.CanvasTexture;
+}
+
+/** Build the room-label atlas + instanced billboard geometry/material.
+ *  One instance per label, in spec.labels order. Billboard in the vertex
+ *  shader (right/up taken from viewMatrix, centre+scale from instance
+ *  attributes) — the same facing THREE.Sprite gives for free, static
+ *  under frameloop="demand" (no per-frame matrix work, HIDDEN27-LABELMERGE
+ *  spec item 3/4). Visibility (filter dim + walk distance cull) is the
+ *  per-instance `iVisible` attribute, updated in-place by useFrame. */
+function buildLabelAtlas(labels: LabelSpec[], statusOf: (roomId: string) => LabelRoomStatus): LabelAtlas | null {
+  if (!labels.length) return null;
+  const rows = Math.ceil(labels.length / ATLAS_COLS);
+  const atlasW = ATLAS_COLS * ATLAS_CELL_W;
+  const atlasH = rows * ATLAS_CELL_H;
+  const canvas = document.createElement("canvas");
+  canvas.width = atlasW; canvas.height = atlasH;
+  const ctx = canvas.getContext("2d")!;
+  const positions = new Float32Array(labels.length * 3);
+  const scales = new Float32Array(labels.length * 2);
+  const uvRects = new Float32Array(labels.length * 4);
+  const visible = new Float32Array(labels.length).fill(1);
+  labels.forEach((label, i) => {
+    const col = i % ATLAS_COLS;
+    const row = Math.floor(i / ATLAS_COLS);
+    const ox = col * ATLAS_CELL_W;
+    const oy = row * ATLAS_CELL_H;
+    drawLabelCell(ctx, label, statusOf(label.roomId), ox, oy);
+    positions.set([label.position.x, label.position.y, label.position.z], i * 3);
+    scales.set([label.worldW, label.worldH], i * 2);
+    // UV rect (flipY=true): v1 = top of the drawn rect, v0 = its bottom.
+    // Inset 2px on every side against mipmap bleed from adjacent cells.
+    const insetU = 2 / atlasW;
+    const insetV = 2 / atlasH;
+    const u0 = ox / atlasW + insetU;
+    const u1 = (ox + ATLAS_CELL_W) / atlasW - insetU;
+    const v1 = 1 - oy / atlasH - insetV;
+    const v0 = 1 - (oy + label.canvasH) / atlasH + insetV;
+    uvRects.set([u0, v0, u1, v1], i * 4);
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+  geometry.setAttribute("iPos", new THREE.InstancedBufferAttribute(positions, 3));
+  geometry.setAttribute("iScale", new THREE.InstancedBufferAttribute(scales, 2));
+  geometry.setAttribute("iUvRect", new THREE.InstancedBufferAttribute(uvRects, 4));
+  geometry.setAttribute("iVisible", new THREE.InstancedBufferAttribute(visible, 1));
+  geometry.instanceCount = labels.length;
+
+  const material = new THREE.ShaderMaterial({
+    uniforms: { uMap: { value: texture } },
+    vertexShader: /* glsl */ `
+      attribute vec3 iPos;
+      attribute vec2 iScale;
+      attribute vec4 iUvRect;
+      attribute float iVisible;
+      varying vec2 vUv;
+      varying float vVisible;
+      void main() {
+        vUv = mix(vec2(iUvRect.x, iUvRect.y), vec2(iUvRect.z, iUvRect.w), uv);
+        vVisible = iVisible;
+        vec4 mv = viewMatrix * vec4(iPos, 1.0);
+        mv.xy += position.xy * iScale;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uMap;
+      varying vec2 vUv;
+      varying float vVisible;
+      void main() {
+        if (vVisible < 0.5) discard;
+        gl_FragColor = texture2D(uMap, vUv);
+        // Parity spriteMaterial: decode atlas sRGB (CanvasTexture) roi encode
+        // lai theo output color space cua renderer, tranh nhan bi toi mau.
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.DoubleSide,
+  });
+  return { geometry, material, texture };
+}
+
+/** Circular A/B marker texture — ported from ClinicScene.tsx `letterTexture`. */
+function letterTexture(letter: string, bg: string): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 128; c.height = 128;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.arc(64, 64, 58, 0, Math.PI * 2); ctx.fill();
+  ctx.lineWidth = 8; ctx.strokeStyle = "#ffffff"; ctx.stroke();
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "900 64px system-ui, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(letter, 64, 68);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Area sign texture (lane25 HANDOFF 4.4 / audit 35): same CanvasTexture
+ *  mechanism as roomLabelTexture, rounded pill + bold text. Purely visual. */
+function areaLabelTexture(text: string, bg: string, fg: string): THREE.CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = 512; c.height = 96;
+  const ctx = c.getContext("2d")!;
+  ctx.beginPath();
+  ctx.roundRect(4, 4, 504, 88, 44);
+  ctx.fillStyle = bg; ctx.fill();
+  ctx.lineWidth = 6; ctx.strokeStyle = fg; ctx.stroke();
+  ctx.fillStyle = fg;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = "900 40px system-ui, sans-serif";
+  ctx.fillText(text, 256, 50);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+
+export function ClinicScenery(props: ClinicSceneryProps) {
+  const { selectedId, matchIds, filtering, route, showRoute, onSelectRoom, onZoomRoom } = props;
+  const wallHeightScale = props.wallHeightScale ?? 1;
+  const labelCulling = props.labelCulling ?? false;
+  // HIDDEN28: nhan phong la 1 instanced atlas; trang thai an/hien (dim loc +
+  // cull khoang cach walk) nam o thuoc tinh iVisible cua geometry, cap nhat
+  // tai cho trong useFrame ben duoi ma khong re-render React.
+  // Trạng thái lọc mới nhất cho useFrame (subscribers ổn định, không stale closure).
+  // Cập nhật trong effect thay vì gán ref khi render (react-hooks/refs).
+  const cullingRef = useRef({ labelCulling, selectedId, filtering, matchIds });
+  useEffect(() => {
+    cullingRef.current = { labelCulling, selectedId, filtering, matchIds };
+  }, [labelCulling, selectedId, filtering, matchIds]);
+  // D4 (PERF-OPT 4.2): useFrame cull nhan chi chay khi co frame duoi demand.
+  // Khi loc/chon doi ma camera dung yen, xin 1 frame de nhan + san cap nhat
+  // ngay thay vi cho tuong tac ke tiep. invalidate idempotent, rat re.
+  // Under frameloop="always" hien tai day la no-op thuc te (frame nao cung chay).
+  const invalidate = useThree((s) => s.invalidate);
+  useEffect(() => {
+    invalidate();
+  }, [filtering, matchIds, selectedId, labelCulling, invalidate]);
+
+  const spec = useMemo(() => buildSceneSpec({ rooms: CLINIC_ROOMS }), []);
+
+  // Walls: ONE merged mesh per category (6 draw calls), CAT_COLORS tint.
+  const wallMeshes = useMemo(
+    () =>
+      (Object.keys(spec.wallsByCategory) as ClinicCategory[]).flatMap((cat) => {
+        const boxes = spec.wallsByCategory[cat];
+        if (!boxes.length) return [];
+        const geos = boxes.map((b) => boxGeometry(b, wallHeightScale));
+        const merged = mergeGeometries(geos, false);
+        geos.forEach((g) => g.dispose());
+        return merged ? [{ category: cat, geometry: merged }] : [];
+      }),
+    [spec, wallHeightScale],
+  );
+
+  // Corridor + outdoor (apron/slab/entrance/ER yard): merged by spec colour.
+  const corridorMeshes = useMemo(() => mergeByColor(spec.floors.corridor), [spec]);
+  const outdoorMeshes = useMemo(() => mergeByColor(spec.floors.outdoor), [spec]);
+
+  // Doorway thresholds: flat sill box on the wall line at each doorway
+  // (the hole itself is already cut in the wall boxes; lintel included there).
+  // P1-A (PERF-OPT): 48 per-room meshes -> 1 merged mesh. BoxSpec y0+h/2
+  // must reproduce the old centre y=0.04 with h=0.07, so y0=0.005. Sills do
+  // NOT follow wallHeightScale (hard y/h before, PERF-OPT P1-A), so this is
+  // built once and never rebuilt on mode change.
+  const thresholdGeometry = useMemo(() => {
+    const boxes: BoxSpec[] = CLINIC_ROOMS.map((room) => {
+      const dw = doorwayForRoom(room);
+      const alongX = dw.side === "bottom";
+      return {
+        cx: dw.center.x, cz: dw.center.z,
+        w: alongX ? dw.widthPx * S : WALL_T,
+        d: alongX ? WALL_T : dw.widthPx * S,
+        y0: 0.005, h: 0.07,
+        color: "#e2e8f0", tag: `threshold:${room.id}`,
+      };
+    });
+    const geos = boxes.map((b) => boxGeometry(b));
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    return merged;
+  }, []);
+
+  // Door leaves: thin box hinged at the jamb, swung by spec angleRad.
+  // P1-B (PERF-OPT): 48 per-leaf meshes -> 1 InstancedMesh over the shared
+  // hinge-origin leafGeometry. Matrices are (re)set whenever
+  // wallHeightScale changes (overview lowering) without rebuilding geometry.
+  const leafMeshRef = useRef<THREE.InstancedMesh | null>(null);
+  const leafMaterial = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.85, metalness: 0 }),
+    [],
+  );
+  useLayoutEffect(() => {
+    const mesh = leafMeshRef.current;
+    if (!mesh) return;
+    const matrix = new THREE.Matrix4();
+    const quaternion = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    const position = new THREE.Vector3();
+    const scale = new THREE.Vector3(1, wallHeightScale, 1);
+    spec.doorLeaves.forEach((leaf, i) => {
+      euler.set(0, leaf.angleRad, 0);
+      quaternion.setFromEuler(euler);
+      position.set(leaf.hinge.x, (DOOR_H_M / 2) * wallHeightScale, leaf.hinge.z);
+      matrix.compose(position, quaternion, scale);
+      mesh.setMatrixAt(i, matrix);
+    });
+    mesh.count = spec.doorLeaves.length;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+  }, [spec, wallHeightScale]);
+
+  const leafGeometry = useMemo(() => {
+    const doorW = DOOR_W_PX * S;
+    const g = new THREE.BoxGeometry(doorW, DOOR_H_M, 0.05);
+    g.translate(doorW / 2, 0, 0); // origin at hinge jamb
+    return g;
+  }, []);
+
+  // P2-B (PERF-OPT): 48 pick proxies -> 1 InstancedMesh (count = CLINIC_ROOMS.length).
+  // Instance index IS the CLINIC_ROOMS index: matrices set in CLINIC_ROOMS order,
+  // centre y=1.2, scale w x 2.4 x d — identical volumes to the old per-room meshes.
+  // Invisible-but-raycastable material kept verbatim (transparent opacity=0,
+  // depthWrite=false, colorWrite=false; visible=false would be skipped by raycast),
+  // renderOrder=-1 on the mesh below.
+  const pickMeshRef = useRef<THREE.InstancedMesh | null>(null);
+  // IMPROVE vòng57: pick + floor instanced meshes share ONE unit box (was two
+  // identical BoxGeometry(1,1,1)). Disposal stays once-per-object via disposeOnce.
+  const unitBoxGeometry = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
+  const pickGeometry = unitBoxGeometry;
+  const pickMaterial = useMemo(
+    () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false }),
+    [],
+  );
+  useLayoutEffect(() => {
+    const mesh = pickMeshRef.current;
+    if (!mesh) return;
+    const matrix = new THREE.Matrix4();
+    const quaternion = new THREE.Quaternion();
+    const position = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+    CLINIC_ROOMS.forEach((room, i) => {
+      const w = rectToWorld(room.rect);
+      position.set(w.cx, 1.2, w.cz);
+      scale.set(w.w, 2.4, w.d);
+      matrix.compose(position, quaternion, scale);
+      mesh.setMatrixAt(i, matrix);
+    });
+    mesh.count = CLINIC_ROOMS.length;
+    mesh.instanceMatrix.needsUpdate = true;
+    // Unit-geometry bounds sit at the origin; without this the whole proxy set
+    // could be frustum-culled (and silently stop picking) off-screen.
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+  }, []);
+
+  // P2-A (PERF-OPT): 48 room floors -> 1 InstancedMesh over a unit box.
+  // Instance index = CLINIC_ROOMS index; matrix centre y=0.045, scale
+  // w x 0.05 x d from rectToWorld — identical volumes to the old per-room
+  // boxes. Colour per instance via setColorAt from CAT_HEX (material opaque
+  // white); dimming is a colour fade toward DIM_FLOOR_TARGET in the layout
+  // effect below. Selected room (and all rooms when not filtering) keep
+  // CAT_HEX. Raycast off: picking is owned by the P2-B pick proxies.
+  const floorMeshRef = useRef<THREE.InstancedMesh | null>(null);
+  const floorGeometry = unitBoxGeometry;
+  const floorMaterial = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: "#ffffff", // tint comes from instanceColor; NEVER transparent
+        roughness: 0.95,
+        metalness: 0,
+      }),
+    [],
+  );
+  useLayoutEffect(() => {
+    const mesh = floorMeshRef.current;
+    if (!mesh) return;
+    const matrix = new THREE.Matrix4();
+    const quaternion = new THREE.Quaternion();
+    const position = new THREE.Vector3();
+    const scale = new THREE.Vector3();
+    CLINIC_ROOMS.forEach((room, i) => {
+      const w = rectToWorld(room.rect);
+      position.set(w.cx, 0.045, w.cz);
+      scale.set(w.w, 0.05, w.d);
+      matrix.compose(position, quaternion, scale);
+      mesh.setMatrixAt(i, matrix);
+    });
+    mesh.count = CLINIC_ROOMS.length;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+  }, []);
+  // Colour effect as LAYOUT effect: runs in the same commit as a filter
+  // change (before paint, no one-frame white flash), and sets mount colours.
+  useLayoutEffect(() => {
+    const mesh = floorMeshRef.current;
+    if (!mesh) return;
+    const base = new THREE.Color();
+    const dimmed = new THREE.Color(DIM_FLOOR_TARGET);
+    CLINIC_ROOMS.forEach((room, i) => {
+      base.set(CAT_HEX[room.category]);
+      const isDimmed = filtering && !matchIds.has(room.id) && room.id !== selectedId;
+      mesh.setColorAt(i, isDimmed ? base.lerp(dimmed, DIM_FLOOR_LERP) : base);
+    });
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [filtering, matchIds, selectedId]);
+
+  // HIDDEN28-LABELATLAS: 1 atlas texture cho ca 48 nhan phong (thay 48
+  // CanvasTexture rieng). Trang thai that lay tu CLINIC_ROOMS theo id.
+  const labelAtlas = useMemo<LabelAtlas | null>(() => {
+    const byId = new Map(CLINIC_ROOMS.map((r) => [r.id, r]));
+    return buildLabelAtlas(spec.labels, (roomId) => {
+      const room = byId.get(roomId);
+      const open = room?.open ?? false;
+      return { open, longWait: open && (room?.queueNow ?? 0) > 0 && (room?.waitMins ?? 0) >= 20 };
+    });
+  }, [spec]);
+
+  // Lane25 HANDOFF 4.4 / audit 35: exactly 5 NEW area sprites (<=5), no colliders,
+  // no change to room labels. Positions from 2D SVG text (Clinic2DClient):
+  // north titles y=58 (outside/above top room row y>=60, so no room-label overlap
+  // in overview), main gate (697,814), ER yard uses 3D erYardRect centre
+  // (2D text 1101,478 sits inside east rooms in 3D; yard rect x1180..1350 is clear).
+  // HIDDEN26-QA-FIX (overview 01): north titles + ER yard were 4.2m wide at
+  // y<=2.6 — illegible at default overview zoom. Scale those 4 up x~1.5-1.67
+  // and raise them; gate label, room labels and sprite count unchanged.
+  const areaLabels = useMemo(() => {
+    const er = erYardRect();
+    const mk = (key: string, text: string, bg: string, fg: string, px: number, py: number, y: number, w = 4.2) => {
+      const pos = toWorld(px, py, y);
+      return { key, texture: areaLabelTexture(text, bg, fg), position: [pos.x, pos.y, pos.z] as [number, number, number], scale: [w, w * (96 / 512), 1] as [number, number, number] };
+    };
+    return [
+      mk("area-west", "CÁNH TÂY", "#fef3c7", "#713f12", 117, 58, 3.4, 7),
+      mk("area-main", "TÒA CHÍNH", "#e2e8f0", "#1e293b", 632, 58, 3.4, 7),
+      mk("area-east-er", "CẤP CỨU · ĐÔNG", "#fee2e2", "#7f1d1d", 1040, 58, 3.4, 7),
+      mk("gate-main", "★ CỔNG CHÍNH — P404", "#f8fafc", "#0f172a", 697, 814, 2.2),
+      mk("er-yard", "BÃI XE CỨU THƯƠNG", "#fee2e2", "#991b1b", er.x + er.w / 2, er.y + er.h / 2, 2.8, 6.2),
+    ];
+  }, []);
+
+  // Route ribbon + markers from the LIVE route prop (not the static spec).
+  // Marker A parity 2D (DEEPEN-PARITY 30 / HANDOFF-FULLQUYEN 4.6): 2D con
+  // ve A tai ENTRANCE_POINT khi route tat (Clinic2DClient fallback). Wrapper
+  // truyen route=null khi !showRoute, nen neu chi co route thi A bien mat.
+  // Khi !showRoute: chi A, o dung origin cua phong dang chon (capcuu ->
+  // ER_ORIGIN_PX nhu buildRoute, con lai MAIN_ORIGIN_PX); ribbon + B an.
+  const ribbon = useMemo(() => (showRoute && route ? routeRibbon(route.points) : []), [showRoute, route]);
+  const hiddenOriginPx = useMemo(() => {
+    const room = selectedId ? roomById(selectedId) : undefined;
+    return room?.category === "capcuu" ? ER_ORIGIN_PX : MAIN_ORIGIN_PX;
+  }, [selectedId]);
+  const markers = useMemo(() => {
+    if (!route || route.points.length < 2) {
+      if (showRoute) return [];
+      const ms = routeMarkers(hiddenOriginPx, hiddenOriginPx);
+      return ms.slice(0, 1).map((m) => ({ ...m, texture: letterTexture(m.label, m.color) }));
+    }
+    const ms = routeMarkers(route.points[0], route.points[route.points.length - 1]);
+    const visible = showRoute ? ms : ms.slice(0, 1);
+    return visible.map((m) => ({ ...m, texture: letterTexture(m.label, m.color) }));
+  }, [showRoute, route, hiddenOriginPx]);
+
+  // Route ribbon merged (PERF-RIBBON.md): N segment boxes + N joint cylinders
+  // baked into ONE geometry (route bật 2N+4 -> 5 draw calls). Geometry
+  // identical to the old per-segment meshes (position/rotation/size unchanged);
+  // rebuilt only when [route, showRoute] changes via the ribbon memo.
+  const ribbonGeometry = useMemo(() => {
+    if (!ribbon.length) return null;
+    const geos: THREE.BufferGeometry[] = [];
+    ribbon.forEach((seg, i) => {
+      const len = Math.max(0.05, Math.hypot(seg.b.x - seg.a.x, seg.b.z - seg.a.z));
+      const joint = i > 0 ? ribbon[i - 1].b : seg.a;
+      const box = new THREE.BoxGeometry(1, 1, 1);
+      const quat = new THREE.Quaternion().setFromEuler(
+        new THREE.Euler(0, -Math.atan2(seg.b.z - seg.a.z, seg.b.x - seg.a.x), 0),
+      );
+      box.applyMatrix4(
+        new THREE.Matrix4().compose(
+          new THREE.Vector3((seg.a.x + seg.b.x) / 2, seg.y + 0.025, (seg.a.z + seg.b.z) / 2),
+          quat,
+          new THREE.Vector3(len, 0.05, seg.widthM),
+        ),
+      );
+      geos.push(box);
+      const cyl = new THREE.CylinderGeometry(seg.widthM / 2, seg.widthM / 2, 0.05, 20);
+      cyl.translate(joint.x, seg.y + 0.025, joint.z);
+      geos.push(cyl);
+    });
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    return merged;
+  }, [ribbon]);
+
+  // HIDDEN26 (HIDDEN-ROUTE P1): static direction chevrons. One InstancedMesh
+  // (+1 draw call, only while showRoute) of flattened cones at each ribbon
+  // segment midpoint, yawed exactly like the ribbon boxes above
+  // (-atan2(dz, dx)) so the tip points a->b (origin -> destination, the
+  // route point order). No animation / useFrame of its own: matrices are
+  // baked in a layout effect, so frameloop="demand" idle cost stays 0.
+  // Segments shorter than 0.7 m get no chevron (a 0.5 m wedge would spill
+  // past the joint). No collider, raycast off — picking stays with the
+  // pick proxies. `ClinicSceneryProps` has no reducedMotion path (wrapper
+  // passes it only to CameraRig); a static wedge has no motion to suppress.
+  const chevronSegs = useMemo(
+    () =>
+      showRoute
+        ? ribbon.filter((seg) => Math.hypot(seg.b.x - seg.a.x, seg.b.z - seg.a.z) >= 0.7)
+        : [],
+    [showRoute, ribbon],
+  );
+  const chevronMeshRef = useRef<THREE.InstancedMesh | null>(null);
+  const chevronGeometry = useMemo(() => {
+    // Cone tip +Y -> rotateZ(-90deg) maps it to +X (ribbon length axis), then
+    // flatten Y so the wedge lies flat on the ribbon (0.6 m wide x ~0.12 m thick).
+    const g = new THREE.ConeGeometry(0.3, 0.5, 16);
+    g.rotateZ(-Math.PI / 2);
+    g.scale(1, 0.2, 1);
+    return g;
+  }, []);
+  const chevronMaterial = useMemo(
+    () => new THREE.MeshBasicMaterial({ color: "#ffffff" }),
+    [],
+  );
+  useLayoutEffect(() => {
+    const mesh = chevronMeshRef.current;
+    if (!mesh) return;
+    const matrix = new THREE.Matrix4();
+    const quaternion = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    const position = new THREE.Vector3();
+    const scale = new THREE.Vector3(1, 1, 1);
+    chevronSegs.forEach((seg, i) => {
+      euler.set(0, -Math.atan2(seg.b.z - seg.a.z, seg.b.x - seg.a.x), 0);
+      quaternion.setFromEuler(euler);
+      // Ribbon top is seg.y + 0.05 (centre seg.y+0.025, height 0.05); sit the
+      // wedge centre 0.03 above it so its base embeds slightly, no z-fight.
+      position.set((seg.a.x + seg.b.x) / 2, seg.y + 0.08, (seg.a.z + seg.b.z) / 2);
+      matrix.compose(position, quaternion, scale);
+      mesh.setMatrixAt(i, matrix);
+    });
+    mesh.count = chevronSegs.length;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+  }, [chevronSegs]);
+
+
+  const selectedRoom = roomById(selectedId);
+  const selectedWorld = useMemo(
+    () => (selectedRoom ? rectToWorld(selectedRoom.rect) : null),
+    [selectedRoom],
+  );
+  const selectionEdges = useMemo(() => {
+    if (!selectedWorld) return null;
+    const h = Math.max(WALL_H * wallHeightScale + 0.1, 0.2);
+    return new THREE.EdgesGeometry(new THREE.BoxGeometry(selectedWorld.w + 0.3, h, selectedWorld.d + 0.3));
+  }, [selectedWorld, wallHeightScale]);
+  const selectionFloorEdges = useMemo(() => {
+    if (!selectedWorld) return null;
+    return new THREE.EdgesGeometry(new THREE.BoxGeometry(selectedWorld.w + 0.24, 0.1, selectedWorld.d + 0.24));
+  }, [selectedWorld]);
+
+  // Dispose every GPU resource created above on unmount / rebuild.
+  useEffect(() => {
+    const all = [
+      ...wallMeshes.map((m) => m.geometry),
+      ...corridorMeshes.map((m) => m.geometry),
+      ...outdoorMeshes.map((m) => m.geometry),
+      ...(thresholdGeometry ? [thresholdGeometry] : []),
+      leafGeometry,
+      leafMaterial,
+      pickGeometry,
+      pickMaterial,
+      floorGeometry,
+      floorMaterial,
+      ...(ribbonGeometry ? [ribbonGeometry] : []),
+      chevronGeometry,
+      chevronMaterial,
+      ...(labelAtlas ? [labelAtlas.geometry, labelAtlas.material, labelAtlas.texture] : []),
+      ...areaLabels.map((a) => a.texture),
+      ...markers.map((m) => m.texture),
+      ...(selectionEdges ? [selectionEdges] : []),
+      ...(selectionFloorEdges ? [selectionFloorEdges] : []),
+    ];
+    return () => all.forEach(disposeOnce);
+  }, [wallMeshes, corridorMeshes, outdoorMeshes, thresholdGeometry, leafGeometry, leafMaterial, pickGeometry, pickMaterial, floorGeometry, floorMaterial, ribbonGeometry, chevronGeometry, chevronMaterial, labelAtlas, areaLabels, markers, selectionEdges, selectionFloorEdges]);
+
+  // P2-B: room id from the raycast instance index (== CLINIC_ROOMS index).
+  // Guard undefined: non-instanced hits / R3F builds without instanceId must
+  // no-op, never select CLINIC_ROOMS[undefined] or throw.
+  const pick = (e: ThreeEvent<MouseEvent>) => {
+    const id = e.instanceId != null ? CLINIC_ROOMS[e.instanceId]?.id : undefined;
+    if (!id) return;
+    if (e.delta < 6) { // drag-orbit must not select (R3F provides pointer delta)
+      e.stopPropagation();
+      onSelectRoom(id, "mesh");
+    }
+  };
+  const pickDouble = (e: ThreeEvent<MouseEvent>) => {
+    const id = e.instanceId != null ? CLINIC_ROOMS[e.instanceId]?.id : undefined;
+    if (!id) return;
+    e.stopPropagation();
+    onZoomRoom(id);
+  };
+
+  // Culling nhan theo khoang cach camera — chi khi wrapper bat labelCulling
+  // (thuong la mode === "walk"). Ghi thang thuoc tinh iVisible (1 float/
+  // instance), khong re-render React. Khi tat: khoi phuc dung logic loc cu.
+  useFrame(({ camera }) => {
+    if (!labelAtlas) return;
+    const attr = labelAtlas.geometry.getAttribute("iVisible") as THREE.InstancedBufferAttribute;
+    const arr = attr.array as Float32Array;
+    const { labelCulling: cull, selectedId: sel, filtering: filt, matchIds: matches } = cullingRef.current;
+    const camPos = camera.position;
+    let dirty = false;
+    const labels = spec.labels;
+    for (let i = 0; i < labels.length; i++) {
+      const label = labels[i];
+      const dimmed = filt && !matches.has(label.roomId) && label.roomId !== sel;
+      let v = 1;
+      if (dimmed) {
+        v = 0;
+      } else if (cull && label.roomId !== sel) {
+        const dx = label.position.x - camPos.x;
+        const dz = label.position.z - camPos.z;
+        v = dx * dx + dz * dz < 144 ? 1 : 0; // 12 m, nhu ban imperative
+      }
+      if (arr[i] !== v) { arr[i] = v; dirty = true; }
+    }
+    if (dirty) attr.needsUpdate = true;
+  });
+
+  return (
+    <group name="clinic3d-scenery">
+      {/* Lights: hemisphere + key directional. No shadow maps (root Canvas
+          should use shadows={false}) — keeps the merged scene cheap. */}
+      <hemisphereLight args={["#ffffff", "#b6c4d6", 1.15]} />
+      <directionalLight position={[28, 52, 18]} intensity={1.55} color="#ffffff" />
+
+      {/* Outdoor apron / slab / entrance / ER yard + corridor floors */}
+      {outdoorMeshes.map((m, i) => (
+        <mesh key={`outdoor-${i}`} geometry={m.geometry}>
+          <meshStandardMaterial color={m.color} roughness={0.95} metalness={0} />
+        </mesh>
+      ))}
+      {corridorMeshes.map((m, i) => (
+        <mesh key={`corridor-${i}`} geometry={m.geometry}>
+          <meshStandardMaterial color={m.color} roughness={0.95} metalness={0} />
+        </mesh>
+      ))}
+
+      {/* Room floors: P2-A one InstancedMesh (unit box scaled w x 0.05 x d,
+          instanceColor from CAT_HEX, dimming as colour fade — matrices and
+          colours set in layout effects above). Raycast off: picking owned
+          by the P2-B pick proxies below. */}
+      {CLINIC_ROOMS.length > 0 && (
+        <instancedMesh
+          ref={floorMeshRef}
+          args={[floorGeometry, floorMaterial, CLINIC_ROOMS.length]}
+          dispose={null}
+          frustumCulled={false}
+          castShadow={false}
+          receiveShadow={false}
+          raycast={() => null}
+        />
+      )}
+
+      {/* Walls: one merged mesh per category */}
+      {wallMeshes.map((m) => (
+        <mesh key={`wall-${m.category}`} geometry={m.geometry}>
+          <meshStandardMaterial color={CAT_COLORS[m.category]} roughness={0.9} metalness={0} />
+        </mesh>
+      ))}
+
+      {/* Doorway thresholds (sills on the wall line): P1-A merged mesh */}
+      {thresholdGeometry && (
+        <mesh geometry={thresholdGeometry}>
+          <meshStandardMaterial color="#e2e8f0" roughness={0.9} metalness={0} />
+        </mesh>
+      )}
+
+      {/* Door leaves: P1-B one InstancedMesh from hinge jamb, matrices set
+          in useLayoutEffect from hinge/angleRad/wallHeightScale */}
+      {spec.doorLeaves.length > 0 && (
+        <instancedMesh
+          ref={leafMeshRef}
+          args={[leafGeometry, leafMaterial, spec.doorLeaves.length]}
+          frustumCulled={false}
+          castShadow={false}
+          receiveShadow={false}
+          raycast={() => null}
+        />
+      )}
+
+      {/* Room labels: HIDDEN28-LABELATLAS — 48 nhan phong trong 1 atlas
+          texture + 1 InstancedBufferGeometry billboard (1 draw call, thay
+          48 sprite/48 call). renderOrder=20, depthTest=true,
+          depthWrite=false giu nguyen nhu sprite cu: tuong that che nhan
+          phong khac; o overview tuong ha thap nen nhan van doc duoc.
+          iVisible lo loc dim + cull walk 12m (useFrame o tren). */}
+      {labelAtlas && (
+        <mesh
+          geometry={labelAtlas.geometry}
+          material={labelAtlas.material}
+          renderOrder={20}
+          frustumCulled={false}
+          castShadow={false}
+          receiveShadow={false}
+          raycast={() => null}
+        />
+      )}
+
+      {/* Lane25: 5 area/entry sprites only (west/main/east + gate + ER yard).
+          renderOrder 19 < room labels 20; depthTest like room labels; raycast off via sprite default no handler. No colliders added. */}
+      {areaLabels.map((a) => (
+        <sprite
+          key={a.key}
+          position={a.position}
+          scale={a.scale}
+          renderOrder={19}
+          raycast={() => null}
+        >
+          <spriteMaterial map={a.texture} transparent depthWrite={false} depthTest />
+        </sprite>
+      ))}
+
+      {/* Pick proxies: P2-B one InstancedMesh over all rooms (invisible but
+          raycastable boxes, one instance per CLINIC_ROOMS entry). visible=false
+          meshes are SKIPPED by three raycast, hence colorWrite/depthWrite false
+          + opacity 0 instead. renderOrder low so they never paint over anything.
+          Raycast kept default (unlike furniture/door leaves raycast=null):
+          this mesh IS the picking surface; e.instanceId maps back to the room. */}
+      {CLINIC_ROOMS.length > 0 && (
+        <instancedMesh
+          ref={pickMeshRef}
+          args={[pickGeometry, pickMaterial, CLINIC_ROOMS.length]}
+          dispose={null}
+          renderOrder={-1}
+          frustumCulled={false}
+          castShadow={false}
+          receiveShadow={false}
+          onClick={pick}
+          onDoubleClick={pickDouble}
+        />
+      )}
+
+      {/* Selection: emerald edges around the room volume + bright floor frame */}
+      {selectedWorld && selectionEdges && selectionFloorEdges && (
+        <group name="clinic3d-selection">
+          <lineSegments
+            geometry={selectionEdges}
+            position={[selectedWorld.cx, (WALL_H * wallHeightScale + 0.1) / 2, selectedWorld.cz]}
+          >
+            <lineBasicMaterial color="#059669" />
+          </lineSegments>
+          <lineSegments geometry={selectionFloorEdges} position={[selectedWorld.cx, 0.09, selectedWorld.cz]}>
+            <lineBasicMaterial color="#34d399" />
+          </lineSegments>
+          <mesh position={[selectedWorld.cx, 0.085, selectedWorld.cz]}>
+            <boxGeometry args={[selectedWorld.w + 0.24, 0.03, selectedWorld.d + 0.24]} />
+            <meshBasicMaterial color="#059669" transparent opacity={0.18} depthWrite={false} />
+          </mesh>
+        </group>
+      )}
+
+      {/* Route: merged emerald ribbon (1 mesh, geometry baked above) + A/B markers.
+          Khi !showRoute chi marker A (parity 2D fallback), ribbon + B an. */}
+      {(showRoute || markers.length > 0) && (
+        <group name="clinic3d-route">
+          {showRoute && ribbonGeometry && (
+            <mesh geometry={ribbonGeometry} raycast={() => null}>
+              <meshStandardMaterial color="#059669" emissive="#065f46" emissiveIntensity={0.55} roughness={0.8} />
+            </mesh>
+          )}
+          {/* HIDDEN26: static direction wedges, 1 instanced draw call, route-on only */}
+          {showRoute && chevronSegs.length > 0 && (
+            <instancedMesh
+              ref={chevronMeshRef}
+              args={[chevronGeometry, chevronMaterial, chevronSegs.length]}
+              frustumCulled={false}
+              castShadow={false}
+              receiveShadow={false}
+              raycast={() => null}
+            />
+          )}
+          {markers.map((m) => (
+            <group key={`marker-${m.label}`} position={[m.position.x, 0, m.position.z]}>
+              <mesh position={[0, 0.12, 0]}>
+                <cylinderGeometry args={[0.55, 0.55, 0.07, 24]} />
+                <meshStandardMaterial color={m.color} roughness={0.8} />
+              </mesh>
+              <sprite position={[0, m.position.y + 0.25, 0]} scale={[1.1, 1.1, 1]} renderOrder={30}>
+                <spriteMaterial map={m.texture} transparent depthWrite={false} />
+              </sprite>
+            </group>
+          ))}
+        </group>
+      )}
+    </group>
+  );
+}
+
+export default ClinicScenery;

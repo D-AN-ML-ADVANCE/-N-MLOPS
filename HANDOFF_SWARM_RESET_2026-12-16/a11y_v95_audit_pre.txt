@@ -1,0 +1,23 @@
+keys=674 EN=674 HI=674 dup=0
+files scanned=54 usedLiteral=659 dynamic(not dead)=9 dead=6
+(a) old leftovers=2: common.you, verify.errorSend
+(b) newly added not yet applied=4 (Ops=0, clinic=4, other=0)
+    admin dead (0): 
+    doctor dead (0): 
+    common dead: 
+    clinic dead (4): clinic.shortWait, clinic.waitAria, clinic.waitAriaBusySuffix, clinic.waitAriaNoQueueSuffix
+(c) dynamic map/template=9: status.waiting, status.called, status.consulting, status.completed, status.skipped, status.cancelled, login.role.admin, login.role.hospital, login.role.staff
+    dynPrefixes=["login.role.","login.role."] mapRefs=21
+
+EN==HI count=15: doctor.priorityEmergency, doctor.priorityElderly, doctor.priorityPregnant, doctor.priorityFollowUp, doctor.priorityRegular, doctor.statPriority, doctor.statPriorityHint, admin.statPriorityHint, admin.priorityChartDesc, admin.serviceEmergency, admin.serviceSurgery, admin.serviceGeneralMedicine, admin.serviceIcu, doctor.dispatchTitle, doctor.dispatchDesc
+clinic.* keys=190, placeholder keys=91, placeholder parity mismatch=0
+PASS  EN=HI parity (read from dict)
+PASS  duplicate keys 0/0
+PASS  no enOnly/hiOnly
+PASS  used + dynamic + dead = keys
+PASS  dead = a + b (b = Ops + clinic + other)
+PASS  (a) old leftovers exactly 2 (common.you, verify.errorSend), both dead now
+PASS  (c) dynamic exactly 9 (6 status.* + 3 login.role.*)
+PASS  placeholder EN/HI parity mismatch 0
+
+EXIT:0  failures=0

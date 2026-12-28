@@ -10,7 +10,8 @@ class Department(Base):
     code = Column(String, unique=True, index=True, nullable=False)
     name = Column(String, nullable=False)
     description = Column(String, nullable=True)
-    is_active = Column(Boolean, default=True)
+    # DB-DEEP2: backfill_null_markers() fills legacy NULLs in ensure path.
+    is_active = Column(Boolean, default=True, nullable=False)
 
     doctors = relationship("Doctor", back_populates="department")
     schedules = relationship("OPDSchedule", back_populates="department")

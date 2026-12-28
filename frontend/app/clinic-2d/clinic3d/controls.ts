@@ -1,0 +1,816 @@
+/**
+ * controls.ts — Camera/controls cho Clinic 3D (live)
+ * =====================================================================
+ * File này đang chạy thật qua createClinicControls() trong ClinicScene.tsx.
+ *   - STACK.md (lane24/stack): three thuần, OrbitControls từ
+ *     "three/addons/controls/OrbitControls.js", import * as THREE,
+ *     pixelRatio cap 2 (1.5 mobile), render-on-demand, dispose sạch.
+ *   - UX.md (lane24/ux): overview orbit + walk first-person,
+ *     WASD/arrows + Q/E, drag-look (KHÔNG pointer-lock — UX §1.5.2/§2.2.2;
+ *     pointerlock ở đây chỉ là option TẮT mặc định theo reassignment,
+ *     root chỉ bật khi đã cân nhắc lại lệch spec), touch joystick/pad
+ *     qua callbacks, flyTo 900ms easeInOutCubic, reduced-motion = tức thì,
+ *     huỷ animation khi có input người dùng (§4.4), spawn/aim (§4.2/§4.3).
+ *
+ * File này KHÔNG import React và KHÔNG tự tạo renderer/scene — root nối
+ * vào như sau (đây là toàn bộ API surface root cần chạm):
+ *
+ *   const controls = createClinicControls({
+ *     container,            // HTMLElement chứa <canvas> (wrapper đã focusable)
+ *     canvas,               // renderer.domElement
+ *     camera,               // THREE.PerspectiveCamera của root
+ *     callbacks: {
+ *       onModeRequest(mode) { ...Root setMode state... },   // phím 1/2, Esc, Home/0
+ *       onRequestRender()   { renderer.render(scene, camera) }, // gọi mỗi khi cần vẽ lại
+ *       onAnnounce?(msg)    { ...live region (UX §3.3)... },
+ *     },
+ *     collideWalk?(pos, dx, dz) { ...trả {x,z} sau va chạm AABB (UX §2.2.3);
+ *                                 không truyền thì chỉ clamp biên sàn+margin... },
+ *     pointerLockOnDrag?: false,    // mặc định false — xem ghi chú ở dưới
+ *   });
+ *   controls.attach();             // trong useEffect, cleanup = detach()
+ *
+ * Nối với React state của root (Clinic3DClient/Clinic2DClient shell):
+ *   - mode: React state LIFT ở shell (UX §6.1). Root effect:
+ *       useEffect(() => { controls.setMode(mode, { spawn, aimYawDeg }) }, [mode])
+ *     setMode("walk", ...) PHẢI kèm spawn {x,z} tính từ selectedId/origin
+ *     (capcuu -> ER_ENTRANCE_POINT, còn lại ENTRANCE_POINT, UX §4.2) và
+ *     aimYawDeg hướng tới điểm route thứ hai (buildRoute) nếu có.
+ *     setMode("overview") tự khôi phục orbit pose đã lưu trước khi walk;
+ *     muốn HOME thật thì gọi flyHome() riêng (Home/0), đừng dùng setMode.
+ *   - selectedId: React state ở shell. Root effect:
+ *       useEffect(() => {
+ *         if (!selectedId) return;
+ *         const c = roomCenter(selectedId);           // metres, world (gốc sàn)
+ *         if (mode === "overview") controls.flyToRoom(c);       // UX §4.1
+ *         else if (journeyWalkActive) controls.aimWalk(yawToNextLeg); // §4.3, tức thì
+ *         // walk thường: KHÔNG gọi gì — camera giữ nguyên (§4.3)
+ *       }, [selectedId, mode])
+ *     Deep-link cold start (?room= lúc mount): root gọi
+ *     controls.flyToRoom(center, { instant: true }) một lần — không animate.
+ *   - Touch joystick/pad (DOM ở shell, UX §1.5.2): root gắn pointer handlers
+ *     trên nút thật/joystick rồi gọi:
+ *       controls.setTouchMove({ forward: -1..1, strafe: -1..1 })  // joystick analog,
+ *                                                                 // nút Tiến/Lùi = ±1
+ *       controls.setTouchTurn(-1 | 0 | 1)                          // pad Xoay trái/phải giữ
+ *     Nhả tay/phải chuột: gọi lại với 0. Xoay trái/phải ở overview là
+ *     CLICK-STEP ±15° (UX §2.3): root gọi controls.orbitStep(±15) khi click,
+ *     không dùng setTouchTurn ở overview.
+ *   - Nút DOM header/canvas stack: zoom ± -> controls.dollyBy(0.75|1.33),
+ *     toàn cảnh -> flyHome(), Xoay trái/phải overview -> orbitStep(∓15),
+ *     walk Về cổng -> controls.respawn(spawnLại).
+ *   - Fullscreen key `f`: KHÔNG xử lý ở đây (shell đã có handler như 2D);
+ *     Esc lúc fullscreen: browser tự thoát, controls KHÔNG đòi modeRequest
+ *     (xem handler Escape bên dưới — khớp UX §2.2.1).
+ *
+ * Toạ độ: metres, gốc tại TÂM sàn. Theo S=0.05 của sceneSpec:
+ * wx = (px - FLOOR_W/2) * 0.05 = px*0.05 - 30 (FLOOR_HALF_X_M=30),
+ * wz = (py - FLOOR_H/2) * 0.05 = py*0.05 - 21.4 (FLOOR_HALF_Z_M=21.4);
+ * bắc = -z. Camera three đặt ở y tính từ mặt sàn.
+ * PX_TO_M=0.18 trong clinic2d-data.ts chỉ dùng cho text mét/phút đi bộ,
+ * không dùng dựng cảnh 3D.
+ * Góc dùng DEG ở API ngoài, đổi sang rad tại biên vào three.
+ *
+ * StrictMode: attach() idempotent (attach 2 lần = no-op lần 2), detach()
+ * gỡ MỌI listener + huỷ RAF + controls.dispose() + thu pointer-lock nếu
+ * chính nó xin. Toàn bộ khởi tạo nằm trong attach, không ở module scope.
+ */
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+// ---------------------------------------------------------------------------
+// Types — API root nối vào
+// ---------------------------------------------------------------------------
+
+export type ClinicMode = "overview" | "walk";
+
+export interface Vec2M { x: number; z: number } // metres, gốc tại tâm sàn
+
+export interface WalkSpawn { pos: Vec2M; yawDeg: number }
+
+export interface ControlsCallbacks {
+  /** Phím/bàn phím xin đổi mode (1/2/Esc/Home/0). Root quyết định + setState. */
+  onModeRequest: (mode: ClinicMode, reason: "key1" | "key2" | "escape" | "home") => void;
+  /** Cần vẽ lại 1 frame (render-on-demand, STACK.md §3). Root gọi renderer.render. */
+  onRequestRender: () => void;
+  /** Tuỳ chọn: mode/selection announcement cho live region (UX §3.3). */
+  onAnnounce?: (msg: string) => void;
+  /** Bố cục giới hạn zoom overview để shell đặt aria-disabled (không dùng disabled thật). */
+  onZoomLimitChange?: (limits: { atMin: boolean; atMax: boolean }) => void;
+}
+
+export interface ClinicControlsOptions {
+  container: HTMLElement;
+  canvas: HTMLCanvasElement;
+  camera: THREE.PerspectiveCamera;
+  callbacks: ControlsCallbacks;
+  /**
+   * Va chạm walk (UX §2.2.3): root/geometry lane cung cấp AABB đã nở theo
+   * bán kính người chơi 0,35 m; hàm này áp dụng axis-separated movement và
+   * trả vị trí sau trượt tường. Không truyền -> chỉ clamp biên sàn + 6 m.
+   */
+  collideWalk?: (pos: Vec2M, dx: number, dz: number) => Vec2M;
+  /**
+   * Pointer-lock TRÊN MỌI drag-look: mặc định null/false (drag-look thuần,
+   * đúng UX §2.2.2). Chỉ bật khi root chủ động lệch spec (vd bản desktop
+   * thử nghiệm). Khi bật: mousemove dùng movementX/Y, Esc do browser xử lý
+   * (thoát lock) — lúc đó KHÔNG phát onModeRequest("overview").
+   */
+  pointerLockOnDrag?: boolean;
+  /** Dialect mặc định: tôn trọng prefers-reduced-motion. Đọc lúc attach +
+   *  lắng nghe change trong suốt vòng đời controller (UX §3.7). */
+  reducedMotion?: boolean;
+  /**
+   * false = không tự chạy RAF nội bộ; root tự lái qua step() mỗi frame
+   * (R3F useFrame). Mặc định true (imperative ClinicScene tự lái).
+   */
+  internalLoop?: boolean;
+}
+
+export interface ClinicControls {
+  attach(): void;
+  detach(): void;
+  setMode(mode: ClinicMode, opts?: { spawn?: WalkSpawn }): void;
+  flyToRoom(center: Vec2M, opts?: { distanceM?: number; instant?: boolean }): void;
+  flyHome(opts?: { instant?: boolean }): void;
+  aimWalk(yawDeg: number): void;
+  respawn(spawn: WalkSpawn): void;
+  orbitStep(deltaDeg: number): void;
+  dollyBy(factor: number): void;
+  setTouchMove(v: { forward: number; strafe: number }): void;
+  setTouchTurn(v: -1 | 0 | 1): void;
+  /** Để root tự lái RAF: gọi mỗi frame, tự trả true nếu cần render tiếp. */
+  step(dtMs: number): boolean;
+  getMode(): ClinicMode;
+  getWalkPose(): { pos: Vec2M; yawDeg: number; pitchDeg: number };
+  dispose(): void;
+}
+
+// ---------------------------------------------------------------------------
+// Hằng số (UX.md §2/§4 + STACK.md §3) — root không cần sửa, chỉ đọc
+// ---------------------------------------------------------------------------
+
+export const EYE_HEIGHT_M = 1.6;
+export const WALK_SPEED_MPS = 1.4;
+export const WALK_SPRINT_MULT = 1.8;
+export const TURN_RATE_DEG_S = 90; // Q/E + pad xoay giữ
+export const WALK_PITCH_CLAMP_DEG = 35;
+export const DRAG_YAW_DEG_PER_PX = 0.15; // UX §2.2.1
+export const DRAG_PITCH_DEG_PER_PX = 0.12;
+export const OVERVIEW_POLAR_MIN_DEG = 15; // đo từ phương ngang mặt sàn (UX §2.1)
+export const OVERVIEW_POLAR_MAX_DEG = 80;
+export const OVERVIEW_DIST_MIN_M = 2.2;
+export const OVERVIEW_DIST_MAX_M = 95;
+export const OVERVIEW_HOME_POLAR_DEG = 50;
+export const FLY_DISTANCE_M = 7.5;
+export const FLY_DURATION_MS = 900;
+export const ORBIT_STEP_DEG = 15; // nút Xoay trái/phải overview (§2.3)
+const PAN_STEP_FRACTION = 0.15; // 15% distance (bàn phím overview §2.1.2)
+const ZOOM_IN = 0.75;
+const ZOOM_OUT = 1.33;
+const FLOOR_HALF_X_M = 30; // 1200px * 0.05m/px / 2 (sceneSpec S)
+const FLOOR_HALF_Z_M = 21.4; // 856px * 0.05m/px / 2
+const WORLD_MARGIN_M = 3;
+const DOUBLE_TAP_MAX_MS = 300; // tapped pair <300ms (khớp 2D lastTapRef)
+const DOUBLE_TAP_MAX_DIST_PX = 40; // tapped pair <40px (khớp 2D)
+const TAP_MAX_MOVE_PX = 6; // 1 tap sạch: di chuyển <6px (ngưỡng pick delta<6); >=6 = drag-look/rotate
+const DOUBLE_TAP_ZOOM_FACTOR = 0.6; // khớp 2D zoomAt(...,0.6) cho double-click/double-tap
+const SYNTH_DBLCLICK_GUARD_MS = 600; // khớp 2D lastTouchZoomRef: chặn dblclick giả lập sau touch double-tap
+const DT_CLAMP_MS = 50;
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const deg = (d: number) => (d * Math.PI) / 180;
+const easeInOutCubic = (t: number) =>
+  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+
+interface OrbitPose { target: Vec2M; azimuthDeg: number; polarDeg: number; distance: number }
+interface FlyAnim {
+  token: number;
+  startedAt: number;
+  durationMs: number;
+  from: OrbitPose;
+  to: OrbitPose;
+}
+
+// ---------------------------------------------------------------------------
+// createClinicControls
+// ---------------------------------------------------------------------------
+
+export function createClinicControls(opts: ClinicControlsOptions): ClinicControls {
+  const { container, canvas, camera, callbacks } = opts;
+  const collideWalk = opts.collideWalk;
+  const internalLoop = opts.internalLoop ?? true;
+
+  let orbit: OrbitControls | null = null;
+  let attached = false;
+  let mode: ClinicMode = "overview";
+  let rafId = 0;
+  let rafRunning = false;
+  let lastFrameAt = 0;
+  let fly: FlyAnim | null = null;
+  let flyToken = 0;
+  let savedOrbit: OrbitPose | null = null;
+  let reducedMotion = opts.reducedMotion ?? false;
+  let weRequestedPointerLock = false;
+  let lastAtMin: boolean | null = null;
+  let lastAtMax: boolean | null = null;
+
+  function notifyZoomLimit(distance: number) {
+    if (!opts.callbacks.onZoomLimitChange) return;
+    const atMin = distance <= OVERVIEW_DIST_MIN_M + 0.01;
+    const atMax = distance >= OVERVIEW_DIST_MAX_M - 0.01;
+    if (atMin !== lastAtMin || atMax !== lastAtMax) {
+      lastAtMin = atMin;
+      lastAtMax = atMax;
+      opts.callbacks.onZoomLimitChange({ atMin, atMax });
+    }
+  }
+
+  // Walk pose (mutable ref nội bộ — UX §2.2: React state chỉ giữ mode).
+  const walk = { pos: { x: 0, z: 0 } as Vec2M, yawDeg: 0, pitchDeg: 0 };
+  // Input hợp nhất: phím + touch joystick/pad cùng ghi vào đây, đọc mỗi frame.
+  const keys = new Set<string>();
+  const touch = { forward: 0, strafe: 0, turn: 0 as -1 | 0 | 1 };
+  // PERF (vòng improve): scratch dùng lại mỗi frame — loại allocation trong
+  // stepWalk/stepFly/applyWalkPose. Sống cùng factory nên không đụng instance khác.
+  const _collidePos: Vec2M = { x: 0, z: 0 };
+  const _walkDir = new THREE.Vector3();
+  const _walkLook = new THREE.Vector3();
+  const _flyPose: OrbitPose = { target: { x: 0, z: 0 }, azimuthDeg: 0, polarDeg: 0, distance: 0 };
+  const hurt = (k: string) => keys.has(k);
+  // Drag-look / overview-drag theo dõi trên canvas.
+  const drag = { active: false, pointerId: -1, lastX: 0, lastY: 0, movedPx: 0 };
+  // Double-tap zoom overview (touch): pinch 2 ngón do OrbitControls (TOUCH.DOLLY_PAN,
+  // attach) đảm nhận — ở đây CHỈ nhận diện cặp tap đơn sạch để gọi dollyBy sẵn có.
+  // touchPointers đếm ngón touch đang xuống: >=2 thì huỷ ứng viên + lastTap (pinch không tính double-tap).
+  const touchPointers = new Set<number>();
+  let tapCandidate: { pointerId: number; x: number; y: number } | null = null;
+  let lastTap: { t: number; x: number; y: number } | null = null;
+  let lastTouchZoomAt = 0;
+
+  const isTypingTarget = (t: EventTarget | null) => {
+    if (!(t instanceof HTMLElement)) return false;
+    return (
+      t.tagName === "INPUT" || t.tagName === "TEXTAREA" ||
+      t.tagName === "SELECT" || t.isContentEditable
+    );
+  };
+  const wrapperFocused = () =>
+    document.activeElement === container || container.contains(document.activeElement);
+
+  const requestRender = () => callbacks.onRequestRender();
+
+  const cancelFly = () => { fly = null; flyToken++; };
+
+  /** Áp orbit pose -> camera (azimuth 0 = camera ở +z phía nam nhìn -z). */
+  function applyOrbitPose(p: OrbitPose) {
+    const pol = deg(p.polarDeg);
+    const az = deg(p.azimuthDeg);
+    const horiz = Math.sin(pol) * p.distance;
+    camera.position.set(
+      p.target.x + horiz * Math.sin(az),
+      Math.cos(pol) * p.distance,
+      p.target.z + horiz * Math.cos(az),
+    );
+    camera.lookAt(p.target.x, 0, p.target.z);
+    notifyZoomLimit(p.distance);
+    if (orbit) {
+      orbit.target.set(p.target.x, 0, p.target.z);
+      orbit.update();
+    }
+  }
+
+  function currentOrbitPose(): OrbitPose {
+    if (!orbit) {
+      return { target: { x: 0, z: 0 }, azimuthDeg: 0, polarDeg: OVERVIEW_HOME_POLAR_DEG, distance: 70 };
+    }
+    // OrbitControls không lộ polar/azimuth trực tiếp -> suy từ offset.
+    const off = camera.position.clone().sub(orbit.target);
+    const distance = off.length();
+    const polarDeg = distance > 0
+      ? (Math.acos(clamp(off.y / distance, -1, 1)) * 180) / Math.PI
+      : OVERVIEW_HOME_POLAR_DEG;
+    return {
+      target: { x: orbit.target.x, z: orbit.target.z },
+      azimuthDeg: (Math.atan2(off.x, off.z) * 180) / Math.PI,
+      // polar của OrbitControls đo từ +y; UX đo elevation từ mặt sàn:
+      polarDeg: clamp(90 - polarDeg, OVERVIEW_POLAR_MIN_DEG, OVERVIEW_POLAR_MAX_DEG),
+      distance: clamp(distance, OVERVIEW_DIST_MIN_M, OVERVIEW_DIST_MAX_M),
+    };
+  }
+
+  function homePose(): OrbitPose {
+    const aspect = container.clientWidth > 0 && container.clientHeight > 0
+      ? container.clientWidth / container.clientHeight
+      : 16 / 9;
+    const fit = Math.max((FLOOR_HALF_X_M * 2) / Math.max(0.8, aspect), FLOOR_HALF_Z_M * 2 + 5) * 1.18;
+    return {
+      target: { x: 0, z: 0 },
+      azimuthDeg: 0,
+      polarDeg: OVERVIEW_HOME_POLAR_DEG,
+      distance: clamp(fit, OVERVIEW_DIST_MIN_M, OVERVIEW_DIST_MAX_M),
+    };
+  }
+
+  /** Áp walk pose -> camera first-person. yaw 0 = hướng -z (bắc). */
+  function applyWalkPose() {
+    camera.position.set(walk.pos.x, EYE_HEIGHT_M, walk.pos.z);
+    const yaw = deg(-walk.yawDeg);
+    const pitch = deg(walk.pitchDeg);
+    const dir = _walkDir.set(
+      -Math.sin(yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      -Math.cos(yaw) * Math.cos(pitch),
+    );
+    camera.lookAt(_walkLook.copy(camera.position).add(dir));
+  }
+
+  function startFly(to: OrbitPose, instant: boolean) {
+    // Chỉ fly ở overview; walk thì việc đổi selectedId do root xử lý (§4.3).
+    if (mode !== "overview") return;
+    if (instant || reducedMotion) {
+      cancelFly();
+      applyOrbitPose(to);
+      requestRender();
+      return;
+    }
+    fly = { token: ++flyToken, startedAt: performance.now(), durationMs: FLY_DURATION_MS, from: currentOrbitPose(), to };
+    ensureLoop(); // resume khi đang park idle (fly là nguồn active duy nhất ở overview)
+    requestRender();
+  }
+
+  // --- Movement một frame (walk) -------------------------------------------
+  function stepWalk(dtMs: number) {
+    const dt = Math.min(dtMs, DT_CLAMP_MS) / 1000;
+    if (dt <= 0) return;
+
+    let forward = (hurt("KeyW") || hurt("ArrowUp") ? 1 : 0) - (hurt("KeyS") || hurt("ArrowDown") ? 1 : 0);
+    let strafe = (hurt("KeyD") || hurt("ArrowRight") ? 1 : 0) - (hurt("KeyA") || hurt("ArrowLeft") ? 1 : 0);
+    let turn = (hurt("KeyE") ? 1 : 0) - (hurt("KeyQ") ? 1 : 0);
+    // Touch jog/pad cộng dồn (đã clamp ở setTouchMove).
+    forward = clamp(forward + touch.forward, -1, 1);
+    strafe = clamp(strafe + touch.strafe, -1, 1);
+    turn = clamp(turn + touch.turn, -1, 1);
+
+    if (turn !== 0) walk.yawDeg = ((walk.yawDeg + TURN_RATE_DEG_S * turn * dt) % 360 + 360) % 360;
+
+    const len = Math.hypot(forward, strafe);
+    if (len < 1e-6) { if (turn !== 0) { applyWalkPose(); requestRender(); } return; }
+    const nf = forward / Math.max(1, len); // diagonal normalised (UX §2.2.1)
+    const ns = strafe / Math.max(1, len);
+    const sprint = hurt("ShiftLeft") || hurt("ShiftRight") ? WALK_SPRINT_MULT : 1;
+    const speed = WALK_SPEED_MPS * sprint; // UX: Shift tuỳ chọn, giữ vì rẻ
+
+    const yaw = deg(walk.yawDeg);
+    // Forward trên mặt đất (yaw 0 -> -z/bắc; yaw tăng = quay phải, 90 -> +x/đông).
+    // Phải khớp applyWalkPose: fwd=(sin yaw, -cos yaw), right=(cos yaw, sin yaw).
+    const fwdX = Math.sin(yaw), fwdZ = -Math.cos(yaw);
+    const rightX = Math.cos(yaw), rightZ = Math.sin(yaw);
+    const dx = (fwdX * nf + rightX * ns) * speed * dt;
+    const dz = (fwdZ * nf + rightZ * ns) * speed * dt;
+
+    if (collideWalk) {
+      _collidePos.x = walk.pos.x;
+      _collidePos.z = walk.pos.z;
+      walk.pos = collideWalk(_collidePos, dx, dz);
+    } else {
+      walk.pos.x = clamp(walk.pos.x + dx, -FLOOR_HALF_X_M - WORLD_MARGIN_M, FLOOR_HALF_X_M + WORLD_MARGIN_M);
+      walk.pos.z = clamp(walk.pos.z + dz, -FLOOR_HALF_Z_M - WORLD_MARGIN_M, FLOOR_HALF_Z_M + WORLD_MARGIN_M);
+    }
+    applyWalkPose();
+    requestRender();
+  }
+
+  // --- Fly animation một frame (overview) -----------------------------------
+  function stepFly(now: number) {
+    if (!fly) return;
+    const t = clamp((now - fly.startedAt) / fly.durationMs, 0, 1);
+    const e = easeInOutCubic(t);
+    const { from, to } = fly;
+    _flyPose.target.x = from.target.x + (to.target.x - from.target.x) * e;
+    _flyPose.target.z = from.target.z + (to.target.z - from.target.z) * e;
+    _flyPose.azimuthDeg = from.azimuthDeg + (to.azimuthDeg - from.azimuthDeg) * e;
+    _flyPose.polarDeg = from.polarDeg + (to.polarDeg - from.polarDeg) * e;
+    _flyPose.distance = from.distance + (to.distance - from.distance) * e;
+    applyOrbitPose(_flyPose);
+    requestRender();
+    if (t >= 1) fly = null;
+  }
+
+  function clearTransientInput() {
+    keys.clear();
+    touch.forward = 0; touch.strafe = 0; touch.turn = 0;
+    drag.active = false;
+    touchPointers.clear();
+    tapCandidate = null;
+    lastTap = null;
+  }
+
+  // --- Event handlers --------------------------------------------------------
+  function onKeyDown(e: KeyboardEvent) {
+    if (isTypingTarget(e.target)) return; // typing guard dùng chung (UX §2 mở đầu)
+    const code = e.code;
+    const movementKeys = ["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
+    if (movementKeys.includes(code) || code === "ShiftLeft" || code === "ShiftRight") cancelFly();
+
+    if (!e.repeat) {
+      switch (code) {
+        case "Digit1": if (wrapperFocused() || e.target === document.body) callbacks.onModeRequest("overview", "key1"); return;
+        case "Digit2": if (wrapperFocused() || e.target === document.body) callbacks.onModeRequest("walk", "key2"); return;
+        case "Home": case "Digit0":
+          if (wrapperFocused()) { e.preventDefault(); callbacks.onModeRequest("overview", "home"); }
+          return;
+        case "Escape":
+          // Fullscreen đang mở: để browser tự thoát (UX §2.2.1 — Esc kế tiếp mới thoát walk).
+          if (mode === "walk" && !document.fullscreenElement) callbacks.onModeRequest("overview", "escape");
+          return;
+      }
+    }
+
+    if (mode === "walk") {
+      if (movementKeys.includes(code)) {
+        if (!wrapperFocused() && e.target !== document.body) return; // chỉ khi wrapper/body giữ ngữ cảnh (UX §2.1.2 tinh thần)
+        keys.add(code);
+        ensureLoop(); // resume ngay ở phím đầu tiên sau khi park idle ở walk
+      }
+      return;
+    }
+
+    // Overview keyboard — chỉ khi wrapper focused (UX §2.1.2)
+    if (!wrapperFocused()) return;
+    const p = currentOrbitPose();
+    const stepM = PAN_STEP_FRACTION * p.distance;
+    const az = deg(p.azimuthDeg);
+    const right = { x: Math.cos(az), z: -Math.sin(az) };
+    const fwd = { x: -Math.sin(az), z: -Math.cos(az) };
+    switch (code) {
+      case "ArrowLeft":  e.preventDefault(); applyOrbitPose({ ...p, target: { x: p.target.x - right.x * stepM, z: p.target.z - right.z * stepM } }); break;
+      case "ArrowRight": e.preventDefault(); applyOrbitPose({ ...p, target: { x: p.target.x + right.x * stepM, z: p.target.z + right.z * stepM } }); break;
+      case "ArrowUp":    e.preventDefault(); applyOrbitPose({ ...p, target: { x: p.target.x + fwd.x * stepM, z: p.target.z + fwd.z * stepM } }); break;
+      case "ArrowDown":  e.preventDefault(); applyOrbitPose({ ...p, target: { x: p.target.x - fwd.x * stepM, z: p.target.z - fwd.z * stepM } }); break;
+      case "Equal": case "NumpadAdd": dollyBy(ZOOM_IN); break;
+      case "Minus": case "NumpadSubtract": dollyBy(ZOOM_OUT); break;
+      case "KeyQ": orbitStep(-ORBIT_STEP_DEG); break;
+      case "KeyE": orbitStep(ORBIT_STEP_DEG); break;
+      case "PageUp":   applyOrbitPose({ ...p, polarDeg: clamp(p.polarDeg + 10, OVERVIEW_POLAR_MIN_DEG, OVERVIEW_POLAR_MAX_DEG) }); break;
+      case "PageDown": applyOrbitPose({ ...p, polarDeg: clamp(p.polarDeg - 10, OVERVIEW_POLAR_MIN_DEG, OVERVIEW_POLAR_MAX_DEG) }); break;
+      default: return;
+    }
+    requestRender();
+  }
+
+  function onKeyUp(e: KeyboardEvent) { keys.delete(e.code); }
+  function onBlur() { clearTransientInput(); }
+  function onVisibility() { if (document.hidden) clearTransientInput(); }
+
+  function onPointerDown(e: PointerEvent) {
+    cancelFly(); // §4.4: pointerdown trên canvas huỷ chuyến bay
+    // Double-tap ứng viên (overview+touch): ngón 2 chạm xuống = pinch (OrbitControls)
+    // -> huỷ ứng viên và lastTap, KHÔNG tự pinch ở đây. Ngón 1 ghi mốc tap.
+    if (mode === "overview" && e.pointerType === "touch") {
+      touchPointers.add(e.pointerId);
+      if (touchPointers.size >= 2) { tapCandidate = null; lastTap = null; }
+      else tapCandidate = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+    }
+    if (mode !== "walk") return; // overview: OrbitControls tự xử lý drag/pinch
+    drag.active = true;
+    drag.pointerId = e.pointerId;
+    drag.lastX = e.clientX; drag.lastY = e.clientY; drag.movedPx = 0;
+    canvas.setPointerCapture?.(e.pointerId);
+    if (opts.pointerLockOnDrag) {
+      try {
+        const r = canvas.requestPointerLock() as unknown as Promise<void> | undefined;
+        if (r && typeof r.catch === "function") r.catch(() => { /* bị từ chối -> drag-look thường */ });
+        weRequestedPointerLock = true;
+      } catch { /* drag-look thường */ }
+    }
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    // Tap ứng viên trôi >=6px là drag-rotate của OrbitControls, không còn là tap.
+    if (tapCandidate && e.pointerId === tapCandidate.pointerId &&
+        Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y) >= TAP_MAX_MOVE_PX) {
+      tapCandidate = null;
+    }
+    if (mode !== "walk" || !drag.active || e.pointerId !== drag.pointerId) return;
+    let dx = 0, dy = 0;
+    if (opts.pointerLockOnDrag && document.pointerLockElement === canvas) {
+      dx = e.movementX; dy = e.movementY;
+    } else {
+      dx = e.clientX - drag.lastX; dy = e.clientY - drag.lastY;
+      drag.lastX = e.clientX; drag.lastY = e.clientY;
+    }
+    drag.movedPx += Math.hypot(dx, dy);
+    walk.yawDeg = ((walk.yawDeg + dx * DRAG_YAW_DEG_PER_PX) % 360 + 360) % 360;
+    // Kéo lên (dy<0) -> nhìn lên: pitch cộng theo -dy.
+    walk.pitchDeg = clamp(walk.pitchDeg - dy * DRAG_PITCH_DEG_PER_PX, -WALK_PITCH_CLAMP_DEG, WALK_PITCH_CLAMP_DEG);
+    applyWalkPose();
+    requestRender();
+  }
+
+  function onPointerEnd(e: PointerEvent) {
+    if (e.pointerType === "touch") {
+      touchPointers.delete(e.pointerId);
+      if (e.type === "pointercancel") {
+        tapCandidate = null; lastTap = null;
+      } else if (mode === "overview" && tapCandidate?.pointerId === e.pointerId && touchPointers.size === 0) {
+        const movedPx = Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y);
+        tapCandidate = null;
+        if (movedPx >= TAP_MAX_MOVE_PX) {
+          lastTap = null; // drag-look/rotate, không phải tap (giữ pick delta<6 phía ngoài)
+        } else {
+          const now = performance.now();
+          const prev = lastTap;
+          if (prev && now - prev.t < DOUBLE_TAP_MAX_MS && Math.hypot(e.clientX - prev.x, e.clientY - prev.y) < DOUBLE_TAP_MAX_DIST_PX) {
+            lastTap = null;
+            lastTouchZoomAt = now;
+            cancelFly();
+            dollyBy(DOUBLE_TAP_ZOOM_FACTOR); // tự requestRender (D2) + clamp min/max trong dollyBy
+          } else {
+            lastTap = { t: now, x: e.clientX, y: e.clientY };
+          }
+        }
+      } else if (tapCandidate?.pointerId === e.pointerId) {
+        tapCandidate = null;
+      }
+    }
+    if (e.pointerId !== drag.pointerId) return;
+    drag.active = false;
+    if (weRequestedPointerLock && document.pointerLockElement === canvas) {
+      document.exitPointerLock();
+      weRequestedPointerLock = false;
+    }
+  }
+
+  function onWheel(e: WheelEvent) {
+    if (e.ctrlKey || e.metaKey) return; // browser zoom — pass through (UX §2.1.1)
+    if (mode === "overview") {
+      cancelFly();
+      e.preventDefault(); // listener non-passive (attach với { passive:false })
+      dollyBy(e.deltaY < 0 ? ZOOM_IN : ZOOM_OUT);
+    }
+    // walk: wheel bị bỏ qua (không zoom) — UX §2.2.2
+  }
+
+  // Chặn compat dblclick giả lập sau touch double-tap (khớp 2D lastTouchZoomRef<600ms):
+  // nếu không, handler dblclick zoom-phòng ở ClinicScene (đăng ký sau attach) sẽ
+  // zoom lần 2. Đăng ký ở attach TRƯỚC handler đó nên stopImmediatePropagation có hiệu lực.
+  // Mouse dblclick thật (lastTouchZoomAt cũ) không bị đụng — giữ nguyên zoom-phòng.
+  function onDblClickGuard(e: MouseEvent) {
+    if (mode === "overview" && lastTouchZoomAt && performance.now() - lastTouchZoomAt < SYNTH_DBLCLICK_GUARD_MS) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }
+
+  // Resize: controller không giữ renderer (STACK: component mỏng) — chỉ báo
+  // kích thước mới để root cập nhật camera.aspect + renderer.setSize.
+  // Tuy nhiên draft giữ callback tối thiểu qua onRequestRender sau khi đổi
+  // aspect tại chỗ cho tiện: root nên override bằng ResizeObserver riêng
+  // nếu muốn kiểm soát layout; attach vẫn an toàn khi có cả hai (idempotent).
+  function onOrbitChange() { notifyZoomLimit(currentOrbitPose().distance); requestRender(); }
+
+  function onResize() {
+    const w = container.clientWidth, h = container.clientHeight;
+    if (w > 0 && h > 0) {
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      requestRender();
+    }
+  }
+
+  const rmQuery: MediaQueryList | null =
+    typeof window !== "undefined" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  function onRmChange(ev: MediaQueryListEvent) {
+    reducedMotion = ev.matches;
+    if (reducedMotion && fly) {
+      // QA 10.2: bật reduced-motion giữa chuyến bay thì nhảy thẳng tới đích
+      // (áp pose cuối + thông báo zoom limit như frame cuối) rồi mới huỷ fly,
+      // thay vì dừng camera giữa chừng.
+      const dest = fly.to;
+      cancelFly();
+      applyOrbitPose(dest);
+      requestRender();
+    }
+  }
+
+  // Park được khi MỘT tick loop sẽ không làm gì: overview mà không fly
+  // (mọi phím/drag/pinch overview đều áp pose tức thì trong event handler
+  // + requestRender, OrbitControls cũng event-driven), hoặc walk mà không
+  // phím movement nào đang giữ và touch jog/turn đều 0 (drag-look walk cũng
+  // áp pose ngay trong onPointerMove). Mọi nguồn active đều có điểm resume:
+  // startFly / keys.add (keydown) / setTouchMove/setTouchTurn khác 0 /
+  // attach. keyup, pointer-up, đổi mode không cần resume: chúng chỉ gỡ input.
+  function isParkable() {
+    if (fly) return false;
+    if (mode !== "walk") return true;
+    return keys.size === 0 && touch.forward === 0 && touch.strafe === 0 && touch.turn === 0;
+  }
+
+  function ensureLoop() {
+    if (!internalLoop || !attached || rafRunning) return;
+    rafRunning = true;
+    lastFrameAt = performance.now();
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function loop(now: number) {
+    if (!attached) { rafRunning = false; return; }
+    const dt = now - lastFrameAt;
+    lastFrameAt = now;
+    if (mode === "walk") stepWalk(dt);
+    else stepFly(now);
+    if (isParkable()) {
+      rafRunning = false;
+      rafId = 0;
+      return;
+    }
+    rafId = requestAnimationFrame(loop);
+  }
+
+  // --- API ---------------------------------------------------------------
+  function orbitStep(deltaDeg: number) {
+    if (mode !== "overview") return;
+    cancelFly();
+    const p = currentOrbitPose();
+    applyOrbitPose({ ...p, azimuthDeg: p.azimuthDeg + deltaDeg });
+    requestRender();
+  }
+
+  function dollyBy(factor: number) {
+    if (mode !== "overview") return;
+    const p = currentOrbitPose();
+    applyOrbitPose({ ...p, distance: clamp(p.distance * factor, OVERVIEW_DIST_MIN_M, OVERVIEW_DIST_MAX_M) });
+    requestRender();
+  }
+
+  const api: ClinicControls = {
+    attach() {
+      if (attached) return; // StrictMode double-effect: lần 2 là no-op
+      attached = true;
+      reducedMotion = opts.reducedMotion ?? (rmQuery?.matches ?? false);
+      rmQuery?.addEventListener?.("change", onRmChange);
+
+      orbit = new OrbitControls(camera, canvas);
+      orbit.enableDamping = false; // render-on-demand (STACK §3) — damping cần RAF liên tục
+      orbit.enablePan = false; // pan bằng phím/bàn phím overview + target do fly quản lý (UX §2.1.2)
+      orbit.minDistance = OVERVIEW_DIST_MIN_M;
+      orbit.maxDistance = OVERVIEW_DIST_MAX_M;
+      // polar của OrbitControls đo từ +y: elevation 15..80° -> 10..75° từ +y
+      orbit.minPolarAngle = deg(90 - OVERVIEW_POLAR_MAX_DEG);
+      orbit.maxPolarAngle = deg(90 - OVERVIEW_POLAR_MIN_DEG);
+      orbit.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE } as never;
+      orbit.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN } as never;
+      orbit.addEventListener("change", onOrbitChange);
+      orbit.addEventListener("start", cancelFly);
+
+      container.style.touchAction = "none"; // canvas con thừa hưởng qua controls; đặt rõ cho walk drag-look
+      window.addEventListener("keydown", onKeyDown);
+      window.addEventListener("keyup", onKeyUp);
+      window.addEventListener("blur", onBlur);
+      document.addEventListener("visibilitychange", onVisibility);
+      canvas.addEventListener("pointerdown", onPointerDown);
+      canvas.addEventListener("pointermove", onPointerMove);
+      canvas.addEventListener("pointerup", onPointerEnd);
+      canvas.addEventListener("pointercancel", onPointerEnd);
+      canvas.addEventListener("wheel", onWheel, { passive: false });
+      canvas.addEventListener("dblclick", onDblClickGuard);
+      window.addEventListener("resize", onResize);
+      onResize();
+
+      ensureLoop(); // tick đầu tự park nếu idle thật (overview, không fly)
+    },
+
+    detach() {
+      if (!attached) return;
+      attached = false;
+      rafRunning = false;
+      cancelAnimationFrame(rafId);
+      cancelFly();
+      clearTransientInput();
+      rmQuery?.removeEventListener?.("change", onRmChange);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+      document.removeEventListener("visibilitychange", onVisibility);
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerup", onPointerEnd);
+      canvas.removeEventListener("pointercancel", onPointerEnd);
+      canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("dblclick", onDblClickGuard);
+      window.removeEventListener("resize", onResize);
+      if (weRequestedPointerLock && document.pointerLockElement === canvas) document.exitPointerLock();
+      weRequestedPointerLock = false;
+      if (orbit) { orbit.removeEventListener("change", onOrbitChange); orbit.removeEventListener("start", cancelFly); orbit.dispose(); orbit = null; }
+      container.style.touchAction = "";
+    },
+
+    setMode(next, setOpts) {
+      if (next === mode && next === "overview") return;
+      cancelFly();
+      clearTransientInput(); // UX §2: xoá key set khi đổi mode
+      if (next === "walk") {
+        if (mode === "overview" && orbit) savedOrbit = currentOrbitPose();
+        mode = "walk";
+        if (orbit) orbit.enabled = false;
+        if (setOpts?.spawn) {
+          walk.pos = { ...setOpts.spawn.pos };
+          walk.yawDeg = ((setOpts.spawn.yawDeg % 360) + 360) % 360;
+          walk.pitchDeg = 0;
+        }
+        applyWalkPose();
+      } else {
+        mode = "overview";
+        if (orbit) orbit.enabled = true;
+        applyOrbitPose(savedOrbit ?? homePose());
+      }
+      requestRender();
+    },
+
+    flyToRoom(center, flyOpts) {
+      if (mode !== "overview") return;
+      const from = currentOrbitPose();
+      startFly(
+        {
+          target: { ...center },
+          // Giữ góc hiện tại (UX §4.1); cold-start từ home thì from đã là home.
+          azimuthDeg: from.azimuthDeg,
+          polarDeg: from.polarDeg,
+          distance: flyOpts?.distanceM ?? FLY_DISTANCE_M,
+        },
+        flyOpts?.instant ?? false,
+      );
+    },
+
+    flyHome(flyOpts) {
+      if (mode !== "overview") return;
+      startFly(homePose(), flyOpts?.instant ?? false);
+    },
+
+    aimWalk(yawDeg) {
+      if (mode !== "walk") return;
+      walk.yawDeg = ((yawDeg % 360) + 360) % 360; // tức thì — UX §4.3 chọn instant-set
+      applyWalkPose();
+      requestRender();
+    },
+
+    respawn(spawn) {
+      if (mode !== "walk") return;
+      walk.pos = { ...spawn.pos };
+      walk.yawDeg = ((spawn.yawDeg % 360) + 360) % 360;
+      walk.pitchDeg = 0;
+      applyWalkPose();
+      requestRender();
+    },
+
+    orbitStep,
+    dollyBy,
+
+    setTouchMove(v) {
+      touch.forward = clamp(v.forward, -1, 1);
+      touch.strafe = clamp(v.strafe, -1, 1);
+      if (touch.forward !== 0 || touch.strafe !== 0) ensureLoop();
+      requestRender();
+    },
+    setTouchTurn(v) {
+      touch.turn = v;
+      if (v !== 0) ensureLoop();
+      requestRender();
+    },
+
+    step(dtMs) {
+      if (!attached) return false;
+      if (mode === "walk") stepWalk(dtMs);
+      else stepFly(performance.now());
+      return true;
+    },
+
+    getMode: () => mode,
+    getWalkPose: () => ({ pos: { ...walk.pos }, yawDeg: walk.yawDeg, pitchDeg: walk.pitchDeg }),
+
+    dispose() { api.detach(); },
+  };
+
+  return api;
+}
+
+/**
+ * Ghi chú nối picking (ngoài phạm vi file này, để root biết điểm chạm):
+ * - Drag suppress click: floor chọn ở tầng picking dùng movedPx tương đương
+ *   DRAG_CLICK_SUPPRESS_PX=5 (hằng tham chiếu spec, không còn khai báo riêng) + mốc 300ms/40px của double-tap (UX §2.1.1).
+ *   Controller không tự raycast/phát onSelect — root giữ onSelectRoom(id)
+ *   theo contract UX §6.1/§6.2 (userData.roomId, đi lên parent tìm roomId).
+ * - Double-tap touch overview (lane25): controller tự nhận diện, gọi dollyBy(0.6)
+ *   tại chỗ; pick của root vẫn chạy độc lập theo listener của nó (tap sạch <6px).
+ * - Mouse dblclick zoom-phòng nằm ở ClinicScene, KHÔNG ở file này (trừ guard
+ *   chặn dblclick giả lập ngay sau touch double-tap, xem onDblClickGuard).
+ * - Pinch overview do OrbitControls TWO-finger xử lý; pinch walk bị bỏ qua
+ *   vì orbit disabled + pointer handlers trên chỉ nhận pointerId đầu tiên
+ *   làm drag-look — đúng UX §1.5.2 ("accept and ignore").
+ */
+export const _DRAFT_NOTES = [
+  "pointerlock: option pointerLockOnDrag mặc định false (UX cấm). Bật = lệch spec, Esc thoát lock do browser.",
+  "root giữ mode + selectedId ở React state; controller chỉ giữ pose trong ref (UX §6.1).",
+  "reduced-motion: flyHome/flyToRoom instant, không easing (UX §4.4).",
+] as const;

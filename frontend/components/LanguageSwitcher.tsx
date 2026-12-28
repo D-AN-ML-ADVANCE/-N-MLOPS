@@ -13,7 +13,7 @@ export default function LanguageSwitcher({
     <div
       role="group"
       aria-label={t("language.label")}
-      className={`inline-flex items-center rounded-full border border-slate-200 bg-white p-0.5 shadow-sm ${className}`}
+      className={`inline-flex items-center rounded-full border border-border bg-surface p-0.5 shadow-sm ${className}`}
     >
       {LOCALES.map((code) => {
         const active = locale === code;
@@ -24,13 +24,16 @@ export default function LanguageSwitcher({
             type="button"
             onClick={() => setLocale(code)}
             aria-pressed={active}
-            className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+            aria-label={t("language.switchTo", {
+              language: LOCALE_LABELS[code],
+            })}
+            className={`min-h-6 min-w-11 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
               active
                 ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-500 hover:text-blue-600"
+                : "text-ink-subtle hover:text-blue-600 focus-visible:text-blue-600"
             }`}
           >
-            {LOCALE_LABELS[code]}
+            <span lang={code}>{LOCALE_LABELS[code]}</span>
           </button>
         );
       })}

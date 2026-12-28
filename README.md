@@ -8,7 +8,7 @@
 
 [![Live Application](https://img.shields.io/badge/Live_App-queueless--web--4i0a.onrender.com-0070f3?style=for-the-badge&logo=render&logoColor=white)](https://queueless-web-4i0a.onrender.com)
 [![API Docs](https://img.shields.io/badge/Swagger-OpenAPI_Docs-85EA2D?style=for-the-badge&logo=swagger)](https://queueless-api-kbty.onrender.com/docs)
-[![Tests](https://img.shields.io/badge/Tests-56_passing-3fb950?style=for-the-badge&logo=pytest&logoColor=white)](#3-testing--quality)
+[![Tests](https://img.shields.io/badge/Tests-182_collecting_(2026--12--13)-3fb950?style=for-the-badge&logo=pytest&logoColor=white)](#3-testing--quality)
 [![Python](https://img.shields.io/badge/FastAPI-Python_3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](#-tech-stack)
 [![Rust](https://img.shields.io/badge/Axum-Rust_1.80+-DEA584?style=for-the-badge&logo=rust&logoColor=white)](#-tech-stack)
 [![Next.js](https://img.shields.io/badge/Next.js_19-React-000000?style=for-the-badge&logo=next.js&logoColor=white)](#-tech-stack)
@@ -31,7 +31,7 @@
 ### 🎯 Core Objectives & Solutions
 - **Zero Blind Waiting:** Patients view real-time queue lengths, doctor availability, and estimated consultation wait times before and during their hospital visit.
 - **Priority-Aware Clinical Triage:** The queue automatically prioritizes patients based on clinical urgency (`Emergency` > `Elderly` / `Pregnant` > `Follow-up` > `Regular`), ensuring critical cases are seen first.
-- **Dual-Backend High-Performance Architecture:** Features a native **Rust (Axum + Tokio + SQLx)** backend delivering ultra-low memory consumption (~12MB RAM) and sub-millisecond execution, alongside a full-featured **Python (FastAPI + SQLAlchemy)** API.
+- **Dual-Backend Architecture:** A native **Rust (Axum + Tokio + SQLx)** alternative backend is being hardened (auth, guards, response shapes) alongside the full-featured **Python (FastAPI + SQLAlchemy)** primary API. Historical Rust figures (~12MB RAM, sub-millisecond execution) were measured when recorded and have not been re-measured after hardening.
 - **Role-Based Portals:** Dedicated, secure consoles for Patients, Medical Staff, Hospital Managers, and System Administrators.
 - **Bilingual Accessibility:** Native one-click toggle between English and Hindi across patient-facing interfaces.
 
@@ -50,7 +50,7 @@ flowchart LR
 
     subgraph BE["Backend — choose one"]
         F["🐍 FastAPI + SQLAlchemy<br/>full-featured primary API"]
-        R["⚡ Axum + Tokio + SQLx<br/>~12 MB RAM alternative"]
+        R["⚡ Axum + Tokio + SQLx<br/>alternative backend (hardening)"]
     end
 
     DB[("SQLite (dev)<br/>PostgreSQL (prod)")]
@@ -58,7 +58,7 @@ flowchart LR
     P --> W
     E --> W
     W -- "REST + JWT (role-checked)" --> F
-    W -. "drop-in alternative" .-> R
+    W -. "alternative (hardening)" .-> R
     F --> DB
     R --> DB
 ```
@@ -82,7 +82,7 @@ stateDiagram-v2
 
 ### ⚡ Rust vs. Python Performance Benchmarks
 
-QueueLess provides two backend implementations. Real benchmark comparisons on local runtime:
+QueueLess provides two backend implementations. The table below is historical: it records measurements taken when the numbers were first captured on a local runtime. It has **not** been re-run after the Rust hardening work (auth/guards/response shapes), so treat it as a dated record, not a current claim of parity or performance.
 
 | Metric | Python (FastAPI + SQLAlchemy) | Rust (Axum + SQLx) | Improvement |
 | :--- | :--- | :--- | :--- |
@@ -187,12 +187,12 @@ ephemeral per-process secret, so employees are signed out whenever the API resta
   - **Framework:** Axum 0.7 (Tokio async runtime)
   - **Database:** SQLx 0.8 (compile-time verified queries, SQLite & PostgreSQL ready)
   - **Security:** PBKDF2-HMAC-SHA256 password hashing, HS256 JWT tokens
-  - **Performance:** ~12MB RAM, 19ms cold boot, 5.9MB release binary
+  - **Performance (historical, pre-hardening):** ~12MB RAM, 19ms cold boot, 5.9MB release binary — recorded when measured, not re-measured since
 - **🐍 Python Backend (`backend`):**
   - **Framework:** FastAPI (Python 3.10+ ASGI with Uvicorn)
   - **ORM / Database:** SQLAlchemy 2.0 with PostgreSQL (Production) / SQLite (Local Fallback)
   - **Validation:** Pydantic 2.0 models
-  - **Test Suite:** 56 passing automated pytest test cases
+  - **Test Suite:** 182 tests collected (đo ngày 2026-12-13, `pytest --collect-only`)
 
 ---
 
@@ -200,7 +200,7 @@ ephemeral per-process secret, so employees are signed out whenever the API resta
 
 ```text
 Hospital-Management/
-├── backend_rust/          # ⚡ High-performance native Rust service (Axum + SQLx)
+├── backend_rust/          # Native Rust service (Axum + SQLx), alternative backend being hardened
 │   ├── src/
 │   │   ├── auth.rs        # PBKDF2 hashing & JWT token verification
 │   │   ├── db.rs          # Database pooling, migrations & seeding
@@ -214,7 +214,7 @@ Hospital-Management/
 │   ├── models/            # SQLAlchemy database models (queue + demo history)
 │   ├── schemas/           # Pydantic request/response schemas
 │   ├── demo_data/         # Checked-in historical hospital CSVs
-│   ├── tests/             # Pytest API and dataset suites (56 tests)
+│   ├── tests/             # Pytest API and dataset suites (182 tests, đo ngày 2026-12-13)
 │   ├── database.py        # Database connection & session management
 │   ├── import_demo_data.py# Idempotent historical dataset importer
 │   ├── main.py            # FastAPI routes, endpoints & seeding
@@ -261,12 +261,12 @@ Hospital-Management/
 
 You can choose either the **Rust** or **Python** backend:
 
-#### Option A: Running the High-Performance Rust Backend ⚡
+#### Option A: Running the Rust Backend (alternative, hardening) ⚡
 ```bash
 cd backend_rust
 cargo run --release
 ```
-*Server will start instantly on `http://127.0.0.1:8001` (or `PORT=8000`). Consumes only ~12MB RAM!*
+*Server will start instantly on `http://127.0.0.1:8001` (or `PORT=8000`). RAM figures in this README are historical (pre-hardening), not re-measured.*
 
 #### Option B: Running the Python FastAPI Backend 🐍
 ```bash

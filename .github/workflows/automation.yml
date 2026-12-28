@@ -1,0 +1,106 @@
+# QueueLess repo automation - labels, stale triage, welcome, release-note helper.
+# Least-privilege: each job declares exactly the scopes it writes with.
+name: Automation
+
+on:
+  pull_request_target:
+    types: [opened]
+  issues:
+    types: [opened]
+  schedule:
+    - cron: "41 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: automation-${{ github.event_name }}-${{ github.event.pull_request.number || github.event.issue.number || github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  labeler:
+    name: PR path labeler
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+      - name: Apply path labels
+        uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        with:
+          configuration-path: .github/labeler.yml
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+  welcome:
+    name: Welcome first-time contributors
+    if: github.event_name == 'pull_request_target' || github.event_name == 'issues'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - name: Comment welcome (first-time authors only)
+        uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71 # v9.0.0
+        with:
+          script: |
+            const author = context.payload.issue?.user?.login
+              || context.payload.pull_request?.user?.login;
+            if (!author) return;
+            const { data: repos } = await github.rest.repos.listForUser({ username: author });
+            const total = repos.reduce((n, r) => n + (r.forks_count || 0), 0);
+            if (total > 0) return;
+            const type = context.payload.issue ? 'issue' : 'pull request';
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+              body: [
+                `Thanks for opening your first ${type}, @${author}!`,
+                '',
+                'A maintainer will review soon. Please make sure CI is green',
+                '(see docs/ci-cd/README.md for the gates) before requesting review.',
+              ].join('\n'),
+            });
+
+  stale:
+    name: Stale issue / PR triage (weekly)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+          disable-sudo: true
+      - name: Mark and close stale items
+        uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+        with:
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+          stale-issue-message: 'This issue has been inactive for 60 days. It will be closed in 7 days unless there is activity. Comment to keep it open.'
+          stale-pr-message: 'This PR has been inactive for 14 days. It will be closed in 7 days unless there is activity. Comment to keep it open.'
+          days-before-stale: 60
+          days-before-pr-stale: 14
+          days-before-close: 7
+          exempt-issue-labels: 'pinned,security,help wanted'
+          exempt-pr-labels: 'pinned,security,work-in-progress'
+          stale-issue-label: 'stale'
+          stale-pr-label: 'stale'

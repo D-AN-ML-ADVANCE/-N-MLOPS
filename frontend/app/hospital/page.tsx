@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import SkipLink from "@/components/SkipLink";
 import {
   clearPortalSession,
   portalFetch,
@@ -41,6 +42,24 @@ export default function HospitalPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busyKey, setBusyKey] = useState("");
+  // Per-action single-flight guard. A shared busyKey alone lets a click on a
+  // different action re-enable the first action's button while its request is
+  // still pending (and the shared key has no early-return), which allows the
+  // same POST/PUT to be submitted twice.
+  const inFlightActions = useRef<Record<string, boolean>>({});
+  // Submit/load failures move focus to the alert banner (role=alert + id).
+  const errorBannerRef = useRef<HTMLDivElement | null>(null);
+  // Error recovery: the banner's Retry button re-runs the fetch/action that failed.
+  const [retryBusy, setRetryBusy] = useState(false);
+  const [retryAction, setRetryAction] = useState<(() => Promise<boolean>) | null>(null);
+  const retryInFlight = useRef(false);
+  const recoveryFocusRef = useRef<HTMLHeadingElement | null>(null);
+  // Focus management for the three inline panels: remember the opener and move
+  // focus to the first field on open, back to the opener on close.
+  const panelTriggerRef = useRef<HTMLElement | null>(null);
+  const addDeptFirstField = useRef<HTMLInputElement | null>(null);
+  const addDoctorFirstField = useRef<HTMLInputElement | null>(null);
+  const editDoctorFirstField = useRef<HTMLInputElement | null>(null);
 
   const [showAddDept, setShowAddDept] = useState(false);
   const [newDept, setNewDept] = useState({ code: "", name: "", description: "" });
@@ -64,13 +83,13 @@ export default function HospitalPage() {
   const allowed: PortalSession | null =
     session && (session.role === "hospital" || session.role === "admin") ? session : null;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
     try {
       const response = await portalFetch("/hospital/overview");
       if (response.status === 401 || response.status === 403) {
         clearPortalSession();
         router.replace("/login/hospital");
-        return;
+        return false;
       }
       if (!response.ok) throw new Error();
       const rows: DepartmentRow[] = await response.json();
@@ -83,8 +102,11 @@ export default function HospitalPage() {
         }
         return next;
       });
+      return true;
     } catch {
       setError(t("hospital.errorLoad"));
+      setRetryAction(() => load);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -99,12 +121,67 @@ export default function HospitalPage() {
     void load();
   }, [hydrated, allowed, router, load]);
 
+  // Escape closes the open editor panel without submitting anything. One document
+  // listener covers the add-department, add-doctor and edit-doctor panels; it is
+  // removed on cleanup and only closes (never triggers action()).
+  useEffect(() => {
+    if (!showAddDept && addDoctorFor === null && !editingDoctor) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (editingDoctor) setEditingDoctor(null);
+      else if (addDoctorFor !== null) setAddDoctorFor(null);
+      else if (showAddDept) setShowAddDept(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [showAddDept, addDoctorFor, editingDoctor]);
+
+  useEffect(() => {
+    if (showAddDept) addDeptFirstField.current?.focus();
+    else panelTriggerRef.current?.focus();
+  }, [showAddDept]);
+
+  useEffect(() => {
+    if (addDoctorFor !== null) addDoctorFirstField.current?.focus();
+    else panelTriggerRef.current?.focus();
+  }, [addDoctorFor]);
+
+  useEffect(() => {
+    if (editingDoctor) editDoctorFirstField.current?.focus();
+    else panelTriggerRef.current?.focus();
+  }, [editingDoctor]);
+
+  // Move focus to the alert banner when a load/save fails.
+  useEffect(() => {
+    if (error) errorBannerRef.current?.focus();
+  }, [error]);
+
+  // Single-flight retry: a double click while the first retry is pending must
+  // not issue a second request. Focus returns to the page heading on success
+  // (preventScroll keeps the viewport where it was).
+  async function retryLastError(): Promise<void> {
+    if (retryInFlight.current) return;
+    const actionToRetry = retryAction;
+    if (!actionToRetry) return;
+    retryInFlight.current = true;
+    setRetryBusy(true);
+    try {
+      const ok = await actionToRetry();
+      if (ok) recoveryFocusRef.current?.focus({ preventScroll: true });
+    } finally {
+      retryInFlight.current = false;
+      setRetryBusy(false);
+    }
+  }
+
   async function action(
     key: string,
     path: string,
     method: "POST" | "PUT" | "PATCH",
     body?: unknown
   ): Promise<boolean> {
+    if (inFlightActions.current[key]) return false;
+    inFlightActions.current[key] = true;
     setBusyKey(key);
     try {
       const response = await portalFetch(path, {
@@ -113,6 +190,7 @@ export default function HospitalPage() {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       if (response.status === 401 || response.status === 403) {
+        clearPortalSession();
         router.replace("/login/hospital");
         return false;
       }
@@ -121,14 +199,17 @@ export default function HospitalPage() {
         setError(
           typeof detail?.detail === "string" ? detail.detail : t("hospital.errorSave")
         );
+        setRetryAction(() => () => action(key, path, method, body));
         return false;
       }
       setError("");
       return true;
     } catch {
       setError(t("hospital.errorSave"));
+      setRetryAction(() => () => action(key, path, method, body));
       return false;
     } finally {
+      delete inFlightActions.current[key];
       setBusyKey("");
     }
   }
@@ -139,7 +220,9 @@ export default function HospitalPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f6f9fc] px-6 py-10">
+    <>
+      <SkipLink />
+      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
       <div className="mx-auto max-w-5xl">
         {/* HEADER */}
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
@@ -147,28 +230,32 @@ export default function HospitalPage() {
             <p className="text-sm font-bold uppercase tracking-widest text-blue-600">
               {t("login.kicker")}
             </p>
-            <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-slate-950">
+            <h1
+              ref={recoveryFocusRef}
+              tabIndex={-1}
+              className="mt-1 text-3xl font-extrabold tracking-tight text-slate-950 focus-visible:outline-none"
+            >
               {t("hospital.title")}
             </h1>
-            <p className="mt-2 text-slate-500">{t("hospital.subtitle")}</p>
+            <p className="mt-2 text-ink-subtle">{t("hospital.subtitle")}</p>
           </div>
 
           <div className="flex items-center gap-3">
             <LanguageSwitcher />
             {allowed && (
-              <span className="hidden text-sm font-semibold text-slate-500 sm:inline">
+              <span className="hidden text-sm font-semibold text-ink-subtle sm:inline">
                 {allowed.name}
               </span>
             )}
             <Link
               href="/"
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 transition hover:border-blue-300 hover:text-blue-600"
+              className="rounded-xl border border-border bg-surface px-4 py-2 text-sm font-bold text-slate-700 transition hover:border-blue-300 hover:text-blue-600"
             >
               {t("common.backHome")}
             </Link>
             <button
               onClick={signOut}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-700 transition hover:border-rose-300 hover:text-rose-600"
+              className="rounded-xl border border-border bg-surface px-4 py-2 text-sm font-bold text-slate-700 transition hover:border-rose-300 hover:text-rose-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("login.signOut")}
             </button>
@@ -176,41 +263,65 @@ export default function HospitalPage() {
         </div>
 
         {error && (
-          <div className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-600">
-            {error}
+          <div
+            ref={errorBannerRef}
+            id="hospital-error"
+            tabIndex={-1}
+            role="alert"
+            aria-busy={retryBusy}
+            className="mb-6 flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+          >
+            <span>{error}</span>
+            <button
+              type="button"
+              onClick={retryLastError}
+              disabled={retryBusy}
+              className="shrink-0 rounded-lg border border-rose-300 bg-surface px-3 py-1 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            >
+              {retryBusy ? `${t("common.retry")}…` : t("common.retry")}
+            </button>
           </div>
         )}
 
         {/* ADD DEPARTMENT */}
-        <div className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm">
           {!showAddDept ? (
             <button
-              onClick={() => setShowAddDept(true)}
-              className="text-sm font-bold text-blue-600 hover:text-blue-700"
+              onClick={(e) => {
+                panelTriggerRef.current = e.currentTarget;
+                setShowAddDept(true);
+              }}
+              className="text-sm font-bold text-blue-600 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               + {t("hospital.addDepartment")}
             </button>
           ) : (
             <div className="grid gap-3 sm:grid-cols-3">
               <input
+                ref={addDeptFirstField}
+                aria-label={t("hospital.codePlaceholder")}
+                aria-required="true"
                 placeholder={t("hospital.codePlaceholder")}
                 value={newDept.code}
                 onChange={(e) =>
                   setNewDept({ ...newDept, code: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })
                 }
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                className="rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               />
               <input
+                aria-label={t("hospital.name")}
+                aria-required="true"
                 placeholder={t("hospital.name")}
                 value={newDept.name}
                 onChange={(e) => setNewDept({ ...newDept, name: e.target.value })}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                className="rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               />
               <input
+                aria-label={t("hospital.description")}
                 placeholder={t("hospital.description")}
                 value={newDept.description}
                 onChange={(e) => setNewDept({ ...newDept, description: e.target.value })}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                className="rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               />
               <div className="flex gap-2 sm:col-span-3">
                 <button
@@ -228,13 +339,13 @@ export default function HospitalPage() {
                       void load();
                     }
                   }}
-                  className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                  className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("hospital.save")}
                 </button>
                 <button
                   onClick={() => setShowAddDept(false)}
-                  className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-600 transition hover:border-slate-300"
+                  className="rounded-xl border border-border px-5 py-2.5 text-sm font-bold text-ink-muted transition hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("hospital.cancel")}
                 </button>
@@ -244,32 +355,36 @@ export default function HospitalPage() {
         </div>
 
         {/* DEPARTMENTS */}
-        <p className="mb-3 text-xs font-bold uppercase tracking-widest text-slate-500">
+        <p className="mb-3 text-xs font-bold uppercase tracking-widest text-ink-subtle">
           {t("hospital.departments")}
         </p>
 
         {loading ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-400">
+          <div role="status" aria-busy="true" className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-ink-subtle">
             {t("common.loading")}
+          </div>
+        ) : data.length === 0 ? (
+          <div role="status" aria-live="polite" className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-ink-subtle">
+            {error ? t("hospital.errorLoad") : `${t("hospital.departments")}: —`}
           </div>
         ) : (
           <div className="space-y-4">
             {data.map((dept) => (
               <div
                 key={dept.id}
-                className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+                className="rounded-2xl border border-border bg-surface p-6 shadow-sm"
               >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
-                    <h2 className="text-lg font-bold text-slate-900">{dept.name}</h2>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    <h2 className="text-lg font-bold text-ink">{dept.name}</h2>
+                    <span className="rounded-full bg-surface-muted px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
                       {dept.code}
                     </span>
                     <span
                       className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${
                         dept.is_active
-                          ? "bg-emerald-50 text-emerald-600"
-                          : "bg-slate-100 text-slate-500"
+                          ? "bg-emerald-50 text-success"
+                          : "bg-surface-muted text-ink-subtle"
                       }`}
                     >
                       {dept.is_active ? t("hospital.active") : t("hospital.inactive")}
@@ -278,7 +393,9 @@ export default function HospitalPage() {
 
                   <div className="flex items-center gap-2">
                     <button
+                      disabled={busyKey === `dept-${dept.id}`}
                       onClick={async () => {
+                        if (dept.is_active && !window.confirm(`${dept.name}: ${t("hospital.deactivate")}?`)) return;
                         await action(
                           `dept-${dept.id}`,
                           `/hospital/departments/${dept.id}`,
@@ -287,7 +404,7 @@ export default function HospitalPage() {
                         );
                         void load();
                       }}
-                      className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 transition hover:border-blue-300 hover:text-blue-600"
+                      className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
                       {dept.is_active ? t("hospital.deactivate") : t("hospital.activate")}
                     </button>
@@ -295,23 +412,25 @@ export default function HospitalPage() {
                 </div>
 
                 {dept.description && (
-                  <p className="mt-1 text-sm text-slate-500">{dept.description}</p>
+                  <p className="mt-1 text-sm text-ink-subtle">{dept.description}</p>
                 )}
 
                 {/* OPD HOURS */}
-                <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl bg-slate-50 p-4">
+                <div className="mt-4 flex flex-wrap items-end gap-3 rounded-xl bg-canvas p-4">
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                    <label className="block text-xs font-bold uppercase tracking-wider text-ink-subtle">
                       {t("hospital.timing")}
                     </label>
                     <input
+                      aria-label={t("hospital.timing")}
+                      aria-required="true"
                       value={timingDrafts[dept.id] ?? ""}
                       disabled={dept.doctors.length === 0}
                       onChange={(e) =>
                         setTimingDrafts({ ...timingDrafts, [dept.id]: e.target.value })
                       }
                       placeholder={t("hospital.timingPlaceholder")}
-                      className="mt-1.5 w-56 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:opacity-50"
+                      className="mt-1.5 w-56 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:opacity-50"
                     />
                   </div>
                   <button
@@ -330,7 +449,7 @@ export default function HospitalPage() {
                       );
                       if (ok) void load();
                     }}
-                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                    className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
                     {t("hospital.save")}
                   </button>
@@ -344,32 +463,34 @@ export default function HospitalPage() {
                 {/* DOCTORS */}
                 <div className="mt-5">
                   <div className="flex items-center justify-between">
-                    <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    <p className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
                       {t("hospital.doctors")}
                     </p>
                     <button
-                      onClick={() => {
+                      onClick={(e) => {
+                        panelTriggerRef.current = e.currentTarget;
                         setAddDoctorFor(addDoctorFor === dept.id ? null : dept.id);
                         setNewDoctor({ name: "", specialization: "", room_number: "" });
                       }}
-                      className="text-xs font-bold text-blue-600 hover:text-blue-700"
+                      disabled={Boolean(busyKey)}
+                      className="text-xs font-bold text-blue-600 hover:text-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
                       + {t("hospital.addDoctor")}
                     </button>
                   </div>
 
                   {dept.doctors.length === 0 ? (
-                    <p className="mt-2 text-sm text-slate-400">{t("hospital.noDoctors")}</p>
+                    <p className="mt-2 text-sm text-ink-subtle">{t("hospital.noDoctors")}</p>
                   ) : (
                     <div className="mt-3 grid gap-3 sm:grid-cols-2">
                       {dept.doctors.map((doc) => (
                         <div
                           key={doc.id}
-                          className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-4"
+                          className="flex items-center justify-between rounded-xl border border-border bg-surface p-4"
                         >
                           <div>
-                            <p className="text-sm font-bold text-slate-900">{doc.name}</p>
-                            <p className="text-xs text-slate-500">
+                            <p className="text-sm font-bold text-ink">{doc.name}</p>
+                            <p className="text-xs text-ink-subtle">
                               {doc.specialization || "—"} ·{" "}
                               {/* Seeded rooms already carry the "Room" prefix; only add it when missing. */}
                               {doc.room_number.toLowerCase().startsWith("room")
@@ -379,7 +500,7 @@ export default function HospitalPage() {
                             <span
                               className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                 doc.is_available
-                                  ? "bg-emerald-50 text-emerald-600"
+                                  ? "bg-emerald-50 text-success"
                                   : "bg-amber-50 text-amber-600"
                               }`}
                             >
@@ -388,6 +509,7 @@ export default function HospitalPage() {
                           </div>
                           <div className="flex flex-col gap-1.5">
                             <button
+                              disabled={busyKey === `toggle-${doc.id}`}
                               onClick={async () => {
                                 await action(
                                   `toggle-${doc.id}`,
@@ -396,12 +518,13 @@ export default function HospitalPage() {
                                 );
                                 void load();
                               }}
-                              className="rounded-lg border border-slate-200 px-3 py-1 text-[11px] font-bold text-slate-600 transition hover:border-blue-300 hover:text-blue-600"
+                              className="rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {doc.is_available ? t("hospital.markBreak") : t("hospital.markAvailable")}
                             </button>
                             <button
-                              onClick={() => {
+                              onClick={(e) => {
+                                panelTriggerRef.current = e.currentTarget;
                                 setEditingDoctor(doc);
                                 setDoctorDraft({
                                   name: doc.name,
@@ -409,7 +532,8 @@ export default function HospitalPage() {
                                   room_number: doc.room_number,
                                 });
                               }}
-                              className="rounded-lg border border-slate-200 px-3 py-1 text-[11px] font-bold text-slate-600 transition hover:border-blue-300 hover:text-blue-600"
+                              disabled={Boolean(busyKey)}
+                              className="rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {t("hospital.edit")}
                             </button>
@@ -421,28 +545,34 @@ export default function HospitalPage() {
 
                   {/* ADD DOCTOR FORM */}
                   {addDoctorFor === dept.id && (
-                    <div className="mt-3 grid gap-3 rounded-xl bg-slate-50 p-4 sm:grid-cols-4">
+                    <div className="mt-3 grid gap-3 rounded-xl bg-canvas p-4 sm:grid-cols-4">
                       <input
+                        ref={addDoctorFirstField}
+                        aria-label={t("hospital.doctorName")}
+                        aria-required="true"
                         placeholder={t("hospital.doctorName")}
                         value={newDoctor.name}
                         onChange={(e) => setNewDoctor({ ...newDoctor, name: e.target.value })}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        className="rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
                       <input
+                        aria-label={t("hospital.specialization")}
                         placeholder={t("hospital.specialization")}
                         value={newDoctor.specialization}
                         onChange={(e) =>
                           setNewDoctor({ ...newDoctor, specialization: e.target.value })
                         }
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        className="rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
                       <input
+                        aria-label={t("hospital.room")}
+                        aria-required="true"
                         placeholder={t("hospital.room")}
                         value={newDoctor.room_number}
                         onChange={(e) =>
                           setNewDoctor({ ...newDoctor, room_number: e.target.value })
                         }
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                        className="rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                       />
                       <button
                         disabled={busyKey === `doctor-${dept.id}` || !newDoctor.name || !newDoctor.room_number}
@@ -458,7 +588,7 @@ export default function HospitalPage() {
                             void load();
                           }
                         }}
-                        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t("hospital.save")}
                       </button>
@@ -473,30 +603,36 @@ export default function HospitalPage() {
         {/* EDIT DOCTOR INLINE */}
         {editingDoctor && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-6">
-            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-              <h3 className="text-lg font-bold text-slate-900">{t("hospital.editDoctor")}</h3>
+            <div className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-2xl">
+              <h3 className="text-lg font-bold text-ink">{t("hospital.editDoctor")}</h3>
               <div className="mt-4 space-y-3">
                 <input
+                  ref={editDoctorFirstField}
+                  aria-label={t("hospital.doctorName")}
+                  aria-required="true"
                   value={doctorDraft.name}
                   onChange={(e) => setDoctorDraft({ ...doctorDraft, name: e.target.value })}
                   placeholder={t("hospital.doctorName")}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                  className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                 />
                 <input
+                  aria-label={t("hospital.specialization")}
                   value={doctorDraft.specialization}
                   onChange={(e) =>
                     setDoctorDraft({ ...doctorDraft, specialization: e.target.value })
                   }
                   placeholder={t("hospital.specialization")}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                  className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                 />
                 <input
+                  aria-label={t("hospital.room")}
+                  aria-required="true"
                   value={doctorDraft.room_number}
                   onChange={(e) =>
                     setDoctorDraft({ ...doctorDraft, room_number: e.target.value })
                   }
                   placeholder={t("hospital.room")}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                  className="w-full rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
                 />
               </div>
               <div className="mt-5 flex gap-2">
@@ -514,13 +650,13 @@ export default function HospitalPage() {
                       void load();
                     }
                   }}
-                  className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50"
+                  className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("hospital.save")}
                 </button>
                 <button
                   onClick={() => setEditingDoctor(null)}
-                  className="rounded-xl border border-slate-200 px-5 py-2.5 text-sm font-bold text-slate-600 transition hover:border-slate-300"
+                  className="rounded-xl border border-border px-5 py-2.5 text-sm font-bold text-ink-muted transition hover:border-border-strong focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("hospital.cancel")}
                 </button>
@@ -529,6 +665,7 @@ export default function HospitalPage() {
           </div>
         )}
       </div>
-    </main>
+      </main>
+    </>
   );
 }

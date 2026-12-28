@@ -1,0 +1,472 @@
+FILE=frontend/app/clinic-2d/Clinic3DClient.tsx
+SHA256=861d94996c27
+BYTES=87773 LINES=1225
+OCCURRENCES=226 UNIQUE=198
+
+== OCCURRENCES ==
+  24 | jsx-text                                       | jsx-text       | "Đang tải bản đồ 3D…"
+ 234 | call:[
+    query.trim() ? `Từ khóa “${query.trim()}”` : null,
+    zone !== "all" ? `Khu vực: ${ZONE_LABELS[zone]}` : null,
+    category !== "all" ? `Nhóm: ${CATEGORY_LABELS[category]}` : null,
+    openOnly ? "Chỉ phòng đang mở" : null,
+  ].filter | template-chunk | "Từ khóa “"
+ 235 | call:[
+    query.trim() ? `Từ khóa “${query.trim()}”` : null,
+    zone !== "all" ? `Khu vực: ${ZONE_LABELS[zone]}` : null,
+    category !== "all" ? `Nhóm: ${CATEGORY_LABELS[category]}` : null,
+    openOnly ? "Chỉ phòng đang mở" : null,
+  ].filter | template-chunk | "Khu vực: "
+ 236 | call:[
+    query.trim() ? `Từ khóa “${query.trim()}”` : null,
+    zone !== "all" ? `Khu vực: ${ZONE_LABELS[zone]}` : null,
+    category !== "all" ? `Nhóm: ${CATEGORY_LABELS[category]}` : null,
+    openOnly ? "Chỉ phòng đang mở" : null,
+  ].filter | template-chunk | "Nhóm: "
+ 237 | call:[
+    query.trim() ? `Từ khóa “${query.trim()}”` : null,
+    zone !== "all" ? `Khu vực: ${ZONE_LABELS[zone]}` : null,
+    category !== "all" ? `Nhóm: ${CATEGORY_LABELS[category]}` : null,
+    openOnly ? "Chỉ phòng đang mở" : null,
+  ].filter | string         | "Chỉ phòng đang mở"
+ 283 | call:announce                                  | template-chunk | "Chế độ Đi bộ. Dùng W A S D hoặc các nút để di chuyển, Q E để xoay, Esc về Tổng quan. Đang xem "
+ 285 | call:announce                                  | string         | "Chế độ Tổng quan."
+ 294 | var:routeText                                  | template-chunk | " Từ "
+ 294 | var:routeText                                  | template-chunk | " đến "
+ 294 | var:routeText                                  | template-chunk | " khoảng "
+ 294 | var:routeText                                  | template-chunk | " mét, đi bộ khoảng "
+ 294 | var:routeText                                  | template-chunk | " phút."
+ 295 | call:announce                                  | template-chunk | "Đã chọn "
+ 295 | call:announce                                  | string         | "Đang mở cửa"
+ 295 | call:announce                                  | string         | "Ngưng tiếp nhận"
+ 361 | call:announce                                  | string         | "Không tạo được lộ trình hành trình."
+ 377 | call:announce                                  | template-chunk | "Bắt đầu hành trình "
+ 377 | call:announce                                  | template-chunk | " bước, tổng khoảng "
+ 377 | call:announce                                  | template-chunk | " mét."
+ 473 | jsx-text                                       | jsx-text       | "Bỏ qua đến danh sách phòng"
+ 509 | jsx-text                                       | jsx-text       | "Trang chủ"
+ 516 | jsx-text                                       | jsx-text       | "Bản đồ phòng khám 3D — Tầng 1"
+ 518 | jsx-text                                       | jsx-text       | "khoa phòng ·"
+ 518 | jsx-text                                       | jsx-text       | "đang mở · Bấm vào phòng để xem chi tiết · chọn Tổng quan hoặc Đi bộ để tham quan 3D"
+ 521 | expr                                           | string         | "khoa phòng ·"
+ 521 | expr                                           | string         | "đang mở"
+ 526 | jsx-text                                       | jsx-text       | "Tìm kiếm phòng khám theo tên hoặc mã"
+ 536 | attr:placeholder@<?>                           | string         | "Tìm phòng…"
+ 536 | attr:placeholder@<?>                           | string         | "Tìm phòng… tim mach, P205, ER"
+ 543 | attr:aria-label@<button>                       | string         | "Xóa từ khóa tìm kiếm"
+ 549 | attr:title@<kbd>                               | string         | "Nhấn / để tìm phòng"
+ 555 | attr:aria-label@<button>                       | string         | "Xóa toàn bộ tìm kiếm và bộ lọc"
+ 556 | attr:title@<button>                            | string         | "Xóa toàn bộ tìm kiếm và bộ lọc"
+ 567 | attr:aria-label@<div>                          | string         | "Lọc theo khu vực"
+ 568 | jsx-text                                       | jsx-text       | "Khu vực:"
+ 569 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map | string         | "Tất cả"
+ 569 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map | string         | "Tất cả khu vực"
+ 569 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map | string         | "Cánh Tây"
+ 569 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map | string         | "Tòa chính"
+ 569 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map | string         | "Tòa nhà chính"
+ 569 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map | string         | "Cấp cứu"
+ 569 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map | string         | "Cấp cứu và phẫu thuật"
+ 575 | attr:title@<button>                            | string         | "Không có phòng nào khớp bộ lọc hiện tại"
+ 578 | jsx-text                                       | jsx-text       | "phòng)"
+ 582 | attr:aria-label@<div>                          | string         | "Lọc theo nhóm chuyên khoa"
+ 583 | jsx-text                                       | jsx-text       | "Nhóm:"
+ 584 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map | string         | "Tất cả"
+ 584 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map | string         | "Tất cả nhóm"
+ 584 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map | string         | "Khám"
+ 584 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map | string         | "Khám chuyên khoa"
+ 584 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map | string         | "Cận lâm sàng"
+ 584 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map | string         | "Cấp cứu"
+ 584 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map | string         | "Cấp cứu (nhóm)"
+ 584 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map | string         | "Dịch vụ"
+ 584 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map | string         | "Hành chính"
+ 584 | call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map | string         | "Đào tạo"
+ 590 | attr:title@<button>                            | string         | "Không có phòng nào khớp bộ lọc hiện tại"
+ 593 | jsx-text                                       | jsx-text       | "phòng)"
+ 597 | attr:aria-label@<div>                          | string         | "Lọc trạng thái mở cửa"
+ 601 | attr:aria-label@<button>                       | string         | "Chỉ hiện phòng đang mở cửa"
+ 602 | attr:title@<button>                            | string         | "Chỉ hiện phòng đang mở cửa"
+ 605 | jsx-text                                       | jsx-text       | "Đang mở cửa"
+ 605 | jsx-text                                       | jsx-text       | "Chỉ hiện phòng đang mở cửa ("
+ 605 | jsx-text                                       | jsx-text       | "phòng)"
+ 609 | expr                                           | string         | "Chạm phòng để xem · Hai ngón để phóng to"
+ 610 | expr                                           | string         | "Đi bộ: W A S D di chuyển · Q/E xoay · Esc về tổng quan · Home về toàn cảnh"
+ 610 | expr                                           | string         | "Kéo để xoay góc nhìn · Cuộn chuột để phóng to · Phím 1/2 đổi chế độ · Home xem toàn cảnh"
+ 612 | expr                                           | string         | "phòng phù hợp"
+ 614 | attr:aria-label@<div>                          | string         | "Điều khiển phóng to"
+ 618 | attr:aria-label@<button>                       | string         | "Phóng to sơ đồ"
+ 618 | attr:title@<button>                            | string         | "Đang ở chế độ đi bộ"
+ 618 | attr:title@<button>                            | string         | "Đã phóng to tối đa"
+ 618 | attr:title@<button>                            | string         | "Phóng to sơ đồ (+)"
+ 625 | attr:aria-label@<button>                       | string         | "Thu nhỏ sơ đồ"
+ 625 | attr:title@<button>                            | string         | "Đang ở chế độ đi bộ"
+ 625 | attr:title@<button>                            | string         | "Đã thu nhỏ tối đa"
+ 625 | attr:title@<button>                            | string         | "Thu nhỏ sơ đồ (-)"
+ 632 | attr:aria-label@<button>                       | string         | "Thoát toàn màn hình"
+ 632 | attr:aria-label@<button>                       | string         | "Phóng toàn màn hình bản đồ"
+ 633 | attr:title@<button>                            | string         | "Thoát toàn màn hình (Esc)"
+ 633 | attr:title@<button>                            | string         | "Phóng toàn màn hình bản đồ (f, Esc để thoát)"
+ 640 | attr:aria-label@<button>                       | string         | "Xem toàn cảnh sơ đồ"
+ 640 | attr:title@<button>                            | string         | "Xem toàn cảnh sơ đồ (0)"
+ 650 | attr:aria-label@<nav>                          | string         | "Hành trình khám bệnh chuẩn"
+ 652 | jsx-text                                       | jsx-text       | "Khám bệnh chuẩn"
+ 653 | jsx-text                                       | jsx-text       | "Cổng → Tiếp đón → BHYT → Chờ → Khám → Cận lâm sàng → Nhà thuốc"
+ 655 | jsx-text                                       | jsx-text       | "Đi bộ theo hành trình"
+ 658 | attr:aria-label@<ol>                           | template-chunk | "Các bước: "
+ 668 | attr:aria-label@<button>                       | template-chunk | "Bước "
+ 684 | attr:aria-label@<section>                      | string         | "Bản đồ 3D tầng 1"
+ 689 | attr:aria-label@<button>                       | string         | "Thoát toàn màn hình"
+ 690 | attr:title@<button>                            | string         | "Thoát toàn màn hình (Esc)"
+ 696 | attr:aria-label@<div>                          | string         | "Chế độ xem bản đồ 3D"
+ 704 | jsx-text                                       | jsx-text       | "Tổng quan"
+ 713 | jsx-text                                       | jsx-text       | "Đi bộ"
+ 724 | attr:aria-label@<button>                       | string         | "Giữ để xoay trái khi đi bộ"
+ 724 | attr:aria-label@<button>                       | string         | "Xoay góc nhìn sang trái"
+ 725 | attr:title@<button>                            | string         | "Giữ để xoay trái (Q)"
+ 725 | attr:title@<button>                            | string         | "Xoay trái (Q)"
+ 735 | attr:aria-label@<button>                       | string         | "Giữ để xoay phải khi đi bộ"
+ 735 | attr:aria-label@<button>                       | string         | "Xoay góc nhìn sang phải"
+ 736 | attr:title@<button>                            | string         | "Giữ để xoay phải (E)"
+ 736 | attr:title@<button>                            | string         | "Xoay phải (E)"
+ 745 | attr:aria-label@<button>                       | string         | "Về điểm xuất phát của lộ trình"
+ 746 | attr:title@<button>                            | string         | "Về cổng / bãi cứu thương"
+ 748 | jsx-text                                       | jsx-text       | "Về cổng"
+ 757 | attr:aria-label@<div>                          | template-chunk | "Khung nhìn 3D tầng 1. "
+ 757 | attr:aria-label@<div>                          | string         | "Chế độ đi bộ: dùng W A S D hoặc các nút để di chuyển, Q E để xoay, Esc về tổng quan."
+ 757 | attr:aria-label@<div>                          | string         | "Chế độ tổng quan: kéo để xoay, cuộn chuột để phóng to, mũi tên để di chuyển điểm nhìn."
+ 762 | jsx-text                                       | jsx-text       | "Đây là bản đồ 3D tầng 1 của bệnh viện, gồm 48 khoa phòng. Khi khung nhìn được chọn, bàn phím điều khiển được camera (W A S D, Q E, 1/2, Home, Esc). Nếu trình duyệt không hỗ trợ WebGL, dùng danh sách phòng và bảng thông tin bên dưới để chọn và xem phòng."
+ 788 | jsx-text                                       | jsx-text       | "Không tải được bản đồ 3D. Danh sách phòng bên dưới vẫn chọn và xem chi tiết được."
+ 792 | jsx-text                                       | jsx-text       | "Đồ họa 3D bị gián đoạn, đang khôi phục… Danh sách phòng bên dưới vẫn dùng được."
+ 796 | jsx-text                                       | jsx-text       | "Đang tải bản đồ 3D…"
+ 803 | expr                                           | string         | "Bàn phím: chọn khung bản đồ, W A S D hoặc phím mũi tên để đi theo hướng nhìn, Q E hoặc kéo chuột để xoay, phím Esc hoặc 1 về tổng quan, Home về toàn cảnh. Danh sách phòng bên dưới vẫn chọn được phòng. Tab tới cụm Chọn phòng ngay dưới bản đồ: phím mũi tên trái/phải hoặc nút Trước/Sau đổi phòng kề theo danh sách, nút Chọn phòng hiện tại bay tới phòng đang xem rồi đưa focus về khung bản đồ."
+ 804 | expr                                           | string         | "Bàn phím: chọn khung bản đồ, phím mũi tên để di chuyển điểm nhìn, phím cộng trừ để phóng to thu nhỏ, Q E xoay góc nhìn, 0 hoặc Home xem toàn cảnh, 1 xem tổng quan, 2 vào chế độ đi bộ, f toàn màn hình. Lưu ý phím mũi tên chỉ di chuyển điểm nhìn khi khung bản đồ đang được chọn; khi Tab tới cụm Chọn phòng ngay dưới bản đồ, phím mũi tên trái/phải đổi phòng kề theo danh sách và nút Chọn phòng hiện tại bay tới phòng đang xem. Danh sách phòng bên dưới cũng chọn được phòng bằng bàn phím."
+ 814 | attr:aria-label@<div>                          | string         | "Chọn phòng bằng bàn phím"
+ 820 | jsx-text                                       | jsx-text       | "Chọn phòng"
+ 824 | attr:aria-label@<button>                       | template-chunk | "Phòng trước: "
+ 825 | attr:title@<button>                            | string         | "Phòng trước (mũi tên trái khi cụm này đang được chọn)"
+ 828 | jsx-text                                       | jsx-text       | "Trước"
+ 835 | attr:aria-label@<select>                       | template-chunk | "Chọn phòng theo danh sách, hiện đang xem "
+ 845 | attr:aria-label@<button>                       | template-chunk | "Phòng sau: "
+ 846 | attr:title@<button>                            | string         | "Phòng sau (mũi tên phải khi cụm này đang được chọn)"
+ 853 | call:announce                                  | template-chunk | "Đang xem "
+ 854 | attr:aria-label@<button>                       | template-chunk | "Bay tới phòng hiện tại "
+ 854 | attr:aria-label@<button>                       | template-chunk | " và đưa focus về khung bản đồ 3D"
+ 855 | attr:title@<button>                            | string         | "Bay tới phòng đang xem, rồi dùng W A S D / phím mũi tên điều khiển camera"
+ 858 | jsx-text                                       | jsx-text       | "Chọn phòng hiện tại"
+ 861 | jsx-text                                       | jsx-text       | "Mũi tên trái/phải đổi phòng kề theo danh sách · Home/End về phòng đầu/cuối · Enter bay tới phòng hiện tại. Khi khung bản đồ được chọn, phím mũi tên vẫn điều khiển camera như cũ."
+ 869 | attr:aria-label@<button>                       | string         | "Giữ để tiến"
+ 870 | attr:title@<button>                            | string         | "Giữ để tiến"
+ 881 | attr:aria-label@<button>                       | string         | "Giữ để lùi"
+ 882 | attr:title@<button>                            | string         | "Giữ để lùi"
+ 898 | jsx-text                                       | jsx-text       | "Kéo để đi"
+ 926 | jsx-text                                       | jsx-text       | "Chú thích khu vực"
+ 935 | jsx-text                                       | jsx-text       | "Đang mở cửa"
+ 936 | jsx-text                                       | jsx-text       | "Ngưng tiếp nhận"
+ 941 | attr:aria-label@<div>                          | template-chunk | "Điểm A: "
+ 941 | attr:aria-label@<div>                          | template-chunk | " · Điểm B: "
+ 947 | attr:aria-label@<aside>                        | string         | "Chi tiết phòng và danh sách phòng"
+ 960 | jsx-text                                       | jsx-text       | "Chờ lâu ~"
+ 960 | jsx-text                                       | jsx-text       | "phút (minh họa)"
+ 970 | jsx-text                                       | jsx-text       | "Phụ trách"
+ 971 | expr                                           | string         | "Phòng chức năng"
+ 974 | jsx-text                                       | jsx-text       | "Giờ khám"
+ 975 | jsx-text                                       | jsx-text       | "Ngoài giờ tiếp nhận"
+ 978 | jsx-text                                       | jsx-text       | "Đang chờ (minh họa)"
+ 980 | expr                                           | template-chunk | " người · dự kiến chờ lâu ~"
+ 980 | expr                                           | template-chunk | " phút"
+ 981 | expr                                           | template-chunk | " người · dự kiến chờ ~"
+ 981 | expr                                           | template-chunk | " phút"
+ 981 | expr                                           | string         | "Không có người chờ"
+ 984 | jsx-text                                       | jsx-text       | "Vị trí"
+ 985 | jsx-text                                       | jsx-text       | "· Tầng 1"
+ 992 | jsx-text                                       | jsx-text       | "Phòng hiện"
+ 992 | jsx-text                                       | jsx-text       | "ngưng tiếp nhận"
+ 992 | jsx-text                                       | jsx-text       | "). Vẫn xem được đường đi và dịch vụ; chỉ đặt khám trước khi phòng mở cửa lại."
+ 997 | jsx-text                                       | jsx-text       | "Dịch vụ tại phòng"
+1007 | attr:aria-label@<section>                      | template-chunk | "Hành trình: "
+1008 | jsx-text                                       | jsx-text       | "Đi tiếp theo hành trình"
+1011 | jsx-text                                       | jsx-text       | "Bước"
+1011 | jsx-text                                       | jsx-text       | "· Hiện tại:"
+1016 | attr:aria-label@<button>                       | template-chunk | "Quay lại bước trước trong hành trình "
+1017 | jsx-text                                       | jsx-text       | "← Trước:"
+1019 | attr:aria-label@<span>                         | string         | "Đây là bước đầu tiên của hành trình"
+1019 | jsx-text                                       | jsx-text       | "Bước đầu tiên"
+1021 | attr:aria-label@<button>                       | template-chunk | "Đi tiếp bước tiếp theo trong hành trình "
+1022 | jsx-text                                       | jsx-text       | "Tiếp:"
+1024 | attr:aria-label@<span>                         | string         | "Đây là bước cuối của hành trình"
+1024 | jsx-text                                       | jsx-text       | "Bước cuối"
+1030 | attr:aria-label@<section>                      | template-chunk | "Phòng gần nhất với "
+1031 | jsx-text                                       | jsx-text       | "Phòng gần nhất"
+1035 | attr:aria-label@<button>                       | template-chunk | ", cách khoảng "
+1035 | attr:aria-label@<button>                       | template-chunk | " mét, đi bộ khoảng "
+1035 | attr:aria-label@<button>                       | template-chunk | " phút"
+1038 | jsx-text                                       | jsx-text       | "phút"
+1047 | attr:aria-label@<section>                      | template-chunk | "Phòng liên quan đến "
+1048 | jsx-text                                       | jsx-text       | "Phòng liên quan"
+1052 | attr:aria-label@<button>                       | template-chunk | "Xem phòng liên quan "
+1067 | attr:title@<Link>                              | template-chunk | "Đăng ký khám: "
+1068 | jsx-text                                       | jsx-text       | "Đăng ký khám"
+1071 | attr:title@<Link>                              | template-chunk | "Đặt lịch khám trước: "
+1072 | jsx-text                                       | jsx-text       | "Đặt lịch trước"
+1080 | expr                                           | string         | "Ẩn đường đi"
+1080 | expr                                           | string         | "Tìm đường từ bãi xe cứu thương"
+1080 | expr                                           | string         | "Tìm đường từ cổng chính"
+1083 | jsx-text                                       | jsx-text       | "Hàng chờ OPD"
+1087 | attr:title@<button>                            | template-chunk | "Sao chép liên kết tới "
+1090 | expr                                           | string         | "Đã sao chép liên kết"
+1090 | expr                                           | string         | "Sao chép liên kết"
+1098 | jsx-text                                       | jsx-text       | "Từ"
+1098 | jsx-text                                       | jsx-text       | "đến"
+1098 | jsx-text                                       | jsx-text       | "m · đi bộ ~"
+1098 | jsx-text                                       | jsx-text       | "phút"
+1100 | attr:aria-label@<ol>                           | template-chunk | "Các bước đi từ "
+1100 | attr:aria-label@<ol>                           | template-chunk | " đến "
+1112 | jsx-text                                       | jsx-text       | "Danh sách phòng ("
+1121 | jsx-text                                       | jsx-text       | "Xem tất cả"
+1128 | jsx-text                                       | jsx-text       | "Sắp xếp"
+1142 | expr                                           | string         | "Không có phòng khớp"
+1144 | expr                                           | string         | "Theo mức liên quan"
+1144 | expr                                           | string         | "Theo thứ tự sơ đồ"
+1145 | expr                                           | template-chunk | "Đang sắp: "
+1153 | expr                                           | template-chunk | " · chờ ~"
+1153 | expr                                           | template-chunk | " phút (minh họa)"
+1158 | attr:aria-label@<ul>                           | template-chunk | "Danh sách phòng: "
+1158 | attr:aria-label@<ul>                           | template-chunk | " phòng"
+1168 | attr:aria-label@<button>                       | template-chunk | ", dự kiến chờ khoảng "
+1168 | attr:aria-label@<button>                       | template-chunk | " phút (số minh họa)"
+1168 | attr:aria-label@<button>                       | string         | ", hàng chờ lâu"
+1168 | attr:aria-label@<button>                       | string         | ", không có hàng chờ"
+1180 | jsx-text                                       | jsx-text       | "Ngưng tiếp nhận"
+1180 | jsx-text                                       | jsx-text       | "Chờ lâu ~"
+1180 | jsx-text                                       | jsx-text       | "phút (minh họa)"
+1180 | jsx-text                                       | jsx-text       | "Chờ ~"
+1181 | jsx-text                                       | jsx-text       | "Đang xem"
+1188 | expr                                           | string         | "Ngưng tiếp nhận"
+1190 | expr                                           | template-chunk | " người đang chờ · dự kiến ~"
+1190 | expr                                           | template-chunk | " phút (minh họa)"
+1191 | expr                                           | string         | "Không có hàng chờ"
+1195 | attr:aria-label@<?>                            | string         | "Hàng chờ lâu"
+1204 | expr                                           | string         | "Không có phòng đang mở nào khớp bộ lọc hiện tại."
+1205 | expr                                           | string         | "Không tìm thấy phòng nào. Thử từ khóa khác, ví dụ “tim”, “nhi”, “mắt”."
+1206 | jsx-text                                       | jsx-text       | "Xem tất cả phòng"
+1216 | jsx-text                                       | jsx-text       | "Ghi chú đi lại: Cổng chính (phía Nam) vào Sảnh P404 → Tiếp đón P203 để đăng ký → Phòng chờ P303 → Phòng khám theo khoa. Cánh Tây có Tiêm chủng, lấy máu, truyền dịch. Cấp cứu (ER), ICU và Phòng mổ nằm ở Cánh Đông — xe cứu thương vào lối riêng phía Đông, không đi qua cổng chính. Số người chờ trên sơ đồ là số liệu mô phỏng để minh họa; hàng chờ thực tế xem tại"
+1218 | jsx-text                                       | jsx-text       | "Hàng chờ OPD"
+
+== UNIQUE (by value) ==
+ 1. L24 lines[24,796] x2 :: "Đang tải bản đồ 3D…"   <= jsx-text
+ 2. L234 lines[234] x1 :: "Từ khóa “"   <= call:[
+    query.trim() ? `Từ khóa “${query.trim()}”` : null,
+    zone !== "all" ? `Khu vực: ${ZONE_LABELS[zone]}` : null,
+    category !== "all" ? `Nhóm: ${CATEGORY_LABELS[category]}` : null,
+    openOnly ? "Chỉ phòng đang mở" : null,
+  ].filter
+ 3. L235 lines[235] x1 :: "Khu vực: "   <= call:[
+    query.trim() ? `Từ khóa “${query.trim()}”` : null,
+    zone !== "all" ? `Khu vực: ${ZONE_LABELS[zone]}` : null,
+    category !== "all" ? `Nhóm: ${CATEGORY_LABELS[category]}` : null,
+    openOnly ? "Chỉ phòng đang mở" : null,
+  ].filter
+ 4. L236 lines[236] x1 :: "Nhóm: "   <= call:[
+    query.trim() ? `Từ khóa “${query.trim()}”` : null,
+    zone !== "all" ? `Khu vực: ${ZONE_LABELS[zone]}` : null,
+    category !== "all" ? `Nhóm: ${CATEGORY_LABELS[category]}` : null,
+    openOnly ? "Chỉ phòng đang mở" : null,
+  ].filter
+ 5. L237 lines[237] x1 :: "Chỉ phòng đang mở"   <= call:[
+    query.trim() ? `Từ khóa “${query.trim()}”` : null,
+    zone !== "all" ? `Khu vực: ${ZONE_LABELS[zone]}` : null,
+    category !== "all" ? `Nhóm: ${CATEGORY_LABELS[category]}` : null,
+    openOnly ? "Chỉ phòng đang mở" : null,
+  ].filter
+ 6. L283 lines[283] x1 :: "Chế độ Đi bộ. Dùng W A S D hoặc các nút để di chuyển, Q E để xoay, Esc về Tổng quan. Đang xem "   <= call:announce
+ 7. L285 lines[285] x1 :: "Chế độ Tổng quan."   <= call:announce
+ 8. L294 lines[294] x1 :: " Từ "   <= var:routeText
+ 9. L294 lines[294,1100] x2 :: " đến "   <= var:routeText ; attr:aria-label@<ol>
+10. L294 lines[294] x1 :: " khoảng "   <= var:routeText
+11. L294 lines[294,1035] x2 :: " mét, đi bộ khoảng "   <= var:routeText ; attr:aria-label@<button>
+12. L294 lines[294] x1 :: " phút."   <= var:routeText
+13. L295 lines[295] x1 :: "Đã chọn "   <= call:announce
+14. L295 lines[295,605,935] x3 :: "Đang mở cửa"   <= call:announce ; jsx-text
+15. L295 lines[295,936,1180,1188] x4 :: "Ngưng tiếp nhận"   <= call:announce ; jsx-text ; expr
+16. L361 lines[361] x1 :: "Không tạo được lộ trình hành trình."   <= call:announce
+17. L377 lines[377] x1 :: "Bắt đầu hành trình "   <= call:announce
+18. L377 lines[377] x1 :: " bước, tổng khoảng "   <= call:announce
+19. L377 lines[377] x1 :: " mét."   <= call:announce
+20. L473 lines[473] x1 :: "Bỏ qua đến danh sách phòng"   <= jsx-text
+21. L509 lines[509] x1 :: "Trang chủ"   <= jsx-text
+22. L516 lines[516] x1 :: "Bản đồ phòng khám 3D — Tầng 1"   <= jsx-text
+23. L518 lines[518,521] x2 :: "khoa phòng ·"   <= jsx-text ; expr
+24. L518 lines[518] x1 :: "đang mở · Bấm vào phòng để xem chi tiết · chọn Tổng quan hoặc Đi bộ để tham quan 3D"   <= jsx-text
+25. L521 lines[521] x1 :: "đang mở"   <= expr
+26. L526 lines[526] x1 :: "Tìm kiếm phòng khám theo tên hoặc mã"   <= jsx-text
+27. L536 lines[536] x1 :: "Tìm phòng…"   <= attr:placeholder@<?>
+28. L536 lines[536] x1 :: "Tìm phòng… tim mach, P205, ER"   <= attr:placeholder@<?>
+29. L543 lines[543] x1 :: "Xóa từ khóa tìm kiếm"   <= attr:aria-label@<button>
+30. L549 lines[549] x1 :: "Nhấn / để tìm phòng"   <= attr:title@<kbd>
+31. L555 lines[555,556] x2 :: "Xóa toàn bộ tìm kiếm và bộ lọc"   <= attr:aria-label@<button> ; attr:title@<button>
+32. L567 lines[567] x1 :: "Lọc theo khu vực"   <= attr:aria-label@<div>
+33. L568 lines[568] x1 :: "Khu vực:"   <= jsx-text
+34. L569 lines[569,584] x2 :: "Tất cả"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map ; call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map
+35. L569 lines[569] x1 :: "Tất cả khu vực"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map
+36. L569 lines[569] x1 :: "Cánh Tây"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map
+37. L569 lines[569] x1 :: "Tòa chính"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map
+38. L569 lines[569] x1 :: "Tòa nhà chính"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map
+39. L569 lines[569,584] x2 :: "Cấp cứu"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map ; call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map
+40. L569 lines[569] x1 :: "Cấp cứu và phẫu thuật"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 khu v\u1ef1c'], ['west', 'C\u00e1nh T\u00e2y', 'C\u00e1nh T\u00e2y'], ['main', 'T\u00f2a ch\u00ednh', 'T\u00f2a nh\u00e0 ch\u00ednh'], ['east', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u v\u00e0 ph\u1eabu thu\u1eadt']] as const).map
+41. L575 lines[575,590] x2 :: "Không có phòng nào khớp bộ lọc hiện tại"   <= attr:title@<button>
+42. L578 lines[578,593,605] x3 :: "phòng)"   <= jsx-text
+43. L582 lines[582] x1 :: "Lọc theo nhóm chuyên khoa"   <= attr:aria-label@<div>
+44. L583 lines[583] x1 :: "Nhóm:"   <= jsx-text
+45. L584 lines[584] x1 :: "Tất cả nhóm"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map
+46. L584 lines[584] x1 :: "Khám"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map
+47. L584 lines[584] x1 :: "Khám chuyên khoa"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map
+48. L584 lines[584] x1 :: "Cận lâm sàng"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map
+49. L584 lines[584] x1 :: "Cấp cứu (nhóm)"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map
+50. L584 lines[584] x1 :: "Dịch vụ"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map
+51. L584 lines[584] x1 :: "Hành chính"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map
+52. L584 lines[584] x1 :: "Đào tạo"   <= call:([['all', '\u0054\u1ea5t c\u1ea3', '\u0054\u1ea5t c\u1ea3 nh\u00f3m'], ['kham', 'Kh\u00e1m', 'Kh\u00e1m chuy\u00ean khoa'], ['canlam', 'C\u1eadn l\u00e2m s\u00e0ng', 'C\u1eadn l\u00e2m s\u00e0ng'], ['capcuu', 'C\u1ea5p c\u1ee9u', 'C\u1ea5p c\u1ee9u (nh\u00f3m)'], ['dichvu', 'D\u1ecbch v\u1ee5', 'D\u1ecbch v\u1ee5'], ['hanhchinh', 'H\u00e0nh ch\u00ednh', 'H\u00e0nh ch\u00ednh'], ['daotao', '\u0110\u00e0o t\u1ea1o', '\u0110\u00e0o t\u1ea1o']] as const).map
+53. L597 lines[597] x1 :: "Lọc trạng thái mở cửa"   <= attr:aria-label@<div>
+54. L601 lines[601,602] x2 :: "Chỉ hiện phòng đang mở cửa"   <= attr:aria-label@<button> ; attr:title@<button>
+55. L605 lines[605] x1 :: "Chỉ hiện phòng đang mở cửa ("   <= jsx-text
+56. L609 lines[609] x1 :: "Chạm phòng để xem · Hai ngón để phóng to"   <= expr
+57. L610 lines[610] x1 :: "Đi bộ: W A S D di chuyển · Q/E xoay · Esc về tổng quan · Home về toàn cảnh"   <= expr
+58. L610 lines[610] x1 :: "Kéo để xoay góc nhìn · Cuộn chuột để phóng to · Phím 1/2 đổi chế độ · Home xem toàn cảnh"   <= expr
+59. L612 lines[612] x1 :: "phòng phù hợp"   <= expr
+60. L614 lines[614] x1 :: "Điều khiển phóng to"   <= attr:aria-label@<div>
+61. L618 lines[618] x1 :: "Phóng to sơ đồ"   <= attr:aria-label@<button>
+62. L618 lines[618,625] x2 :: "Đang ở chế độ đi bộ"   <= attr:title@<button>
+63. L618 lines[618] x1 :: "Đã phóng to tối đa"   <= attr:title@<button>
+64. L618 lines[618] x1 :: "Phóng to sơ đồ (+)"   <= attr:title@<button>
+65. L625 lines[625] x1 :: "Thu nhỏ sơ đồ"   <= attr:aria-label@<button>
+66. L625 lines[625] x1 :: "Đã thu nhỏ tối đa"   <= attr:title@<button>
+67. L625 lines[625] x1 :: "Thu nhỏ sơ đồ (-)"   <= attr:title@<button>
+68. L632 lines[632,689] x2 :: "Thoát toàn màn hình"   <= attr:aria-label@<button>
+69. L632 lines[632] x1 :: "Phóng toàn màn hình bản đồ"   <= attr:aria-label@<button>
+70. L633 lines[633,690] x2 :: "Thoát toàn màn hình (Esc)"   <= attr:title@<button>
+71. L633 lines[633] x1 :: "Phóng toàn màn hình bản đồ (f, Esc để thoát)"   <= attr:title@<button>
+72. L640 lines[640] x1 :: "Xem toàn cảnh sơ đồ"   <= attr:aria-label@<button>
+73. L640 lines[640] x1 :: "Xem toàn cảnh sơ đồ (0)"   <= attr:title@<button>
+74. L650 lines[650] x1 :: "Hành trình khám bệnh chuẩn"   <= attr:aria-label@<nav>
+75. L652 lines[652] x1 :: "Khám bệnh chuẩn"   <= jsx-text
+76. L653 lines[653] x1 :: "Cổng → Tiếp đón → BHYT → Chờ → Khám → Cận lâm sàng → Nhà thuốc"   <= jsx-text
+77. L655 lines[655] x1 :: "Đi bộ theo hành trình"   <= jsx-text
+78. L658 lines[658] x1 :: "Các bước: "   <= attr:aria-label@<ol>
+79. L668 lines[668] x1 :: "Bước "   <= attr:aria-label@<button>
+80. L684 lines[684] x1 :: "Bản đồ 3D tầng 1"   <= attr:aria-label@<section>
+81. L696 lines[696] x1 :: "Chế độ xem bản đồ 3D"   <= attr:aria-label@<div>
+82. L704 lines[704] x1 :: "Tổng quan"   <= jsx-text
+83. L713 lines[713] x1 :: "Đi bộ"   <= jsx-text
+84. L724 lines[724] x1 :: "Giữ để xoay trái khi đi bộ"   <= attr:aria-label@<button>
+85. L724 lines[724] x1 :: "Xoay góc nhìn sang trái"   <= attr:aria-label@<button>
+86. L725 lines[725] x1 :: "Giữ để xoay trái (Q)"   <= attr:title@<button>
+87. L725 lines[725] x1 :: "Xoay trái (Q)"   <= attr:title@<button>
+88. L735 lines[735] x1 :: "Giữ để xoay phải khi đi bộ"   <= attr:aria-label@<button>
+89. L735 lines[735] x1 :: "Xoay góc nhìn sang phải"   <= attr:aria-label@<button>
+90. L736 lines[736] x1 :: "Giữ để xoay phải (E)"   <= attr:title@<button>
+91. L736 lines[736] x1 :: "Xoay phải (E)"   <= attr:title@<button>
+92. L745 lines[745] x1 :: "Về điểm xuất phát của lộ trình"   <= attr:aria-label@<button>
+93. L746 lines[746] x1 :: "Về cổng / bãi cứu thương"   <= attr:title@<button>
+94. L748 lines[748] x1 :: "Về cổng"   <= jsx-text
+95. L757 lines[757] x1 :: "Khung nhìn 3D tầng 1. "   <= attr:aria-label@<div>
+96. L757 lines[757] x1 :: "Chế độ đi bộ: dùng W A S D hoặc các nút để di chuyển, Q E để xoay, Esc về tổng quan."   <= attr:aria-label@<div>
+97. L757 lines[757] x1 :: "Chế độ tổng quan: kéo để xoay, cuộn chuột để phóng to, mũi tên để di chuyển điểm nhìn."   <= attr:aria-label@<div>
+98. L762 lines[762] x1 :: "Đây là bản đồ 3D tầng 1 của bệnh viện, gồm 48 khoa phòng. Khi khung nhìn được chọn, bàn phím điều khiển được camera (W A S D, Q E, 1/2, Home, Esc). Nếu trình duyệt không hỗ trợ WebGL, dùng danh sách phòng và bảng thông tin bên dưới để chọn và xem phòng."   <= jsx-text
+99. L788 lines[788] x1 :: "Không tải được bản đồ 3D. Danh sách phòng bên dưới vẫn chọn và xem chi tiết được."   <= jsx-text
+100. L792 lines[792] x1 :: "Đồ họa 3D bị gián đoạn, đang khôi phục… Danh sách phòng bên dưới vẫn dùng được."   <= jsx-text
+101. L803 lines[803] x1 :: "Bàn phím: chọn khung bản đồ, W A S D hoặc phím mũi tên để đi theo hướng nhìn, Q E hoặc kéo chuột để xoay, phím Esc hoặc 1 về tổng quan, Home về toàn cảnh. Danh sách phòng bên dưới vẫn chọn được phòng. Tab tới cụm Chọn phòng ngay dưới bản đồ: phím mũi tên trái/phải hoặc nút Trước/Sau đổi phòng kề theo danh sách, nút Chọn phòng hiện tại bay tới phòng đang xem rồi đưa focus về khung bản đồ."   <= expr
+102. L804 lines[804] x1 :: "Bàn phím: chọn khung bản đồ, phím mũi tên để di chuyển điểm nhìn, phím cộng trừ để phóng to thu nhỏ, Q E xoay góc nhìn, 0 hoặc Home xem toàn cảnh, 1 xem tổng quan, 2 vào chế độ đi bộ, f toàn màn hình. Lưu ý phím mũi tên chỉ di chuyển điểm nhìn khi khung bản đồ đang được chọn; khi Tab tới cụm Chọn phòng ngay dưới bản đồ, phím mũi tên trái/phải đổi phòng kề theo danh sách và nút Chọn phòng hiện tại bay tới phòng đang xem. Danh sách phòng bên dưới cũng chọn được phòng bằng bàn phím."   <= expr
+103. L814 lines[814] x1 :: "Chọn phòng bằng bàn phím"   <= attr:aria-label@<div>
+104. L820 lines[820] x1 :: "Chọn phòng"   <= jsx-text
+105. L824 lines[824] x1 :: "Phòng trước: "   <= attr:aria-label@<button>
+106. L825 lines[825] x1 :: "Phòng trước (mũi tên trái khi cụm này đang được chọn)"   <= attr:title@<button>
+107. L828 lines[828] x1 :: "Trước"   <= jsx-text
+108. L835 lines[835] x1 :: "Chọn phòng theo danh sách, hiện đang xem "   <= attr:aria-label@<select>
+109. L845 lines[845] x1 :: "Phòng sau: "   <= attr:aria-label@<button>
+110. L846 lines[846] x1 :: "Phòng sau (mũi tên phải khi cụm này đang được chọn)"   <= attr:title@<button>
+111. L853 lines[853] x1 :: "Đang xem "   <= call:announce
+112. L854 lines[854] x1 :: "Bay tới phòng hiện tại "   <= attr:aria-label@<button>
+113. L854 lines[854] x1 :: " và đưa focus về khung bản đồ 3D"   <= attr:aria-label@<button>
+114. L855 lines[855] x1 :: "Bay tới phòng đang xem, rồi dùng W A S D / phím mũi tên điều khiển camera"   <= attr:title@<button>
+115. L858 lines[858] x1 :: "Chọn phòng hiện tại"   <= jsx-text
+116. L861 lines[861] x1 :: "Mũi tên trái/phải đổi phòng kề theo danh sách · Home/End về phòng đầu/cuối · Enter bay tới phòng hiện tại. Khi khung bản đồ được chọn, phím mũi tên vẫn điều khiển camera như cũ."   <= jsx-text
+117. L869 lines[869,870] x2 :: "Giữ để tiến"   <= attr:aria-label@<button> ; attr:title@<button>
+118. L881 lines[881,882] x2 :: "Giữ để lùi"   <= attr:aria-label@<button> ; attr:title@<button>
+119. L898 lines[898] x1 :: "Kéo để đi"   <= jsx-text
+120. L926 lines[926] x1 :: "Chú thích khu vực"   <= jsx-text
+121. L941 lines[941] x1 :: "Điểm A: "   <= attr:aria-label@<div>
+122. L941 lines[941] x1 :: " · Điểm B: "   <= attr:aria-label@<div>
+123. L947 lines[947] x1 :: "Chi tiết phòng và danh sách phòng"   <= attr:aria-label@<aside>
+124. L960 lines[960,1180] x2 :: "Chờ lâu ~"   <= jsx-text
+125. L960 lines[960,1180] x2 :: "phút (minh họa)"   <= jsx-text
+126. L970 lines[970] x1 :: "Phụ trách"   <= jsx-text
+127. L971 lines[971] x1 :: "Phòng chức năng"   <= expr
+128. L974 lines[974] x1 :: "Giờ khám"   <= jsx-text
+129. L975 lines[975] x1 :: "Ngoài giờ tiếp nhận"   <= jsx-text
+130. L978 lines[978] x1 :: "Đang chờ (minh họa)"   <= jsx-text
+131. L980 lines[980] x1 :: " người · dự kiến chờ lâu ~"   <= expr
+132. L980 lines[980,981,1035] x3 :: " phút"   <= expr ; attr:aria-label@<button>
+133. L981 lines[981] x1 :: " người · dự kiến chờ ~"   <= expr
+134. L981 lines[981] x1 :: "Không có người chờ"   <= expr
+135. L984 lines[984] x1 :: "Vị trí"   <= jsx-text
+136. L985 lines[985] x1 :: "· Tầng 1"   <= jsx-text
+137. L992 lines[992] x1 :: "Phòng hiện"   <= jsx-text
+138. L992 lines[992] x1 :: "ngưng tiếp nhận"   <= jsx-text
+139. L992 lines[992] x1 :: "). Vẫn xem được đường đi và dịch vụ; chỉ đặt khám trước khi phòng mở cửa lại."   <= jsx-text
+140. L997 lines[997] x1 :: "Dịch vụ tại phòng"   <= jsx-text
+141. L1007 lines[1007] x1 :: "Hành trình: "   <= attr:aria-label@<section>
+142. L1008 lines[1008] x1 :: "Đi tiếp theo hành trình"   <= jsx-text
+143. L1011 lines[1011] x1 :: "Bước"   <= jsx-text
+144. L1011 lines[1011] x1 :: "· Hiện tại:"   <= jsx-text
+145. L1016 lines[1016] x1 :: "Quay lại bước trước trong hành trình "   <= attr:aria-label@<button>
+146. L1017 lines[1017] x1 :: "← Trước:"   <= jsx-text
+147. L1019 lines[1019] x1 :: "Đây là bước đầu tiên của hành trình"   <= attr:aria-label@<span>
+148. L1019 lines[1019] x1 :: "Bước đầu tiên"   <= jsx-text
+149. L1021 lines[1021] x1 :: "Đi tiếp bước tiếp theo trong hành trình "   <= attr:aria-label@<button>
+150. L1022 lines[1022] x1 :: "Tiếp:"   <= jsx-text
+151. L1024 lines[1024] x1 :: "Đây là bước cuối của hành trình"   <= attr:aria-label@<span>
+152. L1024 lines[1024] x1 :: "Bước cuối"   <= jsx-text
+153. L1030 lines[1030] x1 :: "Phòng gần nhất với "   <= attr:aria-label@<section>
+154. L1031 lines[1031] x1 :: "Phòng gần nhất"   <= jsx-text
+155. L1035 lines[1035] x1 :: ", cách khoảng "   <= attr:aria-label@<button>
+156. L1038 lines[1038,1098] x2 :: "phút"   <= jsx-text
+157. L1047 lines[1047] x1 :: "Phòng liên quan đến "   <= attr:aria-label@<section>
+158. L1048 lines[1048] x1 :: "Phòng liên quan"   <= jsx-text
+159. L1052 lines[1052] x1 :: "Xem phòng liên quan "   <= attr:aria-label@<button>
+160. L1067 lines[1067] x1 :: "Đăng ký khám: "   <= attr:title@<Link>
+161. L1068 lines[1068] x1 :: "Đăng ký khám"   <= jsx-text
+162. L1071 lines[1071] x1 :: "Đặt lịch khám trước: "   <= attr:title@<Link>
+163. L1072 lines[1072] x1 :: "Đặt lịch trước"   <= jsx-text
+164. L1080 lines[1080] x1 :: "Ẩn đường đi"   <= expr
+165. L1080 lines[1080] x1 :: "Tìm đường từ bãi xe cứu thương"   <= expr
+166. L1080 lines[1080] x1 :: "Tìm đường từ cổng chính"   <= expr
+167. L1083 lines[1083,1218] x2 :: "Hàng chờ OPD"   <= jsx-text
+168. L1087 lines[1087] x1 :: "Sao chép liên kết tới "   <= attr:title@<button>
+169. L1090 lines[1090] x1 :: "Đã sao chép liên kết"   <= expr
+170. L1090 lines[1090] x1 :: "Sao chép liên kết"   <= expr
+171. L1098 lines[1098] x1 :: "Từ"   <= jsx-text
+172. L1098 lines[1098] x1 :: "đến"   <= jsx-text
+173. L1098 lines[1098] x1 :: "m · đi bộ ~"   <= jsx-text
+174. L1100 lines[1100] x1 :: "Các bước đi từ "   <= attr:aria-label@<ol>
+175. L1112 lines[1112] x1 :: "Danh sách phòng ("   <= jsx-text
+176. L1121 lines[1121] x1 :: "Xem tất cả"   <= jsx-text
+177. L1128 lines[1128] x1 :: "Sắp xếp"   <= jsx-text
+178. L1142 lines[1142] x1 :: "Không có phòng khớp"   <= expr
+179. L1144 lines[1144] x1 :: "Theo mức liên quan"   <= expr
+180. L1144 lines[1144] x1 :: "Theo thứ tự sơ đồ"   <= expr
+181. L1145 lines[1145] x1 :: "Đang sắp: "   <= expr
+182. L1153 lines[1153] x1 :: " · chờ ~"   <= expr
+183. L1153 lines[1153,1190] x2 :: " phút (minh họa)"   <= expr
+184. L1158 lines[1158] x1 :: "Danh sách phòng: "   <= attr:aria-label@<ul>
+185. L1158 lines[1158] x1 :: " phòng"   <= attr:aria-label@<ul>
+186. L1168 lines[1168] x1 :: ", dự kiến chờ khoảng "   <= attr:aria-label@<button>
+187. L1168 lines[1168] x1 :: " phút (số minh họa)"   <= attr:aria-label@<button>
+188. L1168 lines[1168] x1 :: ", hàng chờ lâu"   <= attr:aria-label@<button>
+189. L1168 lines[1168] x1 :: ", không có hàng chờ"   <= attr:aria-label@<button>
+190. L1180 lines[1180] x1 :: "Chờ ~"   <= jsx-text
+191. L1181 lines[1181] x1 :: "Đang xem"   <= jsx-text
+192. L1190 lines[1190] x1 :: " người đang chờ · dự kiến ~"   <= expr
+193. L1191 lines[1191] x1 :: "Không có hàng chờ"   <= expr
+194. L1195 lines[1195] x1 :: "Hàng chờ lâu"   <= attr:aria-label@<?>
+195. L1204 lines[1204] x1 :: "Không có phòng đang mở nào khớp bộ lọc hiện tại."   <= expr
+196. L1205 lines[1205] x1 :: "Không tìm thấy phòng nào. Thử từ khóa khác, ví dụ “tim”, “nhi”, “mắt”."   <= expr
+197. L1206 lines[1206] x1 :: "Xem tất cả phòng"   <= jsx-text
+198. L1216 lines[1216] x1 :: "Ghi chú đi lại: Cổng chính (phía Nam) vào Sảnh P404 → Tiếp đón P203 để đăng ký → Phòng chờ P303 → Phòng khám theo khoa. Cánh Tây có Tiêm chủng, lấy máu, truyền dịch. Cấp cứu (ER), ICU và Phòng mổ nằm ở Cánh Đông — xe cứu thương vào lối riêng phía Đông, không đi qua cổng chính. Số người chờ trên sơ đồ là số liệu mô phỏng để minh họa; hàng chờ thực tế xem tại"   <= jsx-text

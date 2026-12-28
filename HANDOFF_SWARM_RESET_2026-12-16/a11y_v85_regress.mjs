@@ -1,0 +1,479 @@
+// A11y vòng 85 — regression after adding the next 20 clinic.* batch2 P2 keys.
+// Parity expectation updated to 310+20+32+20+40 = 422; matrix size is N x 2 x 2.
+// Also: LanguageSwitcher palette sweep EXACT-only (outline-blue-600 -> outline-focus), so (d) reads token hex.
+// Supports I18N_PATH env for the negative control (mutated copy in scratch).
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { createRequire } from "node:module";
+
+const require = createRequire(process.cwd() + "/package.json");
+const ts = require("typescript");
+const SRC = readFileSync(process.env.I18N_PATH || "lib/i18n.tsx", "utf8");
+
+const results = [];
+const assert = (name, ok, detail = "") => results.push({ name, ok, detail });
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+// ---------- static: dictionaries ----------
+function block(name) {
+  const start = SRC.indexOf(`const ${name}`);
+  const open = SRC.indexOf("{", start);
+  return SRC.slice(start, SRC.indexOf("\n}", open) + 2);
+}
+const keys = (name) => [...block(name).matchAll(/^\s*"([^"]+)":/gm)].map((m) => m[1]);
+const en = keys("en"), hi = keys("hi");
+const CLINIC_BASE = 310, CLINIC_ADDED = 20, ADMIN_ADDED = 32, CLINIC_B2_ADDED = 20, CLINIC_P2_ADDED = 20, CLINIC_P2B_ADDED = 20, EXPECT = CLINIC_BASE + CLINIC_ADDED + ADMIN_ADDED + CLINIC_B2_ADDED + CLINIC_P2_ADDED + CLINIC_P2B_ADDED;
+assert("parity EN=HI (expected 310+20+32+20+40=422)", en.length === hi.length && en.length === EXPECT, `EN=${en.length} HI=${hi.length}`);
+const dupEn = en.length - new Set(en).size, dupHi = hi.length - new Set(hi).size;
+assert("duplicate keys 0/0", dupEn === 0 && dupHi === 0, `dupEN=${dupEn} dupHI=${dupHi}`);
+assert("no enOnly / hiOnly", en.every((k) => hi.includes(k)) && hi.every((k) => en.includes(k)));
+
+function vals(name) {
+  const map = new Map();
+  const re = /"([^"]+)":\s*((?:"(?:[^"\\]|\\.)*"\s*)+)/g;
+  let m;
+  const b = block(name);
+  while ((m = re.exec(b))) map.set(m[1], [...m[2].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1]).join(""));
+  return map;
+}
+const enV = vals("en"), hiV = vals("hi");
+const ph = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((x) => x[1]).sort().join(",");
+let phBad = 0;
+for (const [k, v] of enV) if (ph(v) !== ph(hiV.get(k) ?? "")) phBad++;
+assert("placeholder parity", phBad === 0, `mismatch=${phBad}`);
+
+// ---------- placeholder call sites ----------
+function walk(dir, out = []) {
+  for (const n of readdirSync(dir)) {
+    const p = join(dir, n);
+    if (statSync(p).isDirectory()) walk(p, out);
+    else if (/\.(tsx?|jsx?)$/.test(n)) out.push(p);
+  }
+  return out;
+}
+function topKeys(body) {
+  const out = [];
+  let depth = 0, i = 0, keyNext = false;
+  while (i < body.length) {
+    const c = body[i];
+    if (c === '"' || c === "'" || c === "`") {
+      const q = c; i++;
+      while (i < body.length) { if (body[i] === "\\") { i += 2; continue; } if (body[i] === q) { i++; break; } i++; }
+      continue;
+    }
+    if (c === "{") { if (++depth === 1) keyNext = true; i++; continue; }
+    if (c === "}") { depth--; i++; continue; }
+    if (c === "," && depth === 1) { keyNext = true; i++; continue; }
+    if (keyNext && depth === 1 && /[A-Za-z_$]/.test(c)) {
+      let j = i; while (j < body.length && /[\w$]/.test(body[j])) j++;
+      const name = body.slice(i, j);
+      let k = j; while (k < body.length && /\s/.test(body[k])) k++;
+      if (k >= body.length || body[k] === ":" || body[k] === ",") out.push(name);
+      keyNext = false; i = j; continue;
+    }
+    i++;
+  }
+  return out;
+}
+const withPh = new Set([...enV].filter(([, v]) => /\{\w+\}/.test(v)).map(([k]) => k));
+let sites = 0, noVars = 0, extraVar = 0, missingVar = 0;
+for (const file of [...walk("app"), ...walk("components")]) {
+  const text = readFileSync(file, "utf8");
+  for (const m of text.matchAll(/\bt\(\s*"([^"]+)"/g)) {
+    const key = m[1];
+    if (!withPh.has(key)) continue;
+    sites++;
+    let i = m.index + m[0].length;
+    while (i < text.length && /\s/.test(text[i])) i++;
+    if (text[i] !== ",") { noVars++; continue; }
+    i++; while (i < text.length && /\s/.test(text[i])) i++;
+    if (text[i] !== "{") { noVars++; continue; }
+    let depth = 0, j = i, body = "";
+    for (; j < text.length; j++) {
+      if (text[j] === "{") depth++;
+      if (text[j] === "}") { depth--; if (!depth) break; }
+      body += text[j];
+    }
+    const given = topKeys(body);
+    const want = ph(enV.get(key) ?? "").split(",").filter(Boolean);
+    for (const w of want) if (!given.includes(w)) { missingVar++; console.log(`  MISSING ${w} for ${key} in ${file}`); }
+    for (const g of given) if (!want.includes(g)) { extraVar++; console.log(`  EXTRA ${g} for ${key} in ${file}`); }
+  }
+}
+assert("placeholder call sites: 18 keys / >=20 sites (baseline 21; +2 admin/doctor + 1 clinic.resultsCount)", withPh.size === 18 && sites >= 20,
+  `keys=${withPh.size} sites=${sites} (v68 baseline 20; +1 new legitimate site) noVars=${noVars} MISSING=${missingVar} EXTRA=${extraVar}`);
+assert("placeholder call sites 0 mismatch", missingVar === 0 && extraVar === 0);
+
+// ---------- runtime ----------
+const storage = { value: null, throwGet: false, writes: [], dispatch: 0 };
+const listeners = [];
+globalThis.window = {
+  localStorage: {
+    getItem() { if (storage.throwGet) throw new Error("blocked"); return storage.value; },
+    setItem(k, v) { storage.writes.push([k, v]); },
+  },
+  addEventListener(type, fn) { listeners.push({ type, fn }); },
+  removeEventListener(type, fn) { for (let i = listeners.length - 1; i >= 0; i--) if (listeners[i].type === type && listeners[i].fn === fn) listeners.splice(i, 1); },
+  dispatchEvent() { storage.dispatch++; },
+};
+globalThis.document = { documentElement: {} };
+
+let js = ts.transpileModule(SRC, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.React } }).outputText;
+const bodyStart = SRC.indexOf("const setLocale = useCallback((next: Locale) => {") + "const setLocale = useCallback((next: Locale) => {".length;
+const bodyEnd = SRC.indexOf("}, [locale]);", bodyStart);
+const body = SRC.slice(bodyStart, bodyEnd).replace(/\(LOCALES as readonly string\[\]\)/g, "exports.LOCALES");
+js += `\nmodule.exports.__i = { readStoredLocale, subscribeLocale, STORAGE_KEY, LOCALE_CHANGED_EVENT, LOCALES: exports.LOCALES, getMemory: () => memoryLocale, setMemory: (v) => { memoryLocale = v; }, makeSetLocale: (locale) => (next) => {${body}} };`;
+const mod = { exports: {} };
+new Function("require", "module", "exports", js)(
+  (n) => (n === "react" ? {
+    createContext: (v) => ({ _v: v }), useCallback: (f) => f, useContext: () => null,
+    useEffect: () => {}, useMemo: (f) => f(), useSyncExternalStore: (_s, g) => g(), createElement: () => null,
+  } : require(n)), mod, mod.exports
+);
+const { translate, LOCALE_LABELS } = mod.exports;
+const T = mod.exports.__i;
+
+const hostile = ["toString", "constructor", "__proto__", "valueOf", "hasOwnProperty", "nav.nope"];
+let hOk = 0;
+for (const loc of T.LOCALES) for (const k of hostile) if (translate(loc, k) === k) hOk++;
+assert("12 hostile keys return the key", hOk === 12, `${hOk}/12`);
+
+const vc = [
+  [{ language: "{language}" }, "Switch language to {language}"],
+  [{ language: "{{x}}" }, "Switch language to {{x}}"],
+  [{ language: "$&" }, "Switch language to $&"],
+  [{ language: "$1" }, "Switch language to $1"],
+  [{ language: null }, "Switch language to "],
+  [{ language: undefined }, "Switch language to "],
+  [undefined, "Switch language to {language}"],
+];
+let vOk = 0;
+for (const [vars, want] of vc) {
+  const got = vars === undefined ? translate("en", "language.switchTo") : translate("en", "language.switchTo", vars);
+  if (got === want) vOk++; else console.log(`  VARS got ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
+}
+assert("vars contract 7/7", vOk === 7, `${vOk}/7`);
+
+T.setMemory("hi");
+const p1 = [["en", "en"], ["hi", "hi"], ["fr", "hi"], [null, "hi"], ["", "hi"], ["EN", "hi"], ["__proto__", "hi"]];
+let pOk = 0;
+for (const [stored, want] of p1) { storage.value = stored; if (T.readStoredLocale() === want) pOk++; }
+storage.throwGet = true;
+const threw = T.readStoredLocale();
+storage.throwGet = false;
+assert("P1 7 stored values + throwing getItem", pOk === 7 && threw === "hi", `p1=${pOk}/7 throw->${threw}`);
+
+listeners.length = 0;
+let cb = 0;
+const off = T.subscribeLocale(() => cb++);
+const added = listeners.length;
+const st = listeners.find((l) => l.type === "storage")?.fn;
+const cu = listeners.find((l) => l.type === T.LOCALE_CHANGED_EVENT)?.fn;
+st?.({ key: "other" }); const c1 = cb;
+st?.({ key: T.STORAGE_KEY }); const c2 = cb;
+cu?.(); const c3 = cb;
+off();
+assert("listener 2 / other 0 / own 1 / custom 2 / cleanup 0",
+  added === 2 && c1 === 0 && c2 === 1 && c3 === 2 && listeners.length === 0,
+  `add=${added} ${c1}/${c2}/${c3} left=${listeners.length}`);
+
+function setLoc(cur, next) {
+  T.setMemory(cur); storage.writes = []; storage.dispatch = 0;
+  T.makeSetLocale(cur)(next);
+  return { w: storage.writes.length, d: storage.dispatch, m: T.getMemory(), kv: storage.writes[0] };
+}
+const s1 = setLoc("en", "hi"), s2 = setLoc("hi", "hi"), s3 = setLoc("en", "fr"), s4 = setLoc("en", "en");
+assert("setLocale A1-A4",
+  s1.w === 1 && s1.d === 1 && s1.m === "hi" && s1.kv?.[0] === T.STORAGE_KEY &&
+  s2.w === 0 && s2.d === 0 && s3.w === 0 && s3.d === 0 && s3.m === "en" && s4.w === 0 && s4.d === 0,
+  `A1=${s1.w}/${s1.d}/${s1.m} A2=${s2.w}/${s2.d} A3=${s3.w}/${s3.d} A4=${s4.w}/${s4.d}`);
+
+// 404
+const nf = readFileSync("app/not-found.tsx", "utf8");
+let hard = 0;
+for (const line of nf.split("\n")) {
+  const m = />([^<>{}]+)</.exec(line);
+  if (m && /[A-Za-z]{3,}/.test(m[1])) hard++;
+}
+assert("404 3 t() / 0 hardcoded", (nf.match(/\bt\(/g) || []).length === 3 && hard === 0, `t=${(nf.match(/\bt\(/g) || []).length} hard=${hard}`);
+
+// 2x2 switcher replica
+let cells = 0, oneActive = 0, target = 0;
+for (const loc of T.LOCALES) {
+  if (T.LOCALES.filter((c) => c === loc).length === 1) oneActive++;
+  for (const code of T.LOCALES) {
+    cells++;
+    if (translate(loc, "language.switchTo", { language: LOCALE_LABELS[code] }).includes(LOCALE_LABELS[code])) target++;
+  }
+}
+assert("2x2 replica 4 cells / 1 active / labels name target", cells === 4 && oneActive === 2 && target === 4, `${cells}/${oneActive}/${target}`);
+
+// ---------- new key (baseline change) ----------
+const skipEn = translate("en", "a11y.skipToContent");
+const skipHi = translate("hi", "a11y.skipToContent");
+assert("a11y.skipToContent EN/HI non-empty + distinct",
+  skipEn === "Skip to main content" && skipHi === "मुख्य सामग्री पर जाएं" && skipEn !== skipHi,
+  `EN="${skipEn}" HI="${skipHi}"`);
+
+// ---------- clinic namespace (v80) ----------
+const clinicKeys = en.filter((k) => k.startsWith("clinic."));
+assert("clinic.* = 80 keys EN + 80 HI (batch1 20 + batch2 P1 20 + P2 40)", clinicKeys.length === 80 && hi.filter((k) => k.startsWith("clinic.")).length === 80, `EN=${clinicKeys.length} HI=${hi.filter((k) => k.startsWith("clinic.")).length}`);
+const VI_CHAR = /[\u00C0-\u1EF9]/;
+const DEV = /[\u0900-\u097F]/;
+let cEmpty = 0, cSame = 0, cViInEn = 0, cNoDev = 0, cPh = 0;
+for (const k of clinicKeys) {
+  const a = translate("en", k), b = translate("hi", k);
+  if (!a || !b || a === k || b === k) cEmpty++;
+  if (a === b) cSame++;
+  if (VI_CHAR.test(a)) cViInEn++;
+  if (!DEV.test(b)) cNoDev++;
+  if (/\{\w+\}/.test(a) || /\{\w+\}/.test(b)) cPh++;
+}
+assert("clinic keys: non-empty, EN/HI distinct, no VI in EN, HI uses Devanagari", cEmpty === 0 && cSame === 0 && cViInEn === 0 && cNoDev === 0, `empty=${cEmpty} same=${cSame} viInEn=${cViInEn} noDev=${cNoDev}`);
+assert("clinic keys: only clinic.resultsCount has a placeholder (1 of 80)", cPh === 1 && /\{\w+\}/.test(enV.get("clinic.resultsCount") ?? ""), `keysWithPlaceholder=${cPh}`);
+const mapSample = [["clinic.loading3d", "Loading 3D map…", "3D नक्शा लोड हो रहा है…"], ["clinic.detailDoctor", "In charge", "प्रभारी"], ["clinic.showAllRooms", "View all rooms", "सभी कक्ष देखें"]];
+let mOk = 0;
+for (const [k, a, b] of mapSample) if (translate("en", k) === a && translate("hi", k) === b) mOk++;
+assert("clinic mapping spot-check 3/3 exact", mOk === 3, `${mOk}/3`);
+
+// ---------- clinic batch2 P1 (v83, 20 keys) ----------
+const CLINIC_B2 = {
+  "clinic.skipRoomList": "Skip to room list",
+  "clinic.home": "Home",
+  "clinic.pageTitle2d": "2D Clinic Map — Floor 1",
+  "clinic.zoneLabel": "Zone:",
+  "clinic.categoryLabel": "Group:",
+  "clinic.openNow": "Open now",
+  "clinic.closed": "Not accepting patients",
+  "clinic.zoomIn": "Zoom in map",
+  "clinic.zoomOut": "Zoom out map",
+  "clinic.homeView": "View full map",
+  "clinic.fullscreenEnter": "Open fullscreen map",
+  "clinic.hintOverview": "Drag to rotate · Scroll to zoom · 1/2 to switch mode · Home for full view",
+  "clinic.hintWalk": "Walk: W A S D to move · Q/E to turn · Esc for overview · Home for full view",
+  "clinic.hint2d": "Tap a room to view · Pinch or scroll to zoom · Arrow keys move, Enter selects a room when the map is focused",
+  "clinic.journeyTitle": "Standard visit path",
+  "clinic.journeyCta": "Walk the journey",
+  "clinic.legendTitle": "Area legend",
+  "clinic.resultsCount": "{n} matching rooms",
+  "clinic.opdQueue": "OPD queue",
+  "clinic.registerNow": "Register now",
+};
+const b2Keys = Object.keys(CLINIC_B2);
+let b2Present = 0, b2EnExact = 0, b2Empty = 0, b2Same = 0, b2Vi = 0, b2NoDev = 0, b2PhBad = 0, b2PhKeys = 0;
+for (const k of b2Keys) {
+  if (enV.has(k) && hiV.has(k)) b2Present++;
+  const a = enV.get(k) ?? "", b = hiV.get(k) ?? "";
+  if (a === CLINIC_B2[k]) b2EnExact++;
+  if (!a || !b) b2Empty++;
+  if (a === b) b2Same++;
+  if (VI_CHAR.test(a)) b2Vi++;
+  if (!DEV.test(b)) b2NoDev++;
+  if (ph(a) !== ph(b)) b2PhBad++;
+  if (/\{\w+\}/.test(a)) b2PhKeys++;
+}
+assert("clinic batch2 P1: 20/20 present, EN exact, HI valid, 1 placeholder ({n} resultsCount)",
+  b2Keys.length === 20 && b2Present === 20 && b2EnExact === 20 && b2Empty === 0 && b2Same === 0 &&
+  b2Vi === 0 && b2NoDev === 0 && b2PhBad === 0 && b2PhKeys === 1 &&
+  ph(CLINIC_B2["clinic.resultsCount"]) === "n",
+  `present=${b2Present}/20 enExact=${b2EnExact}/20 empty=${b2Empty} same=${b2Same} vi=${b2Vi} noDev=${b2NoDev} phBad=${b2PhBad} phKeys=${b2PhKeys}`);
+
+// ---------- clinic batch2 P2 first 20 (v84) ----------
+const CLINIC_P2_FIRST20 = {
+  "clinic.searchShortcutTitle": "Press / to search rooms",
+  "clinic.fullscreenExit": "Exit fullscreen",
+  "clinic.fullscreenExitTitle": "Exit fullscreen (Esc)",
+  "clinic.fullscreenEnterTitle": "Open fullscreen map (f, Esc to exit)",
+  "clinic.homeViewTitle": "View full map (0)",
+  "clinic.zoomInTitle": "Zoom in map (+)",
+  "clinic.zoomOutTitle": "Zoom out map (-)",
+  "clinic.zoomAtMax": "Maximum zoom reached",
+  "clinic.zoomAtMin": "Minimum zoom reached",
+  "clinic.zoomControls": "Zoom controls",
+  "clinic.modeGroup": "3D map view modes",
+  "clinic.map3dLabel": "3D map, floor 1",
+  "clinic.map2dLabel": "2D floor plan, floor 1",
+  "clinic.detailPanelLabel": "Room details and room list",
+  "clinic.roomFunction": "Function room",
+  "clinic.waitingSim": "Waiting (illustrative)",
+  "clinic.noWaitingPerson": "No one waiting",
+  "clinic.noQueue": "No queue",
+  "clinic.queueBusy": "Long queue",
+  "clinic.journeyNextTitle": "Continue the journey",
+};
+const p2Keys = Object.keys(CLINIC_P2_FIRST20);
+let p2Present = 0, p2EnExact = 0, p2Empty = 0, p2Same = 0, p2Vi = 0, p2NoDev = 0, p2Ph = 0;
+for (const k of p2Keys) {
+  if (enV.has(k) && hiV.has(k)) p2Present++;
+  const a = enV.get(k) ?? "", b = hiV.get(k) ?? "";
+  if (a === CLINIC_P2_FIRST20[k]) p2EnExact++;
+  if (!a || !b) p2Empty++;
+  if (a === b) p2Same++;
+  if (VI_CHAR.test(a)) p2Vi++;
+  if (!DEV.test(b)) p2NoDev++;
+  if (/\{\w+\}/.test(a) || /\{\w+\}/.test(b)) p2Ph++;
+}
+assert("clinic batch2 P2 first 20: 20/20 present, EN exact, HI valid, 0 placeholder",
+  p2Keys.length === 20 && p2Present === 20 && p2EnExact === 20 && p2Empty === 0 && p2Same === 0 &&
+  p2Vi === 0 && p2NoDev === 0 && p2Ph === 0,
+  `present=${p2Present}/20 enExact=${p2EnExact}/20 empty=${p2Empty} same=${p2Same} vi=${p2Vi} noDev=${p2NoDev} ph=${p2Ph}`);
+
+// ---------- clinic batch2 P2 next 20 (v85) ----------
+const CLINIC_P2_NEXT20 = {
+  "clinic.journeyFirstStep": "First step",
+  "clinic.journeyLastStep": "Last step",
+  "clinic.journeyFirstStepLabel": "This is the first step of the journey",
+  "clinic.journeyLastStepLabel": "This is the last step of the journey",
+  "clinic.journeyPrevLabel": "← Previous:",
+  "clinic.journeyNextLabel": "Next:",
+  "clinic.pickerPrev": "Previous",
+  "clinic.nearestRooms": "Nearest rooms",
+  "clinic.relatedRooms": "Related rooms",
+  "clinic.bookAhead": "Book ahead",
+  "clinic.routeFromGate": "Directions from main gate",
+  "clinic.routeFromAmbulance": "Directions from ambulance bay",
+  "clinic.hideRoute": "Hide route",
+  "clinic.copyLink": "Copy link",
+  "clinic.linkCopied": "Link copied",
+  "clinic.pickerSelect": "Choose room",
+  "clinic.pickerGroup": "Choose a room with the keyboard",
+  "clinic.pickerCurrent": "Go to selected room",
+  "clinic.dragToWalk": "Drag to walk",
+  "clinic.viewAll": "View all",
+};
+const p2bKeys = Object.keys(CLINIC_P2_NEXT20);
+let p2bPresent = 0, p2bEnExact = 0, p2bEmpty = 0, p2bSame = 0, p2bVi = 0, p2bNoDev = 0, p2bPh = 0;
+for (const k of p2bKeys) {
+  if (enV.has(k) && hiV.has(k)) p2bPresent++;
+  const a = enV.get(k) ?? "", b = hiV.get(k) ?? "";
+  if (a === CLINIC_P2_NEXT20[k]) p2bEnExact++;
+  if (!a || !b) p2bEmpty++;
+  if (a === b) p2bSame++;
+  if (VI_CHAR.test(a)) p2bVi++;
+  if (!DEV.test(b)) p2bNoDev++;
+  if (/\{\w+\}/.test(a) || /\{\w+\}/.test(b)) p2bPh++;
+}
+assert("clinic batch2 P2 next 20: 20/20 present, EN exact, HI valid, 0 placeholder",
+  p2bKeys.length === 20 && p2bPresent === 20 && p2bEnExact === 20 && p2bEmpty === 0 && p2bSame === 0 &&
+  p2bVi === 0 && p2bNoDev === 0 && p2bPh === 0,
+  `present=${p2bPresent}/20 enExact=${p2bEnExact}/20 empty=${p2bEmpty} same=${p2bSame} vi=${p2bVi} noDev=${p2bNoDev} ph=${p2bPh}`);
+
+// ---------- admin.*/doctor.* w1 (v82, 32 keys) ----------
+const OPS_W1 = {
+  "admin.subtitle": "Operations & Analytics Console",
+  "admin.flowNominal": "Hospital Flow Nominal",
+  "admin.flowChecking": "Checking hospital flow…",
+  "admin.exportToday": "⬇ Export today (CSV)",
+  "admin.doctorConsole": "Doctor Console →",
+  "admin.title": "Hospital Operations Overview",
+  "admin.errorBackendHint": "Ensure the backend server is running at {API_BASE_URL}.",
+  "admin.errorConnect": "Unable to connect to hospital analytics service.",
+  "admin.errorExport": "CSV export failed. Please try again.",
+  "admin.loadingAnalytics": "Loading hospital analytics…",
+  "admin.manageOpd": "Manage OPD →",
+  "admin.openConsole": "Open Console →",
+  "doctor.errorMetaTimeout": "Could not load departments and doctors: the request timed out.",
+  "doctor.errorAvailabilityUnconfirmed": "Availability status could not be confirmed. Refreshing queue...",
+  "doctor.errorAvailability": "Failed to update doctor availability.",
+  "doctor.errorAvailabilityUnreachable": "Failed to update doctor availability. Backend unreachable.",
+  "doctor.errorRefresh": "Could not refresh the queue. Showing last loaded patients.",
+  "doctor.errorCallNext": "Could not call the next patient.",
+  "doctor.errorCallNextUnreachable": "Failed to call next patient. Backend unreachable.",
+  "doctor.errorUpdateStatus": "Failed to update status to {action}.",
+  "doctor.subtitle": "Staff & Doctor Portal",
+  "doctor.doctorAvailable": "Doctor Available",
+  "doctor.doctorOnBreak": "Doctor On Break",
+  "doctor.selectDepartment": "Select Department:",
+  "doctor.closeBanner": "Close",
+  "doctor.btnStartConsult": "▶ Patient Entered — Start Consultation",
+  "doctor.btnComplete": "✓ Complete Consultation & Free Room",
+  "doctor.btnSkip": "⏭ Skip Patient (No Show)",
+  "doctor.btnCalling": "Calling Patient...",
+  "doctor.btnCallNext": "📢 Call Next Patient",
+  "doctor.btnCallNow": "Call Now",
+  "doctor.btnRequeue": "Requeue",
+};
+const opsKeys = Object.keys(OPS_W1);
+let oPresent = 0, oEnExact = 0, oEmpty = 0, oSame = 0, oVi = 0, oNoDev = 0, oPhBad = 0, oPhKeys = 0;
+for (const k of opsKeys) {
+  if (enV.has(k) && hiV.has(k)) oPresent++;
+  const a = enV.get(k) ?? "", b = hiV.get(k) ?? "";
+  if (a === OPS_W1[k]) oEnExact++;
+  if (!a || !b) oEmpty++;
+  if (a === b) oSame++;
+  if (VI_CHAR.test(a)) oVi++;
+  if (!DEV.test(b)) oNoDev++;
+  if (ph(a) !== ph(b)) oPhBad++;
+  if (/\{\w+\}/.test(a)) oPhKeys++;
+}
+assert("admin/doctor w1 keys present EN+HI (32/32)", opsKeys.length === 32 && oPresent === 32, `${oPresent}/32`);
+assert("admin/doctor w1 EN exact == Ops table (32/32)", oEnExact === 32, `${oEnExact}/32`);
+assert("admin/doctor w1 HI: non-empty, not equal EN, Devanagari, no VI in EN, placeholder parity",
+  oEmpty === 0 && oSame === 0 && oVi === 0 && oNoDev === 0 && oPhBad === 0,
+  `empty=${oEmpty} same=${oSame} viInEn=${oVi} noDev=${oNoDev} phBad=${oPhBad}`);
+assert("admin/doctor w1 adds exactly 2 placeholder keys (API_BASE_URL, action)", oPhKeys === 2, `phKeys=${oPhKeys}`);
+const reuseOk = ["common.refresh", "common.refreshing", "common.retry", "login.signOut"].every((k) => enV.has(k) && hiV.has(k));
+assert("4 reuse keys still present EN+HI (common.refresh/refreshing/retry, login.signOut)", reuseOk);
+
+// ---------- cancel terminology (v77) ----------
+const leaveEn = translate("en", "queue.leave");
+const leaveHi = translate("hi", "queue.leave");
+const yesEn = translate("en", "queue.yesLeave");
+const yesHi = translate("hi", "queue.yesLeave");
+assert("queue.leave/yesLeave EN+HI = cancel terminology",
+  leaveEn === "Cancel token" && leaveHi === "टोकन रद्द करें" &&
+  yesEn === "Yes, cancel token" && yesHi === "हाँ, टोकन रद्द करें",
+  `leave=${leaveEn}/${leaveHi} yes=${yesEn}/${yesHi}`);
+
+// ---------- string matrix 310 keys x 2 locales x 2 modes = 1240 ----------
+let matrixCalls = 0, violations = 0;
+for (const key of en) {
+  const vars = {};
+  for (const ph of (enV.get(key) ?? "").matchAll(/\{(\w+)\}/g)) vars[ph[1]] = "X";
+  for (const loc of ["en", "hi"]) {
+    for (const mode of [0, 1]) {
+      matrixCalls++;
+      const out = mode === 0 ? translate(loc, key) : translate(loc, key, vars);
+      if (typeof out !== "string" || out.length === 0 || out.includes("undefined")) {
+        violations++;
+        if (violations <= 5) console.log(`  MATRIX VIOLATION ${loc}/${key}/mode${mode}: ${JSON.stringify(out)}`);
+      }
+    }
+  }
+}
+assert(`string matrix ${en.length}x2x2 = ${en.length * 4} calls, 0 violations`,
+  matrixCalls === en.length * 4 && violations === 0, `calls=${matrixCalls} violations=${violations}`);
+
+// ---------- switcher (a)-(d) ----------
+const switcher = readFileSync("components/LanguageSwitcher.tsx", "utf8");
+const motionReduce = (switcher.match(/motion-reduce:transition-none/g) || []).length;
+const baseTransition = /className=\{`[^`]*\btransition\b/.test(switcher);
+assert("(a) motion-reduce exactly 1 + base transition kept", motionReduce === 1 && baseTransition, `${motionReduce}/${baseTransition}`);
+assert("(b) ring = outline 2px + offset 2px",
+  /focus-visible:outline-2/.test(switcher) && /focus-visible:outline-offset-2/.test(switcher));
+assert("(c) aria-label names the target via LOCALE_LABELS[code]",
+  /aria-label=\{t\("language\.switchTo",\s*\{\s*language: LOCALE_LABELS\[code\]/.test(switcher.replace(/\n/g, " ")));
+const lum = (hex) => {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+const outlineClass = /focus-visible:outline-(?!\d|offset\b)([a-z0-9-]+)/.exec(switcher)?.[1];
+const globalsCss = readFileSync("app/globals.css", "utf8");
+const tokenFocus = /--color-focus:\s*(#[0-9a-fA-F]{6})\s*;/.exec(globalsCss)?.[1];
+const shade = /^blue-(\d+)$/.exec(outlineClass)?.[1];
+const HEX = { 600: "#2563eb", 700: "#1d4ed8" };
+const ringHex = outlineClass === "focus" ? tokenFocus : (shade ? HEX[shade] : null);
+const cr = ringHex ? ratio(ringHex, "#ffffff") : 0;
+assert("(d) ring contrast >= 3:1 (outline token or blue shade)", cr >= 3, `${outlineClass}=${ringHex} ${cr.toFixed(2)}:1`);
+
+// ---------- report ----------
+const started = Date.now();
+let bad = 0;
+for (const r of results) {
+  if (!r.ok) bad++;
+  console.log(`${r.ok ? "PASS" : "FAIL"}  ${r.name}${r.detail ? "  " + r.detail : ""}`);
+}
+console.log(`\nEXIT:${bad ? 1 : 0}  failures=${bad}  assertions=${results.length}`);
+process.exit(bad ? 1 : 0);

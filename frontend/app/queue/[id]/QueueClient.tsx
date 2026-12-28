@@ -4,14 +4,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { formatClock, formatDateTime } from "@/lib/format";
-import { patientFetch } from "@/lib/auth";
+import { clearPatientSession, patientFetch } from "@/lib/auth";
 import {
   DEPARTMENT_KEYS,
   PRIORITY_KEYS,
   VISIT_STATUS_KEYS,
   useI18n,
+  type TranslationKey,
 } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import SkipLink from "@/components/SkipLink";
 
 type Patient = {
   id: number;
@@ -35,12 +37,35 @@ type QueueStatus = {
 
 const REFRESH_INTERVAL_MS = 5000;
 
+// Pure status -> existing-key mapping for load failures. 401/403 redirect and
+// 404 keeps its dedicated missing-token message, so only the remaining statuses
+// reach this helper.
+function queueErrorKey(status: number): TranslationKey {
+  return status === 429 ? "login.errorRateLimited" : "queue.errorLoad";
+}
+
+// Cancellation has its own copy; a rate-limit response must not say "cancel
+// failed" when nothing was attempted.
+function cancelErrorMessage(
+  status: number,
+  t: (key: TranslationKey) => string
+): string {
+  return status === 429 ? t("login.errorRateLimited") : t("queue.cancelFailed");
+}
+
 export default function QueueClient() {
   const params = useParams();
   const router = useRouter();
   const { t } = useI18n();
 
-  const patientId = params.id;
+  const patientIdRaw = params.id;
+  const patientId = Array.isArray(patientIdRaw)
+    ? patientIdRaw[0]
+    : patientIdRaw;
+  // Only numeric ids are real tokens. Interpolating undefined/an array/the
+  // static "active" placeholder made `/patients/undefined` polls that 404
+  // forever instead of landing on the missing-token error state.
+  const isValidId = typeof patientId === "string" && /^\d+$/.test(patientId);
 
   const [patient, setPatient] = useState<Patient | null>(null);
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
@@ -50,13 +75,38 @@ export default function QueueClient() {
   const [actionError, setActionError] = useState("");
   const [cancelling, setCancelling] = useState(false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
+  const [announcement, setAnnouncement] = useState("");
 
   // Prevents overlapping polls and lets us cancel the request on unmount.
   const inFlight = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  const hasLoadedRef = useRef(false);
+  // Once a visit is terminal there is nothing left to poll: the next tick stops
+  // the interval instead of re-fetching a finished token forever.
+  const terminalRef = useRef(false);
+  // The 5s poll re-renders this page with the same status text. Only a real
+  // token/status change may reach the single polite status region below.
+  const lastAnnouncedRef = useRef("");
+
+  // A same-route id change (/queue/12 -> /queue/34) reuses this component.
+  // Drop the previous token's data first: otherwise a 404 or failed load on
+  // the new id leaves `patient` populated and the old token keeps rendering
+  // under the new URL. Kept separate from the polling effect so a locale
+  // switch (which changes `t`/fetchQueueData) never blanks a loaded page.
+  useEffect(() => {
+    hasLoadedRef.current = false;
+    terminalRef.current = false;
+    lastAnnouncedRef.current = "";
+    setAnnouncement("");
+    setPatient(null);
+    setQueueStatus(null);
+    setError("");
+    setLastUpdated(null);
+    setLoading(true);
+  }, [patientId]);
 
   const fetchQueueData = useCallback(async () => {
-    if (inFlight.current) return;
+    if (!isValidId || inFlight.current) return;
 
     inFlight.current = true;
     const controller = new AbortController();
@@ -72,16 +122,30 @@ export default function QueueClient() {
 
       if (patientResponse.status === 401 || patientResponse.status === 403) {
         // Not signed in for this number — OTP verification unlocks the dashboard.
+        // patientFetch already drops the session on 401, but 403 (a live token
+        // for a different number) is only handled here: clear it explicitly so
+        // a foreign token is never left in localStorage behind /verify.
+        clearPatientSession();
         router.replace(`/verify?next=/queue/${patientId}`);
         return;
       }
 
+      if (patientResponse.status === 404) {
+        // Valid-format id that does not exist (incl. >int64, which the API
+        // 404s cleanly): same missing-token card as the invalid-id path,
+        // not the generic load-error text.
+        if (!hasLoadedRef.current) setError(t("queue.errorPatientMissing"));
+        return;
+      }
+
       if (!patientResponse.ok) {
-        throw new Error("Patient not found");
+        if (!hasLoadedRef.current) setError(t(queueErrorKey(patientResponse.status)));
+        return;
       }
 
       if (!queueResponse.ok) {
-        throw new Error("Unable to load queue status");
+        if (!hasLoadedRef.current) setError(t(queueErrorKey(queueResponse.status)));
+        return;
       }
 
       const [patientData, queueData] = await Promise.all([
@@ -90,28 +154,72 @@ export default function QueueClient() {
       ]);
 
       setPatient(patientData);
+      terminalRef.current =
+        patientData.status === "completed" ||
+        patientData.status === "cancelled" ||
+        patientData.status === "skipped";
+      hasLoadedRef.current = true;
+      // Announce once per real status change: position/wait move on every poll,
+      // and a live region driven by them would talk over the patient.
+      const announceKey = `${patientData.status}:${patientData.token_number}`;
+      if (announceKey !== lastAnnouncedRef.current) {
+        lastAnnouncedRef.current = announceKey;
+        const announceStatusKey = VISIT_STATUS_KEYS[patientData.status];
+        setAnnouncement(
+          announceStatusKey ? t(announceStatusKey) : patientData.status
+        );
+      }
       setQueueStatus(queueData);
       setError("");
       setLastUpdated(new Date());
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
       console.error("Queue error:", err);
-      setError(t("queue.errorLoad"));
+      // Keep a loaded token visible through a transient poll failure; only
+      // surface the full error page when nothing has loaded yet.
+      setError((prev) =>
+        hasLoadedRef.current
+          ? prev
+          : err instanceof TypeError
+            ? t("login.errorUnreachable")
+            : t("queue.errorLoad")
+      );
     } finally {
-      inFlight.current = false;
-      setLoading(false);
+      // A same-route id change (or unmount) aborts this request and either
+      // replaces abortRef with the new id's controller or nulls it. Only the
+      // request that still owns abortRef may clear the shared guards: a stale
+      // finally otherwise flips `inFlight` back to false and hides the
+      // spinner while the new id's fetch is still running (duplicate poll,
+      // error-card flash before the first byte arrives).
+      if (abortRef.current === controller) {
+        inFlight.current = false;
+        setLoading(false);
+      }
     }
-  }, [patientId, t, router]);
+  }, [patientId, isValidId, t, router]);
 
   // Initial load + polling that pauses while the tab is hidden.
   useEffect(() => {
+    if (!isValidId) {
+      setLoading(false);
+      setError(t("queue.errorPatientMissing"));
+      return;
+    }
     fetchQueueData();
 
     let interval: ReturnType<typeof setInterval> | null = null;
 
+    const poll = () => {
+      if (terminalRef.current) {
+        stop();
+        return;
+      }
+      fetchQueueData();
+    };
+
     const start = () => {
       if (interval === null) {
-        interval = setInterval(fetchQueueData, REFRESH_INTERVAL_MS);
+        interval = setInterval(poll, REFRESH_INTERVAL_MS);
       }
     };
 
@@ -125,7 +233,7 @@ export default function QueueClient() {
     const onVisibilityChange = () => {
       if (document.hidden) {
         stop();
-      } else {
+      } else if (!terminalRef.current) {
         fetchQueueData();
         start();
       }
@@ -138,12 +246,12 @@ export default function QueueClient() {
       stop();
       document.removeEventListener("visibilitychange", onVisibilityChange);
       abortRef.current?.abort();
-      // The aborted request will never settle, so clear the guard or the
-      // remount's fetch (StrictMode) is skipped and the page shows a false
-      // "patient not found" error until the next poll.
+      abortRef.current = null;
+      // The aborted request's own finally now sees a different (or null)
+      // abortRef and skips the shared guards, so clear them here.
       inFlight.current = false;
     };
-  }, [fetchQueueData]);
+  }, [fetchQueueData, isValidId, t]);
 
   const handleCancelVisit = async () => {
     if (!patient) return;
@@ -155,20 +263,18 @@ export default function QueueClient() {
       const response = await patientFetch(`/patients/${patient.id}/cancel`, {
         method: "PUT",
       });
-      const data = await response.json().catch(() => null);
-
       if (!response.ok) {
-        throw new Error(
-          typeof data?.detail === "string"
-            ? data.detail
-            : t("queue.cancelFailed")
-        );
+        throw new Error(cancelErrorMessage(response.status, t));
       }
 
       await fetchQueueData();
     } catch (err) {
       setActionError(
-        err instanceof Error ? err.message : t("queue.cancelFailed")
+        err instanceof TypeError
+          ? t("login.errorUnreachable")
+          : err instanceof Error && err.message
+            ? err.message
+            : t("queue.cancelFailed")
       );
     } finally {
       setCancelling(false);
@@ -178,46 +284,58 @@ export default function QueueClient() {
 
   if (loading) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#f6f9fc]">
-        <div className="text-center">
-          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-slate-200 border-t-blue-600" />
-          <p className="text-sm font-medium text-slate-500">
+      <>
+        <SkipLink />
+        <main id="main" className="flex min-h-screen items-center justify-center bg-[#f6f9fc]">
+        <div className="text-center" role="status" aria-busy="true">
+          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-border border-t-blue-600" />
+          <p className="text-sm font-medium text-ink-subtle">
             {t("queue.loading")}
           </p>
         </div>
-      </main>
+        </main>
+      </>
     );
   }
 
   if (error || !patient) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-[#f6f9fc] px-6">
-        <div className="rounded-2xl border border-red-200 bg-white p-8 text-center shadow-lg">
+      <>
+        <SkipLink />
+        <main id="main" className="flex min-h-screen items-center justify-center bg-[#f6f9fc] px-6">
+        <div
+          className="rounded-2xl border border-rose-200 bg-surface p-8 text-center shadow-lg"
+          role="alert"
+        >
           <div className="mb-3 text-4xl">⚠️</div>
 
-          <h1 className="text-xl font-bold text-slate-900">
+          <h1 className="text-xl font-bold text-ink">
             {t("queue.errorUnavailable")}
           </h1>
 
-          <p className="mt-2 text-sm text-slate-500">
+          <p className="mt-2 text-sm text-ink-subtle">
             {error || t("queue.errorPatientMissing")}
           </p>
 
           <button
             onClick={() => router.push("/")}
-            className="mt-6 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white"
+            className="mt-6 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 active:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             {t("common.backHome")}
           </button>
         </div>
-      </main>
+        </main>
+      </>
     );
   }
 
   const departmentKey = DEPARTMENT_KEYS[patient.department];
   const department = departmentKey
     ? t(departmentKey)
-    : patient.department.charAt(0).toUpperCase() + patient.department.slice(1);
+    : patient.department
+      ? patient.department.charAt(0).toUpperCase() +
+        patient.department.slice(1)
+      : "—";
 
   const priorityKey = PRIORITY_KEYS[patient.priority || "regular"];
   const priority = priorityKey ? t(priorityKey) : patient.priority;
@@ -234,9 +352,11 @@ export default function QueueClient() {
     patient.status === "waiting" || patient.status === "called";
 
   return (
-    <main className="min-h-screen bg-[#f6f9fc] px-6 py-10">
+    <>
+      <SkipLink />
+      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
       {/* Printable token slip: only rendered when printing */}
-      <div className="hidden print:block text-slate-900">
+      <div className="hidden print:block text-ink">
         <p className="text-xs font-bold uppercase tracking-[0.3em]">
           {t("queue.slip.kicker")}
         </p>
@@ -249,7 +369,7 @@ export default function QueueClient() {
           {t("queue.departmentSuffix", { department })}
         </p>
 
-        <div className="mt-6 space-y-1 border-y border-slate-300 py-4 text-sm">
+        <div className="mt-6 space-y-1 border-y border-border-strong py-4 text-sm">
           <p>
             <span className="font-semibold">{t("queue.slip.patient")}:</span>{" "}
             {patient.name}
@@ -279,7 +399,7 @@ export default function QueueClient() {
         <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <button
             onClick={() => router.push("/")}
-            className="text-left text-sm font-semibold text-slate-500 transition hover:text-blue-600"
+            className="text-left text-sm font-semibold text-ink-subtle transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             {t("common.backHome")}
           </button>
@@ -288,7 +408,7 @@ export default function QueueClient() {
             <LanguageSwitcher />
             <button
               onClick={() => router.push("/check-token")}
-              className="text-sm font-semibold text-blue-600 transition hover:text-blue-700"
+              className="text-sm font-semibold text-blue-600 transition hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("common.checkToken")}
             </button>
@@ -304,10 +424,10 @@ export default function QueueClient() {
             {t("queue.title")}
           </h1>
 
-          <p className="mt-3 text-slate-500">{t("queue.subtitle")}</p>
+          <p className="mt-3 text-ink-subtle">{t("queue.subtitle")}</p>
         </div>
 
-        <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/50">
+        <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-xl shadow-slate-200/50">
           <div className="bg-blue-600 px-6 py-10 text-center text-white sm:px-10">
             <p className="text-sm font-semibold uppercase tracking-widest text-blue-100">
               {t("queue.yourToken")}
@@ -326,7 +446,7 @@ export default function QueueClient() {
             <button
               type="button"
               onClick={() => window.print()}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-600"
+              className="rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("common.print")}
             </button>
@@ -353,7 +473,7 @@ export default function QueueClient() {
                     "noopener,noreferrer"
                   );
                 }}
-                className="rounded-xl border border-emerald-200 bg-white px-4 py-2.5 text-sm font-bold text-emerald-700 shadow-sm transition hover:bg-emerald-50"
+                className="rounded-xl border border-emerald-200 bg-surface px-4 py-2.5 text-sm font-bold text-success shadow-sm transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("queue.share")}
               </button>
@@ -363,7 +483,7 @@ export default function QueueClient() {
               <button
                 type="button"
                 onClick={() => setConfirmingLeave(true)}
-                className="rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-sm font-bold text-rose-600 shadow-sm transition hover:bg-rose-50"
+                className="rounded-xl border border-rose-200 bg-surface px-4 py-2.5 text-sm font-bold text-rose-600 shadow-sm transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("queue.leave")}
               </button>
@@ -379,7 +499,7 @@ export default function QueueClient() {
                   type="button"
                   onClick={handleCancelVisit}
                   disabled={cancelling}
-                  className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-rose-700 active:bg-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {cancelling ? t("queue.cancelling") : t("queue.yesLeave")}
                 </button>
@@ -388,7 +508,7 @@ export default function QueueClient() {
                   type="button"
                   onClick={() => setConfirmingLeave(false)}
                   disabled={cancelling}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 transition hover:bg-slate-50"
+                  className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("queue.keepWaiting")}
                 </button>
@@ -397,25 +517,28 @@ export default function QueueClient() {
           </div>
 
           {actionError && (
-            <div className="border-b border-rose-100 bg-rose-50 px-6 py-3 text-sm font-semibold text-rose-700">
+            <div
+              className="border-b border-rose-100 bg-rose-50 px-6 py-3 text-sm font-semibold text-rose-700"
+              role="alert"
+            >
               {actionError}
             </div>
           )}
 
           {/* PATIENT SUMMARY */}
           <div className="grid gap-6 p-6 sm:grid-cols-3 sm:p-8">
-            <div className="rounded-2xl bg-slate-50 p-5">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            <div className="rounded-2xl bg-canvas p-5">
+              <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 {t("queue.patient")}
               </p>
 
-              <p className="mt-2 text-lg font-bold text-slate-900">
+              <p className="mt-2 text-lg font-bold text-ink">
                 {patient.name}
               </p>
             </div>
 
-            <div className="rounded-2xl bg-slate-50 p-5">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            <div className="rounded-2xl bg-canvas p-5">
+              <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 {t("queue.status")}
               </p>
 
@@ -426,12 +549,12 @@ export default function QueueClient() {
               </div>
             </div>
 
-            <div className="rounded-2xl bg-slate-50 p-5">
-              <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+            <div className="rounded-2xl bg-canvas p-5">
+              <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                 {t("queue.priority")}
               </p>
 
-              <p className="mt-2 font-bold text-slate-900">{priority}</p>
+              <p className="mt-2 font-bold text-ink">{priority}</p>
             </div>
           </div>
 
@@ -443,27 +566,37 @@ export default function QueueClient() {
                   {t("queue.liveQueue")}
                 </p>
 
-                <h3 className="mt-1 text-2xl font-bold text-slate-900">
+                <h3 className="mt-1 text-2xl font-bold text-ink">
                   {t("queue.positionTitle")}
                 </h3>
               </div>
 
-              <div className="flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+              {!isTerminal && (
+                <div className="flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1">
+                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
 
-                <span className="text-xs font-bold text-emerald-600">
-                  {t("queue.live")}
-                </span>
-              </div>
+                  <span className="text-xs font-bold text-emerald-600">
+                    {t("queue.live")}
+                  </span>
+                </div>
+              )}
             </div>
 
+            {/* One polite status: fires only when token/status really changes. */}
+            <p role="status" className="sr-only">
+              {announcement}
+            </p>
+
             <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-2xl bg-slate-50 p-5">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+              <div className="rounded-2xl bg-canvas p-5">
+                <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                   {t("queue.currentlyServing")}
                 </p>
 
-                <p className="mt-2 text-3xl font-black text-slate-900">
+                <p
+                  className="mt-2 text-3xl font-black text-ink"
+                  aria-live="off"
+                >
                   {queueStatus?.current_token !== null &&
                   queueStatus?.current_token !== undefined
                     ? `#${queueStatus.current_token}`
@@ -476,17 +609,23 @@ export default function QueueClient() {
                   {t("queue.patientsAhead")}
                 </p>
 
-                <p className="mt-2 text-3xl font-black text-blue-600">
+                <p
+                  className="mt-2 text-3xl font-black text-blue-600"
+                  aria-live="off"
+                >
                   {queueStatus?.patients_ahead ?? "—"}
                 </p>
               </div>
 
-              <div className="rounded-2xl bg-slate-50 p-5">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-600">
+              <div className="rounded-2xl bg-canvas p-5">
+                <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                   {t("queue.yourPosition")}
                 </p>
 
-                <p className="mt-2 text-3xl font-black text-slate-900">
+                <p
+                  className="mt-2 text-3xl font-black text-ink"
+                  aria-live="off"
+                >
                   {queueStatus?.queue_position
                     ? `#${queueStatus.queue_position}`
                     : "—"}
@@ -498,7 +637,10 @@ export default function QueueClient() {
                   {t("queue.estWait")}
                 </p>
 
-                <p className="mt-2 text-3xl font-black text-emerald-600">
+                <p
+                  className="mt-2 text-3xl font-black text-emerald-600"
+                  aria-live="off"
+                >
                   {queueStatus?.estimated_wait_minutes ?? "—"}{" "}
                   {t("common.minutes")}
                 </p>
@@ -507,7 +649,7 @@ export default function QueueClient() {
 
             {isTerminal && (
               <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5">
-                <p className="text-sm font-semibold text-amber-800">
+                <p className="text-sm font-semibold text-warning">
                   {patient.status === "completed"
                     ? t("queue.completedTitle")
                     : patient.status === "cancelled"
@@ -523,7 +665,7 @@ export default function QueueClient() {
 
                 <Link
                   href="/verify"
-                  className="mt-3 inline-block rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-amber-700"
+                  className="mt-3 inline-block rounded-xl bg-amber-700 px-4 py-2 text-xs font-bold text-white transition hover:bg-amber-800 active:bg-amber-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("queue.newToken")}
                 </Link>
@@ -537,13 +679,16 @@ export default function QueueClient() {
                     {t("queue.liveMessage")}
                   </p>
 
-                  <p className="mt-1 text-sm leading-6 text-slate-600">
+                  <p className="mt-1 text-sm leading-6 text-ink-muted">
                     {t("queue.autoRefresh")}
                   </p>
                 </div>
 
                 {lastUpdated && (
-                  <p className="text-xs font-semibold text-slate-600">
+                  <p
+                    className="text-xs font-semibold text-ink-muted"
+                    aria-live="off"
+                  >
                     {t("queue.updated", { time: formatClock(lastUpdated) })}
                   </p>
                 )}
@@ -553,43 +698,43 @@ export default function QueueClient() {
 
           {/* REGISTRATION DETAILS */}
           <div className="border-t border-slate-100 p-6 sm:p-8">
-            <h3 className="text-lg font-bold text-slate-900">
+            <h3 className="text-lg font-bold text-ink">
               {t("queue.registrationDetails")}
             </h3>
 
             <div className="mt-5 space-y-4">
               <div className="flex justify-between border-b border-slate-100 pb-3">
-                <span className="text-sm font-semibold text-slate-600">
+                <span className="text-sm font-semibold text-ink-muted">
                   {t("register.departmentLabel")}
                 </span>
-                <span className="text-sm font-bold text-slate-900">
+                <span className="text-sm font-bold text-ink">
                   {department}
                 </span>
               </div>
 
               <div className="flex justify-between border-b border-slate-100 pb-3">
-                <span className="text-sm font-semibold text-slate-600">
+                <span className="text-sm font-semibold text-ink-muted">
                   {t("queue.age")}
                 </span>
-                <span className="text-sm font-bold text-slate-900">
+                <span className="text-sm font-bold text-ink">
                   {patient.age}
                 </span>
               </div>
 
               <div className="flex justify-between border-b border-slate-100 pb-3">
-                <span className="text-sm font-semibold text-slate-600">
+                <span className="text-sm font-semibold text-ink-muted">
                   {t("queue.phone")}
                 </span>
-                <span className="text-sm font-bold text-slate-900">
+                <span className="text-sm font-bold text-ink">
                   {patient.phone}
                 </span>
               </div>
 
               <div className="flex justify-between">
-                <span className="text-sm font-semibold text-slate-600">
+                <span className="text-sm font-semibold text-ink-muted">
                   {t("queue.priority")}
                 </span>
-                <span className="text-sm font-bold text-slate-900">
+                <span className="text-sm font-bold text-ink">
                   {priority}
                 </span>
               </div>
@@ -597,10 +742,11 @@ export default function QueueClient() {
           </div>
         </div>
 
-        <div className="mt-5 text-center text-xs font-medium text-slate-500">
+        <div className="mt-5 text-center text-xs font-medium text-ink-subtle">
           {t("queue.security")}
         </div>
       </div>
     </main>
+    </>
   );
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import SkipLink from "@/components/SkipLink";
 
 export const metadata: Metadata = {
   title: "Privacy Policy",
@@ -51,12 +52,14 @@ const SECTIONS: { heading: string; body: string[] }[] = [
 
 export default function PrivacyPage() {
   return (
-    <main className="min-h-screen bg-[#f6f9fc] px-6 py-10">
+    <>
+      <SkipLink />
+      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
       <div className="mx-auto max-w-3xl">
         <div className="mb-8 flex items-center justify-between">
           <Link
             href="/"
-            className="text-sm font-semibold text-slate-500 transition hover:text-blue-600"
+            className="inline-flex items-center min-h-[24px] text-sm font-semibold text-ink-subtle transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             ← Back to Home
           </Link>
@@ -72,13 +75,13 @@ export default function PrivacyPage() {
           Privacy Policy
         </h1>
 
-        <p className="mt-3 text-slate-500">
+        <p className="mt-3 text-ink-subtle">
           Plain-language summary of what QueueLess stores, why, and for how long.
         </p>
 
         {/* Hindi summary */}
         <div className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm leading-6 text-slate-700">
-          <p className="font-bold text-slate-900">सारांश (हिन्दी)</p>
+          <p className="font-bold text-ink">सारांश (हिन्दी)</p>
           <p className="mt-2">
             QueueLess आपका मोबाइल नंबर, नाम, उम्र, विभाग और (वैकल्पिक) लक्षण सुरक्षित
             रखता है ताकि कतार चल सके और आपका टोकन आपके ही नंबर से खुले। सार्वजनिक OPD
@@ -92,15 +95,15 @@ export default function PrivacyPage() {
           {SECTIONS.map((section) => (
             <section
               key={section.heading}
-              className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+              className="rounded-2xl border border-border bg-surface p-6 shadow-sm"
             >
-              <h2 className="text-lg font-bold text-slate-900">
+              <h2 className="text-lg font-bold text-ink">
                 {section.heading}
               </h2>
 
               <div className="mt-2 space-y-2">
                 {section.body.map((paragraph, index) => (
-                  <p key={index} className="text-sm leading-6 text-slate-600">
+                  <p key={index} className="text-sm leading-6 text-ink-muted">
                     {paragraph}
                   </p>
                 ))}
@@ -109,11 +112,12 @@ export default function PrivacyPage() {
           ))}
         </div>
 
-        <p className="mt-8 text-center text-xs font-medium text-slate-500">
+        <p className="mt-8 text-center text-xs font-medium text-ink-subtle">
           Questions about this policy? Ask the hospital registration desk or the
           operator running this QueueLess instance.
         </p>
       </div>
-    </main>
+      </main>
+    </>
   );
 }
