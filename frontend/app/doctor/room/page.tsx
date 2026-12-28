@@ -74,10 +74,15 @@ export default function DoctorRoomPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
+  const [staleError, setStaleError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
   const activeReq = useRef(0);
   const reqSeq = useRef(0);
   const busyRef = useRef(false);
+  // Presence of a loaded snapshot, read inside refresh() without adding
+  // `snapshot` to the callback deps (that would restart the 5 s poll effect
+  // on every successful poll).
+  const hasSnapshotRef = useRef(false);
 
   const refresh = useCallback(async () => {
     if (activeReq.current !== 0) return;
@@ -87,6 +92,8 @@ export default function DoctorRoomPage() {
       const snap = await getSnapshot("general");
       if (reqSeq.current !== req) return;
       setSnapshot(snap);
+      hasSnapshotRef.current = true;
+      setStaleError(null);
       setLastRefreshed(new Date());
       const targetId = roomId ?? snap.rooms[0]?.room_id ?? null;
       if (targetId !== null) {
@@ -99,10 +106,11 @@ export default function DoctorRoomPage() {
       }
     } catch (err) {
       if (reqSeq.current !== req) return;
-      setBanner({
-        text: errorText(err, tRef.current("doctorRoom.errorLoad"), tRef.current),
-        kind: "error",
-      });
+      const text = errorText(err, tRef.current("doctorRoom.errorLoad"), tRef.current);
+      // Keep the last good room/queue on screen; mark it stale. Only when
+      // nothing has loaded yet does this become a hard error banner.
+      if (hasSnapshotRef.current) setStaleError(text);
+      else setBanner({ text, kind: "error" });
     } finally {
       if (activeReq.current === req) {
         activeReq.current = 0;
@@ -304,6 +312,32 @@ export default function DoctorRoomPage() {
           </div>
         )}
 
+        {staleError && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-900"
+          >
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <p className="font-bold">{t("state.staleTitle")}</p>
+              <p className="mb-1">
+                {lastRefreshed
+                  ? t("state.staleBody", { time: formatClock(lastRefreshed) })
+                  : t("state.staleBodyUnknown")}
+              </p>
+              <span className="font-medium">{staleError}</span>
+            </div>
+            <button
+              type="button"
+              disabled={loading || busy}
+              onClick={() => void refresh()}
+              className="min-h-11 rounded-xl border border-amber-300 bg-surface px-3 py-2 font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            >
+              {t("state.retryRefresh")}
+            </button>
+          </div>
+        )}
+
         <div>
           <label htmlFor="doctor-room-select" className="text-xs font-bold text-slate-700">
             {t("doctorRoom.myRoom")}
@@ -334,12 +368,20 @@ export default function DoctorRoomPage() {
             ))}
           </select>
           {!loading && (snapshot?.rooms.length ?? 0) === 0 && (
-            <p className="mt-2 text-xs text-ink-subtle">{t("doctorRoom.noRooms")}</p>
+            <p className="mt-2 text-xs text-ink-subtle">
+              {t("doctorRoom.noRooms")} {t("doctorRoom.emptyNoRoomsAction")}
+            </p>
           )}
         </div>
 
         {loading && roomId === null ? (
-          <p className="py-16 text-center text-xs text-ink-subtle">{t("doctorRoom.loadingQueue")}</p>
+          <div role="status" aria-busy="true" aria-live="polite">
+            <span className="sr-only">{t("doctorRoom.loadingQueue")}</span>
+            <div className="grid gap-6 lg:grid-cols-12">
+              <div className="h-64 animate-pulse motion-reduce:animate-none rounded-3xl border border-border bg-surface shadow-sm lg:col-span-5" />
+              <div className="h-64 animate-pulse motion-reduce:animate-none rounded-3xl border border-border bg-surface shadow-sm lg:col-span-7" />
+            </div>
+          </div>
         ) : (
           <div className="grid gap-6 lg:grid-cols-12">
             <section className="lg:col-span-5 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
@@ -428,7 +470,7 @@ export default function DoctorRoomPage() {
               ) : (
                 <p className="mt-4 text-xs text-ink-subtle">
                   {roomId === null
-                    ? t("doctorRoom.pickRoomFirst")
+                    ? `${t("doctorRoom.pickRoomFirst")} ${t("doctorRoom.emptyPickRoomAction")}`
                     : t("doctorRoom.noActive")}
                 </p>
               )}

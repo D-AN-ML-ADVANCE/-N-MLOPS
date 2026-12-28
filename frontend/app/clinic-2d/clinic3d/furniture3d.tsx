@@ -362,8 +362,10 @@ function FurnitureInstances({
     () =>
       new THREE.MeshStandardMaterial({
         color: "#ffffff",
-        roughness: 0.8,
-        metalness: 0.05,
+        // Furniture sits a touch glossier than the matte floor so desks, beds
+        // and counters separate from the room surfaces at overview distance.
+        roughness: 0.62,
+        metalness: 0.1,
         vertexColors: true,
       }),
     [],

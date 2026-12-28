@@ -65,6 +65,7 @@ export default function RoomShifts() {
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [loadErrorMessage, setLoadErrorMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; kind: "success" | "error" } | null>(null);
   const busyRef = useRef(false);
@@ -94,15 +95,13 @@ export default function RoomShifts() {
       const list = await listRooms();
       setRooms(list);
       setLoadError(false);
+      setLoadErrorMessage("");
       // Functional update: never close over shiftRoomId (that made the
       // callback identity change on every room pick and re-fetch /rooms).
       setShiftRoomId((prev) => prev || (list[0] ? String(list[0].id) : ""));
     } catch (err) {
       setLoadError(true);
-      setMessage({
-        text: errorText(err, tRef.current("roomShifts.errorLoad"), tRef.current),
-        kind: "error",
-      });
+      setLoadErrorMessage(errorText(err, tRef.current("roomShifts.errorLoad"), tRef.current));
     } finally {
       setLoadingRooms(false);
     }
@@ -316,23 +315,39 @@ export default function RoomShifts() {
       <form onSubmit={handleCreateShift} className="space-y-4 border-t border-slate-100 pt-6" aria-busy={busy}>
         <h3 className="text-sm font-black text-ink">{t("roomShifts.openShiftTitle")}</h3>
         {loadingRooms ? (
-          <p className="text-xs text-ink-subtle">{t("rooms.loadingRooms")}</p>
+          <div role="status" aria-busy="true" aria-live="polite" className="space-y-3">
+            <span className="sr-only">{t("rooms.loadingRooms")}</span>
+            {Array.from({ length: 2 }).map((_, i) => (
+              <div key={i} className="h-16 animate-pulse motion-reduce:animate-none rounded-2xl bg-slate-100" />
+            ))}
+          </div>
         ) : loadError && rooms.length === 0 ? (
           <div role="alert" className="flex flex-wrap items-center gap-3 text-xs font-semibold text-danger">
-            <span>{t("roomShifts.errorLoad")}</span>
+            <span>{loadErrorMessage || t("roomShifts.errorLoad")}</span>
             <button
               type="button"
               onClick={() => void loadRooms()}
-              disabled={busy}
+              disabled={busy || loadingRooms}
               className="inline-flex min-h-11 items-center px-2 text-xs font-bold underline disabled:opacity-50"
             >
               {t("common.retry")}
             </button>
           </div>
         ) : rooms.length === 0 ? (
-          <p className="text-xs text-ink-subtle">{t("roomShifts.createFirst")}</p>
+          <p className="text-xs text-ink-subtle" role="status" aria-live="polite">
+            {t("roomShifts.createFirst")}
+          </p>
         ) : (
           <>
+            {loadError && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs font-semibold text-amber-900"
+              >
+                {t("state.staleTitle")} · {loadErrorMessage || t("roomShifts.errorLoad")}
+              </p>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="shift-room" className="text-xs font-bold text-slate-700">

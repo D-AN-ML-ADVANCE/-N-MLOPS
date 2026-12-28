@@ -9,6 +9,7 @@ import { PRIORITY_KEYS, useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
+import { classifyFailure, failureText } from "@/lib/fetch-state";
 import { formatClock } from "@/lib/format";
 import {
   cancelVisit,
@@ -132,7 +133,8 @@ export default function ReceptionPage() {
     } catch (err) {
       if (seq === refreshSeq.current) {
         // Keep showing the last good data; loadError only surfaces when there is none.
-        setLoadError(describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorRoomQueues")));
+        const failure = classifyFailure(err, "reception.errorRoomQueues");
+        if (failure) setLoadError(failureText(failure, t).body);
       }
     } finally {
       if (inFlight.current?.seq === seq) inFlight.current = null;
@@ -407,6 +409,32 @@ export default function ReceptionPage() {
           </div>
         )}
 
+        {loadError && snapshot && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-semibold text-amber-900"
+          >
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <p className="font-bold">{t("state.staleTitle")}</p>
+              <p className="mb-1">
+                {lastRefreshed
+                  ? t("state.staleBody", { time: formatClock(lastRefreshed) })
+                  : t("state.staleBodyUnknown")}
+              </p>
+              <span className="font-medium">{loadError}</span>
+            </div>
+            <button
+              type="button"
+              disabled={busy || loading}
+              onClick={() => void refresh(true)}
+              className="min-h-11 rounded-xl border border-amber-300 bg-surface px-3 py-2 font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+            >
+              {t("state.retryRefresh")}
+            </button>
+          </div>
+        )}
+
         <div className="grid gap-8 lg:grid-cols-12">
           <section className="min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
             <h2 className="text-sm font-black text-slate-950">{t("reception.issueToken")}</h2>
@@ -536,7 +564,12 @@ export default function ReceptionPage() {
               </div>
 
               {loading && !snapshot ? (
-                <p className="py-10 text-center text-xs text-ink-subtle">{t("reception.loadingQueue")}</p>
+                <div role="status" aria-busy="true" aria-live="polite" className="py-4 space-y-3">
+                  <span className="sr-only">{t("reception.loadingQueue")}</span>
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <div key={i} className="h-12 animate-pulse motion-reduce:animate-none rounded-xl bg-slate-100" />
+                  ))}
+                </div>
               ) : loadError && !snapshot ? null : awaiting.length === 0 ? (
                 <p className="py-10 text-center text-xs text-ink-subtle">
                   {t("reception.awaitingEmpty")}
@@ -595,7 +628,12 @@ export default function ReceptionPage() {
 
               {allRooms.length === 0 ? (
                 loadError && !snapshot ? null : loading && !snapshot ? (
-                  <p className="py-8 text-center text-xs text-ink-subtle">{t("reception.loadingQueue")}</p>
+                  <div role="status" aria-busy="true" aria-live="polite" className="py-4 grid gap-3 sm:grid-cols-2">
+                    <span className="sr-only">{t("reception.loadingQueue")}</span>
+                    {Array.from({ length: 4 }).map((_, i) => (
+                      <div key={i} className="h-24 animate-pulse motion-reduce:animate-none rounded-2xl bg-slate-100" />
+                    ))}
+                  </div>
                 ) : (
                 <p className="py-8 text-center text-xs text-ink-subtle">
                   {t("reception.noRooms")}

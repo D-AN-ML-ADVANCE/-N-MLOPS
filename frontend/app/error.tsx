@@ -1,15 +1,21 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import { useI18n } from "@/lib/i18n";
+import StatusScreen, { statusActionClass } from "@/components/StatusScreen";
 
 /**
  * Route-level error boundary for every page under the root layout.
  *
  * Next.js requires this file to be a Client Component. It receives the thrown
- * error and a `reset()` that re-renders the segment. The error object (message,
- * stack, digest) is logged for operators but never rendered: production users
- * must not see internals. Wording reuses the existing dictionary keys.
+ * error and a `reset()` that re-renders the segment. The error object
+ * (message, stack, digest) is logged for operators but never rendered:
+ * production users must not see internals.
+ *
+ * Copy reuses the existing plain-language state keys ("Something went wrong"
+ * + a hint to try again), never the operator-facing error.offline* keys. The
+ * user gets three clear exits: retry the segment, go home, or pick a section.
  */
 export default function AppError({
   error,
@@ -26,25 +32,25 @@ export default function AppError({
   }, [error]);
 
   return (
-    <main
+    <StatusScreen
       role="alert"
-      className="flex min-h-screen flex-col items-center justify-center bg-background px-6 text-center"
+      glyph="!"
+      title={t("state.errorTitle")}
+      description={t("state.errorBody")}
     >
-      <p className="text-6xl font-black text-slate-200" aria-hidden="true">
-        !
-      </p>
-
-      <h1 className="mt-4 max-w-md text-2xl font-extrabold text-slate-950">
-        {t("login.errorUnreachable")}
-      </h1>
-
       <button
         type="button"
         onClick={() => reset()}
-        className="mt-6 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        className={statusActionClass.primary}
       >
         {t("common.retry")}
       </button>
-    </main>
+      <Link href="/" className={statusActionClass.secondary}>
+        {t("common.backHome")}
+      </Link>
+      <Link href="/sections" className={statusActionClass.secondary}>
+        {t("sections.title")}
+      </Link>
+    </StatusScreen>
   );
 }

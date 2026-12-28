@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import SkipLink from "@/components/SkipLink";
 import {
   LOGIN_ROUTES,
   ROLE_ROUTES,
@@ -108,28 +109,23 @@ export default function SectionsPage() {
 
   return (
     <>
-      <a
-        href="#main"
-        className="absolute left-4 top-4 z-50 -translate-y-24 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 shadow-lg transition motion-reduce:transition-none focus:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
-      >
-        {t("a11y.skipToContent")}
-      </a>
+      <SkipLink />
       <main id="main" className="min-h-screen bg-background text-ink">
-        <header className="border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
-          <nav className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-            <Link href="/" aria-current={pathname === "/" ? "page" : undefined} className="flex items-center gap-3 transition motion-reduce:transition-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+        <header className="border-b border-border bg-surface/90 backdrop-blur-xl">
+          <nav className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-4 sm:px-6">
+            <Link href="/" aria-current={pathname === "/" ? "page" : undefined} className="flex min-w-0 items-center gap-2 transition motion-reduce:transition-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
                 Q
               </div>
               <div>
-                <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
+                <p className="text-lg font-extrabold leading-tight tracking-tight">QueueLess</p>
                 <p className="hidden text-[11px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
                   {t("brand.tagline")}
                 </p>
               </div>
             </Link>
 
-            <div className="flex items-center gap-4">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-4">
               <span
                 aria-current={pathname === "/sections" ? "page" : undefined}
                 className="sr-only"
@@ -147,15 +143,15 @@ export default function SectionsPage() {
           </nav>
         </header>
 
-        <div className="mx-auto max-w-5xl px-6 py-10">
-          <div className="text-center">
+        <div className="mx-auto max-w-5xl px-6 py-10 sm:py-12">
+          <div className="mx-auto max-w-2xl text-center">
             <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
               {t("sections.kicker")}
             </p>
-            <h1 className="mt-2 text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">
+            <h1 className="mt-2 text-3xl font-black leading-[1.15] tracking-tight text-ink sm:text-4xl">
               {t("sections.title")}
             </h1>
-            <p className="mx-auto mt-3 max-w-2xl text-sm leading-6 text-ink-subtle">
+            <p className="mt-3 text-body text-ink-muted">
               {t("sections.subtitle")}
             </p>
           </div>
@@ -170,7 +166,7 @@ export default function SectionsPage() {
               return (
                 <section
                   key={section.key}
-                  className="flex flex-col rounded-3xl border border-border bg-surface p-6 shadow-sm shadow-slate-200/50"
+                  className="panel flex flex-col p-6"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div
@@ -192,10 +188,10 @@ export default function SectionsPage() {
                     )}
                   </div>
 
-                  <h2 className="mt-4 text-xl font-extrabold tracking-tight text-slate-950">
+                  <h2 className="mt-4 text-xl font-extrabold leading-snug tracking-tight text-ink">
                     {t(section.titleKey)}
                   </h2>
-                  <p className="mt-2 text-sm leading-6 text-ink-subtle">
+                  <p className="mt-2 text-sm leading-6 text-ink-muted">
                     {t(section.descriptionKey)}
                   </p>
 
@@ -284,7 +280,7 @@ export default function SectionsPage() {
             })}
           </div>
 
-          <p className="mx-auto mt-8 max-w-2xl text-center text-xs leading-5 text-ink-subtle">
+          <p className="mx-auto mt-8 max-w-2xl text-center text-xs leading-5 text-ink-muted">
             {t("sections.issuedNote")}
           </p>
         </div>

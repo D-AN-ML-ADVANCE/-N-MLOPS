@@ -175,6 +175,65 @@ function SkyDome() {
   );
 }
 
+/**
+ * Soft drop shadow hugging the building footprint.
+ * One transparent plane with a deterministic radial-gradient canvas texture
+ * (no runtime randomness, no extra shadow map cost). Stacking order in the
+ * scene (sceneSpec buildFloors): apron top 0.02 < this plane 0.029 < slab top
+ * 0.03 < room floors 0.04 < corridors/roads 0.05. So the opaque slab hides the
+ * dark core and what stays visible is the falloff ring on the apron around the
+ * slab edge, which is what makes the diorama read as sitting on the ground.
+ * plane 78x58 sits inside the apron (90 x 62.8), never hangs off its edge.
+ * polygonOffset keeps the quad in front of the apron at every camera distance
+ * (near 0.1 / far 500 gives ~mm depth resolution out near the 95 m max orbit),
+ * depthWrite=false so it never occludes anything, no raycast.
+ */
+function ContactShadow() {
+  const texture = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+      g.addColorStop(0, "rgba(15, 23, 42, 0.30)");
+      g.addColorStop(0.6, "rgba(15, 23, 42, 0.22)");
+      g.addColorStop(0.8, "rgba(15, 23, 42, 0.1)");
+      g.addColorStop(1, "rgba(15, 23, 42, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 128, 128);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+  const geometry = useMemo(() => new THREE.PlaneGeometry(78, 58), []);
+  useEffect(() => () => {
+    disposeOnce(texture);
+    disposeOnce(geometry);
+  }, [texture, geometry]);
+  return (
+    <mesh
+      geometry={geometry}
+      position={[0, 0.029, 0]}
+      rotation={[-Math.PI / 2, 0, 0]}
+      renderOrder={-1}
+      castShadow={false}
+      receiveShadow={false}
+      raycast={() => null}
+    >
+      <meshBasicMaterial
+        map={texture}
+        transparent
+        depthWrite={false}
+        polygonOffset
+        polygonOffsetFactor={-2}
+        polygonOffsetUnits={-2}
+      />
+    </mesh>
+  );
+}
+
 /** Parity 2D -> texture nhan 3D (lane25, khong tang mesh/sprite/draw call):
  *  cham trang thai goc tren-phai theo `open` (xanh #22c55e / xam #94a3b8,
  *  nhu circle 2D), vien net dut khi dong, va badge 'Cho lau' khi du dieu
@@ -538,7 +597,10 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // wallHeightScale changes (overview lowering) without rebuilding geometry.
   const leafMeshRef = useRef<THREE.InstancedMesh | null>(null);
   const leafMaterial = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: "#e8eef6", roughness: 0.8, metalness: 0 }),
+    // Door leaves: cooler painted-panel grey-blue with a low sheen (roughness
+    // 0.55 + metalness 0.08) so flats of doorway glazing separate from the
+    // matte off-white walls when a room is read at a glance.
+    () => new THREE.MeshStandardMaterial({ color: "#dde7f4", roughness: 0.55, metalness: 0.08 }),
     [],
   );
   useLayoutEffect(() => {
@@ -621,8 +683,11 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     () =>
       new THREE.MeshStandardMaterial({
         color: "#ffffff", // tint comes from instanceColor; NEVER transparent
-        roughness: 0.95,
-        metalness: 0,
+        // Room floors: tighter/cleaner than the outdoor concrete (roughness
+        // 0.82 vs ground 0.86) so the 48 category tints read crisply against
+        // the corridor lanes without any specular hotspots from the key light.
+        roughness: 0.82,
+        metalness: 0.01,
       }),
     [],
   );
@@ -1181,10 +1246,16 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {/* Sky dome + three-point daylight rig. The key light casts soft shadows
           (root Canvas shadows="soft"); fill keeps shaded faces readable. */}
       <SkyDome />
-      <hemisphereLight args={["#fff8ef", "#8a9cb4", 0.5]} />
+      {/* Warm sky / cool ground bounce: lifts shaded wall faces and the floor
+          without flattening the key light. Tuned (0.5 -> 0.62) together with
+          the fill so greys stay readable across the 48 category floors. */}
+      <hemisphereLight args={["#fff6e8", "#93a6bd", 0.62]} />
+      {/* Soft floor bounce (keeps undersides of desks/beds from dropping to
+          black; 1 extra light, no shadow cost). */}
+      <ambientLight intensity={0.16} color="#eef4fb" />
       <directionalLight
         position={[28, 60, 28]}
-        intensity={2.25}
+        intensity={2.1}
         color="#fff1dc"
         castShadow
         shadow-mapSize-width={2048}
@@ -1198,14 +1269,22 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         shadow-camera-near={1}
         shadow-camera-far={160}
       />
-      <directionalLight position={[-34, 26, -30]} intensity={0.42} color="#d5e4ff" />
+      {/* Cool fill from the opposite corner: gives shaded faces a distinct
+          blue-grey tone so lit vs. shaded sides of walls read as volume. */}
+      <directionalLight position={[-34, 26, -30]} intensity={0.52} color="#d2e3ff" />
+
+      {/* Contact shadow under the building footprint (1 transparent quad). */}
+      <ContactShadow />
 
       {/* Ground: outdoor apron/slab/entrance/ER yard + corridor floors +
           doorway thresholds in ONE merged vertex-coloured mesh (PERF v97,
           was 5 draw calls). Flat diffuse, receiveShadow only. */}
       {groundGeometry && (
         <mesh geometry={groundGeometry} receiveShadow>
-          <meshStandardMaterial color="#ffffff" vertexColors roughness={0.93} metalness={0} />
+          {/* Ground/corridor: rough satin concrete, slightly less matte than
+              the room floors so the white corridor lanes separate from the
+              category-tinted room floors. */}
+          <meshStandardMaterial color="#ffffff" vertexColors roughness={0.86} metalness={0.02} />
         </mesh>
       )}
 
@@ -1228,10 +1307,12 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {/* Walls: ONE merged mesh over all categories (PERF v94) */}
       {wallGeometry && (
         <mesh geometry={wallGeometry} castShadow receiveShadow>
+          {/* Walls: fully matte plaster (roughness 0.9, metalness 0) so the
+              off-white WALL_COLOR does not blow out under the key light. */}
           <meshStandardMaterial
             color={WALL_COLOR}
             vertexColors
-            roughness={0.85}
+            roughness={0.9}
             metalness={0}
           />
         </mesh>

@@ -64,6 +64,22 @@ const en = {
   "state.errorBody":
     "We could not load this information right now. Please try again.",
 
+  // Portal polling: last good data stays on screen but is marked as older.
+  "state.staleTitle": "Showing older data",
+  "state.staleBody":
+    "Showing data from {time}. The latest refresh failed, so this may be out of date.",
+  "state.staleBodyUnknown":
+    "Showing older data. The latest refresh failed, so this may be out of date.",
+  "state.retryRefresh": "Refresh now",
+  "hospital.emptyDept":
+    "No departments yet. Add your first department below to set up OPD hours and specialists.",
+  "twin.emptyAction":
+    "No dispatch rooms exist yet. Open the reception desk to create rooms and open shifts.",
+  "doctorRoom.emptyNoRoomsAction":
+    "No dispatch rooms are configured yet. Ask an admin to create a room and open a shift.",
+  "doctorRoom.emptyPickRoomAction":
+    "Choose a room above to see the patient currently in it and the waiting queue.",
+
   "a11y.skipToContent": "Skip to main content",
 
   "notFound.title": "Page not found",
@@ -1008,6 +1024,20 @@ const hi: Record<TranslationKey, string> = {
   "state.errorTitle": "कुछ गलत हो गया",
   "state.errorBody":
     "हम यह जानकारी अभी लोड नहीं कर सके। कृपया फिर से प्रयास करें।",
+  "state.staleTitle": "पुराना डेटा दिखाया जा रहा है",
+  "state.staleBody":
+    "{time} का डेटा दिखाया जा रहा है। अंतिम रीफ़्रेश विफल रहा, इसलिए यह पुराना हो सकता है।",
+  "state.staleBodyUnknown":
+    "पुराना डेटा दिखाया जा रहा है। अंतिम रीफ़्रेश विफल रहा, इसलिए यह पुराना हो सकता है।",
+  "state.retryRefresh": "अभी रीफ़्रेश करें",
+  "hospital.emptyDept":
+    "अभी कोई विभाग नहीं। OPD समय और विशेषज्ञ सेट करने के लिए नीचे अपना पहला विभाग जोड़ें।",
+  "twin.emptyAction":
+    "अभी कोई डिस्पैच कक्ष नहीं है। कक्ष बनाने और शिफ़्ट खोलने के लिए रिसेप्शन डेस्क खोलें।",
+  "doctorRoom.emptyNoRoomsAction":
+    "अभी कोई डिस्पैच कक्ष कॉन्फ़िगर नहीं है। एडमिन से कक्ष बनाने और शिफ़्ट खोलने को कहें।",
+  "doctorRoom.emptyPickRoomAction":
+    "इस कक्ष में मौजूद मरीज़ और प्रतीक्षा कतार देखने के लिए ऊपर कक्ष चुनें।",
 
   "a11y.skipToContent": "मुख्य सामग्री पर जाएं",
 

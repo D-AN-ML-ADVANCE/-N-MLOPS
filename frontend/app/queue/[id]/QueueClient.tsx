@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { formatClock, formatDateTime } from "@/lib/format";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
 import {
@@ -44,6 +44,59 @@ type QueueStatus = {
 
 const REFRESH_INTERVAL_MS = 5000;
 
+/**
+ * True numeric token ids only. Interpolating undefined/an array/the static
+ * "active" placeholder produced `/patients/undefined` polls that 404 forever.
+ */
+function isNumericTokenId(value: string | null | undefined): value is string {
+  return typeof value === "string" && /^\d+$/.test(value) && Number(value) > 0;
+}
+
+/**
+ * Reads the real browser pathname after hydration.
+ *
+ * Static export serves `/queue/*` from the prebuilt `/queue/active` HTML
+ * (public/_redirects `200` rewrite), so `useParams().id` is baked as "active"
+ * in that artifact even though the address bar holds a real numeric id.
+ * `getServerSnapshot` returns null, matching the SSR/hydrating render, so this
+ * never causes a hydration mismatch; after hydration the live pathname is
+ * returned synchronously on the same render tick as `useHydrated()`.
+ */
+function subscribeBrowserPathname(onStoreChange: () => void): () => void {
+  window.addEventListener("popstate", onStoreChange);
+  return () => window.removeEventListener("popstate", onStoreChange);
+}
+
+function readBrowserPathname(): string {
+  return window.location.pathname;
+}
+
+function readServerPathname(): null {
+  return null;
+}
+
+function useBrowserPathname(): string | null {
+  return useSyncExternalStore(
+    subscribeBrowserPathname,
+    readBrowserPathname,
+    readServerPathname
+  );
+}
+
+/** Numeric token id in a `/queue/<id>` pathname, or null when absent/non-numeric. */
+function queueIdFromPathname(pathname: string | null): string | null {
+  if (!pathname) return null;
+  const match = /^\/queue\/([^/]+)\/?$/.exec(pathname);
+  if (!match) return null;
+  let segment: string;
+  try {
+    segment = decodeURIComponent(match[1]);
+  } catch {
+    return null;
+  }
+  return isNumericTokenId(segment) ? segment : null;
+}
+
 // Cancellation has its own copy; a rate-limit response must not say "cancel
 // failed" when nothing was attempted.
 function cancelErrorMessage(
@@ -55,23 +108,28 @@ function cancelErrorMessage(
 
 export default function QueueClient() {
   const params = useParams();
+  const pathname = usePathname();
   const router = useRouter();
   const { t } = useI18n();
   const hydrated = useHydrated();
   const patientSession = usePatientSession();
 
   const patientIdRaw = params.id;
-  const patientId = Array.isArray(patientIdRaw)
+  const paramId = Array.isArray(patientIdRaw)
     ? patientIdRaw[0]
     : patientIdRaw;
-  // Only positive numeric ids are real tokens. Interpolating
-  // undefined/an array/the static "active" placeholder made
-  // `/patients/undefined` polls that 404 forever instead of landing on the
-  // missing-token error state.
-  const isValidId =
-    typeof patientId === "string" &&
-    /^\d+$/.test(patientId) &&
-    Number(patientId) > 0;
+  const browserPathname = useBrowserPathname();
+  // The static export rewrites /queue/* to the prebuilt /queue/active page, so
+  // the baked param can be "active" while the address bar is /queue/12345.
+  // Prefer a numeric param, otherwise recover the id from the real pathname
+  // (Next's usePathname, then the live window pathname as a fallback). A
+  // non-numeric result keeps the existing "active"/missing-token behaviour.
+  const pathId = queueIdFromPathname(browserPathname ?? pathname);
+  const patientId = isNumericTokenId(paramId)
+    ? paramId
+    : pathId ?? paramId;
+  // Only positive numeric ids are real tokens.
+  const isValidId = isNumericTokenId(patientId);
 
   const [patient, setPatient] = useState<Patient | null>(null);
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
@@ -260,7 +318,10 @@ export default function QueueClient() {
       // a token. Wait for the client session read, then either send a signed-in
       // patient to their own active token (or registration) or show the login
       // call to action. Numeric ids keep the fetch/404 behaviour above.
-      if (!hydrated) {
+      // The browser pathname only resolves after hydration; until it does, a
+      // numeric deep link (served from the prebuilt "active" HTML) must keep
+      // the loading state rather than flash the missing-token card.
+      if (!hydrated || browserPathname === null) {
         setLoading(true);
         return;
       }
@@ -324,7 +385,7 @@ export default function QueueClient() {
       // abortRef and skips the shared guards, so clear them here.
       inFlight.current = false;
     };
-  }, [fetchQueueData, isValidId, hydrated, patientSession, router]);
+  }, [fetchQueueData, isValidId, hydrated, browserPathname, patientSession, router]);
 
   const handleCancelVisit = async () => {
     if (!patient) return;
@@ -387,6 +448,7 @@ export default function QueueClient() {
         <SkipLink />
         <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10" aria-busy="true">
           <div role="status" aria-live="polite" className="mx-auto max-w-5xl">
+            <h1 className="sr-only">{t("queue.title")}</h1>
             <span className="sr-only">{t("queue.loading")}</span>
             <div className="mb-8 space-y-3">
               <div className="h-4 w-24 animate-pulse motion-reduce:animate-none rounded bg-slate-200" />

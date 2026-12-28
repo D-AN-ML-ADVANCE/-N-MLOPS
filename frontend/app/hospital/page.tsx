@@ -6,6 +6,7 @@ import Link from "next/link";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
+import { classifyFailure } from "@/lib/fetch-state";
 import {
   clearPortalSession,
   portalFetch,
@@ -142,8 +143,11 @@ export default function HospitalPage() {
         return next;
       });
       return true;
-    } catch {
-      setError(t("hospital.errorLoad"));
+    } catch (err) {
+      // A hung/timeout request gets the distinct "taking too long" copy; any
+      // other failure keeps the generic load-error message.
+      const failure = classifyFailure(err, "hospital.errorLoad");
+      setError(t(failure ? failure.bodyKey : "hospital.errorLoad"));
       setRetryAction(() => load);
       return false;
     } finally {
@@ -454,12 +458,18 @@ export default function HospitalPage() {
         </p>
 
         {loading ? (
-          <div role="status" aria-busy="true" className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-ink-subtle">
-            {t("common.loading")}
+          <div role="status" aria-busy="true" aria-live="polite" className="space-y-4">
+            <span className="sr-only">{t("common.loading")}</span>
+            {Array.from({ length: 3 }).map((_, i) => (
+              <div
+                key={i}
+                className="h-28 animate-pulse motion-reduce:animate-none rounded-2xl border border-border bg-surface shadow-sm"
+              />
+            ))}
           </div>
         ) : data.length === 0 ? (
           <div role="status" aria-live="polite" className="rounded-2xl border border-border bg-surface p-8 text-center text-sm text-ink-subtle">
-            {error ? t("hospital.errorLoad") : `${t("hospital.departments")}: —`}
+            {error ? t("hospital.errorLoad") : t("hospital.emptyDept")}
           </div>
         ) : (
           <div className="space-y-4">

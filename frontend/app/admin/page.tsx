@@ -6,6 +6,7 @@ import Link from "next/link";
 import { API_BASE_URL } from "@/lib/api";
 import { formatClock } from "@/lib/format";
 import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
+import { classifyFailure } from "@/lib/fetch-state";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
@@ -277,13 +278,17 @@ export default function AdminDashboardPage() {
       // The 5 s poll only owns the connectivity error it raises itself. A CSV
       // export failure must survive a healthy poll tick instead of being wiped
       // by setError("") before the operator can read it or press Retry.
-      setError((prev) => (prev === t("admin.errorConnect") ? "" : prev));
+      // Clear any poll/connectivity error; an export failure is a separate
+      // action and must stay visible until the operator sees it.
+      setError((prev) => (prev === t("admin.errorExport") ? prev : ""));
       setErrorHint(false);
       return true;
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return false;
       console.error("Admin dashboard fetch error:", err);
-      setError(t("admin.errorConnect"));
+      const failure = classifyFailure(err, "admin.errorConnect");
+      if (!failure) return false;
+      setError(t(failure.bodyKey));
       setErrorHint(true);
       setRetryAction(() => runFetchData);
       return false;
@@ -574,18 +579,35 @@ export default function AdminDashboardPage() {
             ref={errorBannerRef}
             id="admin-error"
             tabIndex={-1}
-            role="alert"
+            role={dataReady && errorHint ? "status" : "alert"}
+            aria-live={dataReady && errorHint ? "polite" : undefined}
             aria-busy={retryBusy}
             className="flex items-start justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
           >
-            <span>⚠️ {error}{errorHint ? <> {t("admin.errorBackendHint", { API_BASE_URL })}</> : null}</span>
+            <div className="min-w-0">
+              {dataReady && errorHint && (
+                <>
+                  <p className="font-bold">{t("state.staleTitle")}</p>
+                  <p className="mb-1">
+                    {lastUpdated
+                      ? t("state.staleBody", { time: formatClock(lastUpdated) })
+                      : t("state.staleBodyUnknown")}
+                  </p>
+                </>
+              )}
+              <span>⚠️ {error}{errorHint ? <> {t("admin.errorBackendHint", { API_BASE_URL })}</> : null}</span>
+            </div>
             <button
               type="button"
               onClick={retryLastError}
               disabled={retryBusy}
               className="shrink-0 rounded-lg border border-rose-300 bg-surface px-3 py-1 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
             >
-              {retryBusy ? t("common.retrying") : t("common.retry")}
+              {retryBusy
+                ? t("common.retrying")
+                : dataReady && errorHint
+                  ? t("state.retryRefresh")
+                  : t("common.retry")}
             </button>
           </div>
         )}

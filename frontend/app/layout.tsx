@@ -47,11 +47,12 @@ export const metadata: Metadata = {
   },
 };
 
+// No inline color-scheme here: globals.css declares `color-scheme` on :root
+// for light and dark, so pinning it inline would lock every route to light.
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      style={{ colorScheme: "light" }}
       className={`${geistSans.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">

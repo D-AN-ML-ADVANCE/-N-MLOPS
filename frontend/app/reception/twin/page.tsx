@@ -14,7 +14,11 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
-import { isNetworkError, isTimeoutError } from "@/lib/api";
+import {
+  classifyFailure,
+  failureText,
+  type FailureState,
+} from "@/lib/fetch-state";
 import { formatClock, formatDateTime } from "@/lib/format";
 import {
   getSnapshot,
@@ -22,13 +26,6 @@ import {
   type RoomSnapshot,
   type RoomSummary,
 } from "@/lib/rooms";
-
-/** Maps transport failures to localized copy; real server HTTP messages pass through. */
-function describeError(err: unknown, network: string, timeout: string, fallback: string): string {
-  if (isNetworkError(err)) return network;
-  if (isTimeoutError(err)) return timeout;
-  return err instanceof Error ? err.message : fallback;
-}
 
 const SERVICE_OPTIONS = [
   { code: "general", labelKey: "dept.general" },
@@ -65,7 +62,7 @@ export default function ReceptionTwinPage() {
   const [service, setService] = useState("general");
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<FailureState | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
   const [streaming, setStreaming] = useState(false);
   const inFlight = useRef<{ service: string; seq: number } | null>(null);
@@ -82,11 +79,12 @@ export default function ReceptionTwinPage() {
       const snap = await getSnapshot(svc);
       if (seq !== refreshSeq.current) return;
       setSnapshot(snap);
-      setError(null);
+      setFailure(null);
       setLastRefreshed(new Date());
     } catch (err) {
       if (seq !== refreshSeq.current) return;
-      setError(describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("twin.errorLoad")));
+      const mapped = classifyFailure(err, "twin.errorLoad");
+      if (mapped) setFailure(mapped);
     } finally {
       if (inFlight.current?.seq === seq) inFlight.current = null;
       if (seq === refreshSeq.current) setLoading(false);
@@ -132,7 +130,7 @@ export default function ReceptionTwinPage() {
           stopPolling();
           setStreamingState(true);
           setSnapshot(snap);
-          setError(null);
+          setFailure(null);
           setLastRefreshed(new Date());
           setLoading(false);
         },
@@ -239,30 +237,64 @@ export default function ReceptionTwinPage() {
           )}
         </div>
 
-        {error && (
+        {failure && (
           <div
-            role="alert"
+            role={snapshot ? "status" : "alert"}
+            aria-live="polite"
             className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
           >
-            <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              {snapshot && (
+                <>
+                  <p className="font-bold">{t("state.staleTitle")}</p>
+                  <p className="mb-1">
+                    {lastRefreshed
+                      ? t("state.staleBody", { time: formatClock(lastRefreshed) })
+                      : t("state.staleBodyUnknown")}
+                  </p>
+                </>
+              )}
+              <span>
+                {snapshot
+                  ? failureText(failure, t).body
+                  : `${failureText(failure, t).title}. ${failureText(failure, t).body}`}
+              </span>
+            </div>
             <button
               type="button"
               disabled={loading}
               onClick={() => void refresh()}
               className="min-h-11 rounded-xl border border-rose-300 bg-surface px-3 py-2 font-bold text-danger hover:bg-rose-100 disabled:opacity-50"
             >
-              {t("common.retry")}
+              {snapshot ? t("state.retryRefresh") : t("common.retry")}
             </button>
           </div>
         )}
 
         {loading && !snapshot ? (
-          <p className="py-16 text-center text-xs text-ink-subtle">{t("twin.loading")}</p>
-        ) : error && !snapshot ? null :
+          <div role="status" aria-busy="true" aria-live="polite">
+            <span className="sr-only">{t("twin.loading")}</span>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-56 animate-pulse motion-reduce:animate-none rounded-3xl border border-border bg-surface p-5 shadow-sm"
+                />
+              ))}
+            </div>
+          </div>
+        ) : failure && !snapshot ? null :
         !snapshot || snapshot.rooms.length === 0 ? (
-          <p className="py-16 text-center text-xs text-ink-subtle">
-            {t("twin.empty")}
-          </p>
+          <div className="py-16 text-center">
+            <p className="text-xs text-ink-subtle">{t("twin.empty")}</p>
+            <p className="mt-1 text-xs text-ink-subtle">{t("twin.emptyAction")}</p>
+            <Link
+              href="/reception"
+              className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+            >
+              {t("rooms.navReception")}
+            </Link>
+          </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {snapshot.rooms.map((room) => (

@@ -55,12 +55,12 @@ export default function PrivacyPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
+      <main id="main" className="min-h-screen bg-background px-6 py-10 text-ink">
       <div className="mx-auto max-w-3xl">
-        <div className="mb-8 flex items-center justify-between">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-3">
           <Link
             href="/"
-            className="inline-flex items-center min-h-[24px] text-sm font-semibold text-ink-subtle transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="focus-ring inline-flex min-h-11 items-center text-sm font-semibold text-ink-muted transition-colors motion-reduce:transition-none hover:text-blue-600 sm:min-h-6"
           >
             ← Back to Home
           </Link>
@@ -73,18 +73,18 @@ export default function PrivacyPage() {
           QUEUELESS
         </p>
 
-        <h1 className="mt-2 text-4xl font-extrabold tracking-tight text-slate-950">
+        <h1 className="mt-2 text-3xl font-black leading-[1.15] tracking-tight text-ink sm:text-4xl">
           Privacy Policy
         </h1>
 
-        <p className="mt-3 text-ink-subtle">
+        <p className="mt-3 max-w-[68ch] text-ink-muted">
           Plain-language summary of what QueueLess stores, why, and for how long.
         </p>
 
         {/* Hindi summary */}
-        <div lang="hi" className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-5 text-sm leading-6 text-slate-700">
+        <div lang="hi" className="mt-6 rounded-2xl border border-info-border bg-info-surface p-5 text-sm leading-6 text-ink-muted">
           <p className="font-bold text-ink">सारांश (हिन्दी)</p>
-          <p className="mt-2 max-w-[48ch]">
+          <p className="mt-2 max-w-[68ch]">
             QueueLess आपका मोबाइल नंबर, नाम, उम्र, विभाग और (वैकल्पिक) लक्षण सुरक्षित
             रखता है ताकि कतार चल सके और आपका टोकन आपके ही नंबर से खुले। सार्वजनिक OPD
             बोर्ड पर मरीज़ों के नाम या नंबर कभी नहीं दिखते। रिकॉर्ड डिफ़ॉल्ट रूप से 90
@@ -97,15 +97,15 @@ export default function PrivacyPage() {
           {SECTIONS.map((section) => (
             <section
               key={section.heading}
-              className="rounded-2xl border border-border bg-surface p-6 shadow-sm"
+              className="panel p-6"
             >
-              <h2 className="text-lg font-bold text-ink">
+              <h2 className="text-lg font-bold leading-snug text-ink">
                 {section.heading}
               </h2>
 
               <div className="mt-2 space-y-2">
                 {section.body.map((paragraph, index) => (
-                  <p key={index} className="max-w-[48ch] text-sm leading-6 text-ink-muted">
+                  <p key={index} className="max-w-[68ch] text-sm leading-6 text-ink-muted">
                     {paragraph}
                   </p>
                 ))}

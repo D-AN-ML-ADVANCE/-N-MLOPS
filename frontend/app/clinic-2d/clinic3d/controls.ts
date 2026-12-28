@@ -171,6 +171,11 @@ const ZOOM_OUT = 1.33;
 const FLOOR_HALF_X_M = 30; // 1200px * 0.05m/px / 2 (sceneSpec S)
 const FLOOR_HALF_Z_M = 21.4; // 856px * 0.05m/px / 2
 const WORLD_MARGIN_M = 3;
+// Orbit target clamp: the look-at point never leaves the building footprint
+// (floor half extents minus a small inset), so keyboard pan / fly cannot drift
+// the camera to a spot staring at empty ground outside the diorama.
+const TARGET_HALF_X_M = FLOOR_HALF_X_M - 2;
+const TARGET_HALF_Z_M = FLOOR_HALF_Z_M - 2;
 const DOUBLE_TAP_MAX_MS = 300; // tapped pair <300ms (khớp 2D lastTapRef)
 const DOUBLE_TAP_MAX_DIST_PX = 40; // tapped pair <40px (khớp 2D)
 const TAP_MAX_MOVE_PX = 6; // 1 tap sạch: di chuyển <6px (ngưỡng pick delta<6); >=6 = drag-look/rotate
@@ -214,6 +219,10 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   let weRequestedPointerLock = false;
   let lastAtMin: boolean | null = null;
   let lastAtMax: boolean | null = null;
+  // True while the damped pointer-orbit tail still has motion to settle.
+  // Under render-on-demand this keeps the frame loop alive until OrbitControls
+  // update() reports the pose converged, then the loop parks again.
+  let dampingActive = false;
 
   function notifyZoomLimit(distance: number) {
     if (!opts.callbacks.onZoomLimitChange) return;
@@ -236,6 +245,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   const _collidePos: Vec2M = { x: 0, z: 0 };
   const _walkDir = new THREE.Vector3();
   const _walkLook = new THREE.Vector3();
+  // Scratch for currentOrbitPose: avoids cloning the camera position each call
+  // (called every frame during fly/damping under frameloop=demand).
+  const _poseOff = new THREE.Vector3();
   const _flyPose: OrbitPose = { target: { x: 0, z: 0 }, azimuthDeg: 0, polarDeg: 0, distance: 0 };
   const hurt = (k: string) => keys.has(k);
   // Drag-look / overview-drag theo dõi trên canvas.
@@ -264,19 +276,37 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
   /** Áp orbit pose -> camera (azimuth 0 = camera ở +z phía nam nhìn -z). */
   function applyOrbitPose(p: OrbitPose) {
+    // Flush any leftover damped pointer tail FIRST: update() with damping off
+    // zeroes OrbitControls' _sphericalDelta/_panOffset, and whatever it does to
+    // the camera is overwritten by the explicit pose written just below.
+    if (orbit) {
+      const wasDamping = orbit.enableDamping;
+      orbit.enableDamping = false;
+      orbit.update();
+      orbit.enableDamping = wasDamping;
+    }
     const pol = deg(p.polarDeg);
     const az = deg(p.azimuthDeg);
     const horiz = Math.sin(pol) * p.distance;
+    // Clamp the look-at point to the building footprint so neither pan nor a
+    // fly target can park the camera staring outside the diorama.
+    const tx = clamp(p.target.x, -TARGET_HALF_X_M, TARGET_HALF_X_M);
+    const tz = clamp(p.target.z, -TARGET_HALF_Z_M, TARGET_HALF_Z_M);
+    p.target.x = tx;
+    p.target.z = tz;
     camera.position.set(
-      p.target.x + horiz * Math.sin(az),
+      tx + horiz * Math.sin(az),
       Math.cos(pol) * p.distance,
-      p.target.z + horiz * Math.cos(az),
+      tz + horiz * Math.cos(az),
     );
-    camera.lookAt(p.target.x, 0, p.target.z);
+    camera.lookAt(tx, 0, tz);
     notifyZoomLimit(p.distance);
     if (orbit) {
-      orbit.target.set(p.target.x, 0, p.target.z);
+      // Sync OrbitControls to the pose just written (camera + target). The
+      // damping tail starts clean and no eased motion is pending.
+      orbit.target.set(tx, 0, tz);
       orbit.update();
+      dampingActive = false;
     }
   }
 
@@ -285,7 +315,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       return { target: { x: 0, z: 0 }, azimuthDeg: 0, polarDeg: OVERVIEW_HOME_POLAR_DEG, distance: 70 };
     }
     // OrbitControls không lộ polar/azimuth trực tiếp -> suy từ offset.
-    const off = camera.position.clone().sub(orbit.target);
+    const off = _poseOff.copy(camera.position).sub(orbit.target);
     const distance = off.length();
     const polarDeg = distance > 0
       ? (Math.acos(clamp(off.y / distance, -1, 1)) * 180) / Math.PI
@@ -632,6 +662,12 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     typeof window !== "undefined" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   function onRmChange(ev: MediaQueryListEvent) {
     reducedMotion = ev.matches;
+    // Reduced motion also means no eased pointer tail: orbit snaps exactly
+    // like a non-damped drag, so the loop can park immediately.
+    if (orbit) {
+      orbit.enableDamping = !reducedMotion;
+      dampingActive = false;
+    }
     if (reducedMotion && fly) {
       // QA 10.2: bật reduced-motion giữa chuyến bay thì nhảy thẳng tới đích
       // (áp pose cuối + thông báo zoom limit như frame cuối) rồi mới huỷ fly,
@@ -652,7 +688,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   // attach. keyup, pointer-up, đổi mode không cần resume: chúng chỉ gỡ input.
   function isParkable() {
     if (fly) return false;
-    if (mode !== "walk") return true;
+    if (mode !== "walk") return !dampingActive;
     return keys.size === 0 && touch.forward === 0 && touch.strafe === 0 && touch.turn === 0;
   }
 
@@ -668,7 +704,13 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     const dt = now - lastFrameAt;
     lastFrameAt = now;
     if (mode === "walk") stepWalk(dt);
-    else stepFly(now);
+    else {
+      stepFly(now);
+      if (orbit) {
+        dampingActive = orbit.update();
+        if (dampingActive) callbacks.onRequestRender();
+      }
+    }
     if (isParkable()) {
       rafRunning = false;
       rafId = 0;
@@ -704,7 +746,12 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       rmQuery?.addEventListener?.("change", onRmChange);
 
       orbit = new OrbitControls(camera, canvas);
-      orbit.enableDamping = false; // render-on-demand (STACK §3) — damping cần RAF liên tục
+      // Smooth pointer orbit: OrbitControls damping eases the last drag/zoom
+      // deltas. Render-on-demand is preserved because step()/loop() call
+      // orbit.update() each frame and request a new frame only while it reports
+      // motion (dampingActive), then the loop parks again at rest.
+      orbit.enableDamping = !reducedMotion;
+      orbit.dampingFactor = 0.12;
       orbit.enablePan = false; // pan bằng phím/bàn phím overview + target do fly quản lý (UX §2.1.2)
       orbit.minDistance = OVERVIEW_DIST_MIN_M;
       orbit.maxDistance = OVERVIEW_DIST_MAX_M;
@@ -838,7 +885,13 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     step(dtMs) {
       if (!attached) return false;
       if (mode === "walk") stepWalk(dtMs);
-      else stepFly(performance.now());
+      else {
+        stepFly(performance.now());
+        if (orbit) {
+          dampingActive = orbit.update();
+          if (dampingActive) requestRender();
+        }
+      }
       return true;
     },
 

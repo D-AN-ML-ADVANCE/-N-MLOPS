@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiUrl, fetchWithTimeout, isAbortError, isTimeoutError } from "@/lib/api";
+import { classifyFailure } from "@/lib/fetch-state";
 import { formatClock } from "@/lib/format";
 import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
@@ -230,6 +231,9 @@ export default function DoctorPortalPage() {
   // --------------------------------------------------
   const inFlight = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
+  // Patient count read inside fetchDepartmentPatients without adding
+  // `patients` to its deps, which would restart the poll effect every poll.
+  const patientCountRef = useRef(0);
   // Error recovery: the banner's Retry button re-runs the fetch/action that failed.
   const [retryBusy, setRetryBusy] = useState(false);
   const [retryAction, setRetryAction] = useState<(() => Promise<boolean>) | null>(null);
@@ -257,15 +261,27 @@ export default function DoctorPortalPage() {
       }
       const data: Patient[] = await response.json();
       setPatients(data);
+      patientCountRef.current = data.length;
       setLastRefreshed(new Date());
       setMessage((prev) => (prev?.code === "refresh" ? null : prev));
       return true;
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return false;
       console.error("Failed to fetch department patients:", err);
+      const failure = classifyFailure(err, "doctor.errorRefresh");
+      if (!failure) return false;
       // Surface a mid-operation API failure instead of silently keeping the
       // last good list, which staff would read as the current queue.
-      setMessage({ text: t("doctor.errorRefresh"), type: "error", code: "refresh" });
+      setMessage({
+        // Timeout gets the plain "taking too long" copy on first load; once a
+        // list is on screen the stale banner (code: "refresh") carries it.
+        text:
+          failure.kind === "timeout" && patientCountRef.current === 0
+            ? t("state.timeoutBody")
+            : t("doctor.errorRefresh"),
+        type: "error",
+        code: "refresh",
+      });
       setRetryAction(() => fetchDepartmentPatientsImpl);
       return false;
     } finally {
@@ -587,7 +603,9 @@ export default function DoctorPortalPage() {
             <LanguageSwitcher />
             {/* Live Polling Status */}
             <div className="flex items-center gap-2 text-xs font-medium text-ink-subtle">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              <span
+                className={`h-2 w-2 rounded-full ${message?.type === "error" ? "bg-rose-500" : "bg-emerald-500"}`}
+              />
               <span aria-live="off" className="hidden md:inline">
                 {t("doctor.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
               </span>
@@ -664,7 +682,11 @@ export default function DoctorPortalPage() {
             ref={feedbackRef}
             id="doctor-feedback"
             tabIndex={-1}
-            role={message.type === "error" ? "alert" : "status"}
+            role={
+              message.type === "error" && !(message.code === "refresh" && patients.length > 0)
+                ? "alert"
+                : "status"
+            }
             aria-live="polite"
             aria-busy={retryBusy}
             className={`mb-6 flex items-center justify-between gap-3 rounded-2xl border p-4 text-xs font-semibold ${
@@ -675,7 +697,19 @@ export default function DoctorPortalPage() {
                 : "border-blue-200 bg-blue-50 text-blue-800"
             }`}
           >
-            <span>{message.text}</span>
+            <div className="min-w-0">
+              {message.code === "refresh" && patients.length > 0 && (
+                <>
+                  <p className="font-bold">{t("state.staleTitle")}</p>
+                  <p className="mb-1">
+                    {lastRefreshed
+                      ? t("state.staleBody", { time: formatClock(lastRefreshed) })
+                      : t("state.staleBodyUnknown")}
+                  </p>
+                </>
+              )}
+              <span>{message.text}</span>
+            </div>
             <div className="flex shrink-0 items-center gap-3">
               {message.type === "error" && (
                 <button
@@ -684,7 +718,11 @@ export default function DoctorPortalPage() {
                   disabled={retryBusy}
                   className="rounded-lg border border-rose-300 bg-surface px-3 py-1 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                 >
-                  {retryBusy ? t("common.retrying") : t("common.retry")}
+                  {retryBusy
+                    ? t("common.retrying")
+                    : message.code === "refresh" && patients.length > 0
+                      ? t("state.retryRefresh")
+                      : t("common.retry")}
                 </button>
               )}
               <button type="button"
@@ -962,8 +1000,14 @@ export default function DoctorPortalPage() {
               {activeTab === "waiting" && (
                 <div className="p-6">
                   {loading ? (
-                    <div role="status" aria-busy="true" className="py-12 text-center text-xs text-ink-subtle">
-                      {t("doctor.loadingQueue")}
+                    <div role="status" aria-busy="true" aria-live="polite">
+                      <span className="sr-only">{t("doctor.loadingQueue")}</span>
+                      {Array.from({ length: 3 }).map((_, i) => (
+                        <div
+                          key={i}
+                          className="my-3 h-16 animate-pulse motion-reduce:animate-none rounded-xl bg-slate-100"
+                        />
+                      ))}
                     </div>
                   ) : waitingPatients.length === 0 ? (
                     <div className="py-16 text-center">

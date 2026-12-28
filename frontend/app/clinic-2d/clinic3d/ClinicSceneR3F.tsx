@@ -71,6 +71,18 @@ const WALL_GROUP_OVERVIEW_SCALE_Y = 0.42;
 /** Khoảng cách double-click zoom bản cũ (ClinicScene.tsx:554). */
 const ZOOM_ROOM_DISTANCE_M = 5;
 
+/**
+ * Accessible name for the 3D viewport host. The inner canvas is aria-hidden
+ * (it is a rendering target, not content), so the host div carries role="img"
+ * plus this label to describe the map as a whole. The full text alternative
+ * stays in the shell: the room list plus the sr-only `clinic3d-scene-desc`
+ * paragraph referenced by the wrapper's aria-describedby.
+ */
+const CANVAS_ARIA_LABEL: Record<"vi" | "en", string> = {
+  vi: "Bản đồ 3D bệnh viện: sơ đồ 48 phòng chia 6 nhóm chức năng trong 3 khu (trung tâm, tây, đông), có hành lang nối, cổng chính và bãi xe cấp cứu",
+  en: "Hospital 3D map: floor plan of 48 rooms in 6 functional categories across 3 zones (main, west, east) with connecting corridors, the main entrance and the ambulance bay",
+};
+
 type Center = { x: number; z: number };
 
 /** Tâm hình học rect phòng theo mét world — selectedCenter cho CameraRig (không phải door). */
@@ -482,7 +494,8 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       <div
         data-testid="clinic3d-canvas-host"
         className="absolute inset-0 h-full w-full"
-        aria-hidden="true"
+        role="img"
+        aria-label={CANVAS_ARIA_LABEL[props.locale === "en" ? "en" : "vi"]}
       >
         <ClinicSceneErrorBoundary onError={reportErrorOnce}>
           <Canvas
