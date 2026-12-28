@@ -6,7 +6,7 @@ import { useEffect } from "react";
  * Root error boundary. Unlike app/error.tsx, this component replaces the root
  * layout when the layout itself throws, so it MUST render its own <html>/<body>
  * and MUST NOT use `useI18n`: the language provider (or anything above it) may
- * be exactly what crashed. Copy is a short English literal on purpose — no i18n
+ * be exactly what crashed. Copy is a short Vietnamese literal on purpose — no i18n
  * key is added, and no technical detail (message/stack/digest) is rendered.
  * Inline styles are used because the global stylesheet may not have loaded.
  */
@@ -23,7 +23,7 @@ export default function GlobalError({
   }, [error]);
 
   return (
-    <html lang="en" style={{ colorScheme: "light" }}>
+    <html lang="vi" style={{ colorScheme: "light" }}>
       <body style={{ margin: 0 }}>
         <main
           role="alert"
@@ -48,7 +48,7 @@ export default function GlobalError({
           </p>
 
           <h1 style={{ margin: "1rem 0 0", maxWidth: "28rem", fontSize: "1.5rem", fontWeight: 800 }}>
-            Something went wrong. Please try again.
+            Đã xảy ra lỗi. Vui lòng thử lại.
           </h1>
 
           <button
@@ -66,7 +66,7 @@ export default function GlobalError({
               cursor: "pointer",
             }}
           >
-            Retry
+            Thử lại
           </button>
         </main>
       </body>

@@ -10,19 +10,22 @@ import {
   type ReactNode,
 } from "react";
 
-export const LOCALES = ["en", "hi"] as const;
+import { vi } from "./vi";
+
+export const LOCALES = ["vi", "en", "hi"] as const;
 export type Locale = (typeof LOCALES)[number];
 
 export const LOCALE_LABELS: Record<Locale, string> = {
+  vi: "Tiếng Việt",
   en: "English",
   hi: "हिन्दी",
 };
 
-const STORAGE_KEY = "queueless.locale";
+const STORAGE_KEY = "queueless.locale.v2";
 const LOCALE_CHANGED_EVENT = "queueless:locale-changed";
 
 /** Last locale chosen in this tab; fallback when localStorage is unavailable. */
-let memoryLocale: Locale = "en";
+let memoryLocale: Locale = "vi";
 
 /** English is the source of truth; every other locale must match its keys. */
 const en = {
@@ -32,6 +35,15 @@ const en = {
   "nav.howItWorks": "How It Works",
   "nav.features": "Features",
   "nav.checkToken": "Check My Token",
+  "login.role.reception": "Lễ tân",
+  "nav.reception": "Lễ tân",
+  "login.receptionTitle": "Đăng nhập lễ tân",
+  "login.receptionSubtitle": "Tiếp nhận và điều phối người khám trên sơ đồ 2D.",
+  "sections.reception.title": "Lễ tân",
+  "sections.reception.description": "Tiếp nhận và phân phòng khám",
+  "sections.reception.criterion1": "Tài khoản được cấp quyền lễ tân",
+  "sections.reception.criterion2": "Theo dõi tải phòng trên sơ đồ 2D",
+  "sections.reception.cta": "Vào quầy tiếp nhận",
   "nav.staff": "Staff",
   "nav.hospital": "Hospital",
   "nav.admin": "Admin",
@@ -163,7 +175,7 @@ const en = {
   "verify.sendHint": "We'll send a verification code to this number.",
   "verify.sendOtp": "Send OTP",
   "verify.sending": "Sending OTP...",
-  "verify.sentTo": "OTP sent to +91 {phone}",
+  "verify.sentTo": "OTP sent to {phone}",
   "verify.devOtp": "Prototype OTP: {code}",
   "verify.checkMessages": "Check your messages for the 6-digit code.",
   "verify.otpLabel": "Enter OTP",
@@ -329,7 +341,7 @@ const en = {
   "login.patientHint":
     "Patients sign in with the mobile number used during registration. Verify it with an OTP to register, track, or cancel a token.",
   "login.patientCta": "Sign in with mobile OTP →",
-  "login.patientSignedIn": "Signed in as +91 {phone}",
+  "login.patientSignedIn": "Signed in as {phone}",
   "login.continueToken": "Open my queue →",
   "login.patientSecurity": "🔒 Your verified mobile number unlocks only your own tokens.",
   "login.security": "🔒 Your session belongs to your employee code.",
@@ -344,7 +356,7 @@ const en = {
   "sections.patient.cta": "Sign in with mobile",
   "sections.patient.secondary": "Check my token",
   "sections.patientContinue": "Open my queue →",
-  "sections.patientSignedIn": "Verified +91 {phone}",
+  "sections.patientSignedIn": "Verified {phone}",
   "sections.staff.title": "Staff",
   "sections.staff.description": "Doctors and attendants run the live OPD queue.",
   "sections.staff.criterion1": "Employee code + PIN",
@@ -754,7 +766,7 @@ const en = {
   "doctor.tokenNumber": "Token Number",
   // Admin/doctor batch 2 lô 6 (round 91, final 18 keys in report §2 table order).
   // Priority dispatch rules kept in English for both locales (clinical glossary).
-  "doctor.ageMobile": "Age: {age} • Mobile: +91 {phone}",
+  "doctor.ageMobile": "Age: {age} • Mobile: {phone}",
   "doctor.symptomsLabel": "Reason For Visit / Reported Symptoms",
   "doctor.noSymptoms": "No specific symptoms reported during registration.",
   "doctor.roomEmptyTitle": "Consultation Room Empty",
@@ -770,7 +782,7 @@ const en = {
   "doctor.tokenPrefix": "Token #{n}",
   "doctor.ageShort": "({age}y)",
   "doctor.noTreated": "No patients treated yet today.",
-  "doctor.historyMeta": "Phone: +91 {phone} • Priority: {priority}",
+  "doctor.historyMeta": "Phone: {phone} • Priority: {priority}",
   "doctor.requeueTitle": "Return this patient to the waiting queue",
 
   // New routes P1 batch 1 (v98, 24 keys): shared nav + journey + reception part 1.
@@ -961,6 +973,15 @@ const hi: Record<TranslationKey, string> = {
   "nav.howItWorks": "यह कैसे काम करता है",
   "nav.features": "विशेषताएँ",
   "nav.checkToken": "मेरा टोकन देखें",
+  "login.role.reception": "Lễ tân",
+  "nav.reception": "Lễ tân",
+  "login.receptionTitle": "Đăng nhập lễ tân",
+  "login.receptionSubtitle": "Tiếp nhận và điều phối người khám trên sơ đồ 2D.",
+  "sections.reception.title": "Lễ tân",
+  "sections.reception.description": "Tiếp nhận và phân phòng khám",
+  "sections.reception.criterion1": "Tài khoản được cấp quyền lễ tân",
+  "sections.reception.criterion2": "Theo dõi tải phòng trên sơ đồ 2D",
+  "sections.reception.cta": "Vào quầy tiếp nhận",
   "nav.staff": "स्टाफ़",
   "nav.hospital": "हॉस्पिटल",
   "nav.admin": "एडमिन",
@@ -1091,7 +1112,7 @@ const hi: Record<TranslationKey, string> = {
   "verify.sendHint": "हम इस नंबर पर एक सत्यापन कोड भेजेंगे।",
   "verify.sendOtp": "OTP भेजें",
   "verify.sending": "OTP भेजा जा रहा है...",
-  "verify.sentTo": "+91 {phone} पर OTP भेजा गया",
+  "verify.sentTo": "{phone} पर OTP भेजा गया",
   "verify.devOtp": "प्रोटोटाइप OTP: {code}",
   "verify.checkMessages": "6-अंकीय कोड के लिए अपने संदेश देखें।",
   "verify.otpLabel": "OTP दर्ज करें",
@@ -1257,7 +1278,7 @@ const hi: Record<TranslationKey, string> = {
   "login.patientHint":
     "मरीज़ पंजीकरण में उपयोग किए गए मोबाइल नंबर से साइन इन करते हैं। टोकन लेने, ट्रैक करने या रद्द करने के लिए OTP से सत्यापित करें।",
   "login.patientCta": "मोबाइल OTP से साइन इन करें →",
-  "login.patientSignedIn": "साइन इन: +91 {phone}",
+  "login.patientSignedIn": "साइन इन: {phone}",
   "login.continueToken": "मेरी कतार खोलें →",
   "login.patientSecurity": "🔒 आपका सत्यापित मोबाइल नंबर केवल आपके ही टोकन खोलता है।",
   "login.security": "🔒 आपका सत्र आपके कर्मचारी कोड से जुड़ा है।",
@@ -1272,7 +1293,7 @@ const hi: Record<TranslationKey, string> = {
   "sections.patient.cta": "मोबाइल से साइन इन करें",
   "sections.patient.secondary": "मेरा टोकन देखें",
   "sections.patientContinue": "मेरी कतार खोलें →",
-  "sections.patientSignedIn": "सत्यापित +91 {phone}",
+  "sections.patientSignedIn": "सत्यापित {phone}",
   "sections.staff.title": "स्टाफ़",
   "sections.staff.description": "डॉक्टर और सहायक लाइव OPD कतार चलाते हैं।",
   "sections.staff.criterion1": "कर्मचारी कोड + पिन",
@@ -1665,7 +1686,7 @@ const hi: Record<TranslationKey, string> = {
   "doctor.activeConsultation": "सक्रिय परामर्श",
   "doctor.currentlyInRoom": "अभी कक्ष में",
   "doctor.tokenNumber": "टोकन संख्या",
-  "doctor.ageMobile": "उम्र: {age} • मोबाइल: +91 {phone}",
+  "doctor.ageMobile": "उम्र: {age} • मोबाइल: {phone}",
   "doctor.symptomsLabel": "आने का कारण / बताए गए लक्षण",
   "doctor.noSymptoms": "पंजीकरण के दौरान कोई विशेष लक्षण नहीं बताए गए।",
   "doctor.roomEmptyTitle": "परामर्श कक्ष खाली है",
@@ -1681,7 +1702,7 @@ const hi: Record<TranslationKey, string> = {
   "doctor.tokenPrefix": "टोकन #{n}",
   "doctor.ageShort": "({age} वर्ष)",
   "doctor.noTreated": "आज अभी तक किसी मरीज़ का उपचार नहीं हुआ।",
-  "doctor.historyMeta": "फ़ोन: +91 {phone} • प्राथमिकता: {priority}",
+  "doctor.historyMeta": "फ़ोन: {phone} • प्राथमिकता: {priority}",
   "doctor.requeueTitle": "इस मरीज़ को प्रतीक्षा कतार में लौटाएँ",
 
   // New routes P1 batch 1 (v98, 24 keys): shared nav + journey + reception part 1.
@@ -1863,7 +1884,7 @@ const hi: Record<TranslationKey, string> = {
   "doctorRoom.waitingEmpty": "इस कक्ष में कोई प्रतीक्षा में नहीं।",
 };
 
-const dictionaries: Record<Locale, Record<TranslationKey, string>> = { en, hi };
+const dictionaries: Record<Locale, Record<TranslationKey, string>> = { vi, en, hi };
 
 export const DEPARTMENT_KEYS: Record<string, TranslationKey> = {
   general: "dept.general",
@@ -1964,7 +1985,7 @@ function subscribeLocale(onStoreChange: () => void): () => void {
 }
 
 /**
- * Client provider. Renders in English on the server and during hydration,
+ * Client provider. Renders in Vietnamese on the server and during hydration,
  * then switches to the persisted locale via useSyncExternalStore so the first
  * client render matches the server HTML exactly.
  */
@@ -1972,7 +1993,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const locale = useSyncExternalStore<Locale>(
     subscribeLocale,
     readStoredLocale,
-    () => "en"
+    () => "vi"
   );
 
   useEffect(() => {
@@ -2011,9 +2032,9 @@ export function useI18n(): I18nValue {
   if (!context) {
     // Allows components to render outside the provider (e.g. in tests).
     return {
-      locale: "en",
+      locale: "vi",
       setLocale: () => {},
-      t: (key, vars) => translate("en", key, vars),
+      t: (key, vars) => translate("vi", key, vars),
     };
   }
 

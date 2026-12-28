@@ -401,7 +401,7 @@ export default function DoctorRoomPage() {
                       <ul className="mt-2 space-y-1.5 text-xs" aria-live="polite">
                         {clinicalSteps.map((s) => (
                           <li key={s.id} className="flex items-center justify-between gap-2">
-                            <span>#{s.id} {s.type ?? "lab"}{s.note ? ` · ${s.note}` : ""} · {stepStatusLabel(s.status)}</span>
+                            <span>#{s.id} {!s.type || s.type === "lab" ? "Xét nghiệm" : s.type}{s.note ? ` · ${s.note}` : ""} · {stepStatusLabel(s.status)}</span>
                             {s.status !== "done" && s.status !== "completed" && (
                               <button type="button" disabled={busy} onClick={() => void handleCompleteClinical(s.id)}
                                 className="inline-flex min-h-11 items-center rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-bold text-success disabled:opacity-50">{t("doctorRoom.completeStep")}</button>

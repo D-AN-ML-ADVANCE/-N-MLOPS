@@ -27,8 +27,8 @@ export default function VerifyPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
-        <Suspense fallback={<div className="min-h-screen bg-[#f6f9fc] px-6 py-10" />}>
+      <main id="main" className="min-h-screen bg-[#f6f9fc] px-3 py-4 sm:px-6 sm:py-10">
+        <Suspense fallback={<div className="min-h-screen bg-[#f6f9fc] px-3 py-4 sm:px-6 sm:py-10" />}>
           <VerifyFlow />
         </Suspense>
       </main>
@@ -207,7 +207,7 @@ function VerifyFlow() {
             </div>
           </div>
 
-          <div className="rounded-[28px] border border-border bg-surface p-6 shadow-xl shadow-slate-200/50 sm:p-8">
+          <div className="rounded-[28px] border border-border bg-surface p-4 shadow-xl shadow-slate-200/50 sm:p-8">
             {!otpSent && (
               <form
                 aria-busy={sending}
@@ -225,7 +225,7 @@ function VerifyFlow() {
 
                 <div className="flex overflow-hidden rounded-xl border border-border bg-surface focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-100">
                   <span className="flex items-center border-r border-border px-3 text-sm font-bold text-slate-700">
-                    +91
+                    VN
                   </span>
 
                   <input
@@ -247,7 +247,7 @@ function VerifyFlow() {
                       }
                     }}
                     maxLength={10}
-                    placeholder="9876543210"
+                    placeholder="0901234567"
                     className="w-full bg-transparent px-4 py-3 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none"
                   />
                 </div>

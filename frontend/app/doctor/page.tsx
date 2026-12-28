@@ -1,5 +1,7 @@
 "use client";
 
+import { displayLabel } from "@/lib/display";
+
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -573,11 +575,11 @@ export default function DoctorPortalPage() {
             {/* Current Department Badge: signed-in employee identity first,
                 then the department's on-duty doctor and room from the DB. */}
             <div className="hidden sm:flex items-center gap-2 rounded-xl bg-surface-muted px-3 py-1 text-xs font-semibold text-slate-700">
-              <span>🩺 {identityLabel(session?.name, currentOpd.doctor)}</span>
+              <span>🩺 {identityLabel(session?.name ? displayLabel(session.name) : undefined, displayLabel(currentOpd.doctor))}</span>
               {currentOpd.room !== t("doctor.fallbackRoom") && (
                 <>
                   <span className="text-ink-subtle">•</span>
-                  <span>{currentOpd.room}</span>
+                  <span>{displayLabel(currentOpd.room)}</span>
                 </>
               )}
             </div>

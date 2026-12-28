@@ -1,4 +1,4 @@
-const HOSPITAL_TIME_ZONE = "Asia/Kolkata";
+const HOSPITAL_TIME_ZONE = "Asia/Ho_Chi_Minh";
 
 /**
  * Formatters are built once per module instead of per call. Constructing an
@@ -6,7 +6,16 @@ const HOSPITAL_TIME_ZONE = "Asia/Kolkata";
  * below made every formatted cell in a list pay for a fresh ICU lookup.
  * The options are constant, so a single instance is safe to reuse.
  */
-const CLOCK_FORMAT = new Intl.DateTimeFormat("en-GB", {
+// FastAPI returns naive UTC timestamps. Preserve explicit offsets and local Date objects.
+function hospitalDate(value: string | number | Date): Date {
+  if (value instanceof Date) return value;
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value)) {
+    return new Date(value + "Z");
+  }
+  return new Date(value);
+}
+
+const CLOCK_FORMAT = new Intl.DateTimeFormat("vi-VN", {
   timeZone: HOSPITAL_TIME_ZONE,
   hour: "2-digit",
   minute: "2-digit",
@@ -14,10 +23,10 @@ const CLOCK_FORMAT = new Intl.DateTimeFormat("en-GB", {
   hourCycle: "h23",
 });
 
-const DATE_TIME_FORMAT = new Intl.DateTimeFormat("en-GB", {
+const DATE_TIME_FORMAT = new Intl.DateTimeFormat("vi-VN", {
   timeZone: HOSPITAL_TIME_ZONE,
   day: "2-digit",
-  month: "short",
+  month: "2-digit",
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
@@ -36,18 +45,18 @@ export function formatClock(value: Date | string | number | null | undefined): s
   if (value === null || value === undefined) return "";
   if (typeof value === "boolean") return "";
 
-  const date = value instanceof Date ? value : new Date(value);
+  const date = hospitalDate(value);
   if (Number.isNaN(date.getTime())) return "";
 
   return CLOCK_FORMAT.format(date);
 }
 
-/** 24 Oct 2026, 09:41 (hospital time). */
+/** 09:41 24/10/2026 (hospital time). */
 export function formatDateTime(value: Date | string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "boolean") return "";
 
-  const date = value instanceof Date ? value : new Date(value);
+  const date = hospitalDate(value);
   if (Number.isNaN(date.getTime())) return "";
 
   return DATE_TIME_FORMAT.format(date);

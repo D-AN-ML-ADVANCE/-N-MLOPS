@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
+import { idempotencyKey } from "@/lib/rooms";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import { clearPatientSession, patientFetch } from "@/lib/auth";
@@ -36,6 +37,7 @@ export default function RegisterPage() {
   // it already gates the page on `phoneVerified` anyway.
   const [verifiedPhone, setVerifiedPhone] = useState("");
 
+  const [dispatch, setDispatch] = useState(true);
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   const [department, setDepartment] = useState("");
@@ -131,7 +133,7 @@ export default function RegisterPage() {
     setIsSubmitting(true);
 
     try {
-      const response = await patientFetch("/patients", {
+      const response = await patientFetch(dispatch ? "/rooms/my-visits" : "/patients", {
         method: "POST",
 
         headers: {
@@ -142,8 +144,9 @@ export default function RegisterPage() {
           name: name.trim(),
           age: Number(age),
           phone: verifiedPhone,
-          department: department,
-          priority: priority,
+          ...(dispatch
+            ? { service: department, idempotency_key: idempotencyKey("self") }
+            : { department, priority }),
           symptoms: symptoms.trim() || null,
         }),
       });
@@ -180,7 +183,7 @@ export default function RegisterPage() {
       if (typeof data?.id !== "number") {
         throw new Error(t("register.errorGeneric"));
       }
-      router.push(`/queue/${data.id}`);
+      router.push(dispatch ? `/journey?visit=${data.id}` : `/queue/${data.id}`);
 
     } catch (error) {
       console.error(
@@ -202,7 +205,7 @@ export default function RegisterPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
+      <main id="main" className="min-h-screen bg-[#f6f9fc] px-3 py-4 sm:px-6 sm:py-10">
 
       <div className="mx-auto max-w-3xl">
 
@@ -249,7 +252,7 @@ export default function RegisterPage() {
                 </p>
 
                 <p className="mt-1 text-sm font-semibold text-slate-800">
-                  +91 {verifiedPhone}
+                  {verifiedPhone}
                 </p>
 
               </div>
@@ -265,7 +268,7 @@ export default function RegisterPage() {
           <form
             onSubmit={handleSubmit}
             noValidate
-            className="space-y-6 p-6 sm:p-8"
+            className="space-y-6 p-4 sm:p-8"
           >
 
             {/* NAME */}
@@ -442,9 +445,11 @@ export default function RegisterPage() {
 
             </div>
 
-            {/* PRIORITY */}
-
-            <div>
+            <label className="flex gap-3 rounded-xl bg-teal-50 p-4 font-semibold text-teal-900">
+              <input type="checkbox" checked={dispatch} onChange={e => setDispatch(e.target.checked)} />
+              Nhận phòng qua lễ tân và xem đường đi 2D
+            </label>
+            {dispatch ? <p className="text-sm">Liên hệ quầy tiếp nhận nếu cần xác nhận ưu tiên.</p> : <div>
 
               <label
                 htmlFor="priority"
@@ -489,7 +494,7 @@ export default function RegisterPage() {
                 {t("register.priorityNote")}
               </p>
 
-            </div>
+            </div>}
 
             {/* SYMPTOMS */}
 

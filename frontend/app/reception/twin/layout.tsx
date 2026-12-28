@@ -5,15 +5,11 @@ import type { Metadata } from "next";
 // because app/layout.tsx's "/" canonical would otherwise be inherited.
 // A deeper segment wins, so /reception/twin no longer inherits /reception.
 export const metadata: Metadata = {
-  title: "Coordination Map | QueueLess",
-  description:
-    "Staff-only live coordination twin: room-by-room readiness, current tokens, and the " +
-      "real-time snapshot stream for the OPD dispatch flow.",
+  title: "Bản sao số khu khám",
+  description: "Bản sao số khu khám · QueueLess",
   openGraph: {
-    title: "Coordination Map | QueueLess",
-    description:
-      "Staff-only live coordination twin: room-by-room readiness, current tokens, and the " +
-      "real-time snapshot stream for the OPD dispatch flow.",
+    title: "Bản sao số khu khám",
+    description: "Bản sao số khu khám · QueueLess",
     url: "/reception/twin",
   },
   alternates: {

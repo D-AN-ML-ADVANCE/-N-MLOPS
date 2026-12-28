@@ -1,5 +1,7 @@
 "use client";
 
+import { displayLabel } from "@/lib/display";
+
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -36,6 +38,17 @@ const SECTIONS: SectionCard[] = [
     accent: {
       chip: "border-emerald-200 bg-emerald-50 text-success",
       badge: "bg-emerald-100 text-success",
+    },
+  },
+  {
+    key: "reception",
+    badge: "2D",
+    titleKey: "sections.reception.title",
+    descriptionKey: "sections.reception.description",
+    criteriaKeys: ["sections.reception.criterion1", "sections.reception.criterion2"],
+    accent: {
+      chip: "border-teal-200 bg-teal-50 text-teal-800",
+      badge: "bg-teal-100 text-teal-800",
     },
   },
   {
@@ -182,7 +195,7 @@ export default function SectionsPage() {
 
                     {signedInPortal && (
                       <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
-                        {t("sections.signedInAs", { name: activePortal?.name || role || "" })}
+                        {t("sections.signedInAs", { name: displayLabel(activePortal?.name || role) })}
                       </span>
                     )}
                     {signedInPatient && (
@@ -270,7 +283,7 @@ export default function SectionsPage() {
                         className="rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t(
-                          section.key === "staff"
+                          section.key === "reception" ? "sections.reception.cta" : section.key === "staff"
                             ? "sections.staff.cta"
                             : section.key === "hospital"
                               ? "sections.hospital.cta"

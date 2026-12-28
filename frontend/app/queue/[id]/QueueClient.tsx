@@ -472,7 +472,7 @@ export default function QueueClient() {
         </p>
 
         <h1 className="mt-3 text-4xl font-black">
-          Token #{patient.token_number}
+          Số {patient.token_number}
         </h1>
 
         <p className="mt-1 text-sm font-semibold">
@@ -489,7 +489,7 @@ export default function QueueClient() {
             {patient.age}
           </p>
           <p>
-            <span className="font-semibold">{t("queue.slip.mobile")}:</span> +91{" "}
+            <span className="font-semibold">{t("queue.slip.mobile")}:</span> {" "}
             {patient.phone}
           </p>
           <p>

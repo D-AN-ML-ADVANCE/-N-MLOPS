@@ -53,9 +53,9 @@ export default function AdminRoomsPage() {
               <h1 className="text-lg font-black text-slate-950">{t("rooms.title")}</h1>
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-ink-subtle">
-              <Link href="/reception" className="inline-flex min-h-11 items-center hover:text-blue-600">
-                {t("rooms.navReception")}
-              </Link>
+              {session?.role === "admin" && <Link href="/admin/access" className="inline-flex min-h-11 items-center hover:text-blue-600">
+                Phân quyền
+              </Link>}
               <Link href="/reception/twin" className="inline-flex min-h-11 items-center hover:text-blue-600">
                 {t("rooms.navTwin")}
               </Link>

@@ -4,15 +4,11 @@ import type { Metadata } from "next";
 // metadata; this server layout segment supplies it. Canonical is set here
 // because /doctor/room would otherwise inherit the /doctor segment canonical.
 export const metadata: Metadata = {
-  title: "Doctor Room Console | QueueLess",
-  description:
-    "Staff-only room console: call the next patient, consult, complete, or skip tokens for " +
-      "one logical dispatch room.",
+  title: "Điều hành phòng khám",
+  description: "Điều hành phòng khám · QueueLess",
   openGraph: {
-    title: "Doctor Room Console | QueueLess",
-    description:
-      "Staff-only room console: call the next patient, consult, complete, or skip tokens for " +
-      "one logical dispatch room.",
+    title: "Điều hành phòng khám",
+    description: "Điều hành phòng khám · QueueLess",
     url: "/doctor/room",
   },
   alternates: {

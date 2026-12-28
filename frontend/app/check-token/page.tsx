@@ -58,12 +58,12 @@ export default function CheckTokenPage() {
       }
 
       if (verifiedForThisPhone || !patient.requires_verification) {
-        router.push(`/queue/${patient.id}`);
+        router.push(patient.visit_step ? `/journey?visit=${patient.id}` : `/queue/${patient.id}`);
         return;
       }
 
       // A record exists, but this browser has not proven the number yet.
-      router.push(`/verify?phone=${cleanPhone}&next=/queue/${patient.id}`);
+      router.push(`/verify?phone=${cleanPhone}`);
     } catch (err) {
       console.error("Check token error:", err);
       setError(t("verify.errorUnreachable"));
@@ -127,7 +127,7 @@ export default function CheckTokenPage() {
               </label>
               <div className="relative mt-2">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-sm font-bold text-slate-700">
-                  +91
+                  VN
                 </div>
                 <input
                   id="phone"
@@ -148,7 +148,7 @@ export default function CheckTokenPage() {
                       e.currentTarget.form?.requestSubmit();
                     }
                   }}
-                  placeholder="9876543210"
+                  placeholder="0901234567"
                   className="w-full rounded-xl border border-border bg-surface py-3.5 pl-14 pr-4 text-sm font-semibold text-ink placeholder:text-ink-subtle focus:border-blue-600 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-blue-100"
                   disabled={loading}
                   autoFocus

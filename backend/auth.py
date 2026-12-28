@@ -21,7 +21,8 @@ import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from models.user import User  # noqa: F401  (ensures the table is registered)
+from models.user import PortalAccess, User
+from database import SessionLocal
 from database import resolve_app_env  # noqa: E402
 
 ALGORITHM = "HS256"
@@ -33,7 +34,7 @@ PATIENT_TOKEN_TTL_MINUTES = 12 * 60
 LOGIN_MAX_ATTEMPTS = 8
 LOGIN_WINDOW_SECONDS = 60
 
-PORTAL_ROLES = ("admin", "hospital", "staff")
+PORTAL_ROLES = ("admin", "hospital", "staff", "reception")
 
 _MIN_SECRET_LEN = 16
 APP_ENV = resolve_app_env()
@@ -126,6 +127,7 @@ def create_token(
     name: str | None = None,
     phone: str | None = None,
     minutes: int | None = None,
+    access_version: int = 0,
 ) -> str:
     if kind not in {"staff", "patient"}:
         raise ValueError(f"unknown token kind: {kind!r}")
@@ -148,6 +150,8 @@ def create_token(
         "iat": now,
         "exp": now + timedelta(minutes=minutes),
     }
+    if kind == "staff":
+        payload["access_version"] = access_version
     if role is not None:
         payload["role"] = role
     if name is not None:
@@ -182,6 +186,32 @@ def decode_token(token: str, expected_kind: str) -> dict:
 # --------------------------------------------------
 
 
+def portal_role(user, access):
+    if user.role == "staff" and access and access.reception:
+        return "reception"
+    return user.role
+
+
+def valid_employee(claims, db):
+    try:
+        uid = int(claims["sub"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not 0 < uid <= 2147483647 or claims.get("exp", 0) <= time.time():
+        return False
+    user = db.get(User, uid)
+    access = db.get(PortalAccess, uid)
+    return bool(user and user.is_active and portal_role(user, access) == claims.get("role")
+                and claims.get("access_version", 0) == (access.version if access else 0))
+
+
+def check_employee(claims):
+    with SessionLocal() as db:
+        if not valid_employee(claims, db):
+            raise HTTPException(status_code=401, detail="Account or session no longer active.")
+    return claims
+
+
 def require_role(*roles: str):
     """Staff-portal dependency: valid employee token whose role is allowed."""
 
@@ -194,7 +224,7 @@ def require_role(*roles: str):
                 detail="Sign in to access this section.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        claims = decode_token(credentials.credentials, "staff")
+        claims = check_employee(decode_token(credentials.credentials, "staff"))
         if claims.get("role") not in roles:
             raise HTTPException(
                 status_code=403,
@@ -236,7 +266,7 @@ def optional_access_token(
         return None
     if decoded.get("kind") == "patient" and not decoded.get("phone"):
         return None
-    return decoded
+    return check_employee(decoded) if decoded["kind"] == "staff" else decoded
 
 
 def require_patient_or_role(*roles: str):
@@ -267,7 +297,7 @@ def require_patient_or_role(*roles: str):
                 raise HTTPException(status_code=401, detail="Invalid session token.")
             return claims
         if claims.get("kind") == "staff" and claims.get("role") in roles and claims.get("sub"):
-            return claims
+            return check_employee(claims)
         if claims.get("kind") == "staff":
             raise HTTPException(status_code=401, detail="Invalid session token.")
         raise HTTPException(status_code=403, detail="You do not have access to this record.")
@@ -287,7 +317,7 @@ def claims_may_access(claims: dict, patient) -> bool:
             return False
         return hmac.compare_digest(str(claim_phone), str(patient_phone))
     if kind == "staff":
-        return claims.get("role") in PORTAL_ROLES
+        return claims.get("role") in ("staff", "admin")
     return False
 
 

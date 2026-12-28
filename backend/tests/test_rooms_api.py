@@ -110,9 +110,20 @@ def _seeded_rooms(client):
     return p101, p102, p103
 
 
+def _desk(client):
+    if "reception" not in _ROLE_TOKENS:
+        response = client.post("/admin/access", headers=_role_header(client, "admin"),
+                               json={"employee_code": "TEST-DESK", "name": "Desk", "pin": "703201"})
+        assert response.status_code == 201, response.text
+        login = client.post("/auth/staff-login", json={"employee_code": "TEST-DESK", "pin": "703201"})
+        _ROLE_TOKENS["reception"] = login.json()["access_token"]
+    return _role_header(client, "reception")
+
+
 def _intake(client, phone, service="general", key=None):
     return client.post(
         "/rooms/visits",
+        headers=_desk(client),
         json={
             "name": "Reception Patient",
             "age": 40,
@@ -135,6 +146,7 @@ def _snapshot_room(client, service, code):
 def _assign(client, patient_id, room):
     response = client.post(
         "/rooms/assignments",
+        headers=_desk(client),
         json={
             "patient_id": patient_id,
             "room_id": room["room_id"],
@@ -249,6 +261,7 @@ def test_assignment_with_stale_version_conflicts(client):
 
     stale = client.post(
         "/rooms/assignments",
+        headers=_desk(client),
         json={
             "patient_id": visit["id"],
             "room_id": room["room_id"],
@@ -287,6 +300,7 @@ def test_assignment_to_wrong_service_room_rejected_visit_stays_awaiting(client):
     assert room103["eligible"] is False
     rejected = client.post(
         "/rooms/assignments",
+        headers=_desk(client),
         json={
             "patient_id": visit_id,
             "room_id": room103["room_id"],
@@ -363,6 +377,7 @@ def test_transfer_waiting_visit_keeps_token_and_updates_counts(client):
     _, dst = _snapshot_room(client, "general", "P102")
     response = client.post(
         "/rooms/assignments/transfer",
+        headers=_desk(client),
         json={
             "patient_id": visit["id"],
             "to_room_id": dst["room_id"],
@@ -396,6 +411,7 @@ def test_called_visit_cannot_transfer(client):
     _, dst = _snapshot_room(client, "general", "P102")
     response = client.post(
         "/rooms/assignments/transfer",
+        headers=_desk(client),
         json={
             "patient_id": visit["id"],
             "to_room_id": dst["room_id"],
@@ -423,13 +439,13 @@ def test_transfer_replay_same_idempotency_key_is_idempotent(client):
         "reason": "load balance",
         "idempotency_key": f"transfer-{uuid.uuid4()}",
     }
-    first = client.post("/rooms/assignments/transfer", json=payload)
+    first = client.post("/rooms/assignments/transfer", headers=_desk(client), json=payload)
     assert first.status_code == 200, first.text
     first_body = first.json()
     assert first_body["room_code"] == "P102"
     assert first_body["from_room_code"] == "P101"
 
-    replay = client.post("/rooms/assignments/transfer", json=payload)
+    replay = client.post("/rooms/assignments/transfer", headers=_desk(client), json=payload)
     assert replay.status_code == 200, replay.text
     replay_body = replay.json()
     assert replay_body["room_code"] == "P102"
@@ -949,13 +965,13 @@ def test_assignment_same_expected_version_twice_second_is_409(client):
     v1 = _intake(client, "9300000001").json()
     v2 = _intake(client, "9300000002").json()
     _, room = _snapshot_room(client, "general", "P102")
-    first = client.post("/rooms/assignments", json={
+    first = client.post("/rooms/assignments", headers=_desk(client), json={
         "patient_id": v1["id"], "room_id": room["room_id"],
         "expected_room_version": room["room_version"],
         "idempotency_key": f"assign-{uuid.uuid4()}",
     })
     assert first.status_code == 200, first.text
-    second = client.post("/rooms/assignments", json={
+    second = client.post("/rooms/assignments", headers=_desk(client), json={
         "patient_id": v2["id"], "room_id": room["room_id"],
         "expected_room_version": room["room_version"],  # stale, same as first
         "idempotency_key": f"assign-{uuid.uuid4()}",
@@ -974,9 +990,9 @@ def test_assignment_replay_same_idempotency_key_is_200(client):
         "expected_room_version": room["room_version"],
         "idempotency_key": key,
     }
-    first = client.post("/rooms/assignments", json=payload)
+    first = client.post("/rooms/assignments", headers=_desk(client), json=payload)
     assert first.status_code == 200, first.text
-    replay = client.post("/rooms/assignments", json=payload)
+    replay = client.post("/rooms/assignments", headers=_desk(client), json=payload)
     assert replay.status_code == 200, replay.text
     assert replay.json()["id"] == first.json()["id"]
     _, after = _snapshot_room(client, "general", "P102")
@@ -1242,9 +1258,9 @@ def test_transfer_leaves_exactly_one_active_assignment(client):
         "expected_to_version": dst["room_version"],
         "reason": "balance", "idempotency_key": key,
     }
-    moved = client.post("/rooms/assignments/transfer", json=payload)
+    moved = client.post("/rooms/assignments/transfer", headers=_desk(client), json=payload)
     assert moved.status_code == 200, moved.text
-    replay = client.post("/rooms/assignments/transfer", json=payload)
+    replay = client.post("/rooms/assignments/transfer", headers=_desk(client), json=payload)
     assert replay.status_code == 200, replay.text
     assert replay.json()["id"] == moved.json()["id"]
     s = SessionLocal()
@@ -1428,7 +1444,7 @@ def test_laneA_transfer_flush_integrity_replay_or_409(client):
     _, src = _snapshot_room(client, "general", "P101")
     _, dst = _snapshot_room(client, "general", "P102")
     # Winning transfer by another session first (same payload semantics).
-    won = client.post("/rooms/assignments/transfer", json={
+    won = client.post("/rooms/assignments/transfer", headers=_desk(client), json={
         "patient_id": visit["id"], "to_room_id": dst["room_id"],
         "expected_from_version": src["room_version"],
         "expected_to_version": dst["room_version"],
@@ -1762,7 +1778,7 @@ def test_lane4_queue_sql_priority_order_preserved(client):
     phones = {"regular": "9460000011", "emergency": "9460000012", "elderly": "9460000013"}
     visits = {}
     for prio, phone in phones.items():
-        v = client.post("/rooms/visits", json={
+        v = client.post("/rooms/visits", headers=_desk(client), json={
             "name": "Q", "age": 40, "phone": phone, "service": "general",
             "priority": prio, "idempotency_key": f"lane4-{prio}-{uuid.uuid4()}",
         }).json()
@@ -1774,3 +1790,62 @@ def test_lane4_queue_sql_priority_order_preserved(client):
     assert resp.status_code == 200, resp.text
     order = [r["priority"] for r in resp.json()]
     assert order.index("emergency") < order.index("elderly") < order.index("regular"), order
+
+
+def test_self_registration_and_separation(client):
+    _seeded_rooms(client)
+    phone = "9388000001"
+    headers = patient_headers(client, phone)
+    payload = {"phone": phone, "name": "Demo", "age": 26, "service": "general",
+               "idempotency_key": "self-once"}
+    assert client.post("/rooms/visits", json=payload).status_code == 403
+    assert client.post("/rooms/my-visits", headers=headers, json={**payload, "phone": "9388000002"}).status_code == 403
+    assert client.post("/rooms/my-visits", headers=headers, json={**payload, "priority": "emergency"}).status_code == 422
+    v = client.post("/rooms/my-visits", headers=headers, json=payload).json()
+    assert v["status"] == "awaiting_assignment"
+    assert client.post("/rooms/my-visits", headers=headers, json=payload).json()["id"] == v["id"]
+    assert client.get("/rooms/awaiting", headers=_desk(client)).json()[0]["id"] == v["id"]
+    _, room = _snapshot_room(client, "general", "P101")
+    _assign(client, v["id"], room)
+    path = f"/rooms/visits/{v['id']}"
+    assert client.get(path + "/journey", headers=headers).json()["current_room_code"] == "P101"
+    assert client.get(path + "/journey", headers=headers).json()["waiting_ahead"] == 0
+    assert client.post(path + "/events", headers=_desk(client), json={"type":"consult"}).status_code == 403
+    assert client.post(path + "/cancel", headers=_desk(client)).status_code == 200
+
+
+def test_admin_revocation(client):
+    admin = _role_header(client, "admin")
+    assert client.get("/admin/access", headers=_desk(client)).status_code == 403
+    credentials = {"employee_code": "TEMP-DESK", "pin": "683527"}
+    uid = client.post("/admin/access", headers=admin, json={**credentials, "name":"Desk"}).json()["id"]
+    token = client.post("/auth/staff-login", json=credentials).json()["access_token"]
+    old = {"Authorization": "Bearer " + token}
+    assert client.get("/rooms/live", headers=old).status_code == 200
+    for version, action in enumerate(["lock", "unlock", "staff"], 1):
+        result = client.put(f"/admin/access/{uid}", headers=admin, json={"action": action, "version":version})
+        assert result.status_code == 200, result.text
+        assert client.get("/rooms/live", headers=old).status_code == 401
+    assert client.post("/auth/staff-login", json=credentials).json()["role"] == "staff"
+    assert client.put(f"/admin/access/{uid}", headers=admin, json={"action":"lock","version":1}).status_code == 409
+    assert client.get("/admin/access", headers=admin).json()["history"][0]["action"] == "staff"
+
+
+def test_patient_cancel_checks_owner_and_waiting_state(client):
+    _seeded_rooms(client)
+    phone = "9388000004"
+    me = patient_headers(client, phone)
+    other = patient_headers(client, "9388000005")
+    first = _intake(client, phone).json()
+    path = f"/rooms/my-visits/{first['id']}/cancel"
+    assert client.post(path, headers=other).status_code == 403
+    assert client.post(path, headers=me).json()["status"] == "cancelled"
+    second = _intake(client, phone).json()
+    _, room = _snapshot_room(client, "general", "P101")
+    _assign(client, second["id"], room)
+    visit = f"/rooms/visits/{second['id']}"
+    assert client.post(visit + "/events", json={"type": "call"}).status_code == 200
+    assert client.post(f"/rooms/my-visits/{second['id']}/cancel", headers=me).status_code == 409
+    assert client.put(f"/patients/{second['id']}/cancel", headers=me).status_code == 409
+    assert client.post(visit + "/cancel", headers=_desk(client)).status_code == 409
+    assert client.get(visit + "/journey", headers=me).json()["visit"]["status"] == "called"

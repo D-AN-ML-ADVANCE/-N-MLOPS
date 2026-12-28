@@ -42,6 +42,8 @@ from sqlalchemy.orm import Session
 
 from database import engine, Base, get_db, SessionLocal, ensure_indexes
 from database import ist_day_of as _ist_day_of_created, is_token_unique_violation as _is_token_violation
+from models.user import PortalAccess
+from auth import portal_role
 from models import (
     Department,
     DemoImportMeta,
@@ -759,6 +761,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     logger.exception("unhandled error on %s %s", request.method, request.url.path)
     return JSONResponse(status_code=500, content={"detail": "Internal server error."})
 
+from access_api import router as access_router  # noqa: E402
+app.include_router(access_router)
 from rooms_api import router as rooms_router  # noqa: E402
 
 app.include_router(rooms_router)
@@ -1219,13 +1223,16 @@ def staff_login(payload: StaffLoginRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=401, detail="Invalid employee code or PIN.")
 
     reset_login_attempts(code)
+    access = db.get(PortalAccess, user.id)
+    role = portal_role(user, access)
     token = create_token(
-        kind="staff", subject=str(user.id), role=user.role, name=user.name
+        kind="staff", subject=str(user.id), role=role, name=user.name,
+        access_version=access.version if access else 0,
     )
     return {
         "access_token": token,
         "token_type": "bearer",
-        "role": user.role,
+        "role": role,
         "name": user.name,
         "employee_code": user.employee_code,
     }
@@ -1793,6 +1800,9 @@ def cancel_patient(
     if not claims_may_access(claims, patient):
         raise HTTPException(status_code=403, detail="This record belongs to a different patient.")
     require_today(patient, "cancel")
+    if patient.intake_key and claims.get("kind") == "patient":
+        from rooms_api import self_cancel
+        return self_cancel(patient_id, claims, db)
     return transition_status(db, patient, ("waiting", "called"), "cancelled", "cancel")
 
 

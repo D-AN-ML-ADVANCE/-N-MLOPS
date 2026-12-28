@@ -1,5 +1,7 @@
 "use client";
 
+import { displayLabel } from "@/lib/display";
+
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -8,7 +10,7 @@ import { formatClock } from "@/lib/format";
 import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
+import { DEPARTMENT_KEYS, PRIORITY_KEYS, useI18n } from "@/lib/i18n";
 import {
   AreaChart,
   Area,
@@ -38,6 +40,8 @@ type OverviewData = {
   avg_wait_minutes: number;
   avg_consultation_time: number;
 };
+
+const loadNames = { Normal: "Bình thường", Elevated: "Cao", Critical: "Quá tải" };
 
 type DepartmentLoad = {
   department_id: number;
@@ -202,6 +206,10 @@ function scheduleQualityLine(schedule: ScheduleQuality, t: SummaryTranslate): st
 export default function AdminDashboardPage() {
   const router = useRouter();
   const { t } = useI18n();
+  function priorityName(value: string) {
+    const key = PRIORITY_KEYS[value.toLowerCase().replaceAll(" ", "_")];
+    return key ? t(key) : value;
+  }
   // Localized department label: known department codes come from the shared
   // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
   const deptLabel = (code: string | null | undefined, fallback: string) =>
@@ -464,6 +472,8 @@ export default function AdminDashboardPage() {
               </div>
             </Link>
 
+            <Link href="/admin/access" className="font-bold text-blue-700">Phân quyền</Link>
+            <Link href="/admin/rooms" className="font-bold text-blue-700">Phòng và ca</Link>
             <span className="hidden h-6 w-px bg-slate-200 sm:block" />
 
             <div className="hidden items-center gap-2 rounded-full border border-border bg-canvas px-3 py-1 text-xs font-semibold text-slate-700 sm:flex">
@@ -697,9 +707,13 @@ export default function AdminDashboardPage() {
                     <span className="mt-0.5 text-base">⚠️</span>
                     <div>
                       <p className="font-bold text-amber-900 text-sm">
-                        {t("admin.queueLoad", { dept: deptLabel(item.department_code, item.department_name), load_level: item.load_level })}
+                        {t("admin.queueLoad", { dept: deptLabel(item.department_code, item.department_name), load_level: loadNames[item.load_level] })}
                       </p>
-                      <p className="mt-0.5 text-warning font-medium">{item.suggestion}</p>
+                      <p className="mt-0.5 text-warning font-medium">{item.suggestion.startsWith("Doctor is on break")
+                        ? "Bác sĩ đang nghỉ. Hãy kiểm tra các lượt cần ưu tiên và bố trí bác sĩ thay thế."
+                        : item.load_level === "Critical"
+                          ? "Hàng chờ quá tải. Cân nhắc bổ sung bác sĩ cho khoa này."
+                          : "Hàng chờ tăng cao. Hãy theo dõi lượng người đến khám."}</p>
                     </div>
                   </div>
 
@@ -815,7 +829,7 @@ export default function AdminDashboardPage() {
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart title={t("admin.priorityChartTitle")} desc={t("admin.priorityChartDesc")} aria-label={t("admin.priorityChartTitle")}>
                     <Pie
-                      data={analytics.priority_distribution}
+                      data={analytics.priority_distribution.map(row => ({ ...row, priority: priorityName(row.priority) }))}
                       dataKey="count"
                       nameKey="priority"
                       cx="50%"
@@ -854,7 +868,7 @@ export default function AdminDashboardPage() {
                     className="h-2.5 w-2.5 rounded-full"
                     style={{ backgroundColor: PRIORITY_COLORS[idx % PRIORITY_COLORS.length] }}
                   />
-                  <span className="font-semibold text-slate-700">{item.priority}:</span>
+                  <span className="font-semibold text-slate-700">{priorityName(item.priority)}:</span>
                   <span className="text-ink-subtle font-bold">{item.count}</span>
                 </div>
               ))}
@@ -953,7 +967,7 @@ export default function AdminDashboardPage() {
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">
                         <span className={`h-2 w-2 rounded-full ${opd.is_available ? "bg-emerald-500" : "bg-amber-500"}`} />
-                        <span className="font-semibold text-slate-800">{opd.doctor_name}</span>
+                        <span className="font-semibold text-slate-800">{displayLabel(opd.doctor_name)}</span>
                         {!opd.is_available && (
                           <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-700 border border-amber-200">
                             {t("admin.onBreakBadge")}
@@ -961,7 +975,7 @@ export default function AdminDashboardPage() {
                         )}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-ink-muted font-medium">{opd.room_number}</td>
+                    <td className="px-6 py-4 text-ink-muted font-medium">{displayLabel(opd.room_number)}</td>
                     <td className="px-6 py-4 text-right tabular-nums">
                       <span className="font-black text-ink text-sm">{fmtMetric(opd.waiting)}</span>
                       <span className="text-ink-subtle text-[11px] ml-1">{t("admin.unitPatients")}</span>
@@ -988,7 +1002,7 @@ export default function AdminDashboardPage() {
                             : "bg-emerald-50 text-success border border-emerald-200"
                         }`}
                       >
-                        {opd.load_level}
+                        {loadNames[opd.load_level]}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right">
@@ -1186,7 +1200,7 @@ export default function AdminDashboardPage() {
                           <span className="font-bold text-slate-800">
                             {person.name}
                             <span className="ml-2 font-medium text-ink-subtle capitalize">
-                              {person.role.replace("_", " ")}
+                              {({ doctor: "Bác sĩ", nurse: "Điều dưỡng", nursing_assistant: "Hộ lý" } as Record<string, string>)[person.role] ?? person.role}
                             </span>
                           </span>
                           <span className="font-bold text-ink-muted">{fmtPct(person.attendance_pct)}</span>

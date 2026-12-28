@@ -1991,6 +1991,7 @@ export default function Clinic2DClient() {
             </div>
             <div className="min-w-0">
               <h1 className="truncate text-base font-extrabold leading-tight tracking-tight sm:text-lg">{t("clinic.pageTitle2d")}</h1>
+              <p className="text-xs font-semibold text-amber-800">Sơ đồ chỉ đường · số chờ và lịch phòng minh họa</p>
               <p className="hidden text-xs font-medium text-ink-muted sm:block">
                 {t("clinic.headerMeta2d", { rooms: CLINIC_ROOMS.length, open: openCount })}
               </p>
@@ -2124,7 +2125,7 @@ export default function Clinic2DClient() {
         </div>
       </header>
 
-      <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-4 p-2 sm:p-4 lg:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_380px]">
         {/* Map */}
         <section ref={mapSectionRef} aria-label={t("clinic.map2dLabel")} className="relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dfe9f2] shadow-sm lg:self-start">
           <p id="clinic2d-kb-help" className="sr-only">{t("clinic.kbHelp2d")}</p>
@@ -2149,7 +2150,7 @@ export default function Clinic2DClient() {
           <svg
             ref={svgRef}
             viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-            className={`block aspect-[1216/812] max-h-[62vh] min-h-[240px] w-full cursor-grab touch-none select-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:cursor-grabbing lg:aspect-auto lg:h-[calc(100vh-240px)] lg:max-h-none lg:min-h-0 ${isFullscreen ? "!h-full !max-h-none !min-h-0 !aspect-auto" : ""}`}
+            className={`block aspect-[1216/812] max-h-[62vh] min-h-[240px] w-full cursor-grab touch-none select-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:cursor-grabbing lg:aspect-auto lg:h-[clamp(320px,calc(100dvh-240px),850px)] lg:max-h-none lg:min-h-0 ${isFullscreen ? "!h-full !max-h-none !min-h-0 !aspect-auto" : ""}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -2209,7 +2210,7 @@ export default function Clinic2DClient() {
                   onFocus={() => setFocusedId(room.id)}
                   onBlur={() => setFocusedId((cur) => (cur === room.id ? null : cur))}
                 >
-                  <title>{`${room.code}: ${rName} (${roomNameAltFor(room, locale)}) — ${doctorLabelFor(room.doctor, locale)}`}</title>
+                  <title>{`${room.code}: ${rName}${locale === "vi" ? "" : ` (${roomNameAltFor(room, locale)})`} — ${doctorLabelFor(room.doctor, locale)}`}</title>
                   {focusedId === room.id && (
                     <rect x={room.rect.x - 9} y={room.rect.y - 9} width={room.rect.w + 18} height={room.rect.h + 18} rx={12}
                       fill="none" stroke="#0f172a" strokeWidth={4} opacity={0.95} />
@@ -2368,7 +2369,7 @@ export default function Clinic2DClient() {
                   <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{zoneLabelFor(selected.zone, locale)}</span>
                 </div>
                 <h2 id="clinic-room-title" ref={detailTitleRef} tabIndex={-1} className="mt-1.5 text-2xl font-extrabold leading-snug focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600">{roomNameFor(selected, locale)}</h2>
-                <p className="text-sm text-ink-muted"><span lang={isEnLocale(locale) ? "vi" : "en"}>{roomNameAltFor(selected, locale)}</span> · {categoryLabelFor(selected.category, locale)}</p>
+                <p className="text-sm text-ink-muted">{locale !== "vi" && <span lang={isEnLocale(locale) ? "vi" : "en"}>{roomNameAltFor(selected, locale)} · </span>}{categoryLabelFor(selected.category, locale)}</p>
               </div>
             </div>
 
@@ -2599,13 +2600,13 @@ export default function Clinic2DClient() {
                             className={`h-2.5 w-2.5 shrink-0 rounded-full ${room.open ? "bg-green-500" : "bg-slate-500"}`}
                             aria-hidden="true"
                           />
-                          <span title={roomNameFor(room, locale)} className="min-w-0 truncate text-sm font-bold text-slate-800">{roomNameFor(room, locale)}</span>
+                          <span title={roomNameFor(room, locale)} className="min-w-0 whitespace-normal break-words text-sm font-bold text-slate-800">{roomNameFor(room, locale)}</span>
                           {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
                         </span>
                         <span title={`${zoneLabelFor(room.zone, locale)} · ${textFor(room.hours, locale)}`} className="block truncate text-xs text-ink-muted">
                           {zoneLabelFor(room.zone, locale)} · {textFor(room.hours, locale)}
                         </span>
-                        <span className={`block truncate text-xs font-semibold ${!room.open ? "text-ink-subtle" : tone === "busy" ? "text-red-700" : tone === "warn" ? "text-warning" : "text-ink-muted"}`}>
+                        <span className={`block whitespace-normal break-words text-xs font-semibold ${!room.open ? "text-ink-subtle" : tone === "busy" ? "text-red-700" : tone === "warn" ? "text-warning" : "text-ink-muted"}`}>
                           {!room.open
                             ? t("clinic.closed")
                             : room.queueNow > 0

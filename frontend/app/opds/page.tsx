@@ -1,5 +1,7 @@
 "use client";
 
+import { displayLabel } from "@/lib/display";
+
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { API_BASE_URL, apiUrl, fetchWithTimeout } from "@/lib/api";
@@ -106,8 +108,8 @@ function OpdCard({
           </p>
           <div className="mt-1.5 flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="break-words font-bold text-ink text-sm">{doctor}</p>
-              <p className="break-words text-xs text-ink-muted font-semibold mt-0.5">{room}</p>
+              <p className="break-words font-bold text-ink text-sm">{displayLabel(doctor)}</p>
+              <p className="break-words text-xs text-ink-muted font-semibold mt-0.5">{displayLabel(room)}</p>
             </div>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100/70 text-base shadow-sm">
               👨‍⚕️
@@ -162,7 +164,7 @@ function OpdCard({
           <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
             {t("card.opdHours")}
           </p>
-          <p className="mt-0.5 text-xs font-bold text-slate-800">{timing}</p>
+          <p className="mt-0.5 text-xs font-bold text-slate-800">{displayLabel(timing)}</p>
         </div>
       </div>
     </div>

@@ -95,8 +95,8 @@ export default function ReceptionTwinPage() {
 
   useEffect(() => {
     if (!hydrated) return;
-    if (!session || (session.role !== "staff" && session.role !== "admin")) {
-      router.replace("/login/staff");
+    if (!session || (session.role !== "staff" && session.role !== "admin" && session.role !== "reception")) {
+      router.replace("/login/reception");
       return;
     }
 
@@ -197,7 +197,7 @@ export default function ReceptionTwinPage() {
               type="button"
               onClick={() => {
                 clearPortalSession();
-                router.replace("/login/staff");
+                router.replace("/login/reception");
               }}
               className="min-h-11 hover:text-rose-600"
             >

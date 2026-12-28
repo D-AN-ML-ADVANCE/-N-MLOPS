@@ -141,6 +141,7 @@ export type JourneyEvent = {
 };
 
 export type VisitJourney = {
+  waiting_ahead?: number | null;
   visit: ReceptionVisit;
   current_room_code: string | null;
   assignments: JourneyAssignment[];
@@ -217,7 +218,7 @@ export type ClinicalOrder = {
 /** Alias: backend calls each order a clinical step. */
 export type ClinicalStep = ClinicalOrder;
 
-function idempotencyKey(prefix: string): string {
+export function idempotencyKey(prefix: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return `${prefix}-${crypto.randomUUID()}`;
   }
@@ -228,7 +229,7 @@ async function jsonRequest<T>(path: string, init: RequestInit): Promise<T> {
   const response = await portalFetch(path, init);
   const data = (await response.json().catch(() => null)) as T | null;
   if (!response.ok) {
-    throw new Error(apiErrorMessage(data, `Request failed (${response.status})`));
+    throw new Error(roomError(data, response.status));
   }
   return data as T;
 }
@@ -241,6 +242,24 @@ function jsonBody(body: unknown): RequestInit {
 }
 
 /** Human-readable message out of a FastAPI error body (string or {message}). */
+function roomError(data: unknown, status: number): string {
+  const message = apiErrorMessage(data, "");
+  if (typeof document !== "undefined" && document.documentElement.lang !== "vi") {
+    return message || `Request failed (${status})`;
+  }
+  if (status === 401) return "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.";
+  if (status === 403) return "Bạn không có quyền thực hiện thao tác này.";
+  if (status === 404) return "Không tìm thấy phòng hoặc lượt khám.";
+  if (status === 429) return "Bạn đã gửi quá nhiều yêu cầu. Vui lòng chờ và thử lại.";
+  if (/already has token/i.test(message)) return "Số điện thoại này đã có lượt khám. Vui lòng tra cứu lượt hiện tại.";
+  if (/overlap/i.test(message)) return "Ca trực trùng giờ với ca đã có tại phòng này.";
+  if (/clinical steps pending/i.test(message)) return "Cần hoàn tất các chỉ định trước khi kết thúc lượt khám.";
+  if (/unknown service/i.test(message)) return "Dịch vụ chưa được thiết lập. Vui lòng liên hệ quản lý.";
+  if (status === 409) return "Trạng thái phòng hoặc lượt khám đã thay đổi. Vui lòng kiểm tra lại trước khi xác nhận.";
+  if (status === 422 || status === 400) return "Thông tin chưa hợp lệ. Vui lòng kiểm tra lại các trường đã nhập.";
+  return "Không thể xử lý yêu cầu. Vui lòng thử lại.";
+}
+
 export function apiErrorMessage(data: unknown, fallback: string): string {
   if (typeof data === "string" && data.trim()) return data.trim();
   if (data && typeof data === "object") {
@@ -398,7 +417,7 @@ export async function recordVisitEvent(
 }
 
 export async function cancelVisit(patientId: number): Promise<ReceptionVisit> {
-  return recordVisitEvent(patientId, "cancel");
+  return jsonRequest<ReceptionVisit>(`/rooms/visits/${patientId}/cancel`, { method: "POST" });
 }
 
 export async function markAbsent(patientId: number): Promise<ReceptionVisit> {
@@ -462,7 +481,7 @@ export async function getJourney(visitId: number): Promise<VisitJourney> {
     : await portalFetch(path, { method: "GET" });
   const data = (await response.json().catch(() => null)) as VisitJourney | null;
   if (!response.ok) {
-    throw new Error(apiErrorMessage(data, `Request failed (${response.status})`));
+    throw new Error(roomError(data, response.status));
   }
   return data as VisitJourney;
 }
