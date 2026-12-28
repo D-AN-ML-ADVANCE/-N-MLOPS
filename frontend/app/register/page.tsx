@@ -8,6 +8,12 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import { clearPatientSession, patientFetch } from "@/lib/auth";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
+import {
+  classifyFailure,
+  failureText,
+  isTransportFailure,
+  type FailureState,
+} from "@/lib/fetch-state";
 
 // Pure error mapping: every non-2xx status resolves to a key that already
 // exists in both dictionaries, so no backend `detail` string is ever rendered.
@@ -50,6 +56,7 @@ export default function RegisterPage() {
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
+  const [netFailure, setNetFailure] = useState<FailureState | null>(null);
 
   // --------------------------------------------------
   // CHECK MOBILE VERIFICATION
@@ -128,6 +135,7 @@ export default function RegisterPage() {
     }
 
     setServerError("");
+    setNetFailure(null);
     setIsSubmitting(true);
 
     try {
@@ -183,6 +191,16 @@ export default function RegisterPage() {
       router.push(`/queue/${data.id}`);
 
     } catch (error) {
+      // Transport/timeout failures get the shared state card with Retry; real
+      // server rejections keep their specific localized message below.
+      if (isTransportFailure(error)) {
+        const mapped = classifyFailure(error, "register.errorGeneric");
+        if (mapped) {
+          setNetFailure(mapped);
+          setServerError("");
+          return;
+        }
+      }
       console.error(
         "Registration error:",
         error
@@ -263,6 +281,7 @@ export default function RegisterPage() {
               would otherwise pre-empt them in the browser's language). */}
 
           <form
+            id="register-form"
             onSubmit={handleSubmit}
             noValidate
             className="space-y-6 p-6 sm:p-8"
@@ -526,12 +545,50 @@ export default function RegisterPage() {
               <div
                 className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3"
                 role="alert"
+                aria-live="polite"
               >
 
                 <p className="text-sm font-medium text-rose-700">
                   {serverError}
                 </p>
 
+              </div>
+            )}
+
+            {netFailure && (
+              <div
+                className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left"
+                role="alert"
+                aria-live="polite"
+              >
+                <p className="text-sm font-bold text-rose-700">
+                  {failureText(netFailure, t).title}
+                </p>
+                <p className="mt-1 text-xs font-medium text-rose-700">
+                  {failureText(netFailure, t).body}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setNetFailure(null);
+                      const form = document.getElementById(
+                        "register-form"
+                      ) as HTMLFormElement | null;
+                      form?.requestSubmit();
+                    }}
+                    className="min-h-11 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {t("common.retry")}
+                  </button>
+                  <Link
+                    href="/verify"
+                    className="inline-flex min-h-11 items-center rounded-lg border border-rose-300 bg-surface px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    {t("verify.changeNumber")}
+                  </Link>
+                </div>
               </div>
             )}
 

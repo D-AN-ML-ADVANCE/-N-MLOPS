@@ -7,6 +7,12 @@ import { useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import { getPatientSession, patientFetch } from "@/lib/auth";
+import {
+  classifyFailure,
+  failureFromStatus,
+  failureText,
+  type FailureState,
+} from "@/lib/fetch-state";
 
 export default function CheckTokenPage() {
   const router = useRouter();
@@ -15,20 +21,13 @@ export default function CheckTokenPage() {
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [failure, setFailure] = useState<FailureState | null>(null);
   const [notFound, setNotFound] = useState(false);
 
-  const handleLookup = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runLookup = async (cleanPhone: string) => {
     setError("");
+    setFailure(null);
     setNotFound(false);
-
-    const cleanPhone = phone.trim();
-
-    if (!/^[0-9]{10}$/.test(cleanPhone)) {
-      setError(t("verify.errorPhone"));
-      return;
-    }
-
     setLoading(true);
 
     try {
@@ -40,7 +39,8 @@ export default function CheckTokenPage() {
       }
 
       if (!response.ok) {
-        throw new Error(`Server returned status ${response.status}`);
+        setFailure(failureFromStatus(response.status, "verify.errorUnreachable"));
+        return;
       }
 
       const patient = await response.json();
@@ -65,11 +65,25 @@ export default function CheckTokenPage() {
       // A record exists, but this browser has not proven the number yet.
       router.push(`/verify?phone=${cleanPhone}&next=/queue/${patient.id}`);
     } catch (err) {
+      const mapped = classifyFailure(err, "verify.errorUnreachable");
+      if (!mapped) return;
       console.error("Check token error:", err);
-      setError(t("verify.errorUnreachable"));
+      setFailure(mapped);
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPhone = phone.trim();
+
+    if (!/^[0-9]{10}$/.test(cleanPhone)) {
+      setError(t("verify.errorPhone"));
+      return;
+    }
+
+    await runLookup(cleanPhone);
   };
 
   return (
@@ -169,8 +183,39 @@ export default function CheckTokenPage() {
             )}
 
             {error && (
-              <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700">
+              <div role="alert" aria-live="polite" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700">
                 <p>{error}</p>
+              </div>
+            )}
+
+            {failure && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-left"
+              >
+                <p className="text-xs font-bold text-rose-800">
+                  {failureText(failure, t).title}
+                </p>
+                <p className="mt-1 text-xs font-medium text-rose-700">
+                  {failureText(failure, t).body}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void runLookup(phone.trim())}
+                    disabled={loading}
+                    className="min-h-11 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {t("common.retry")}
+                  </button>
+                  <Link
+                    href="/"
+                    className="inline-flex min-h-11 items-center rounded-lg border border-rose-300 bg-surface px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    {t("common.backHome")}
+                  </Link>
+                </div>
               </div>
             )}
 
@@ -189,6 +234,9 @@ export default function CheckTokenPage() {
                 t("check.submit")
               )}
             </button>
+            <p role="status" aria-live="polite" className="sr-only">
+              {loading ? t("check.searching") : ""}
+            </p>
           </form>
 
           <div className="mt-8 border-t border-slate-100 pt-6 text-center">

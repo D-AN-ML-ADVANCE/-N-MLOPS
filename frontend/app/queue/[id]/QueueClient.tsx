@@ -5,6 +5,12 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { formatClock, formatDateTime } from "@/lib/format";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
+import {
+  classifyFailure,
+  failureFromStatus,
+  failureText,
+  type FailureState,
+} from "@/lib/fetch-state";
 import { clearPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
 import {
   DEPARTMENT_KEYS,
@@ -38,13 +44,6 @@ type QueueStatus = {
 
 const REFRESH_INTERVAL_MS = 5000;
 
-// Pure status -> existing-key mapping for load failures. 401/403 redirect and
-// 404 keeps its dedicated missing-token message, so only the remaining statuses
-// reach this helper.
-function queueErrorKey(status: number): TranslationKey {
-  return status === 429 ? "login.errorRateLimited" : "queue.errorLoad";
-}
-
 // Cancellation has its own copy; a rate-limit response must not say "cancel
 // failed" when nothing was attempted.
 function cancelErrorMessage(
@@ -77,7 +76,9 @@ export default function QueueClient() {
   const [patient, setPatient] = useState<Patient | null>(null);
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<FailureState | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [missingToken, setMissingToken] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [actionError, setActionError] = useState("");
   const [cancelling, setCancelling] = useState(false);
@@ -142,7 +143,9 @@ export default function QueueClient() {
     setAnnouncement("");
     setPatient(null);
     setQueueStatus(null);
-    setError("");
+    setFailure(null);
+    setNotFound(false);
+    setMissingToken(false);
     setLastUpdated(null);
     setLoading(true);
   }, [patientId]);
@@ -176,17 +179,21 @@ export default function QueueClient() {
         // Valid-format id that does not exist (incl. >int64, which the API
         // 404s cleanly): same missing-token card as the invalid-id path,
         // not the generic load-error text.
-        if (!hasLoadedRef.current) setError(t("queue.errorPatientMissing"));
+        if (!hasLoadedRef.current) setNotFound(true);
         return;
       }
 
       if (!patientResponse.ok) {
-        if (!hasLoadedRef.current) setError(t(queueErrorKey(patientResponse.status)));
+        if (!hasLoadedRef.current) {
+          setFailure(failureFromStatus(patientResponse.status, "queue.errorLoad"));
+        }
         return;
       }
 
       if (!queueResponse.ok) {
-        if (!hasLoadedRef.current) setError(t(queueErrorKey(queueResponse.status)));
+        if (!hasLoadedRef.current) {
+          setFailure(failureFromStatus(queueResponse.status, "queue.errorLoad"));
+        }
         return;
       }
 
@@ -212,22 +219,16 @@ export default function QueueClient() {
         );
       }
       setQueueStatus(queueData);
-      setError("");
+      setFailure(null);
+      setNotFound(false);
       setLastUpdated(new Date());
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      const mapped = classifyFailure(err, "queue.errorLoad");
+      if (!mapped) return;
       console.error("Queue error:", err);
       // Keep a loaded token visible through a transient poll failure; only
       // surface the full error page when nothing has loaded yet.
-      setError((prev) =>
-        hasLoadedRef.current
-          ? prev
-          : isNetworkError(err)
-            ? t("login.errorUnreachable")
-            : isTimeoutError(err)
-              ? t("common.errorTimeout")
-              : t("queue.errorLoad")
-      );
+      if (!hasLoadedRef.current) setFailure(mapped);
     } finally {
       // A same-route id change (or unmount) aborts this request and either
       // replaces abortRef with the new id's controller or nulls it. Only the
@@ -241,6 +242,16 @@ export default function QueueClient() {
       }
     }
   }, [patientId, isValidId, t, router]);
+
+  // Retry re-runs the same request; the card stays up until it resolves so a
+  // second failure replaces it instead of stacking.
+  const retryLoad = useCallback(() => {
+    if (inFlight.current) return;
+    setFailure(null);
+    setNotFound(false);
+    setLoading(true);
+    void fetchQueueData();
+  }, [fetchQueueData]);
 
   // Initial load + polling that pauses while the tab is hidden.
   useEffect(() => {
@@ -264,7 +275,7 @@ export default function QueueClient() {
         };
       }
       setLoading(false);
-      setError(t("queue.errorPatientMissing"));
+      setMissingToken(true);
       return;
     }
     fetchQueueData();
@@ -313,7 +324,7 @@ export default function QueueClient() {
       // abortRef and skips the shared guards, so clear them here.
       inFlight.current = false;
     };
-  }, [fetchQueueData, isValidId, t, hydrated, patientSession, router]);
+  }, [fetchQueueData, isValidId, hydrated, patientSession, router]);
 
   const handleCancelVisit = async () => {
     if (!patient) return;
@@ -369,41 +380,65 @@ export default function QueueClient() {
   }, [confirmingLeave, dismissLeaveConfirm]);
 
   if (loading) {
+    // Skeleton mirrors the loaded layout (header, token card, summary grid) so
+    // the page does not jump when data arrives.
     return (
       <>
         <SkipLink />
-        <main id="main" className="flex min-h-screen items-center justify-center bg-[#f6f9fc]">
-        <div className="text-center" role="status" aria-busy="true">
-          <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-4 border-border border-t-blue-600" />
-          <p className="text-sm font-medium text-ink-subtle">
-            {t("queue.loading")}
-          </p>
-        </div>
+        <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10" aria-busy="true">
+          <div role="status" aria-live="polite" className="mx-auto max-w-5xl">
+            <span className="sr-only">{t("queue.loading")}</span>
+            <div className="mb-8 space-y-3">
+              <div className="h-4 w-24 animate-pulse motion-reduce:animate-none rounded bg-slate-200" />
+              <div className="h-9 w-52 animate-pulse motion-reduce:animate-none rounded bg-slate-200" />
+              <div className="h-4 w-64 animate-pulse motion-reduce:animate-none rounded bg-slate-200" />
+            </div>
+            <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-xl shadow-slate-200/50">
+              <div className="h-44 animate-pulse motion-reduce:animate-none bg-blue-200/70" />
+              <div className="grid gap-6 p-6 sm:grid-cols-3 sm:p-8">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="h-24 animate-pulse motion-reduce:animate-none rounded-2xl bg-slate-100" />
+                ))}
+              </div>
+              <div className="grid gap-4 border-t border-slate-100 p-6 sm:grid-cols-2 sm:p-8 lg:grid-cols-4">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-28 animate-pulse motion-reduce:animate-none rounded-2xl bg-slate-100" />
+                ))}
+              </div>
+            </div>
+          </div>
         </main>
       </>
     );
   }
 
-  if (error || !patient) {
+  if (failure || notFound || missingToken || !patient) {
+    const failureCopy = failure ? failureText(failure, t) : null;
+    const title = failureCopy?.title ?? t("queue.errorUnavailable");
+    const body = failureCopy?.body ?? t("queue.errorPatientMissing");
+    // A missing/invalid token has nothing to retry; a real request failure can
+    // be retried only while we still have a valid numeric token id.
+    const canRetry = failure !== null && isValidId;
     return (
       <>
         <SkipLink />
         <main id="main" className="flex min-h-screen items-center justify-center bg-[#f6f9fc] px-6">
         <div
           className="rounded-2xl border border-rose-200 bg-surface p-8 text-center shadow-lg"
-          role="alert"
+          role={failure ? "alert" : "status"}
+          aria-live="polite"
         >
           <div className="mb-3 text-4xl">⚠️</div>
 
           <h1 className="text-xl font-bold text-ink">
-            {t("queue.errorUnavailable")}
+            {title}
           </h1>
 
           <p className="mt-2 text-sm text-ink-subtle">
-            {error || t("queue.errorPatientMissing")}
+            {body}
           </p>
 
-          {!isValidId ? (
+          {missingToken || !isValidId ? (
             <>
               <p className="mt-2 text-sm text-ink-subtle">
                 {t("login.patientHint")}
@@ -425,13 +460,32 @@ export default function QueueClient() {
               </div>
             </>
           ) : (
-            <button
-              type="button"
-              onClick={() => router.push("/")}
-              className="mt-6 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 active:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            >
-              {t("common.backHome")}
-            </button>
+            <>
+              <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+                {canRetry && (
+                  <button
+                    type="button"
+                    onClick={retryLoad}
+                    className="rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 active:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    {t("common.retry")}
+                  </button>
+                )}
+                <Link
+                  href="/check-token"
+                  className="rounded-xl border border-border bg-surface px-5 py-3 text-center text-sm font-bold text-slate-700 hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {t("common.checkToken")}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => router.push("/")}
+                  className="rounded-xl border border-border bg-surface px-5 py-3 text-sm font-bold text-slate-700 hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {t("common.backHome")}
+                </button>
+              </div>
+            </>
           )}
         </div>
         </main>

@@ -52,6 +52,18 @@ const en = {
   "common.errorTimeout": "The server took too long to answer. Please try again.",
   "common.department": "Department",
 
+  // Shared request failure / loading state copy (fetch-state helper). Plain
+  // language for patients, distinct from the operator-facing error.offline* keys.
+  "state.offlineTitle": "Can't reach the hospital server",
+  "state.offlineBody":
+    "Your device may be offline, or the hospital server is temporarily unreachable. Check your connection and try again.",
+  "state.timeoutTitle": "This is taking too long",
+  "state.timeoutBody":
+    "The hospital server did not respond in time. It may be waking up. Please try again in a moment.",
+  "state.errorTitle": "Something went wrong",
+  "state.errorBody":
+    "We could not load this information right now. Please try again.",
+
   "a11y.skipToContent": "Skip to main content",
 
   "notFound.title": "Page not found",
@@ -333,6 +345,11 @@ const en = {
   "login.continueToken": "Open my queue →",
   "login.patientSecurity": "🔒 Your verified mobile number unlocks only your own tokens.",
   "login.security": "🔒 Your session belongs to your employee code.",
+  "login.patientHow": "How it works",
+  "login.patientStep1": "Verify your mobile number with a one-time code (OTP).",
+  "login.patientStep2": "Register with your name and department to get a token.",
+  "login.patientStep3": "Track your live position and head over when it is your turn.",
+  "login.otherSections": "Choose a different section",
 
   "sections.kicker": "Portal access",
   "sections.title": "Choose your section",
@@ -786,6 +803,8 @@ const en = {
   "journey.showJourney": "Show journey",
   "journey.errorLoad": "Could not load this journey.",
   "journey.errorVisitId": "Enter a positive visit id (printed on your token).",
+  "journey.errorNotFound": "We could not find that visit id. Check the number printed on your token.",
+  "journey.errorForbidden": "Sign in with the mobile number used for this visit to see it.",
   "journey.atRoom": "You are at {code}",
   "journey.noRoom": "No room assigned yet",
   "journey.tokenHeader": "Token #{token} · {name}",
@@ -979,6 +998,16 @@ const hi: Record<TranslationKey, string> = {
   "common.loadingEllipsis": "लोड हो रहा है…",
   "common.errorTimeout": "सर्वर ने बहुत देर ली। कृपया फिर से प्रयास करें।",
   "common.department": "विभाग",
+
+  "state.offlineTitle": "अस्पताल सर्वर तक नहीं पहुँच पा रहे",
+  "state.offlineBody":
+    "आपका डिवाइस ऑफ़लाइन हो सकता है, या अस्पताल सर्वर अस्थायी रूप से उपलब्ध नहीं है। अपना कनेक्शन जाँचें और फिर से प्रयास करें।",
+  "state.timeoutTitle": "इसमें बहुत समय लग रहा है",
+  "state.timeoutBody":
+    "अस्पताल सर्वर ने समय पर उत्तर नहीं दिया। हो सकता है वह जाग रहा हो। कृपया थोड़ी देर बाद फिर से प्रयास करें।",
+  "state.errorTitle": "कुछ गलत हो गया",
+  "state.errorBody":
+    "हम यह जानकारी अभी लोड नहीं कर सके। कृपया फिर से प्रयास करें।",
 
   "a11y.skipToContent": "मुख्य सामग्री पर जाएं",
 
@@ -1261,6 +1290,11 @@ const hi: Record<TranslationKey, string> = {
   "login.continueToken": "मेरी कतार खोलें →",
   "login.patientSecurity": "🔒 आपका सत्यापित मोबाइल नंबर केवल आपके ही टोकन खोलता है।",
   "login.security": "🔒 आपका सत्र आपके कर्मचारी कोड से जुड़ा है।",
+  "login.patientHow": "यह कैसे काम करता है",
+  "login.patientStep1": "अपना मोबाइल नंबर वन-टाइम कोड (OTP) से सत्यापित करें।",
+  "login.patientStep2": "टोकन पाने के लिए अपने नाम और विभाग के साथ पंजीकरण करें।",
+  "login.patientStep3": "अपनी लाइव स्थिति देखें और अपनी बारी आने पर पहुँचें।",
+  "login.otherSections": "दूसरा अनुभाग चुनें",
 
   "sections.kicker": "पोर्टल एक्सेस",
   "sections.title": "अपना अनुभाग चुनें",
@@ -1697,6 +1731,8 @@ const hi: Record<TranslationKey, string> = {
   "journey.showJourney": "यात्रा दिखाएँ",
   "journey.errorLoad": "यह यात्रा लोड नहीं हो सकी।",
   "journey.errorVisitId": "धनात्मक विज़िट आईडी दर्ज करें (आपके टोकन पर छपी है)।",
+  "journey.errorNotFound": "यह विज़िट आईडी नहीं मिली। अपने टोकन पर छपा नंबर जाँचें।",
+  "journey.errorForbidden": "यह विज़िट देखने के लिए उसी मोबाइल नंबर से साइन इन करें जिससे पंजीकरण हुआ था।",
   "journey.atRoom": "आप {code} पर हैं",
   "journey.noRoom": "अभी कोई कक्ष आवंटित नहीं",
   "journey.tokenHeader": "टोकन #{token} · {name}",

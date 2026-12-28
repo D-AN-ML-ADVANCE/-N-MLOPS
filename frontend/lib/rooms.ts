@@ -11,6 +11,7 @@
 
 import { getPatientSession, patientFetch, portalFetch, portalHeaders } from "@/lib/auth";
 import { apiUrl, isNetworkError, isTimeoutError } from "@/lib/api";
+import { HttpStatusError } from "@/lib/fetch-state";
 
 export type RoomServiceInfo = {
   service_code: string;
@@ -462,7 +463,12 @@ export async function getJourney(visitId: number): Promise<VisitJourney> {
     : await portalFetch(path, { method: "GET" });
   const data = (await response.json().catch(() => null)) as VisitJourney | null;
   if (!response.ok) {
-    throw new Error(apiErrorMessage(data, `Request failed (${response.status})`));
+    // Carry the status so the journey screen can tell "not found"/"forbidden"
+    // apart from a generic failure and pick the right localized card.
+    throw new HttpStatusError(
+      response.status,
+      apiErrorMessage(data, `Request failed (${response.status})`)
+    );
   }
   return data as VisitJourney;
 }

@@ -4,6 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
+import {
+  classifyFailure,
+  failureText,
+  type FailureState,
+} from "@/lib/fetch-state";
 import { useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import {
@@ -73,6 +78,7 @@ export default function SectionLoginClient() {
   // staff-login attempts against the per-IP rate limit.
   const submitInFlight = useRef(false);
   const [error, setError] = useState("");
+  const [netFailure, setNetFailure] = useState<FailureState | null>(null);
   const [mismatchRole, setMismatchRole] = useState<PortalRole | null>(null);
 
   // Same client component is reused when navigating between sections
@@ -82,6 +88,7 @@ export default function SectionLoginClient() {
   useEffect(() => {
     setPin("");
     setError("");
+    setNetFailure(null);
     setMismatchRole(null);
   }, [section]);
 
@@ -114,6 +121,7 @@ export default function SectionLoginClient() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setNetFailure(null);
     setMismatchRole(null);
 
     const trimmedCode = code.trim();
@@ -165,8 +173,9 @@ export default function SectionLoginClient() {
         token: data.access_token,
       });
       router.replace(ROLE_ROUTES[role]);
-    } catch {
-      setError(t("login.errorUnreachable"));
+    } catch (err) {
+      const mapped = classifyFailure(err, "login.errorUnreachable");
+      if (mapped) setNetFailure(mapped);
     } finally {
       // Release the synchronous single-flight guard, or every later submit on
       // this mounted form (new PIN, section switch) is silently swallowed.
@@ -248,6 +257,27 @@ export default function SectionLoginClient() {
                 )}
 
                 <p className="text-sm leading-6 text-ink-muted">{t("login.patientHint")}</p>
+
+                <div className="mt-5 rounded-2xl border border-slate-100 bg-canvas/70 p-4">
+                  <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
+                    {t("login.patientHow")}
+                  </p>
+                  <ol className="mt-3 space-y-3">
+                    {([
+                      "login.patientStep1",
+                      "login.patientStep2",
+                      "login.patientStep3",
+                    ] as const).map((key, index) => (
+                      <li key={key} className="flex items-start gap-3 text-sm text-ink-muted">
+                        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-600 text-xs font-bold text-white">
+                          {index + 1}
+                        </span>
+                        <span className="min-w-0">{t(key)}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+
                 <Link
                   href="/verify"
                   className="mt-6 block w-full rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-lg shadow-blue-200 transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -260,9 +290,15 @@ export default function SectionLoginClient() {
                 >
                   {t("nav.checkToken")}
                 </Link>
+                <Link
+                  href="/sections"
+                  className="mt-3 block w-full px-6 py-2 text-center text-xs font-semibold text-ink-muted underline-offset-2 hover:text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {t("login.otherSections")}
+                </Link>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} aria-busy={busy} className="space-y-5 px-8 py-8">
+              <form id="section-login-form" onSubmit={handleSubmit} aria-busy={busy} className="space-y-5 px-8 py-8">
                 <div>
                   <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
                     {t("login.employeeCode")}
@@ -305,6 +341,37 @@ export default function SectionLoginClient() {
                 {error && (
                   <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
                     {error}
+                  </div>
+                )}
+
+                {netFailure && (
+                  <div
+                    role="alert"
+                    aria-live="polite"
+                    className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left"
+                  >
+                    <p className="text-sm font-bold text-rose-700">
+                      {failureText(netFailure, t).title}
+                    </p>
+                    <p className="mt-1 text-xs font-medium text-rose-700">
+                      {failureText(netFailure, t).body}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNetFailure(null);
+                        // Re-submit through the form so validation and the
+                        // single-flight guard run exactly as on a fresh submit.
+                        const form = document.getElementById(
+                          "section-login-form"
+                        ) as HTMLFormElement | null;
+                        form?.requestSubmit();
+                      }}
+                      disabled={busy}
+                      className="mt-3 min-h-11 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {t("common.retry")}
+                    </button>
                   </div>
                 )}
 

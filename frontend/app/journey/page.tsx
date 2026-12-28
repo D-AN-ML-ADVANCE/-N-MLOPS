@@ -13,16 +13,14 @@ import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
 import { VISIT_STATUS_KEYS, useI18n } from "@/lib/i18n";
 import { useHydrated, usePatientSession, usePortalSession } from "@/lib/auth";
-import { isNetworkError, isTimeoutError } from "@/lib/api";
+import {
+  classifyFailure,
+  failureText,
+  httpStatusOf,
+  type FailureState,
+} from "@/lib/fetch-state";
 import { formatClock, formatDateTime } from "@/lib/format";
 import { getJourney, type VisitJourney } from "@/lib/rooms";
-
-/** Maps transport failures to localized copy; real server HTTP messages pass through. */
-function describeError(err: unknown, network: string, timeout: string, fallback: string): string {
-  if (isNetworkError(err)) return network;
-  if (isTimeoutError(err)) return timeout;
-  return err instanceof Error ? err.message : fallback;
-}
 
 function parseVisitId(raw: string): number | null {
   const trimmed = raw.trim();
@@ -48,7 +46,7 @@ export default function JourneyPage() {
   const [visitId, setVisitId] = useState<number | null>(null);
   const [journey, setJourney] = useState<VisitJourney | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<FailureState | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
   const inFlight = useRef<{ id: number; seq: number } | null>(null);
@@ -73,17 +71,35 @@ export default function JourneyPage() {
       // Ignore responses that arrive after the lookup changed or unmounted.
       if (seq !== refreshSeq.current) return;
       setJourney(data);
-      setError(null);
+      setFailure(null);
       setLastRefreshed(new Date());
     } catch (err) {
       if (seq !== refreshSeq.current) return;
       setJourney(null);
-      setError(describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("journey.errorLoad")));
+      const status = httpStatusOf(err);
+      if (status === 404) {
+        setFailure({
+          kind: "error",
+          titleKey: "state.errorTitle",
+          bodyKey: "journey.errorNotFound",
+          status,
+        });
+      } else if (status === 403) {
+        setFailure({
+          kind: "error",
+          titleKey: "state.errorTitle",
+          bodyKey: "journey.errorForbidden",
+          status,
+        });
+      } else {
+        const mapped = classifyFailure(err, "journey.errorLoad");
+        if (mapped) setFailure(mapped);
+      }
     } finally {
       if (inFlight.current?.seq === seq) inFlight.current = null;
       if (seq === refreshSeq.current) setLoading(false);
     }
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     if (!hydrated || visitId === null) return;
@@ -109,7 +125,7 @@ export default function JourneyPage() {
       return;
     }
     setInputError(null);
-    setError(null);
+    setFailure(null);
     setJourney(null);
     setLastRefreshed(null);
     if (parsed === visitId) {
@@ -192,32 +208,62 @@ export default function JourneyPage() {
           </p>
         </form>
 
-        {(inputError || error) && (
+        {inputError && (
           <div
             role="alert"
+            aria-live="polite"
             className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
           >
-            <span className="min-w-0 [overflow-wrap:anywhere]">{inputError ?? error}</span>
-            {error && visitId !== null && (
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => void refresh(visitId)}
-                className="min-h-11 rounded-xl border border-rose-300 bg-surface px-3 py-2 font-bold text-danger hover:bg-rose-100 disabled:opacity-50"
-              >
-                {t("common.retry")}
-              </button>
-            )}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{inputError}</span>
           </div>
         )}
 
-        {loading && !journey && !error && visitId !== null && (
-          <p role="status" className="py-10 text-center text-xs text-ink-subtle">
-            {t("common.loadingEllipsis")}
-          </p>
+        {failure && (
+          <div
+            role="alert"
+            aria-live="polite"
+            className="rounded-3xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800"
+          >
+            <p className="font-bold">{failureText(failure, t).title}</p>
+            <p className="mt-1 text-xs text-rose-700">
+              {failureText(failure, t).body}
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {visitId !== null && (
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    setFailure(null);
+                    void refresh(visitId);
+                  }}
+                  className="min-h-11 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50"
+                >
+                  {loading ? t("common.retrying") : t("common.retry")}
+                </button>
+              )}
+              <Link
+                href="/check-token"
+                className="inline-flex min-h-11 items-center rounded-xl border border-rose-300 bg-surface px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                {t("nav.checkToken")}
+              </Link>
+            </div>
+          </div>
         )}
 
-        {visitId === null && !inputError && !error && (
+        {loading && !journey && !failure && visitId !== null && (
+          <div role="status" aria-live="polite" aria-busy="true" className="space-y-6">
+            <span className="sr-only">{t("common.loadingEllipsis")}</span>
+            <div className="min-h-[168px] animate-pulse motion-reduce:animate-none rounded-3xl border border-border bg-surface p-6 shadow-sm" />
+            <div className="grid gap-6 md:grid-cols-2">
+              <div className="min-h-[180px] animate-pulse motion-reduce:animate-none rounded-3xl border border-border bg-surface p-6 shadow-sm" />
+              <div className="min-h-[180px] animate-pulse motion-reduce:animate-none rounded-3xl border border-border bg-surface p-6 shadow-sm" />
+            </div>
+          </div>
+        )}
+
+        {visitId === null && !inputError && !failure && (
           <p className="py-10 text-center text-xs text-ink-subtle">
             {t("journey.emptyPrompt")}
           </p>

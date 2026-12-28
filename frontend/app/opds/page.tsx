@@ -2,7 +2,13 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
-import { API_BASE_URL, apiUrl, fetchWithTimeout } from "@/lib/api";
+import { apiUrl, fetchWithTimeout } from "@/lib/api";
+import {
+  classifyFailure,
+  failureFromStatus,
+  failureText,
+  type FailureState,
+} from "@/lib/fetch-state";
 import { formatClock } from "@/lib/format";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -175,7 +181,7 @@ export default function Home() {
   const [opds, setOpds] = useState<OpdData[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<FailureState | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   // Announced only when the board data really changes, so the live region does
   // not speak on every 8 s poll.
@@ -205,12 +211,13 @@ export default function Home() {
         signal: controller.signal,
       });
       if (!response.ok) {
-        throw new Error(`Server returned ${response.status}`);
+        setFailure(failureFromStatus(response.status, "error.offlineTitle"));
+        return;
       }
       const data: OpdData[] = await response.json();
       const fingerprint = JSON.stringify(data);
       setOpds(data);
-      setError("");
+      setFailure(null);
       const stamped = new Date();
       setLastUpdated(stamped);
       if (lastFingerprint.current !== fingerprint) {
@@ -218,9 +225,10 @@ export default function Home() {
         setAnnouncement(t("live.updated", { time: formatClock(stamped) }));
       }
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      const mapped = classifyFailure(err, "error.offlineTitle");
+      if (!mapped) return;
       console.error("Error fetching live OPDs:", err);
-      setError(t("error.offlineTitle"));
+      setFailure(mapped);
     } finally {
       inFlight.current = false;
       setLoading(false);
@@ -524,26 +532,38 @@ export default function Home() {
           </div>
 
           {/* ERROR NOTICE */}
-          {error && (
-            <div role="alert" className="mt-8 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
-              <div className="flex items-center justify-between">
+          {failure && (
+            <div
+              role="alert"
+              aria-live="polite"
+              className="mt-8 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800"
+            >
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <p className="font-bold">{t("error.offlineTitle")}</p>
+                  <p className="font-bold">{failureText(failure, t).title}</p>
                   <p className="mt-1 text-xs text-rose-700">
-                    {t("error.offlineDescription", { url: API_BASE_URL })}
+                    {failureText(failure, t).body}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsRefreshing(true);
-                    fetchOpds();
-                  }}
-                  disabled={isRefreshing}
-                  className="rounded-xl bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                >
-                  {t("common.retry")}
-                </button>
+                <div className="flex shrink-0 flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRefreshing(true);
+                      fetchOpds();
+                    }}
+                    disabled={isRefreshing}
+                    className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isRefreshing ? t("common.retrying") : t("common.retry")}
+                  </button>
+                  <Link
+                    href="/check-token"
+                    className="inline-flex items-center rounded-xl border border-rose-300 bg-surface px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    {t("nav.checkToken")}
+                  </Link>
+                </div>
               </div>
             </div>
           )}
@@ -578,11 +598,11 @@ export default function Home() {
                   current_token={opd.current_token}
                 />
               ))
-            ) : (
+            ) : !failure ? (
               <div className="col-span-3 py-12 text-center text-ink-subtle">
                 {t("card.noOpds")}
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       </section>

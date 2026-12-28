@@ -2,7 +2,13 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
+import {
+  classifyFailure,
+  failureText,
+  type FailureState,
+} from "@/lib/fetch-state";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
@@ -53,6 +59,7 @@ function VerifyFlow() {
   const [sending, setSending] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
+  const [netFailure, setNetFailure] = useState<FailureState | null>(null);
   const [message, setMessage] = useState("");
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
   const otpInputRef = useRef<HTMLInputElement | null>(null);
@@ -95,6 +102,7 @@ function VerifyFlow() {
     // code under the pending request and clear the OTP field.
     if (sendingRef.current || verifyingRef.current) return;
     setError("");
+    setNetFailure(null);
     setMessage("");
 
     if (!/^[0-9]{10}$/.test(phone)) {
@@ -124,8 +132,9 @@ function VerifyFlow() {
       setDevCode(typeof data?.dev_code === "string" ? data.dev_code : "");
       setMessage(t("verify.sentNotice"));
       setResendIn(RESEND_COOLDOWN_SECONDS);
-    } catch {
-      setError(t("verify.errorUnreachable"));
+    } catch (err) {
+      const mapped = classifyFailure(err, "verify.errorUnreachable");
+      if (mapped) setNetFailure(mapped);
     } finally {
       sendingRef.current = false;
       setSending(false);
@@ -135,6 +144,7 @@ function VerifyFlow() {
   async function handleVerifyOtp() {
     if (verifyingRef.current) return;
     setError("");
+    setNetFailure(null);
     setMessage("");
 
     if (!otp) {
@@ -178,8 +188,9 @@ function VerifyFlow() {
       } else {
         router.push(await patientLandingRoute(phone));
       }
-    } catch {
-      setError(t("verify.errorUnreachable"));
+    } catch (err) {
+      const mapped = classifyFailure(err, "verify.errorUnreachable");
+      if (mapped) setNetFailure(mapped);
     } finally {
       verifyingRef.current = false;
       setVerifying(false);
@@ -366,6 +377,41 @@ function VerifyFlow() {
             {error && (
               <div role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
                 <p className="text-sm font-medium text-rose-700">{error}</p>
+              </div>
+            )}
+
+            {netFailure && (
+              <div
+                role="alert"
+                aria-live="polite"
+                className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left"
+              >
+                <p className="text-sm font-semibold text-rose-700">
+                  {failureText(netFailure, t).title}
+                </p>
+                <p className="mt-1 text-xs font-medium text-rose-700">
+                  {failureText(netFailure, t).body}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNetFailure(null);
+                      if (otpSent) void handleVerifyOtp();
+                      else void requestOtp();
+                    }}
+                    disabled={sending || verifying}
+                    className="min-h-11 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {t("common.retry")}
+                  </button>
+                  <Link
+                    href="/check-token"
+                    className="inline-flex min-h-11 items-center rounded-lg border border-rose-300 bg-surface px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    {t("nav.checkToken")}
+                  </Link>
+                </div>
               </div>
             )}
 
