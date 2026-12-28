@@ -11,24 +11,49 @@
  * - Check in a freshly opened shift so the room becomes eligible.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "@/lib/i18n";
 import {
   checkInShift,
   createRoom,
   createShift,
+  errorText,
   listRooms,
   type RoomInfo,
   type RoomShiftInfo,
 } from "@/lib/rooms";
 
 const SERVICE_OPTIONS = [
-  { code: "general", label: "General Medicine" },
-  { code: "orthopedics", label: "Orthopedics" },
-  { code: "cardiology", label: "Cardiology" },
-  { code: "dental", label: "Dental" },
-  { code: "neurology", label: "[PERSON_NAME]" },
-  { code: "gastro", label: "Gastroenterology" },
-];
+  { code: "general", labelKey: "dept.general" },
+  { code: "orthopedics", labelKey: "dept.orthopedics" },
+  { code: "cardiology", labelKey: "dept.cardiology" },
+  { code: "dental", labelKey: "dept.dental" },
+  { code: "neurology", labelKey: "dept.neurology" },
+  { code: "gastro", labelKey: "dept.gastro" },
+] as const;
+
+/** Backend RoomServiceIn rejects avg_minutes <= 0 or > 240. */
+export const MAX_AVG_MINUTES = 240;
+
+/**
+ * Parse the avg-minutes input: blank means "use server default" (null);
+ * anything non-numeric, non-finite, <= 0 or > 240 is rejected instead of being
+ * sent as NaN/Infinity (JSON.stringify turns both into null silently).
+ */
+export function avgMinutesInput(raw: string): { ok: boolean; value: number | null } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n <= 0 || n > MAX_AVG_MINUTES) return { ok: false, value: null };
+  return { ok: true, value: n };
+}
+
+/** True only when both datetime-local values parse and close strictly after open. */
+export function isValidShiftWindow(openAt: string, closeAt: string): boolean {
+  const openMs = new Date(openAt).getTime();
+  const closeMs = new Date(closeAt).getTime();
+  return Number.isFinite(openMs) && Number.isFinite(closeMs) && closeMs > openMs;
+}
 
 function localInputValue(date: Date): string {
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -36,10 +61,13 @@ function localInputValue(date: Date): string {
 }
 
 export default function RoomShifts() {
+  const { t } = useI18n();
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; kind: "success" | "error" } | null>(null);
+  const busyRef = useRef(false);
 
   // Room form
   const [roomCode, setRoomCode] = useState("");
@@ -55,114 +83,152 @@ export default function RoomShifts() {
   const [acceptsNew, setAcceptsNew] = useState(true);
   const [lastShift, setLastShift] = useState<RoomShiftInfo | null>(null);
 
+  const tRef = useRef(t);
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
   const loadRooms = useCallback(async () => {
+    setLoadingRooms(true);
     try {
       const list = await listRooms();
       setRooms(list);
-      if (!shiftRoomId && list[0]) setShiftRoomId(String(list[0].id));
+      setLoadError(false);
+      // Functional update: never close over shiftRoomId (that made the
+      // callback identity change on every room pick and re-fetch /rooms).
+      setShiftRoomId((prev) => prev || (list[0] ? String(list[0].id) : ""));
     } catch (err) {
+      setLoadError(true);
       setMessage({
-        text: err instanceof Error ? err.message : "Could not load rooms.",
+        text: errorText(err, tRef.current("roomShifts.errorLoad"), tRef.current),
         kind: "error",
       });
     } finally {
       setLoadingRooms(false);
     }
-  }, [shiftRoomId]);
+  }, []);
 
   useEffect(() => {
     void loadRooms();
   }, [loadRooms]);
 
-  async function handleCreateRoom(event: React.FormEvent) {
-    event.preventDefault();
+  /** Serialize every mutating action: a rapid second click cannot double-POST. */
+  async function withBusy(action: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
-    setMessage(null);
     try {
-      const avg = roomAvg.trim() ? Number(roomAvg) : null;
-      const created = await createRoom({
-        code: roomCode.trim(),
-        name: roomName.trim(),
-        department_code: roomService,
-        services: [{ service_code: roomService, avg_minutes: avg }],
-      });
-      setMessage({ text: `Room ${created.code} created.`, kind: "success" });
-      setRoomCode("");
-      setRoomName("");
-      setShiftRoomId(String(created.id));
-      await loadRooms();
-    } catch (err) {
-      setMessage({
-        text: err instanceof Error ? err.message : "Could not create the room.",
-        kind: "error",
-      });
+      await action();
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
+  }
+
+  async function handleCreateRoom(event: React.FormEvent) {
+    event.preventDefault();
+    if (!roomCode.trim() || !roomName.trim()) {
+      setMessage({ text: t("roomShifts.errorCreate"), kind: "error" });
+      return;
+    }
+    const avg = avgMinutesInput(roomAvg);
+    if (!avg.ok) {
+      setMessage({ text: t("roomShifts.errorCreate"), kind: "error" });
+      return;
+    }
+    await withBusy(async () => {
+      setMessage(null);
+      try {
+        const created = await createRoom({
+          code: roomCode.trim(),
+          name: roomName.trim(),
+          department_code: roomService,
+          services: [{ service_code: roomService, avg_minutes: avg.value }],
+        });
+        setMessage({ text: t("roomShifts.created", { code: created.code }), kind: "success" });
+        setRoomCode("");
+        setRoomName("");
+        setShiftRoomId(String(created.id));
+        setLastShift(null);
+        await loadRooms();
+      } catch (err) {
+        setMessage({
+          text: errorText(err, t("roomShifts.errorCreate"), t),
+          kind: "error",
+        });
+      }
+    });
   }
 
   async function handleCreateShift(event: React.FormEvent) {
     event.preventDefault();
-    setBusy(true);
-    setMessage(null);
-    setLastShift(null);
-    try {
-      const created = await createShift({
-        room_id: Number(shiftRoomId),
-        staff_name: staffName.trim(),
-        open_at: new Date(openAt).toISOString(),
-        close_at: new Date(closeAt).toISOString(),
-        accepts_new: acceptsNew,
-      });
-      setLastShift(created);
-      setMessage({
-        text: `Shift #${created.id} opened. Check in to make the room eligible.`,
-        kind: "success",
-      });
-    } catch (err) {
-      setMessage({
-        text: err instanceof Error ? err.message : "Could not open this shift.",
-        kind: "error",
-      });
-    } finally {
-      setBusy(false);
+    const roomIdNum = Number(shiftRoomId);
+    if (
+      !Number.isFinite(roomIdNum) ||
+      roomIdNum <= 0 ||
+      !staffName.trim() ||
+      !isValidShiftWindow(openAt, closeAt)
+    ) {
+      setMessage({ text: t("roomShifts.errorOpenShift"), kind: "error" });
+      return;
     }
+    await withBusy(async () => {
+      setMessage(null);
+      setLastShift(null);
+      try {
+        const created = await createShift({
+          room_id: roomIdNum,
+          staff_name: staffName.trim(),
+          open_at: new Date(openAt).toISOString(),
+          close_at: new Date(closeAt).toISOString(),
+          accepts_new: acceptsNew,
+        });
+        setLastShift(created);
+        setMessage({
+          text: t("roomShifts.shiftOpened", { id: created.id }),
+          kind: "success",
+        });
+      } catch (err) {
+        setMessage({
+          text: errorText(err, t("roomShifts.errorOpenShift"), t),
+          kind: "error",
+        });
+      }
+    });
   }
 
   async function handleCheckIn() {
-    if (!lastShift) return;
-    setBusy(true);
-    setMessage(null);
-    try {
-      const checked = await checkInShift(lastShift.id);
-      setLastShift(checked);
-      setMessage({ text: `Shift #${checked.id} checked in — room is ready.`, kind: "success" });
-    } catch (err) {
-      setMessage({
-        text: err instanceof Error ? err.message : "Could not check in this shift.",
-        kind: "error",
-      });
-    } finally {
-      setBusy(false);
-    }
+    if (!lastShift || lastShift.checked_in_at) return;
+    await withBusy(async () => {
+      setMessage(null);
+      try {
+        const checked = await checkInShift(lastShift.id);
+        setLastShift(checked);
+        setMessage({ text: t("roomShifts.checkedIn", { id: checked.id }), kind: "success" });
+      } catch (err) {
+        setMessage({
+          text: errorText(err, t("roomShifts.errorCheckIn"), t),
+          kind: "error",
+        });
+      }
+    });
   }
 
   const inputClass =
-    "mt-1 w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none";
+    "mt-1 min-h-11 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none";
 
   return (
-    <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm space-y-8">
+    <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm space-y-8" aria-busy={busy}>
       <div>
-        <h2 className="text-base font-black text-slate-950">Dispatch rooms & shifts</h2>
-        <p className="mt-1 text-xs text-slate-500">
-          Rooms here are logical dispatch rooms (P101, P102, …). Overlapping shift windows on the same room are
-          rejected by the server.
+        <h2 className="text-base font-black text-slate-950">{t("roomShifts.heading")}</h2>
+        <p className="mt-1 text-xs text-ink-subtle">
+          {t("roomShifts.intro")}
         </p>
       </div>
 
       {message && (
         <p
-          role="status"
+          role={message.kind === "error" ? "alert" : "status"}
           className={`rounded-2xl border p-3.5 text-xs font-semibold ${
             message.kind === "success"
               ? "border-emerald-200 bg-emerald-50 text-emerald-800"
@@ -173,15 +239,16 @@ export default function RoomShifts() {
         </p>
       )}
 
-      <form onSubmit={handleCreateRoom} className="space-y-4">
-        <h3 className="text-sm font-black text-slate-900">Create a room</h3>
+      <form onSubmit={handleCreateRoom} className="space-y-4" aria-busy={busy}>
+        <h3 className="text-sm font-black text-ink">{t("roomShifts.createTitle")}</h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>
             <label htmlFor="room-code" className="text-xs font-bold text-slate-700">
-              Room code
+              {t("roomShifts.roomCode")}
             </label>
             <input
               id="room-code"
+              name="code"
               value={roomCode}
               onChange={(e) => setRoomCode(e.target.value)}
               required
@@ -191,10 +258,11 @@ export default function RoomShifts() {
           </div>
           <div>
             <label htmlFor="room-name" className="text-xs font-bold text-slate-700">
-              Room name
+              {t("roomShifts.roomName")}
             </label>
             <input
               id="room-name"
+              name="name"
               value={roomName}
               onChange={(e) => setRoomName(e.target.value)}
               required
@@ -203,29 +271,32 @@ export default function RoomShifts() {
           </div>
           <div>
             <label htmlFor="room-service" className="text-xs font-bold text-slate-700">
-              Service
+              {t("admin.colService")}
             </label>
             <select
               id="room-service"
+              name="service"
               value={roomService}
               onChange={(e) => setRoomService(e.target.value)}
               className={inputClass}
             >
               {SERVICE_OPTIONS.map((o) => (
                 <option key={o.code} value={o.code}>
-                  {o.label}
+                  {t(o.labelKey)}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label htmlFor="room-avg" className="text-xs font-bold text-slate-700">
-              Avg minutes / visit
+              {t("roomShifts.avgMinutes")}
             </label>
             <input
               id="room-avg"
+              name="avg_minutes"
               type="number"
               min={1}
+              max={MAX_AVG_MINUTES}
               step="0.5"
               value={roomAvg}
               onChange={(e) => setRoomAvg(e.target.value)}
@@ -236,29 +307,45 @@ export default function RoomShifts() {
         <button
           type="submit"
           disabled={busy}
-          className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+          className="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
         >
-          Create room
+          {t("roomShifts.createButton")}
         </button>
       </form>
 
-      <form onSubmit={handleCreateShift} className="space-y-4 border-t border-slate-100 pt-6">
-        <h3 className="text-sm font-black text-slate-900">Open a shift</h3>
+      <form onSubmit={handleCreateShift} className="space-y-4 border-t border-slate-100 pt-6" aria-busy={busy}>
+        <h3 className="text-sm font-black text-ink">{t("roomShifts.openShiftTitle")}</h3>
         {loadingRooms ? (
-          <p className="text-xs text-slate-400">Loading rooms…</p>
+          <p className="text-xs text-ink-subtle">{t("rooms.loadingRooms")}</p>
+        ) : loadError && rooms.length === 0 ? (
+          <div role="alert" className="flex flex-wrap items-center gap-3 text-xs font-semibold text-danger">
+            <span>{t("roomShifts.errorLoad")}</span>
+            <button
+              type="button"
+              onClick={() => void loadRooms()}
+              disabled={busy}
+              className="inline-flex min-h-11 items-center px-2 text-xs font-bold underline disabled:opacity-50"
+            >
+              {t("common.retry")}
+            </button>
+          </div>
         ) : rooms.length === 0 ? (
-          <p className="text-xs text-slate-500">Create a room first, then open its shift.</p>
+          <p className="text-xs text-ink-subtle">{t("roomShifts.createFirst")}</p>
         ) : (
           <>
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="shift-room" className="text-xs font-bold text-slate-700">
-                  Room
+                  {t("hospital.room")}
                 </label>
                 <select
                   id="shift-room"
+                  name="room_id"
                   value={shiftRoomId}
-                  onChange={(e) => setShiftRoomId(e.target.value)}
+                  onChange={(e) => {
+                    setShiftRoomId(e.target.value);
+                    setLastShift(null);
+                  }}
                   required
                   className={inputClass}
                 >
@@ -271,10 +358,11 @@ export default function RoomShifts() {
               </div>
               <div>
                 <label htmlFor="shift-staff" className="text-xs font-bold text-slate-700">
-                  Staff on duty
+                  {t("roomShifts.staffOnDuty")}
                 </label>
                 <input
                   id="shift-staff"
+                  name="staff_name"
                   value={staffName}
                   onChange={(e) => setStaffName(e.target.value)}
                   required
@@ -283,10 +371,11 @@ export default function RoomShifts() {
               </div>
               <div>
                 <label htmlFor="shift-open" className="text-xs font-bold text-slate-700">
-                  Opens at
+                  {t("roomShifts.opensAt")}
                 </label>
                 <input
                   id="shift-open"
+                  name="open_at"
                   type="datetime-local"
                   value={openAt}
                   onChange={(e) => setOpenAt(e.target.value)}
@@ -296,48 +385,59 @@ export default function RoomShifts() {
               </div>
               <div>
                 <label htmlFor="shift-close" className="text-xs font-bold text-slate-700">
-                  Closes at
+                  {t("roomShifts.closesAt")}
                 </label>
                 <input
                   id="shift-close"
+                  name="close_at"
                   type="datetime-local"
                   value={closeAt}
+                  min={openAt || undefined}
                   onChange={(e) => setCloseAt(e.target.value)}
                   required
                   className={inputClass}
                 />
               </div>
             </div>
-            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
               <input
+                name="accepts_new"
                 type="checkbox"
                 checked={acceptsNew}
                 onChange={(e) => setAcceptsNew(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300"
+                className="h-6 w-6 rounded border-border-strong"
               />
-              Accepting new visits in this shift
+              {t("roomShifts.acceptingNew")}
             </label>
             <div className="flex flex-wrap gap-2">
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                className="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
               >
-                Open shift
+                {t("roomShifts.openButton")}
               </button>
               <button
                 type="button"
-                disabled={busy || !lastShift}
+                disabled={busy || !lastShift || Boolean(lastShift.checked_in_at)}
                 onClick={() => void handleCheckIn()}
-                className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                className="inline-flex min-h-11 items-center rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
               >
-                Check in latest shift
+                {t("roomShifts.checkInLatest")}
               </button>
             </div>
             {lastShift && (
-              <p className="text-xs text-slate-500">
-                Latest: shift #{lastShift.id} for room #{lastShift.room_id} · {lastShift.staff_name} ·{" "}
-                {lastShift.checked_in_at ? "checked in" : "not checked in yet"}
+              <p className="text-xs text-ink-subtle">
+                {t(
+                  lastShift.checked_in_at
+                    ? "roomShifts.latestChecked"
+                    : "roomShifts.latestNotChecked",
+                  {
+                    id: lastShift.id,
+                    room: lastShift.room_id,
+                    staff: lastShift.staff_name,
+                  }
+                )}
               </p>
             )}
           </>

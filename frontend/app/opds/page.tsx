@@ -1,5 +1,7 @@
 "use client";
 
+import { displayLabel } from "@/lib/display";
+
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { API_BASE_URL, apiUrl, fetchWithTimeout } from "@/lib/api";
@@ -74,25 +76,25 @@ function OpdCard({
   const dotColor = isClosed
     ? "bg-slate-400"
     : isBusy
-    ? "bg-amber-500 animate-pulse"
+    ? "bg-amber-500"
     : "bg-emerald-500";
 
   return (
-    <div className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-6 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:border-blue-200">
+    <div className="flex min-w-0 flex-col justify-between rounded-2xl border border-border bg-surface p-6 shadow-sm transition-all duration-200 hover:-translate-y-1 hover:shadow-xl hover:border-blue-200">
       <div>
         {/* Header: Dept name + Status badge */}
-        <div className="flex items-start justify-between gap-4">
-          <div>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+          <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
               {t("card.opdDept")}
             </p>
-            <h3 className="mt-1 text-xl font-black text-ink tracking-tight">
+            <h3 className="mt-1 min-w-0 break-words text-xl font-black tracking-tight text-ink [overflow-wrap:anywhere]">
               {departmentLabel}
             </h3>
           </div>
 
           <div
-            className={`flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-bold ${statusBadge}`}
+            className={`flex shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-xs font-bold ${statusBadge}`}
           >
             <span className={`h-2 w-2 rounded-full ${dotColor}`} />
             {statusLabel}
@@ -100,14 +102,14 @@ function OpdCard({
         </div>
 
         {/* Doctor & Room */}
-        <div className="mt-5 rounded-xl bg-canvas p-4 border border-slate-100">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
             {t("card.attending")}
           </p>
-          <div className="mt-1.5 flex items-center justify-between">
-            <div>
-              <p className="font-bold text-ink text-sm">{doctor}</p>
-              <p className="text-xs text-ink-muted font-semibold mt-0.5">{room}</p>
+          <div className="mt-1.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="break-words font-bold text-ink text-sm">{displayLabel(doctor)}</p>
+              <p className="break-words text-xs text-ink-muted font-semibold mt-0.5">{displayLabel(room)}</p>
             </div>
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100/70 text-base shadow-sm">
               👨‍⚕️
@@ -117,8 +119,8 @@ function OpdCard({
 
         {/* Live Queue Numbers */}
         <div className="mt-4 grid grid-cols-2 gap-3">
-          <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+          <div className="border-t border-slate-100 pt-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("card.inQueue")}
             </p>
             <p className="mt-1 text-2xl font-black text-ink">
@@ -131,8 +133,8 @@ function OpdCard({
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+          <div className="border-t border-slate-100 pt-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("card.estWait")}
             </p>
             <p className="mt-1 text-2xl font-black text-blue-600">
@@ -146,9 +148,9 @@ function OpdCard({
       </div>
 
       {/* Serving Token & Timing */}
-      <div className="mt-4 flex items-center justify-between rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3">
+      <div className="mt-4 flex items-center justify-between border-t border-blue-100 pt-3">
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-wider text-blue-700">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
             {t("card.nowServing")}
           </p>
           <p className="mt-0.5 text-lg font-black text-blue-700">
@@ -159,10 +161,10 @@ function OpdCard({
         </div>
 
         <div className="text-right">
-          <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
             {t("card.opdHours")}
           </p>
-          <p className="mt-0.5 text-xs font-bold text-slate-800">{timing}</p>
+          <p className="mt-0.5 text-xs font-bold text-slate-800">{displayLabel(timing)}</p>
         </div>
       </div>
     </div>
@@ -186,7 +188,14 @@ export default function Home() {
   const lastFingerprint = useRef<string | null>(null);
 
   const fetchOpds = useCallback(async () => {
-    if (inFlight.current) return;
+    if (inFlight.current) {
+      // A manual Refresh/Retry arrived while a poll is already in flight. The
+      // poll's finally block will settle loading state; clear the manual
+      // spinner now so the button does not stay disabled saying "Refreshing..."
+      // until the next 8 s poll tick.
+      setIsRefreshing(false);
+      return;
+    }
 
     inFlight.current = true;
 
@@ -292,15 +301,15 @@ export default function Home() {
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
       {/* HEADER */}
       <header className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-6 sm:py-4">
           {/* Logo */}
-          <Link href="/" className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
+          <Link href="/" className="flex min-w-0 items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
               Q
             </div>
-            <div>
+            <div className="min-w-0">
               <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-              <p className="hidden text-[10px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
+              <p className="hidden text-[11px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
                 {t("brand.tagline")}
               </p>
             </div>
@@ -341,16 +350,17 @@ export default function Home() {
           </nav>
 
           {/* Actions */}
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
             <Link
               href="/sections"
-              className="whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-slate-800 md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              aria-label={t("nav.signIn")}
+              className="shrink-0 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-bold uppercase tracking-wider text-white transition hover:bg-slate-800 md:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              🔐 {t("nav.signIn")}
+              🔐 <span className="hidden sm:inline">{t("nav.signIn")}</span>
             </Link>
 
             <div className="hidden items-center gap-2 rounded-full bg-emerald-50 px-3 py-1.5 sm:flex border border-emerald-100">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
               <span className="text-xs font-bold text-success">
                 {t("home.systemOnline")}
               </span>
@@ -376,7 +386,7 @@ export default function Home() {
         <div className="relative mx-auto max-w-7xl px-6 py-16 lg:py-20">
           <div className="max-w-3xl">
             <div className="inline-flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-4 py-1.5">
-              <span className="h-2 w-2 rounded-full bg-blue-600 animate-ping" />
+              <span className="h-2 w-2 rounded-full bg-blue-600" />
               <span className="text-xs font-bold uppercase tracking-wider text-blue-700">
                 {t("hero.badge")}
               </span>
@@ -416,7 +426,7 @@ export default function Home() {
               <p aria-live="off" className="mt-2 text-3xl font-black text-ink">
                 {loading ? "..." : activeOpdsCount}
               </p>
-              <p className="text-[11px] text-ink-subtle font-medium mt-1">
+              <p className="text-xs text-ink-subtle font-medium mt-1">
                 {t("metrics.accepting")}
               </p>
             </div>
@@ -428,7 +438,7 @@ export default function Home() {
               <p aria-live="off" className="mt-2 text-3xl font-black text-ink">
                 {loading ? "..." : opds.length}
               </p>
-              <p className="text-[11px] text-ink-subtle font-medium mt-1">
+              <p className="text-xs text-ink-subtle font-medium mt-1">
                 {t("metrics.onDuty")}
               </p>
             </div>
@@ -440,7 +450,7 @@ export default function Home() {
               <p aria-live="off" className="mt-2 text-3xl font-black text-ink">
                 {loading ? "..." : totalWaiting}
               </p>
-              <p className="text-[11px] text-ink-subtle font-medium mt-1">
+              <p className="text-xs text-ink-subtle font-medium mt-1">
                 {t("metrics.acrossAll")}
               </p>
             </div>
@@ -454,7 +464,7 @@ export default function Home() {
                   ? "..."
                   : `${averageWaitMinutes} ${t("common.minutes")}`}
               </p>
-              <p className="text-[11px] text-ink-subtle font-medium mt-1">
+              <p className="text-xs text-ink-subtle font-medium mt-1">
                 {t("metrics.currentAverage")}
               </p>
             </div>
@@ -468,7 +478,7 @@ export default function Home() {
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div className="max-w-2xl">
               <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 animate-ping" />
+                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
                 <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
                   {t("live.kicker")}
                 </p>
@@ -500,6 +510,7 @@ export default function Home() {
                 {announcement}
               </p>
               <button
+                type="button"
                 onClick={() => {
                   setIsRefreshing(true);
                   fetchOpds();
@@ -525,11 +536,13 @@ export default function Home() {
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => {
                     setIsRefreshing(true);
                     fetchOpds();
                   }}
-                  className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  disabled={isRefreshing}
+                  className="rounded-xl bg-rose-600 disabled:cursor-not-allowed disabled:opacity-50 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("common.retry")}
                 </button>
@@ -548,7 +561,7 @@ export default function Home() {
               Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={i}
-                  className="h-64 animate-pulse rounded-2xl border border-border bg-slate-100/70 p-6"
+                  className="h-64 animate-pulse motion-reduce:animate-none rounded-2xl border border-border bg-slate-100/70 p-6"
                 />
               ))
             ) : opds.length > 0 ? (
@@ -729,7 +742,7 @@ export default function Home() {
             <div className="flex flex-col sm:flex-row gap-3">
               <Link
                 href="/verify"
-                className="shrink-0 rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-lg shadow-blue-500/30 transition hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="shrink-0 rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-lg transition hover:bg-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("cta.primary")}
               </Link>
@@ -754,20 +767,20 @@ export default function Home() {
             </p>
           </div>
 
-          <div className="flex items-center gap-6 text-xs text-ink-subtle font-medium">
-            <Link href="/" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-6 text-xs text-ink-subtle font-medium">
+            <Link href="/" className="inline-block py-1 hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.home")}
             </Link>
-            <Link href="/check-token" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/check-token" className="inline-block py-1 hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.check")}
             </Link>
-            <Link href="/verify" className="hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/verify" className="inline-block py-1 hover:text-blue-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.get")}
             </Link>
-            <Link href="/login/staff" className="font-bold text-blue-600 hover:text-blue-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/login/staff" className="inline-block py-1 font-bold text-blue-600 hover:text-blue-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.doctor")}
             </Link>
-            <Link href="/sections" className="font-bold text-ink hover:text-blue-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/sections" className="inline-block py-1 font-bold text-ink hover:text-blue-700 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("footer.sections")}
             </Link>
           </div>

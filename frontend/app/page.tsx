@@ -1,5 +1,7 @@
 "use client";
 
+import { displayLabel } from "@/lib/display";
+
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -36,6 +38,17 @@ const SECTIONS: SectionCard[] = [
     accent: {
       chip: "border-emerald-200 bg-emerald-50 text-success",
       badge: "bg-emerald-100 text-success",
+    },
+  },
+  {
+    key: "reception",
+    badge: "2D",
+    titleKey: "sections.reception.title",
+    descriptionKey: "sections.reception.description",
+    criteriaKeys: ["sections.reception.criterion1", "sections.reception.criterion2"],
+    accent: {
+      chip: "border-teal-200 bg-teal-50 text-teal-800",
+      badge: "bg-teal-100 text-teal-800",
     },
   },
   {
@@ -116,29 +129,31 @@ export default function HomePage() {
       </a>
       <main id="main" className="min-h-screen bg-background text-ink">
         <header className="border-b border-slate-200/80 bg-white/90 backdrop-blur-xl">
-          <nav className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
+          <nav className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
             <Link href="/" aria-current={pathname === "/" ? "page" : undefined} className="flex items-center gap-3 transition motion-reduce:transition-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
                 Q
               </div>
               <div>
                 <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-                <p className="hidden text-[0.625rem] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
+                <p className="hidden text-[11px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
                   {t("brand.tagline")}
                 </p>
               </div>
             </Link>
 
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/clinic-2d" className="whitespace-nowrap text-sm font-bold text-teal-800">Bản đồ 2D</Link>
               <Link
                 href="/opds"
-                className="text-xs font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hidden sm:inline"
+                className="py-1 text-xs font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hidden sm:inline"
               >
                 {t("nav.liveOpds")}
               </Link>
               <Link
                 href="/check-token"
-                className="text-xs font-semibold text-blue-600 transition motion-reduce:transition-none hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hidden sm:inline"
+                className="py-1 text-xs font-semibold text-blue-600 transition motion-reduce:transition-none hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 hidden sm:inline"
               >
                 {t("nav.checkToken")}
               </Link>
@@ -181,12 +196,12 @@ export default function HomePage() {
                     </div>
 
                     {signedInPortal && (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider text-success">
-                        {t("sections.signedInAs", { name: activePortal?.name || role || "" })}
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
+                        {t("sections.signedInAs", { name: displayLabel(activePortal?.name || role) })}
                       </span>
                     )}
                     {signedInPatient && (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider text-success">
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
                         {t("sections.patientSignedIn", { phone: activePatient?.phone || "" })}
                       </span>
                     )}
@@ -270,7 +285,7 @@ export default function HomePage() {
                         className="rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t(
-                          section.key === "staff"
+                          section.key === "reception" ? "sections.reception.cta" : section.key === "staff"
                             ? "sections.staff.cta"
                             : section.key === "hospital"
                               ? "sections.hospital.cta"
@@ -289,12 +304,12 @@ export default function HomePage() {
           </p>
 
           <p className="mt-3 text-center text-xs">
-            <a
+            <Link
               href="/privacy"
-              className="font-semibold text-ink-subtle underline transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-block py-1 font-semibold text-ink-subtle underline transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("features.privacy.title")}
-            </a>
+            </Link>
           </p>
         </div>
       </main>

@@ -6,10 +6,18 @@ import type { Metadata } from "next";
 // fields (a deeper segment wins), so that route keeps its own canonical.
 export const metadata: Metadata = {
   openGraph: {
-    title: "Bản đồ phòng khám 3D",
+    title: "Bản đồ phòng khám 2D",
     description:
-      "Bản đồ 3D tương tác tầng 1 bệnh viện: 48 khoa phòng, xem tổng quan, đi bộ trong phòng và tìm đường từ cổng chính.",
+      "Bản đồ 2D tương tác tầng 1 bệnh viện: 48 khoa phòng, tìm phòng và xem đường đi từ cổng chính.",
     url: "/clinic-2d",
+    siteName: "QueueLess",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Bản đồ phòng khám 2D",
+    description:
+      "Bản đồ 2D tương tác tầng 1 bệnh viện: 48 khoa phòng, tìm phòng và xem đường đi từ cổng chính.",
   },
   alternates: {
     canonical: "/clinic-2d",

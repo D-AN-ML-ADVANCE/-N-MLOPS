@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
@@ -27,8 +27,8 @@ export default function VerifyPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
-        <Suspense fallback={<div className="min-h-screen bg-[#f6f9fc] px-6 py-10" />}>
+      <main id="main" className="min-h-screen bg-[#f6f9fc] px-3 py-4 sm:px-6 sm:py-10">
+        <Suspense fallback={<div className="min-h-screen bg-[#f6f9fc] px-3 py-4 sm:px-6 sm:py-10" />}>
           <VerifyFlow />
         </Suspense>
       </main>
@@ -54,6 +54,34 @@ function VerifyFlow() {
   const [verifying, setVerifying] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const phoneInputRef = useRef<HTMLInputElement | null>(null);
+  const otpInputRef = useRef<HTMLInputElement | null>(null);
+  const prevOtpSent = useRef(false);
+  // Synchronous guards: React state updates are async, so three rapid clicks in
+  // one tick all saw sending=false/verifying=false and fired three requests.
+  const sendingRef = useRef(false);
+  const verifyingRef = useRef(false);
+  const prevErrorRef = useRef("");
+
+  // The submit button that triggered a step unmounts when the step changes
+  // (send OTP swaps the form, "Change Mobile Number" swaps it back), which
+  // drops focus to <body>. Move focus to the next field the user must fill.
+  useEffect(() => {
+    if (otpSent) otpInputRef.current?.focus();
+    else if (prevOtpSent.current) phoneInputRef.current?.focus();
+    prevOtpSent.current = otpSent;
+  }, [otpSent]);
+
+  // The submit button is disabled while a request is in flight, which drops
+  // focus to <body> if the request fails. Return focus to the field the user
+  // must correct once the error renders (role=alert announces the message).
+  useEffect(() => {
+    if (error && error !== prevErrorRef.current) {
+      if (otpSent) otpInputRef.current?.focus();
+      else phoneInputRef.current?.focus();
+    }
+    prevErrorRef.current = error;
+  }, [error, otpSent]);
 
   useEffect(() => {
     if (resendIn <= 0) return;
@@ -63,7 +91,9 @@ function VerifyFlow() {
   }, [resendIn]);
 
   async function requestOtp() {
-    if (sending) return;
+    // Do not race a verification in flight: a resend mid-verify can swap the
+    // code under the pending request and clear the OTP field.
+    if (sendingRef.current || verifyingRef.current) return;
     setError("");
     setMessage("");
 
@@ -72,6 +102,7 @@ function VerifyFlow() {
       return;
     }
 
+    sendingRef.current = true;
     setSending(true);
 
     try {
@@ -96,12 +127,13 @@ function VerifyFlow() {
     } catch {
       setError(t("verify.errorUnreachable"));
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }
 
   async function handleVerifyOtp() {
-    if (verifying) return;
+    if (verifyingRef.current) return;
     setError("");
     setMessage("");
 
@@ -117,6 +149,7 @@ function VerifyFlow() {
       return;
     }
 
+    verifyingRef.current = true;
     setVerifying(true);
 
     try {
@@ -148,6 +181,7 @@ function VerifyFlow() {
     } catch {
       setError(t("verify.errorUnreachable"));
     } finally {
+      verifyingRef.current = false;
       setVerifying(false);
     }
   }
@@ -173,7 +207,7 @@ function VerifyFlow() {
             </div>
           </div>
 
-          <div className="rounded-[28px] border border-border bg-surface p-6 shadow-xl shadow-slate-200/50 sm:p-8">
+          <div className="rounded-[28px] border border-border bg-surface p-4 shadow-xl shadow-slate-200/50 sm:p-8">
             {!otpSent && (
               <form
                 aria-busy={sending}
@@ -191,11 +225,13 @@ function VerifyFlow() {
 
                 <div className="flex overflow-hidden rounded-xl border border-border bg-surface focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-100">
                   <span className="flex items-center border-r border-border px-3 text-sm font-bold text-slate-700">
-                    +91
+                    VN
                   </span>
 
                   <input
+                    ref={phoneInputRef}
                     id="phone"
+                    name="phone"
                     type="tel"
                     inputMode="numeric"
                     value={phone}
@@ -211,7 +247,7 @@ function VerifyFlow() {
                       }
                     }}
                     maxLength={10}
-                    placeholder="9876543210"
+                    placeholder="0901234567"
                     className="w-full bg-transparent px-4 py-3 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none"
                   />
                 </div>
@@ -263,7 +299,9 @@ function VerifyFlow() {
                 </label>
 
                 <input
+                  ref={otpInputRef}
                   id="otp"
+                  name="otp"
                   type="text"
                   inputMode="numeric"
                   value={otp}
@@ -293,7 +331,7 @@ function VerifyFlow() {
                 <button
                   type="button"
                   onClick={requestOtp}
-                  disabled={sending || resendIn > 0}
+                  disabled={sending || verifying || resendIn > 0}
                   aria-live="off"
                   className="mt-3 w-full rounded-xl px-6 py-2.5 text-sm font-semibold text-blue-600 transition hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:text-ink-subtle disabled:hover:bg-transparent"
                 >
@@ -309,6 +347,7 @@ function VerifyFlow() {
 
                 <button
                   type="button"
+                  disabled={verifying}
                   onClick={() => {
                     setOtpSent(false);
                     setOtp("");

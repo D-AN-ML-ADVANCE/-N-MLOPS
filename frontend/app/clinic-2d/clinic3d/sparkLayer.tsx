@@ -162,6 +162,3 @@ export function SparkLayer({
     </>
   );
 }
-
-/** Alias theo hop dong root chot — hai ten cung mot component. */
-export const SparkSplat = SparkLayer;

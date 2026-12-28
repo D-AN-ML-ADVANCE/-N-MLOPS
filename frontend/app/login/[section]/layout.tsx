@@ -5,30 +5,30 @@ import type { Metadata } from "next";
 // section so the four sign-in pages never share a <title>.
 const ROLE_META: Record<string, { title: string; description: string }> = {
   patient: {
-    title: "Patient Sign In",
-    description:
-      "Sign in with your mobile number and a one-time password to open your own OPD token, queue position and wait estimate.",
+    title: "Đăng nhập người khám",
+    description: "Đăng nhập theo vai trò trên QueueLess.",
+  },
+  reception: {
+    title: "Đăng nhập lễ tân",
+    description: "Đăng nhập theo vai trò trên QueueLess.",
   },
   staff: {
-    title: "Staff Sign In",
-    description:
-      "Staff sign-in with an employee code and PIN to call, consult, complete or skip patients in the live OPD queue.",
+    title: "Đăng nhập nhân viên",
+    description: "Đăng nhập theo vai trò trên QueueLess.",
   },
   hospital: {
-    title: "Hospital Sign In",
-    description:
-      "Hospital sign-in with an employee code and PIN to manage departments, specialists, OPD hours and desk registration.",
+    title: "Đăng nhập quản lý bệnh viện",
+    description: "Đăng nhập theo vai trò trên QueueLess.",
   },
   admin: {
-    title: "Admin Sign In",
-    description:
-      "Admin sign-in to the QueueLess operator console: queue state, visit records and the data behind the public board.",
+    title: "Đăng nhập quản trị",
+    description: "Đăng nhập theo vai trò trên QueueLess.",
   },
 };
 
 const FALLBACK = {
-  title: "Sign In",
-  description: "Sign in to QueueLess to open the section your role is allowed to see.",
+  title: "Đăng nhập",
+  description: "Đăng nhập theo vai trò trên QueueLess.",
 };
 
 export async function generateMetadata({

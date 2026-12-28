@@ -9,13 +9,13 @@
  *
  * Geometry source of truth: ./sceneSpec `buildSceneSpec({ rooms: CLINIC_ROOMS })`
  * (wallsByCategory / floors / doorLeaves / labels), `routeRibbon`, `routeMarkers`,
- * `doorwayForRoom`, `rectToWorld`. Colours: walls per category = CAT_COLORS,
- * room floors = CAT_HEX palette copied from the imperative ClinicScene.tsx
- * (values identical to CAT_COLORS today). NO shadow maps: root should mount
- * <Canvas shadows={false}>; lights here never cast.
+ * `doorwayForRoom`, `rectToWorld`. Colours: walls = WALL_COLOR (off-white with
+ * baked vertical AO vertex shading) so the category-tinted floors (CAT_HEX)
+ * carry the colour coding. The key directional light casts soft shadows (root
+ * Canvas shadows="soft"); floors/slab/walls receive, walls/doors/furniture cast.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
@@ -23,7 +23,7 @@ import { CLINIC_ROOMS, roomById, type ClinicCategory, type RouteResult } from "@
 import {
   buildSceneSpec, routeRibbon, routeMarkers, doorwayForRoom, rectToWorld, toWorld,
   erYardRect,
-  CAT_COLORS, WALL_H, WALL_T, DOOR_H_M, DOOR_W_PX, S,
+  WALL_COLOR, WALL_H, WALL_T, DOOR_H_M, DOOR_W_PX, S,
   MAIN_ORIGIN_PX, ER_ORIGIN_PX,
   type BoxSpec, type LabelSpec,
 } from "./sceneSpec";
@@ -45,14 +45,18 @@ export interface ClinicSceneryProps {
    * Mặc định false = giữ hành vi cũ (chỉ ẩn nhãn bị filtering làm mờ).
    */
   labelCulling?: boolean;
+  /** Localized badge text for rooms with a long wait (parity 2D `clinic.longWait`). */
+  longWaitLabel?: string;
+  /** Active UI locale: drives the room sprite lines and the 5 area signs (v125). */
+  locale?: string;
 }
 
 /** Floor palette from imperative ClinicScene.tsx (`CAT_HEX`). Same hexes as
  *  sceneSpec CAT_COLORS at time of writing; kept separate so floor dimming
  *  can diverge without touching walls. */
 const CAT_HEX: Record<ClinicCategory, string> = {
-  kham: "#dcfce7", canlam: "#dbeafe", capcuu: "#fee2e2",
-  dichvu: "#fef3c7", hanhchinh: "#e2e8f0", daotao: "#ede9fe",
+  kham: "#bbf7d0", canlam: "#bfdbfe", capcuu: "#fecaca",
+  dichvu: "#fde68a", hanhchinh: "#cbd5e1", daotao: "#ddd6fe",
 };
 // P2-A: dim bằng phai màu về slab ngay dưới sàn (sceneSpec FLOOR_COLOR),
 // KHÔNG về fog #dbeafe (trùng CAT_HEX canlam -> không dim). Lerp t=0.7 cho
@@ -83,18 +87,92 @@ function boxGeometry(b: BoxSpec, heightScale = 1): THREE.BufferGeometry {
   return g;
 }
 
-/** Merge BoxSpecs grouped by spec colour -> one geometry per colour. */
-function mergeByColor(boxes: BoxSpec[], heightScale = 1): { color: string; geometry: THREE.BufferGeometry }[] {
-  const byColor = new Map<string, BoxSpec[]>();
-  for (const b of boxes) (byColor.get(b.color) ?? byColor.set(b.color, []).get(b.color)!).push(b);
-  const out: { color: string; geometry: THREE.BufferGeometry }[] = [];
-  for (const [color, list] of byColor) {
-    const geos = list.map((b) => boxGeometry(b, heightScale));
-    const merged = mergeGeometries(geos, false);
-    geos.forEach((g) => g.dispose());
-    if (merged) out.push({ color, geometry: merged });
+/** PERF v97: merge BoxSpecs into ONE geometry carrying a per-vertex colour
+ *  (THREE.Color converts the hex the same way material.color does, so the
+ *  linear vertex colour reproduces each box's exact original hex). One
+ *  vertexColors material renders all boxes of any colour in a single draw
+ *  call instead of one mesh/material per colour. */
+function mergeColoredBoxes(boxes: BoxSpec[]): THREE.BufferGeometry | null {
+  if (!boxes.length) return null;
+  const geos = boxes.map((b) => {
+    const g = boxGeometry(b);
+    const c = new THREE.Color(b.color);
+    const pos = g.getAttribute("position");
+    const arr = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      arr[i * 3] = c.r;
+      arr[i * 3 + 1] = c.g;
+      arr[i * 3 + 2] = c.b;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+    return g;
+  });
+  const merged = mergeGeometries(geos, false);
+  geos.forEach((g) => g.dispose());
+  return merged;
+}
+
+/** Bake a vertical ambient-occlusion gradient into vertex colours: the base of a
+ *  volume is slightly darker than its top, so walls and furniture read as solid
+ *  objects under the key light even where no shadow map reaches. */
+function addVerticalShade(geo: THREE.BufferGeometry, bottom: number, top: number): THREE.BufferGeometry {
+  const pos = geo.getAttribute("position");
+  if (!pos) return geo;
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  if (!bb) return geo;
+  const minY = bb.min.y;
+  const span = Math.max(bb.max.y - minY, 1e-4);
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const t = Math.min(1, Math.max(0, (pos.getY(i) - minY) / span));
+    const c = bottom + (top - bottom) * (t * t * (3 - 2 * t));
+    colors[i * 3] = c;
+    colors[i * 3 + 1] = c;
+    colors[i * 3 + 2] = c;
   }
-  return out;
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+  return geo;
+}
+
+/** Gradient sky dome: replaces the flat single-colour backdrop so the diorama
+ *  sits under a soft atmospheric gradient instead of a hard horizon band.
+ *  fog={false} so the dome (radius 280) is not tinted by the scene fog. */
+function SkyDome() {
+  const texture = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 16;
+    c.height = 256;
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, "#a9c8e8");
+      g.addColorStop(0.42, "#c9dcf0");
+      g.addColorStop(0.68, "#e3eef9");
+      g.addColorStop(1, "#eef4fa");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 16, 256);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+  const geometry = useMemo(() => new THREE.SphereGeometry(280, 24, 16), []);
+  useEffect(() => () => {
+    disposeOnce(texture);
+    disposeOnce(geometry);
+  }, [texture, geometry]);
+  return (
+    <mesh geometry={geometry} renderOrder={-10} frustumCulled={false} raycast={() => null}>
+      <meshBasicMaterial
+        map={texture}
+        side={THREE.BackSide}
+        fog={false}
+        depthWrite={false}
+        toneMapped={false}
+      />
+    </mesh>
+  );
 }
 
 /** Parity 2D -> texture nhan 3D (lane25, khong tang mesh/sprite/draw call):
@@ -121,6 +199,7 @@ const ATLAS_CELL_H = 160;
 
 function drawLabelCell(
   ctx: CanvasRenderingContext2D, spec: LabelSpec, status: LabelRoomStatus, ox: number, oy: number,
+  longWaitLabel: string,
 ): void {
   ctx.fillStyle = spec.bg;
   ctx.fillRect(ox, oy, spec.canvasW, spec.canvasH);
@@ -145,15 +224,17 @@ function drawLabelCell(
     ctx.fillText(line, ox + spec.canvasW / 2, oy + spec.canvasH * (lineBase + i * lineStep));
   });
   if (status.longWait) {
-    // Badge goc duoi-phai nhu 2D (#b45309, chu trang 'Cho lau').
-    const bw = 104, bh = 26, bx = ox + spec.canvasW - bw - 10, by = oy + spec.canvasH - bh - 10;
+    // Badge goc duoi-phai nhu 2D (#b45309, chu trang lay tu clinic.longWait);
+    // width theo measureText de chu EN/HI khong tran badge.
+    ctx.font = `800 ${Math.round(spec.canvasH * 0.13)}px system-ui, sans-serif`;
+    const bw = Math.min(216, Math.max(104, Math.ceil(ctx.measureText(longWaitLabel).width + 24)));
+    const bh = 26, bx = ox + spec.canvasW - bw - 10, by = oy + spec.canvasH - bh - 10;
     ctx.beginPath();
     ctx.roundRect(bx, by, bw, bh, bh / 2);
     ctx.fillStyle = "#b45309"; ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff"; ctx.stroke();
     ctx.fillStyle = "#ffffff";
-    ctx.font = `800 ${Math.round(spec.canvasH * 0.13)}px system-ui, sans-serif`;
-    ctx.fillText("Chờ lâu", bx + bw / 2, by + bh / 2 + 1);
+    ctx.fillText(longWaitLabel, bx + bw / 2, by + bh / 2 + 1);
   }
 }
 
@@ -161,60 +242,16 @@ interface LabelAtlas {
   geometry: THREE.InstancedBufferGeometry;
   material: THREE.ShaderMaterial;
   texture: THREE.CanvasTexture;
+  /** Base world sizes per instance (iScale is rewritten in walk, see useFrame). */
+  baseScale: Float32Array;
 }
 
-/** Build the room-label atlas + instanced billboard geometry/material.
- *  One instance per label, in spec.labels order. Billboard in the vertex
- *  shader (right/up taken from viewMatrix, centre+scale from instance
- *  attributes) — the same facing THREE.Sprite gives for free, static
- *  under frameloop="demand" (no per-frame matrix work, HIDDEN27-LABELMERGE
- *  spec item 3/4). Visibility (filter dim + walk distance cull) is the
- *  per-instance `iVisible` attribute, updated in-place by useFrame. */
-function buildLabelAtlas(labels: LabelSpec[], statusOf: (roomId: string) => LabelRoomStatus): LabelAtlas | null {
-  if (!labels.length) return null;
-  const rows = Math.ceil(labels.length / ATLAS_COLS);
-  const atlasW = ATLAS_COLS * ATLAS_CELL_W;
-  const atlasH = rows * ATLAS_CELL_H;
-  const canvas = document.createElement("canvas");
-  canvas.width = atlasW; canvas.height = atlasH;
-  const ctx = canvas.getContext("2d")!;
-  const positions = new Float32Array(labels.length * 3);
-  const scales = new Float32Array(labels.length * 2);
-  const uvRects = new Float32Array(labels.length * 4);
-  const visible = new Float32Array(labels.length).fill(1);
-  labels.forEach((label, i) => {
-    const col = i % ATLAS_COLS;
-    const row = Math.floor(i / ATLAS_COLS);
-    const ox = col * ATLAS_CELL_W;
-    const oy = row * ATLAS_CELL_H;
-    drawLabelCell(ctx, label, statusOf(label.roomId), ox, oy);
-    positions.set([label.position.x, label.position.y, label.position.z], i * 3);
-    scales.set([label.worldW, label.worldH], i * 2);
-    // UV rect (flipY=true): v1 = top of the drawn rect, v0 = its bottom.
-    // Inset 2px on every side against mipmap bleed from adjacent cells.
-    const insetU = 2 / atlasW;
-    const insetV = 2 / atlasH;
-    const u0 = ox / atlasW + insetU;
-    const u1 = (ox + ATLAS_CELL_W) / atlasW - insetU;
-    const v1 = 1 - oy / atlasH - insetV;
-    const v0 = 1 - (oy + label.canvasH) / atlasH + insetV;
-    uvRects.set([u0, v0, u1, v1], i * 4);
-  });
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.anisotropy = 4;
-
-  const geometry = new THREE.InstancedBufferGeometry();
-  geometry.setIndex([0, 1, 2, 0, 2, 3]);
-  geometry.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
-  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-  geometry.setAttribute("iPos", new THREE.InstancedBufferAttribute(positions, 3));
-  geometry.setAttribute("iScale", new THREE.InstancedBufferAttribute(scales, 2));
-  geometry.setAttribute("iUvRect", new THREE.InstancedBufferAttribute(uvRects, 4));
-  geometry.setAttribute("iVisible", new THREE.InstancedBufferAttribute(visible, 1));
-  geometry.instanceCount = labels.length;
-
-  const material = new THREE.ShaderMaterial({
+/** Shared billboard material for instanced label atlases (room labels + area
+ *  signs + A/B markers). Vertex shader billboards the quad in view space from
+ *  the per-instance centre/scale/UV rect; fragment decodes the sRGB atlas
+ *  then re-encodes to the renderer output space (parity with SpriteMaterial). */
+function createBillboardAtlasMaterial(texture: THREE.CanvasTexture): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
     uniforms: { uMap: { value: texture } },
     vertexShader: /* glsl */ `
       attribute vec3 iPos;
@@ -247,50 +284,174 @@ function buildLabelAtlas(labels: LabelSpec[], statusOf: (roomId: string) => Labe
     depthTest: true,
     side: THREE.DoubleSide,
   });
-  return { geometry, material, texture };
 }
 
-/** Circular A/B marker texture — ported from ClinicScene.tsx `letterTexture`. */
-function letterTexture(letter: string, bg: string): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 128; c.height = 128;
-  const ctx = c.getContext("2d")!;
+/** Generic coll-less billboard atlas: `cells` painted into a uniform grid of
+ *  cols x rows cells (cellW x cellH each), one instanced billboard per cell.
+ *  Used for the 5 fixed area signs (was 5 <sprite> = 5 draw calls) and the
+ *  A/B route markers (was 2 sprites + 2 textures). UV rects inset 2px to stop
+ *  mipmap bleed between neighbouring cells. */
+interface BillboardCell {
+  position: [number, number, number];
+  scale: [number, number];
+  paint: (ctx: CanvasRenderingContext2D, ox: number, oy: number) => void;
+}
+
+function buildBillboardAtlas(
+  cells: BillboardCell[],
+  cols: number,
+  cellW: number,
+  cellH: number,
+): LabelAtlas | null {
+  if (!cells.length) return null;
+  const rows = Math.ceil(cells.length / cols);
+  const atlasW = cols * cellW;
+  const atlasH = rows * cellH;
+  const canvas = document.createElement("canvas");
+  canvas.width = atlasW;
+  canvas.height = atlasH;
+  const ctx = canvas.getContext("2d")!;
+  const n = cells.length;
+  const positions = new Float32Array(n * 3);
+  const scales = new Float32Array(n * 2);
+  const uvRects = new Float32Array(n * 4);
+  const visible = new Float32Array(n).fill(1);
+  const insetU = 2 / atlasW;
+  const insetV = 2 / atlasH;
+  cells.forEach((cell, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const ox = col * cellW;
+    const oy = row * cellH;
+    cell.paint(ctx, ox, oy);
+    positions.set(cell.position, i * 3);
+    scales.set(cell.scale, i * 2);
+    uvRects.set(
+      [
+        ox / atlasW + insetU,
+        1 - (oy + cellH) / atlasH + insetV,
+        (ox + cellW) / atlasW - insetU,
+        1 - oy / atlasH - insetV,
+      ],
+      i * 4,
+    );
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3),
+  );
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+  geometry.setAttribute("iPos", new THREE.InstancedBufferAttribute(positions, 3));
+  geometry.setAttribute("iScale", new THREE.InstancedBufferAttribute(scales, 2));
+  geometry.setAttribute("iUvRect", new THREE.InstancedBufferAttribute(uvRects, 4));
+  geometry.setAttribute("iVisible", new THREE.InstancedBufferAttribute(visible, 1));
+  geometry.instanceCount = n;
+  return { geometry, material: createBillboardAtlasMaterial(texture), texture, baseScale: scales.slice() };
+}
+
+/** Build the room-label atlas + instanced billboard geometry/material.
+ *  One instance per label, in spec.labels order. Billboard in the vertex
+ *  shader (right/up taken from viewMatrix, centre+scale from instance
+ *  attributes) — the same facing THREE.Sprite gives for free, static
+ *  under frameloop="demand" (no per-frame matrix work, HIDDEN27-LABELMERGE
+ *  spec item 3/4). Visibility (filter dim + walk distance cull) is the
+ *  per-instance `iVisible` attribute, updated in-place by useFrame. */
+function buildLabelAtlas(labels: LabelSpec[], statusOf: (roomId: string) => LabelRoomStatus, longWaitLabel: string): LabelAtlas | null {
+  if (!labels.length) return null;
+  const rows = Math.ceil(labels.length / ATLAS_COLS);
+  const atlasW = ATLAS_COLS * ATLAS_CELL_W;
+  const atlasH = rows * ATLAS_CELL_H;
+  const canvas = document.createElement("canvas");
+  canvas.width = atlasW; canvas.height = atlasH;
+  const ctx = canvas.getContext("2d")!;
+  const positions = new Float32Array(labels.length * 3);
+  const scales = new Float32Array(labels.length * 2);
+  const uvRects = new Float32Array(labels.length * 4);
+  const visible = new Float32Array(labels.length).fill(1);
+  labels.forEach((label, i) => {
+    const col = i % ATLAS_COLS;
+    const row = Math.floor(i / ATLAS_COLS);
+    const ox = col * ATLAS_CELL_W;
+    const oy = row * ATLAS_CELL_H;
+    drawLabelCell(ctx, label, statusOf(label.roomId), ox, oy, longWaitLabel);
+    positions.set([label.position.x, label.position.y, label.position.z], i * 3);
+    scales.set([label.worldW, label.worldH], i * 2);
+    // UV rect (flipY=true): v1 = top of the drawn rect, v0 = its bottom.
+    // Inset 2px on every side against mipmap bleed from adjacent cells.
+    const insetU = 2 / atlasW;
+    const insetV = 2 / atlasH;
+    const u0 = ox / atlasW + insetU;
+    const u1 = (ox + ATLAS_CELL_W) / atlasW - insetU;
+    const v1 = 1 - oy / atlasH - insetV;
+    const v0 = 1 - (oy + label.canvasH) / atlasH + insetV;
+    uvRects.set([u0, v0, u1, v1], i * 4);
+  });
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+  geometry.setAttribute("iPos", new THREE.InstancedBufferAttribute(positions, 3));
+  geometry.setAttribute("iScale", new THREE.InstancedBufferAttribute(scales, 2));
+  geometry.setAttribute("iUvRect", new THREE.InstancedBufferAttribute(uvRects, 4));
+  geometry.setAttribute("iVisible", new THREE.InstancedBufferAttribute(visible, 1));
+  geometry.instanceCount = labels.length;
+
+  const material = createBillboardAtlasMaterial(texture);
+  return { geometry, material, texture, baseScale: scales.slice() };
+}
+
+/** Circular A/B marker painted into an atlas cell — ported from
+ *  ClinicScene.tsx `letterTexture` (128x128, circle + white ring + letter). */
+function drawLetterCell(
+  ctx: CanvasRenderingContext2D,
+  letter: string,
+  bg: string,
+  ox: number,
+  oy: number,
+): void {
   ctx.fillStyle = bg;
-  ctx.beginPath(); ctx.arc(64, 64, 58, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(ox + 64, oy + 64, 58, 0, Math.PI * 2); ctx.fill();
   ctx.lineWidth = 8; ctx.strokeStyle = "#ffffff"; ctx.stroke();
   ctx.fillStyle = "#ffffff";
   ctx.font = "900 64px system-ui, sans-serif";
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillText(letter, 64, 68);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  ctx.fillText(letter, ox + 64, oy + 68);
 }
 
-/** Area sign texture (lane25 HANDOFF 4.4 / audit 35): same CanvasTexture
- *  mechanism as roomLabelTexture, rounded pill + bold text. Purely visual. */
-function areaLabelTexture(text: string, bg: string, fg: string): THREE.CanvasTexture {
-  const c = document.createElement("canvas");
-  c.width = 512; c.height = 96;
-  const ctx = c.getContext("2d")!;
+/** Area sign painted into an atlas cell (lane25 HANDOFF 4.4 / audit 35): same
+ *  rounded pill + bold text as the old per-label CanvasTexture (512x96). */
+function drawAreaLabelCell(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  bg: string,
+  fg: string,
+  ox: number,
+  oy: number,
+): void {
   ctx.beginPath();
-  ctx.roundRect(4, 4, 504, 88, 44);
+  ctx.roundRect(ox + 4, oy + 4, 504, 88, 44);
   ctx.fillStyle = bg; ctx.fill();
   ctx.lineWidth = 6; ctx.strokeStyle = fg; ctx.stroke();
   ctx.fillStyle = fg;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.font = "900 40px system-ui, sans-serif";
-  ctx.fillText(text, 256, 50);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  return tex;
+  ctx.fillText(text, ox + 256, oy + 50);
 }
 
 export function ClinicScenery(props: ClinicSceneryProps) {
   const { selectedId, matchIds, filtering, route, showRoute, onSelectRoom, onZoomRoom } = props;
   const wallHeightScale = props.wallHeightScale ?? 1;
   const labelCulling = props.labelCulling ?? false;
+  const longWaitLabel = props.longWaitLabel ?? "Long wait";
   // HIDDEN28: nhan phong la 1 instanced atlas; trang thai an/hien (dim loc +
   // cull khoang cach walk) nam o thuoc tinh iVisible cua geometry, cap nhat
   // tai cho trong useFrame ben duoi ma khong re-render React.
@@ -305,38 +466,59 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // ngay thay vi cho tuong tac ke tiep. invalidate idempotent, rat re.
   // Under frameloop="always" hien tai day la no-op thuc te (frame nao cung chay).
   const invalidate = useThree((s) => s.invalidate);
+  const [hoverId, setHoverId] = useState<string | null>(null);
   useEffect(() => {
     invalidate();
   }, [filtering, matchIds, selectedId, labelCulling, invalidate]);
+  useEffect(() => {
+    invalidate();
+  }, [hoverId, invalidate]);
+  // Desktop pointer feedback: rooms are clickable (pick proxy mesh), so show a
+  // pointer cursor while a room is hovered and reset on leave/unmount. Touch
+  // never emits hover here (handlers ignore non-mouse pointers).
+  useEffect(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>("[data-testid='clinic3d-canvas-host'] canvas");
+    if (!canvas) return;
+    const prev = canvas.style.cursor;
+    canvas.style.cursor = hoverId ? "pointer" : "";
+    return () => { canvas.style.cursor = prev; };
+  }, [hoverId]);
 
-  const spec = useMemo(() => buildSceneSpec({ rooms: CLINIC_ROOMS }), []);
+  // v125: labels follow the locale, so the (cheap, pure) spec is rebuilt only
+  // when the locale changes. Geometry inputs are identical, so the vertex and
+  // wall builders below recompute the same values.
+  const sceneLocale = props.locale ?? "vi";
+  const spec = useMemo(() => buildSceneSpec({ rooms: CLINIC_ROOMS, locale: sceneLocale }), [sceneLocale]);
 
-  // Walls: ONE merged mesh per category (6 draw calls), CAT_COLORS tint.
-  const wallMeshes = useMemo(
-    () =>
-      (Object.keys(spec.wallsByCategory) as ClinicCategory[]).flatMap((cat) => {
-        const boxes = spec.wallsByCategory[cat];
-        if (!boxes.length) return [];
-        const geos = boxes.map((b) => boxGeometry(b, wallHeightScale));
-        const merged = mergeGeometries(geos, false);
-        geos.forEach((g) => g.dispose());
-        return merged ? [{ category: cat, geometry: merged }] : [];
-      }),
-    [spec, wallHeightScale],
-  );
+  // Walls: PERF v94 — ONE mesh for ALL categories (was 6: one per category,
+  // all sharing WALL_COLOR + vertexColors). Shade is still baked per category
+  // first (identical vertex colours to before, same per-category bbox), then
+  // the shaded geometries are merged. Saves 5 draw calls in the main pass and
+  // 5 in the shadow pass (walls cast shadows).
+  const wallGeometry = useMemo(() => {
+    const inShaded: THREE.BufferGeometry[] = [];
+    for (const cat of Object.keys(spec.wallsByCategory) as ClinicCategory[]) {
+      const boxes = spec.wallsByCategory[cat];
+      if (!boxes.length) continue;
+      const geos = boxes.map((b) => boxGeometry(b, wallHeightScale));
+      const merged = mergeGeometries(geos, false);
+      geos.forEach((g) => g.dispose());
+      if (merged) inShaded.push(addVerticalShade(merged, 0.8, 1.0));
+    }
+    if (!inShaded.length) return null;
+    const all = mergeGeometries(inShaded, false);
+    inShaded.forEach((g) => g.dispose());
+    return all;
+  }, [spec, wallHeightScale]);
 
-  // Corridor + outdoor (apron/slab/entrance/ER yard): merged by spec colour.
-  const corridorMeshes = useMemo(() => mergeByColor(spec.floors.corridor), [spec]);
-  const outdoorMeshes = useMemo(() => mergeByColor(spec.floors.outdoor), [spec]);
-
-  // Doorway thresholds: flat sill box on the wall line at each doorway
-  // (the hole itself is already cut in the wall boxes; lintel included there).
-  // P1-A (PERF-OPT): 48 per-room meshes -> 1 merged mesh. BoxSpec y0+h/2
-  // must reproduce the old centre y=0.04 with h=0.07, so y0=0.005. Sills do
-  // NOT follow wallHeightScale (hard y/h before, PERF-OPT P1-A), so this is
-  // built once and never rebuilt on mode change.
-  const thresholdGeometry = useMemo(() => {
-    const boxes: BoxSpec[] = CLINIC_ROOMS.map((room) => {
+  // PERF v97: ground = outdoor apron/slab/entrance/ER yard (3 colour meshes) +
+  // corridor lanes/spines (1) + 48 doorway thresholds (1) = 5 draw calls ->
+  // ONE merged vertex-coloured geometry (1 draw call). Sills do NOT follow
+  // wallHeightScale (hard y/h before, PERF-OPT P1-A), so the whole ground is
+  // built once and never rebuilt on mode change. Threshold colour keeps the
+  // old material hex #dbe3ec; y0=0.005+h=0.07 keeps centre y=0.04.
+  const groundGeometry = useMemo(() => {
+    const thresholds: BoxSpec[] = CLINIC_ROOMS.map((room) => {
       const dw = doorwayForRoom(room);
       const alongX = dw.side === "bottom";
       return {
@@ -344,14 +526,11 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         w: alongX ? dw.widthPx * S : WALL_T,
         d: alongX ? WALL_T : dw.widthPx * S,
         y0: 0.005, h: 0.07,
-        color: "#e2e8f0", tag: `threshold:${room.id}`,
+        color: "#dbe3ec", tag: `threshold:${room.id}`,
       };
     });
-    const geos = boxes.map((b) => boxGeometry(b));
-    const merged = mergeGeometries(geos, false);
-    geos.forEach((g) => g.dispose());
-    return merged;
-  }, []);
+    return mergeColoredBoxes([...spec.floors.outdoor, ...spec.floors.corridor, ...thresholds]);
+  }, [spec]);
 
   // Door leaves: thin box hinged at the jamb, swung by spec angleRad.
   // P1-B (PERF-OPT): 48 per-leaf meshes -> 1 InstancedMesh over the shared
@@ -359,7 +538,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // wallHeightScale changes (overview lowering) without rebuilding geometry.
   const leafMeshRef = useRef<THREE.InstancedMesh | null>(null);
   const leafMaterial = useMemo(
-    () => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.85, metalness: 0 }),
+    () => new THREE.MeshStandardMaterial({ color: "#e8eef6", roughness: 0.8, metalness: 0 }),
     [],
   );
   useLayoutEffect(() => {
@@ -380,8 +559,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     mesh.count = spec.doorLeaves.length;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.frustumCulled = false;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
   }, [spec, wallHeightScale]);
 
   const leafGeometry = useMemo(() => {
@@ -465,7 +644,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     mesh.instanceMatrix.needsUpdate = true;
     mesh.frustumCulled = false;
     mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    mesh.receiveShadow = true;
   }, []);
   // Colour effect as LAYOUT effect: runs in the same commit as a filter
   // change (before paint, no one-frame white flash), and sets mount colours.
@@ -490,8 +669,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       const room = byId.get(roomId);
       const open = room?.open ?? false;
       return { open, longWait: open && (room?.queueNow ?? 0) > 0 && (room?.waitMins ?? 0) >= 20 };
-    });
-  }, [spec]);
+    }, longWaitLabel);
+  }, [spec, longWaitLabel]);
 
   // Lane25 HANDOFF 4.4 / audit 35: exactly 5 NEW area sprites (<=5), no colliders,
   // no change to room labels. Positions from 2D SVG text (Clinic2DClient):
@@ -505,16 +684,37 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const er = erYardRect();
     const mk = (key: string, text: string, bg: string, fg: string, px: number, py: number, y: number, w = 4.2) => {
       const pos = toWorld(px, py, y);
-      return { key, texture: areaLabelTexture(text, bg, fg), position: [pos.x, pos.y, pos.z] as [number, number, number], scale: [w, w * (96 / 512), 1] as [number, number, number] };
+      return { key, text, bg, fg, position: [pos.x, pos.y, pos.z] as [number, number, number], scale: [w, w * (96 / 512)] as [number, number] };
     };
+    // Copy per locale. The English strings were measured with the same 40px
+    // canvas font the cell painter uses (probe_v125_area3d): every one is
+    // <= 496px, the usable width of the 512px sign cell.
+    const en = sceneLocale === "en";
     return [
-      mk("area-west", "CÁNH TÂY", "#fef3c7", "#713f12", 117, 58, 3.4, 7),
-      mk("area-main", "TÒA CHÍNH", "#e2e8f0", "#1e293b", 632, 58, 3.4, 7),
-      mk("area-east-er", "CẤP CỨU · ĐÔNG", "#fee2e2", "#7f1d1d", 1040, 58, 3.4, 7),
-      mk("gate-main", "★ CỔNG CHÍNH — P404", "#f8fafc", "#0f172a", 697, 814, 2.2),
-      mk("er-yard", "BÃI XE CỨU THƯƠNG", "#fee2e2", "#991b1b", er.x + er.w / 2, er.y + er.h / 2, 2.8, 6.2),
+      mk("area-west", en ? "WEST WING" : "CÁNH TÂY", "#fef3c7", "#713f12", 117, 58, 3.4, 7),
+      mk("area-main", en ? "MAIN BUILDING" : "TÒA CHÍNH", "#e2e8f0", "#1e293b", 632, 58, 3.4, 7),
+      mk("area-east-er", en ? "EMERGENCY · EAST" : "CẤP CỨU · ĐÔNG", "#fee2e2", "#7f1d1d", 1040, 58, 3.4, 7),
+      mk("gate-main", en ? "★ MAIN GATE · P404" : "★ CỔNG CHÍNH — P404", "#f8fafc", "#0f172a", 697, 814, 2.2),
+      mk("er-yard", en ? "AMBULANCE BAY" : "BÃI XE CỨU THƯƠNG", "#fee2e2", "#991b1b", er.x + er.w / 2, er.y + er.h / 2, 2.8, 6.2),
     ];
-  }, []);
+  }, [sceneLocale]);
+  // PERF v94: 5 <sprite> (5 draw call + 5 CanvasTexture) -> 1 atlas 512x480
+  // (5 cell 512x96 xep doc) + 1 InstancedBufferGeometry billboard (1 draw
+  // call, 1 texture). Cùng shader/UV inset như atlas nhãn phòng.
+  const areaAtlas = useMemo<LabelAtlas | null>(
+    () =>
+      buildBillboardAtlas(
+        areaLabels.map((a) => ({
+          position: a.position,
+          scale: a.scale,
+          paint: (ctx, ox, oy) => drawAreaLabelCell(ctx, a.text, a.bg, a.fg, ox, oy),
+        })),
+        1,
+        512,
+        96,
+      ),
+    [areaLabels],
+  );
 
   // Route ribbon + markers from the LIVE route prop (not the static spec).
   // Marker A parity 2D (DEEPEN-PARITY 30 / HANDOFF-FULLQUYEN 4.6): 2D con
@@ -531,12 +731,73 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     if (!route || route.points.length < 2) {
       if (showRoute) return [];
       const ms = routeMarkers(hiddenOriginPx, hiddenOriginPx);
-      return ms.slice(0, 1).map((m) => ({ ...m, texture: letterTexture(m.label, m.color) }));
+      return ms.slice(0, 1);
     }
     const ms = routeMarkers(route.points[0], route.points[route.points.length - 1]);
     const visible = showRoute ? ms : ms.slice(0, 1);
-    return visible.map((m) => ({ ...m, texture: letterTexture(m.label, m.color) }));
+    return visible;
   }, [showRoute, route, hiddenOriginPx]);
+  // PERF v94: A/B markers — 2 sprite texture -> 1 atlas 256x128 (2 cell 128x128)
+  // billboard instanced; 2 base + 2 pole mesh -> 2 InstancedMesh (instanceColor).
+  // Route bat: 6 draw call -> 3; route tat (chi A): 3 -> 3 (khong hoi quy).
+  const markerAtlas = useMemo<LabelAtlas | null>(
+    () =>
+      buildBillboardAtlas(
+        markers.map((m) => ({
+          position: [m.position.x, 2.25, m.position.z] as [number, number, number],
+          scale: [1.35, 1.35] as [number, number],
+          paint: (ctx, ox, oy) => drawLetterCell(ctx, m.label, m.color, ox, oy),
+        })),
+        markers.length,
+        128,
+        128,
+      ),
+    [markers],
+  );
+  const markerBaseGeometry = useMemo(() => new THREE.CylinderGeometry(0.55, 0.55, 0.07, 24), []);
+  const markerPoleGeometry = useMemo(() => new THREE.CylinderGeometry(0.045, 0.045, 2.0, 8), []);
+  const markerBaseMaterial = useMemo(
+    () => new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.8, metalness: 0 }),
+    [],
+  );
+  const markerPoleMaterial = useMemo(
+    () => new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.75, depthWrite: false }),
+    [],
+  );
+  const markerBaseRef = useRef<THREE.InstancedMesh | null>(null);
+  const markerPoleRef = useRef<THREE.InstancedMesh | null>(null);
+  useLayoutEffect(() => {
+    const matrix = new THREE.Matrix4();
+    const color = new THREE.Color();
+    const base = markerBaseRef.current;
+    const pole = markerPoleRef.current;
+    if (base) {
+      markers.forEach((m, i) => {
+        matrix.makeTranslation(m.position.x, 0.12, m.position.z);
+        base.setMatrixAt(i, matrix);
+        base.setColorAt(i, color.set(m.color));
+      });
+      base.count = markers.length;
+      base.instanceMatrix.needsUpdate = true;
+      if (base.instanceColor) base.instanceColor.needsUpdate = true;
+      base.frustumCulled = false;
+      base.castShadow = false;
+      base.receiveShadow = false;
+    }
+    if (pole) {
+      markers.forEach((m, i) => {
+        matrix.makeTranslation(m.position.x, 1.0, m.position.z);
+        pole.setMatrixAt(i, matrix);
+        pole.setColorAt(i, color.set(m.color));
+      });
+      pole.count = markers.length;
+      pole.instanceMatrix.needsUpdate = true;
+      if (pole.instanceColor) pole.instanceColor.needsUpdate = true;
+      pole.frustumCulled = false;
+      pole.castShadow = false;
+      pole.receiveShadow = false;
+    }
+  }, [markers]);
 
   // Route ribbon merged (PERF-RIBBON.md): N segment boxes + N joint cylinders
   // baked into ONE geometry (route bật 2N+4 -> 5 draw calls). Geometry
@@ -629,40 +890,107 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     () => (selectedRoom ? rectToWorld(selectedRoom.rect) : null),
     [selectedRoom],
   );
-  const selectionEdges = useMemo(() => {
+  // PERF v94: 2 lineSegments (khung thể tích + khung sàn) -> 1 geometry gộp
+  // (dịch sẵn về toạ độ local của group đặt tại [cx, 0, cz]). Màu từng phần
+  // giữ nguyên bằng vertexColors (#059669 khung hộp, #34d399 khung sàn).
+  const selectionFrameGeometry = useMemo(() => {
     if (!selectedWorld) return null;
     const h = Math.max(WALL_H * wallHeightScale + 0.1, 0.2);
-    return new THREE.EdgesGeometry(new THREE.BoxGeometry(selectedWorld.w + 0.3, h, selectedWorld.d + 0.3));
+    const box = new THREE.BoxGeometry(selectedWorld.w + 0.3, h, selectedWorld.d + 0.3);
+    const edges = new THREE.EdgesGeometry(box);
+    box.dispose();
+    const floorBox = new THREE.BoxGeometry(selectedWorld.w + 0.24, 0.1, selectedWorld.d + 0.24);
+    const floorEdges = new THREE.EdgesGeometry(floorBox);
+    floorBox.dispose();
+    const paintEdges = (geo: THREE.BufferGeometry, hex: string) => {
+      const pos = geo.getAttribute("position");
+      const col = new THREE.Color(hex);
+      const arr = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        arr[i * 3] = col.r;
+        arr[i * 3 + 1] = col.g;
+        arr[i * 3 + 2] = col.b;
+      }
+      geo.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+      return geo;
+    };
+    edges.translate(0, h / 2, 0);
+    floorEdges.translate(0, 0.09, 0);
+    paintEdges(edges, "#059669");
+    paintEdges(floorEdges, "#34d399");
+    const merged = mergeGeometries([edges, floorEdges], false);
+    edges.dispose();
+    floorEdges.dispose();
+    return merged;
   }, [selectedWorld, wallHeightScale]);
-  const selectionFloorEdges = useMemo(() => {
-    if (!selectedWorld) return null;
-    return new THREE.EdgesGeometry(new THREE.BoxGeometry(selectedWorld.w + 0.24, 0.1, selectedWorld.d + 0.24));
-  }, [selectedWorld]);
 
-  // Dispose every GPU resource created above on unmount / rebuild.
+  // Hover highlight: thin sky outline over the room under the mouse so the
+  // 3D map communicates "clickable" before the first click. Skipped for the
+  // already-selected room (selection has its own emerald frame + beacon).
+  const hoverRoom = hoverId && hoverId !== selectedId ? roomById(hoverId) : null;
+  const hoverWorld = useMemo(
+    () => (hoverRoom ? rectToWorld(hoverRoom.rect) : null),
+    [hoverRoom],
+  );
+  const hoverEdges = useMemo(() => {
+    if (!hoverWorld) return null;
+    const h = Math.max(WALL_H * wallHeightScale + 0.14, 0.24);
+    const box = new THREE.BoxGeometry(hoverWorld.w + 0.36, h, hoverWorld.d + 0.36);
+    const edges = new THREE.EdgesGeometry(box);
+    box.dispose();
+    return edges;
+  }, [hoverWorld, wallHeightScale]);
+  useEffect(() => {
+    const all = hoverEdges ? [hoverEdges] : [];
+    return () => all.forEach(disposeOnce);
+  }, [hoverEdges]);
+
+  // Dispose every GPU resource created above in the scope that owns its lifetime.
+  // Static resources live for the component lifetime; resources rebuilt from
+  // props (walls on wallHeightScale, selection edges, route ribbon/markers) are
+  // disposed only when their own memo replaces them. One shared cleanup effect
+  // previously depended on [selectionEdges, markers, ...], so selecting a room
+  // or toggling the route disposed the live walls/floors/label atlas and forced
+  // the whole scenery to be re-uploaded to the GPU.
   useEffect(() => {
     const all = [
-      ...wallMeshes.map((m) => m.geometry),
-      ...corridorMeshes.map((m) => m.geometry),
-      ...outdoorMeshes.map((m) => m.geometry),
-      ...(thresholdGeometry ? [thresholdGeometry] : []),
       leafGeometry,
       leafMaterial,
       pickGeometry,
       pickMaterial,
       floorGeometry,
       floorMaterial,
-      ...(ribbonGeometry ? [ribbonGeometry] : []),
       chevronGeometry,
       chevronMaterial,
       ...(labelAtlas ? [labelAtlas.geometry, labelAtlas.material, labelAtlas.texture] : []),
-      ...areaLabels.map((a) => a.texture),
-      ...markers.map((m) => m.texture),
-      ...(selectionEdges ? [selectionEdges] : []),
-      ...(selectionFloorEdges ? [selectionFloorEdges] : []),
+      ...(areaAtlas ? [areaAtlas.geometry, areaAtlas.material, areaAtlas.texture] : []),
+      markerBaseGeometry,
+      markerPoleGeometry,
+      markerBaseMaterial,
+      markerPoleMaterial,
     ];
     return () => all.forEach(disposeOnce);
-  }, [wallMeshes, corridorMeshes, outdoorMeshes, thresholdGeometry, leafGeometry, leafMaterial, pickGeometry, pickMaterial, floorGeometry, floorMaterial, ribbonGeometry, chevronGeometry, chevronMaterial, labelAtlas, areaLabels, markers, selectionEdges, selectionFloorEdges]);
+  }, [leafGeometry, leafMaterial, pickGeometry, pickMaterial, floorGeometry, floorMaterial, chevronGeometry, chevronMaterial, labelAtlas, areaAtlas, markerBaseGeometry, markerPoleGeometry, markerBaseMaterial, markerPoleMaterial]);
+  useEffect(() => {
+    const all = groundGeometry ? [groundGeometry] : [];
+    return () => all.forEach(disposeOnce);
+  }, [groundGeometry]);
+  useEffect(() => {
+    const all = wallGeometry ? [wallGeometry] : [];
+    return () => all.forEach(disposeOnce);
+  }, [wallGeometry]);
+  useEffect(() => {
+    const all = ribbonGeometry ? [ribbonGeometry] : [];
+    return () => all.forEach(disposeOnce);
+  }, [ribbonGeometry]);
+  useEffect(() => {
+    const all = selectionFrameGeometry ? [selectionFrameGeometry] : [];
+    return () => all.forEach(disposeOnce);
+  }, [selectionFrameGeometry]);
+  useEffect(() => {
+    const all = markerAtlas ? [markerAtlas.geometry, markerAtlas.material, markerAtlas.texture] : [];
+    return () => all.forEach(disposeOnce);
+  }, [markerAtlas]);
 
   // P2-B: room id from the raycast instance index (== CLINIC_ROOMS index).
   // Guard undefined: non-instanced hits / R3F builds without instanceId must
@@ -681,52 +1009,205 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     e.stopPropagation();
     onZoomRoom(id);
   };
+  // Hover only for mouse (touch has no hover; synthesised pointermove would
+  // leave a stuck outline after a tap). Ignore while dragging so orbit/pan
+  // does not thrash React state or the cursor.
+  const pickHover = (e: ThreeEvent<PointerEvent>) => {
+    const pe = e.nativeEvent;
+    if (pe && (pe.pointerType !== "mouse" || pe.buttons !== 0)) return;
+    const id = e.instanceId != null ? CLINIC_ROOMS[e.instanceId]?.id : undefined;
+    if (id) {
+      if (id !== hoverId) setHoverId(id);
+    } else if (hoverId) {
+      setHoverId(null);
+    }
+  };
+  const clearHover = (e?: ThreeEvent<PointerEvent>) => {
+    const pe = e?.nativeEvent;
+    if (pe && pe.pointerType !== "mouse") return;
+    if (hoverId) setHoverId(null);
+  };
 
   // Culling nhan theo khoang cach camera — chi khi wrapper bat labelCulling
   // (thuong la mode === "walk"). Ghi thang thuoc tinh iVisible (1 float/
   // instance), khong re-render React. Khi tat: khoi phuc dung logic loc cu.
-  useFrame(({ camera }) => {
-    if (!labelAtlas) return;
-    const attr = labelAtlas.geometry.getAttribute("iVisible") as THREE.InstancedBufferAttribute;
-    const arr = attr.array as Float32Array;
+  // Shadow map tĩnh (ClinicSceneR3F đặt autoUpdate=false): vật castShadow chỉ
+  // đổi hình khi wallHeightScale đổi (overview 0.42 <-> walk 1: tường + cánh
+  // cửa scale lại). useFrame chạy TRƯỚC gl.render của R3F nên bật needsUpdate
+  // ở đây vừa bảo đảm frame đầu có bóng, vừa vẽ lại đúng frame đầu sau khi
+  // đổi mode; các frame chỉ đổi camera (orbit/walk) bỏ toàn bộ shadow pass.
+  // v97: walk-mode label readability. Room labels are 2.6 m wide billboards at
+  // y=2.25; standing 2-4 m from a doorway (e.g. P704 from the main gate) made
+  // the card fill the viewport (gate baseline: 8.1% of all pixels, ~50% wide).
+  // In walk (labelCulling=true) cap the angular WIDTH of every label to 15% of
+  // the viewport by scaling its iScale instance attribute by distance
+  // (factor = 0.30 * d * tanHalfH / worldW); far labels keep their full world
+  // size (factor clamps at 1 beyond the 12 m cull range). With 15% width a
+  // 2-line card is ~1.8% of viewport area, so at most two visible doorway
+  // labels stay under 4.5% (gate_v97 threshold). Overview (cull=false) always
+  // restores factor 1, so overview pixels are unchanged. Area signs get the
+  // same treatment (26% width cap) and hidden when the camera is inside them.
+  // v99: the width cap alone leaves labels tiny on narrow canvases (mobile
+  // canvas is ~356 CSS px wide -> 15% = 53 px; the 0.16 cell line font is
+  // ~5 px, unreadable). Floor the capped width at a legible pixel width,
+  // computed from the canvas CSS width; on wide desktop (>=640px) the 15%
+  // cap is already above that floor so pixels are unchanged. Same floor for
+  // area signs, and route A/B markers now use the same walk-only cap/hide
+  // (a 1.35 m billboard at 2.8 m filled 76% of the desktop width; at the
+  // origin it was hidden only because the plane passed through the camera).
+  // Overview (cull=false) always restores factor 1 / visible 1.
+  const shadowScaleRef = useRef<number | null>(null);
+  useFrame(({ camera, gl }) => {
+    if (shadowScaleRef.current !== wallHeightScale) {
+      shadowScaleRef.current = wallHeightScale;
+      gl.shadowMap.needsUpdate = true;
+    }
     const { labelCulling: cull, selectedId: sel, filtering: filt, matchIds: matches } = cullingRef.current;
     const camPos = camera.position;
-    let dirty = false;
-    const labels = spec.labels;
-    for (let i = 0; i < labels.length; i++) {
-      const label = labels[i];
-      const dimmed = filt && !matches.has(label.roomId) && label.roomId !== sel;
-      let v = 1;
-      if (dimmed) {
-        v = 0;
-      } else if (cull && label.roomId !== sel) {
+    const persp = camera as THREE.PerspectiveCamera;
+    const tanH = Math.tan((persp.fov * Math.PI) / 360) * persp.aspect;
+    const vw = Math.max(1, gl.domElement.clientWidth || 1);
+    const labelCoeff = Math.max(0.30, (2 * 96) / vw);
+    const areaCoeff = Math.max(0.52, (2 * 110) / vw);
+    const markerCoeff = Math.max(0.30, (2 * 72) / vw);
+    if (labelAtlas) {
+      const attr = labelAtlas.geometry.getAttribute("iVisible") as THREE.InstancedBufferAttribute;
+      const arr = attr.array as Float32Array;
+      const scaleAttr = labelAtlas.geometry.getAttribute("iScale") as THREE.InstancedBufferAttribute;
+      const sc = scaleAttr.array as Float32Array;
+      const base = labelAtlas.baseScale;
+      let dirty = false;
+      let dirtyScale = false;
+      const labels = spec.labels;
+      for (let i = 0; i < labels.length; i++) {
+        const label = labels[i];
+        const dimmed = filt && !matches.has(label.roomId) && label.roomId !== sel;
         const dx = label.position.x - camPos.x;
         const dz = label.position.z - camPos.z;
-        v = dx * dx + dz * dz < 144 ? 1 : 0; // 12 m, nhu ban imperative
+        const d2 = dx * dx + dz * dz;
+        let v = 1;
+        if (dimmed) {
+          v = 0;
+        } else if (cull && label.roomId !== sel) {
+          // 12 m outer (imperative parity), 0.5 m inner (don't paste a sign on
+          // the camera when standing inside its plane).
+          v = d2 < 144 && d2 > 0.25 ? 1 : 0;
+        }
+        let f = 1;
+        if (cull) {
+          const d = Math.sqrt(d2);
+          f = Math.min(1, Math.max(0.05, (labelCoeff * d * tanH) / Math.max(label.worldW, 1e-3)));
+        }
+        if (arr[i] !== v) { arr[i] = v; dirty = true; }
+        const sx = base[i * 2] * f;
+        const sy = base[i * 2 + 1] * f;
+        if (Math.abs(sc[i * 2] - sx) > 1e-4 || Math.abs(sc[i * 2 + 1] - sy) > 1e-4) {
+          sc[i * 2] = sx;
+          sc[i * 2 + 1] = sy;
+          dirtyScale = true;
+        }
       }
-      if (arr[i] !== v) { arr[i] = v; dirty = true; }
+      if (dirty) attr.needsUpdate = true;
+      if (dirtyScale) scaleAttr.needsUpdate = true;
     }
-    if (dirty) attr.needsUpdate = true;
+    if (areaAtlas) {
+      const attr = areaAtlas.geometry.getAttribute("iVisible") as THREE.InstancedBufferAttribute;
+      const arr = attr.array as Float32Array;
+      const scaleAttr = areaAtlas.geometry.getAttribute("iScale") as THREE.InstancedBufferAttribute;
+      const sc = scaleAttr.array as Float32Array;
+      const posAttr = areaAtlas.geometry.getAttribute("iPos") as THREE.InstancedBufferAttribute;
+      const pp = posAttr.array as Float32Array;
+      const base = areaAtlas.baseScale;
+      let dirty = false;
+      let dirtyScale = false;
+      for (let i = 0; i < areaLabels.length; i++) {
+        const dx = pp[i * 3] - camPos.x;
+        const dz = pp[i * 3 + 2] - camPos.z;
+        const d2 = dx * dx + dz * dz;
+        const v = cull && d2 < 0.64 ? 0 : 1;
+        let f = 1;
+        if (cull) {
+          const d = Math.sqrt(d2);
+          f = Math.min(1, Math.max(0.05, (areaCoeff * d * tanH) / Math.max(base[i * 2], 1e-3)));
+        }
+        if (arr[i] !== v) { arr[i] = v; dirty = true; }
+        const sx = base[i * 2] * f;
+        const sy = base[i * 2 + 1] * f;
+        if (Math.abs(sc[i * 2] - sx) > 1e-4 || Math.abs(sc[i * 2 + 1] - sy) > 1e-4) {
+          sc[i * 2] = sx;
+          sc[i * 2 + 1] = sy;
+          dirtyScale = true;
+        }
+      }
+      if (dirty) attr.needsUpdate = true;
+      if (dirtyScale) scaleAttr.needsUpdate = true;
+    }
+    if (markerAtlas) {
+      const attr = markerAtlas.geometry.getAttribute("iVisible") as THREE.InstancedBufferAttribute;
+      const arr = attr.array as Float32Array;
+      const scaleAttr = markerAtlas.geometry.getAttribute("iScale") as THREE.InstancedBufferAttribute;
+      const sc = scaleAttr.array as Float32Array;
+      const posAttr = markerAtlas.geometry.getAttribute("iPos") as THREE.InstancedBufferAttribute;
+      const pp = posAttr.array as Float32Array;
+      const base = markerAtlas.baseScale;
+      let dirty = false;
+      let dirtyScale = false;
+      for (let i = 0; i < markers.length; i++) {
+        const dx = pp[i * 3] - camPos.x;
+        const dz = pp[i * 3 + 2] - camPos.z;
+        const d2 = dx * dx + dz * dz;
+        const v = cull && d2 < 0.2 ? 0 : 1;
+        let f = 1;
+        if (cull) {
+          const d = Math.sqrt(d2);
+          f = Math.min(1, Math.max(0.05, (markerCoeff * d * tanH) / Math.max(base[i * 2], 1e-3)));
+        }
+        if (arr[i] !== v) { arr[i] = v; dirty = true; }
+        const sx = base[i * 2] * f;
+        const sy = base[i * 2 + 1] * f;
+        if (Math.abs(sc[i * 2] - sx) > 1e-4 || Math.abs(sc[i * 2 + 1] - sy) > 1e-4) {
+          sc[i * 2] = sx;
+          sc[i * 2 + 1] = sy;
+          dirtyScale = true;
+        }
+      }
+      if (dirty) attr.needsUpdate = true;
+      if (dirtyScale) scaleAttr.needsUpdate = true;
+    }
   });
 
   return (
     <group name="clinic3d-scenery">
-      {/* Lights: hemisphere + key directional. No shadow maps (root Canvas
-          should use shadows={false}) — keeps the merged scene cheap. */}
-      <hemisphereLight args={["#ffffff", "#b6c4d6", 1.15]} />
-      <directionalLight position={[28, 52, 18]} intensity={1.55} color="#ffffff" />
+      {/* Sky dome + three-point daylight rig. The key light casts soft shadows
+          (root Canvas shadows="soft"); fill keeps shaded faces readable. */}
+      <SkyDome />
+      <hemisphereLight args={["#fff8ef", "#8a9cb4", 0.5]} />
+      <directionalLight
+        position={[28, 60, 28]}
+        intensity={2.25}
+        color="#fff1dc"
+        castShadow
+        shadow-mapSize-width={2048}
+        shadow-mapSize-height={2048}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.03}
+        shadow-camera-left={-38}
+        shadow-camera-right={38}
+        shadow-camera-top={32}
+        shadow-camera-bottom={-32}
+        shadow-camera-near={1}
+        shadow-camera-far={160}
+      />
+      <directionalLight position={[-34, 26, -30]} intensity={0.42} color="#d5e4ff" />
 
-      {/* Outdoor apron / slab / entrance / ER yard + corridor floors */}
-      {outdoorMeshes.map((m, i) => (
-        <mesh key={`outdoor-${i}`} geometry={m.geometry}>
-          <meshStandardMaterial color={m.color} roughness={0.95} metalness={0} />
+      {/* Ground: outdoor apron/slab/entrance/ER yard + corridor floors +
+          doorway thresholds in ONE merged vertex-coloured mesh (PERF v97,
+          was 5 draw calls). Flat diffuse, receiveShadow only. */}
+      {groundGeometry && (
+        <mesh geometry={groundGeometry} receiveShadow>
+          <meshStandardMaterial color="#ffffff" vertexColors roughness={0.93} metalness={0} />
         </mesh>
-      ))}
-      {corridorMeshes.map((m, i) => (
-        <mesh key={`corridor-${i}`} geometry={m.geometry}>
-          <meshStandardMaterial color={m.color} roughness={0.95} metalness={0} />
-        </mesh>
-      ))}
+      )}
 
       {/* Room floors: P2-A one InstancedMesh (unit box scaled w x 0.05 x d,
           instanceColor from CAT_HEX, dimming as colour fade — matrices and
@@ -739,22 +1220,20 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           dispose={null}
           frustumCulled={false}
           castShadow={false}
-          receiveShadow={false}
+          receiveShadow
           raycast={() => null}
         />
       )}
 
-      {/* Walls: one merged mesh per category */}
-      {wallMeshes.map((m) => (
-        <mesh key={`wall-${m.category}`} geometry={m.geometry}>
-          <meshStandardMaterial color={CAT_COLORS[m.category]} roughness={0.9} metalness={0} />
-        </mesh>
-      ))}
-
-      {/* Doorway thresholds (sills on the wall line): P1-A merged mesh */}
-      {thresholdGeometry && (
-        <mesh geometry={thresholdGeometry}>
-          <meshStandardMaterial color="#e2e8f0" roughness={0.9} metalness={0} />
+      {/* Walls: ONE merged mesh over all categories (PERF v94) */}
+      {wallGeometry && (
+        <mesh geometry={wallGeometry} castShadow receiveShadow>
+          <meshStandardMaterial
+            color={WALL_COLOR}
+            vertexColors
+            roughness={0.85}
+            metalness={0}
+          />
         </mesh>
       )}
 
@@ -765,8 +1244,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           ref={leafMeshRef}
           args={[leafGeometry, leafMaterial, spec.doorLeaves.length]}
           frustumCulled={false}
-          castShadow={false}
-          receiveShadow={false}
+          castShadow
+          receiveShadow
           raycast={() => null}
         />
       )}
@@ -789,55 +1268,75 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         />
       )}
 
-      {/* Lane25: 5 area/entry sprites only (west/main/east + gate + ER yard).
-          renderOrder 19 < room labels 20; depthTest like room labels; raycast off via sprite default no handler. No colliders added. */}
-      {areaLabels.map((a) => (
-        <sprite
-          key={a.key}
-          position={a.position}
-          scale={a.scale}
+      {/* Lane25: 5 area/entry signs (west/main/east + gate + ER yard) — PERF v94
+          one instanced atlas billboard (1 draw call, was 5 sprites). renderOrder
+          19 < room labels 20; depthTest like room labels; raycast off. */}
+      {areaAtlas && (
+        <mesh
+          geometry={areaAtlas.geometry}
+          material={areaAtlas.material}
           renderOrder={19}
+          frustumCulled={false}
+          castShadow={false}
+          receiveShadow={false}
           raycast={() => null}
-        >
-          <spriteMaterial map={a.texture} transparent depthWrite={false} depthTest />
-        </sprite>
-      ))}
+        />
+      )}
 
-      {/* Pick proxies: P2-B one InstancedMesh over all rooms (invisible but
-          raycastable boxes, one instance per CLINIC_ROOMS entry). visible=false
-          meshes are SKIPPED by three raycast, hence colorWrite/depthWrite false
-          + opacity 0 instead. renderOrder low so they never paint over anything.
-          Raycast kept default (unlike furniture/door leaves raycast=null):
-          this mesh IS the picking surface; e.instanceId maps back to the room. */}
+      {/* Pick proxies: P2-B one InstancedMesh over all rooms (one instance per
+          CLINIC_ROOMS entry). PERF v97: visible={false} so the renderer skips
+          it entirely (was 1 main draw call of colorWrite=false geometry).
+          three r186 Raycaster only checks layers (Raycaster.js intersect()),
+          not object.visible, and R3F events call raycaster.intersectObject
+          directly, so pressing/clicking still raycasts this mesh
+          (gate_v97: canvas click picks P101). Material stays raycast-only
+          (colorWrite/depthWrite false, opacity 0) in case visibility flips. */}
       {CLINIC_ROOMS.length > 0 && (
         <instancedMesh
           ref={pickMeshRef}
           args={[pickGeometry, pickMaterial, CLINIC_ROOMS.length]}
           dispose={null}
+          visible={false}
           renderOrder={-1}
           frustumCulled={false}
           castShadow={false}
           receiveShadow={false}
           onClick={pick}
           onDoubleClick={pickDouble}
+          onPointerMove={pickHover}
+          onPointerOut={clearHover}
         />
       )}
 
-      {/* Selection: emerald edges around the room volume + bright floor frame */}
-      {selectedWorld && selectionEdges && selectionFloorEdges && (
+      {/* Hover: sky outline around the room under a mouse pointer */}
+      {hoverWorld && hoverEdges && (
+        <lineSegments
+          geometry={hoverEdges}
+          position={[hoverWorld.cx, (WALL_H * wallHeightScale + 0.14) / 2, hoverWorld.cz]}
+          renderOrder={25}
+        >
+          <lineBasicMaterial color="#0ea5e9" transparent opacity={0.85} />
+        </lineSegments>
+      )}
+
+      {/* Selection: emerald edges around the room volume + bright floor frame
+          + a translucent vertical beacon so the chosen room is easy to find
+          from the full-floor overview. Static: demand frameloop idle cost 0. */}
+      {selectedWorld && selectionFrameGeometry && (
         <group name="clinic3d-selection">
           <lineSegments
-            geometry={selectionEdges}
-            position={[selectedWorld.cx, (WALL_H * wallHeightScale + 0.1) / 2, selectedWorld.cz]}
+            geometry={selectionFrameGeometry}
+            position={[selectedWorld.cx, 0, selectedWorld.cz]}
           >
-            <lineBasicMaterial color="#059669" />
-          </lineSegments>
-          <lineSegments geometry={selectionFloorEdges} position={[selectedWorld.cx, 0.09, selectedWorld.cz]}>
-            <lineBasicMaterial color="#34d399" />
+            <lineBasicMaterial vertexColors />
           </lineSegments>
           <mesh position={[selectedWorld.cx, 0.085, selectedWorld.cz]}>
             <boxGeometry args={[selectedWorld.w + 0.24, 0.03, selectedWorld.d + 0.24]} />
             <meshBasicMaterial color="#059669" transparent opacity={0.18} depthWrite={false} />
+          </mesh>
+          <mesh position={[selectedWorld.cx, 2.15, selectedWorld.cz]} renderOrder={18} raycast={() => null}>
+            <cylinderGeometry args={[0.12, 0.12, 4.1, 12, 1, true]} />
+            <meshBasicMaterial color="#10b981" transparent opacity={0.32} depthWrite={false} side={THREE.DoubleSide} />
           </mesh>
         </group>
       )}
@@ -847,7 +1346,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {(showRoute || markers.length > 0) && (
         <group name="clinic3d-route">
           {showRoute && ribbonGeometry && (
-            <mesh geometry={ribbonGeometry} raycast={() => null}>
+            <mesh geometry={ribbonGeometry} raycast={() => null} receiveShadow>
               <meshStandardMaterial color="#059669" emissive="#065f46" emissiveIntensity={0.55} roughness={0.8} />
             </mesh>
           )}
@@ -862,21 +1361,44 @@ export function ClinicScenery(props: ClinicSceneryProps) {
               raycast={() => null}
             />
           )}
-          {markers.map((m) => (
-            <group key={`marker-${m.label}`} position={[m.position.x, 0, m.position.z]}>
-              <mesh position={[0, 0.12, 0]}>
-                <cylinderGeometry args={[0.55, 0.55, 0.07, 24]} />
-                <meshStandardMaterial color={m.color} roughness={0.8} />
-              </mesh>
-              <sprite position={[0, m.position.y + 0.25, 0]} scale={[1.1, 1.1, 1]} renderOrder={30}>
-                <spriteMaterial map={m.texture} transparent depthWrite={false} />
-              </sprite>
-            </group>
-          ))}
+          {/* PERF v94: A/B markers — 1 InstancedMesh đế (màu instance), 1
+              InstancedMesh cột, 1 atlas billboard chữ A/B (tổng 3 draw call,
+              trước là 3/marker). Vị trí/tỉ lệ/màu giữ nguyên bản cũ. */}
+          {markers.length > 0 && (
+            <>
+              <instancedMesh
+                ref={markerBaseRef}
+                args={[markerBaseGeometry, markerBaseMaterial, markers.length]}
+                dispose={null}
+                frustumCulled={false}
+                castShadow={false}
+                receiveShadow={false}
+                raycast={() => null}
+              />
+              <instancedMesh
+                ref={markerPoleRef}
+                args={[markerPoleGeometry, markerPoleMaterial, markers.length]}
+                dispose={null}
+                frustumCulled={false}
+                castShadow={false}
+                receiveShadow={false}
+                raycast={() => null}
+              />
+              {markerAtlas && (
+                <mesh
+                  geometry={markerAtlas.geometry}
+                  material={markerAtlas.material}
+                  renderOrder={30}
+                  frustumCulled={false}
+                  castShadow={false}
+                  receiveShadow={false}
+                  raycast={() => null}
+                />
+              )}
+            </>
+          )}
         </group>
       )}
     </group>
   );
 }
-
-export default ClinicScenery;

@@ -10,7 +10,6 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
 }
 
 html {
@@ -25,6 +24,11 @@ body {
   font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Avoid one-word straggler lines in body copy where supported. */
+p {
+  text-wrap: pretty;
 }
 
 /* Ensure form controls always have high-contrast, fully visible text across all OS themes */
@@ -92,4 +96,29 @@ input:-webkit-autofill:active {
   --color-warning: #973c00;       /* amber-800 */
   --color-info: #1447e6;          /* blue-700 (alias: links / info) */
   --color-success: #007a55;       /* emerald-700 (alias of primary) */
+}
+
+/* Keep native form controls inside narrow grid and flex columns. */
+:where(input, select, textarea) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+@media (max-width: 767px), (max-height: 500px) {
+  main > header.sticky {
+    position: relative;
+  }
+  main.min-h-screen {
+    min-height: 100dvh;
+  }
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+  /* Avoid focus zoom on mobile Safari. */
+  body :is(input:not([type=radio],[type=checkbox],[type=range]), select, textarea) {
+    font-size: max(16px, 1rem);
+  }
+  :where(main) :is(input, select, textarea) {
+    scroll-margin-block: 1rem;
+  }
 }

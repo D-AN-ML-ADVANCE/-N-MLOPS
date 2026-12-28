@@ -10,7 +10,7 @@
  */
 
 import { getPatientSession, patientFetch, portalFetch, portalHeaders } from "@/lib/auth";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, isNetworkError, isTimeoutError } from "@/lib/api";
 
 export type RoomServiceInfo = {
   service_code: string;
@@ -141,6 +141,7 @@ export type JourneyEvent = {
 };
 
 export type VisitJourney = {
+  waiting_ahead?: number | null;
   visit: ReceptionVisit;
   current_room_code: string | null;
   assignments: JourneyAssignment[];
@@ -205,17 +206,19 @@ export type ClinicalOrder = {
   id: number;
   visit_id?: number;
   patient_id?: number;
+  room_id?: number | null;
   type?: string;
   note?: string | null;
   status?: string;
   created_at?: string | null;
   completed_at?: string | null;
+  completed_by?: string | null;
   [key: string]: unknown;
 };
 /** Alias: backend calls each order a clinical step. */
 export type ClinicalStep = ClinicalOrder;
 
-function idempotencyKey(prefix: string): string {
+export function idempotencyKey(prefix: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return `${prefix}-${crypto.randomUUID()}`;
   }
@@ -226,7 +229,7 @@ async function jsonRequest<T>(path: string, init: RequestInit): Promise<T> {
   const response = await portalFetch(path, init);
   const data = (await response.json().catch(() => null)) as T | null;
   if (!response.ok) {
-    throw new Error(apiErrorMessage(data, `Request failed (${response.status})`));
+    throw new Error(roomError(data, response.status));
   }
   return data as T;
 }
@@ -239,24 +242,69 @@ function jsonBody(body: unknown): RequestInit {
 }
 
 /** Human-readable message out of a FastAPI error body (string or {message}). */
-export function apiErrorMessage(data: unknown, fallback: string): string {
-  if (typeof data === "string" && data.trim()) return data;
-  if (data && typeof data === "object" && "detail" in data) {
-    const detail = (data as { detail: unknown }).detail;
-    if (typeof detail === "string" && detail.trim()) return detail;
-    if (
-      detail &&
-      typeof detail === "object" &&
-      "message" in detail &&
-      typeof (detail as { message: unknown }).message === "string"
-    ) {
-      return (detail as { message: string }).message;
-    }
-    if (Array.isArray(detail) && detail.length > 0) {
-      const first = detail[0] as { msg?: unknown } | undefined;
-      if (first && typeof first.msg === "string") return first.msg;
-    }
+function roomError(data: unknown, status: number): string {
+  const message = apiErrorMessage(data, "");
+  if (typeof document !== "undefined" && document.documentElement.lang !== "vi") {
+    return message || `Request failed (${status})`;
   }
+  if (status === 401) return "Phiên đăng nhập hết hạn. Vui lòng đăng nhập lại.";
+  if (status === 403) return "Bạn không có quyền thực hiện thao tác này.";
+  if (status === 404) return "Không tìm thấy phòng hoặc lượt khám.";
+  if (status === 429) return "Bạn đã gửi quá nhiều yêu cầu. Vui lòng chờ và thử lại.";
+  if (/already has token/i.test(message)) return "Số điện thoại này đã có lượt khám. Vui lòng tra cứu lượt hiện tại.";
+  if (/overlap/i.test(message)) return "Ca trực trùng giờ với ca đã có tại phòng này.";
+  if (/clinical steps pending/i.test(message)) return "Cần hoàn tất các chỉ định trước khi kết thúc lượt khám.";
+  if (/unknown service/i.test(message)) return "Dịch vụ chưa được thiết lập. Vui lòng liên hệ quản lý.";
+  if (status === 409) return "Trạng thái phòng hoặc lượt khám đã thay đổi. Vui lòng kiểm tra lại trước khi xác nhận.";
+  if (status === 422 || status === 400) return "Thông tin chưa hợp lệ. Vui lòng kiểm tra lại các trường đã nhập.";
+  return "Không thể xử lý yêu cầu. Vui lòng thử lại.";
+}
+
+export function apiErrorMessage(data: unknown, fallback: string): string {
+  if (typeof data === "string" && data.trim()) return data.trim();
+  if (data && typeof data === "object") {
+    const record = data as { detail?: unknown; message?: unknown };
+    if ("detail" in record) {
+      const detail = record.detail;
+      if (typeof detail === "string" && detail.trim()) return detail.trim();
+      if (detail && typeof detail === "object" && "message" in detail) {
+        const msg = (detail as { message: unknown }).message;
+        if (typeof msg === "string" && msg.trim()) return msg.trim();
+      }
+      if (Array.isArray(detail)) {
+        for (const item of detail) {
+          const msg =
+            item && typeof item === "object" && "msg" in item
+              ? (item as { msg?: unknown }).msg
+              : undefined;
+          if (typeof msg === "string" && msg.trim()) return msg.trim();
+        }
+      }
+    }
+    // Some proxies return `{ message: "..." }` without FastAPI's detail wrapper.
+    if (typeof record.message === "string" && record.message.trim()) return record.message.trim();
+  }
+  return fallback;
+}
+
+/**
+ * User-facing error text from an unknown throwable.
+ *
+ * Network/timeout failures have no useful server message (fetch throws the raw
+ * "Failed to fetch" TypeError, timeout a DOMException), so when a translator is
+ * supplied they map to the existing localized keys. Real HTTP errors thrown by
+ * jsonRequest keep their server-provided message. The network check must stay
+ * ahead of the generic message branch: TypeError extends Error and its message
+ * would otherwise leak through.
+ */
+export function errorText(
+  err: unknown,
+  fallback: string,
+  translate?: (key: "login.errorUnreachable" | "common.errorTimeout") => string,
+): string {
+  if (translate && isNetworkError(err)) return translate("login.errorUnreachable");
+  if (translate && isTimeoutError(err)) return translate("common.errorTimeout");
+  if (err instanceof Error && err.message.trim()) return err.message.trim();
   return fallback;
 }
 
@@ -369,7 +417,7 @@ export async function recordVisitEvent(
 }
 
 export async function cancelVisit(patientId: number): Promise<ReceptionVisit> {
-  return recordVisitEvent(patientId, "cancel");
+  return jsonRequest<ReceptionVisit>(`/rooms/visits/${patientId}/cancel`, { method: "POST" });
 }
 
 export async function markAbsent(patientId: number): Promise<ReceptionVisit> {
@@ -415,6 +463,12 @@ export async function completeClinicalStep(stepId: number): Promise<ClinicalOrde
   return jsonRequest<ClinicalOrder>(`/rooms/clinical/${stepId}/complete`, { method: "POST" });
 }
 
+export async function getClinicalOrders(visitId: number): Promise<ClinicalOrder[]> {
+  return jsonRequest<ClinicalOrder[]>(`/rooms/visits/${visitId}/clinical/orders`, {
+    method: "GET",
+  });
+}
+
 /**
  * Patient journey (UC07). Uses the patient OTP session when present,
  * otherwise the portal (staff) session; the API enforces ownership (403
@@ -427,7 +481,7 @@ export async function getJourney(visitId: number): Promise<VisitJourney> {
     : await portalFetch(path, { method: "GET" });
   const data = (await response.json().catch(() => null)) as VisitJourney | null;
   if (!response.ok) {
-    throw new Error(apiErrorMessage(data, `Request failed (${response.status})`));
+    throw new Error(roomError(data, response.status));
   }
   return data as VisitJourney;
 }
@@ -504,4 +558,3 @@ export function openSnapshotStream(
 
   return () => controller.abort();
 }
-

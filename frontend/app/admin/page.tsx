@@ -1,5 +1,7 @@
 "use client";
 
+import { displayLabel } from "@/lib/display";
+
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -7,7 +9,8 @@ import { API_BASE_URL } from "@/lib/api";
 import { formatClock } from "@/lib/format";
 import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
-import { useI18n } from "@/lib/i18n";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { DEPARTMENT_KEYS, PRIORITY_KEYS, useI18n } from "@/lib/i18n";
 import {
   AreaChart,
   Area,
@@ -37,6 +40,8 @@ type OverviewData = {
   avg_wait_minutes: number;
   avg_consultation_time: number;
 };
+
+const loadNames = { Normal: "Bình thường", Elevated: "Cao", Critical: "Quá tải" };
 
 type DepartmentLoad = {
   department_id: number;
@@ -142,9 +147,9 @@ function fmtPct(value: number | null | undefined): string {
 }
 // Wait time: missing/non-finite data must not read as "No wait". Only a
 // genuine zero means nobody is waiting.
-function fmtWait(value: number | null | undefined, noWait: string): string {
+function fmtWait(value: number | null | undefined, noWait: string, minutes: string): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
-  return value > 0 ? `${fmtMetric(value)} min` : noWait;
+  return value > 0 ? `${fmtMetric(value)} ${minutes}` : noWait;
 }
 
 type ScheduleQuality = NonNullable<NonNullable<DemoOverview["data_quality"]>["schedule"]>;
@@ -201,6 +206,14 @@ function scheduleQualityLine(schedule: ScheduleQuality, t: SummaryTranslate): st
 export default function AdminDashboardPage() {
   const router = useRouter();
   const { t } = useI18n();
+  function priorityName(value: string) {
+    const key = PRIORITY_KEYS[value.toLowerCase().replaceAll(" ", "_")];
+    return key ? t(key) : value;
+  }
+  // Localized department label: known department codes come from the shared
+  // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
+  const deptLabel = (code: string | null | undefined, fallback: string) =>
+    code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
   const session = usePortalSession();
   const hydrated = useHydrated();
   const [overview, setOverview] = useState<OverviewData | null>(null);
@@ -225,9 +238,19 @@ export default function AdminDashboardPage() {
   const [retryAction, setRetryAction] = useState<(() => Promise<boolean>) | null>(null);
   const retryInFlight = useRef(false);
   const recoveryFocusRef = useRef<HTMLHeadingElement | null>(null);
+  // Export is a download action: a rapid double click must not fetch and save
+  // the CSV twice. Synchronous ref guard + disabled/aria-busy UI.
+  const [exporting, setExporting] = useState(false);
+  const exportInFlight = useRef(false);
 
   const fetchData = useCallback(async function runFetchData(): Promise<boolean> {
-    if (inFlight.current) return false;
+    if (inFlight.current) {
+      // Manual Refresh pressed during an in-flight poll: the poll's finally
+      // settles loading state, so clear the manual spinner here instead of
+      // leaving the button disabled on "Refreshing..." until the next 5 s poll.
+      setIsRefreshing(false);
+      return false;
+    }
 
     inFlight.current = true;
 
@@ -259,7 +282,10 @@ export default function AdminDashboardPage() {
       setDeptLoads(dlData);
       setAnalytics(anData);
       setLastUpdated(new Date());
-      setError("");
+      // The 5 s poll only owns the connectivity error it raises itself. A CSV
+      // export failure must survive a healthy poll tick instead of being wiped
+      // by setError("") before the operator can read it or press Retry.
+      setError((prev) => (prev === t("admin.errorConnect") ? "" : prev));
       setErrorHint(false);
       return true;
     } catch (err) {
@@ -346,6 +372,9 @@ export default function AdminDashboardPage() {
 
   // Authenticated CSV download; shared by the toolbar button and the error banner's retry.
   const handleExport = useCallback(async function runHandleExport(): Promise<boolean> {
+    if (exportInFlight.current) return false;
+    exportInFlight.current = true;
+    setExporting(true);
     try {
       const response = await portalFetch("/admin/export/today.csv");
       if (response.status === 401 || response.status === 403) {
@@ -372,6 +401,9 @@ export default function AdminDashboardPage() {
       setErrorHint(false);
       setRetryAction(() => runHandleExport);
       return false;
+    } finally {
+      exportInFlight.current = false;
+      setExporting(false);
     }
   }, [router, t]);
 
@@ -424,8 +456,8 @@ export default function AdminDashboardPage() {
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink pb-16">
       {/* ADMIN TOP NAVIGATION */}
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-6 py-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-3">
             <Link href="/" className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 font-black text-white shadow-md">
                 Q
@@ -434,34 +466,44 @@ export default function AdminDashboardPage() {
                 <p className="text-base font-extrabold tracking-tight text-slate-950">
                   QueueLess
                 </p>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
                   {t("admin.subtitle")}
                 </p>
               </div>
             </Link>
 
+            <Link href="/admin/access" className="font-bold text-blue-700">Phân quyền</Link>
+            <Link href="/admin/rooms" className="font-bold text-blue-700">Phòng và ca</Link>
             <span className="hidden h-6 w-px bg-slate-200 sm:block" />
 
             <div className="hidden items-center gap-2 rounded-full border border-border bg-canvas px-3 py-1 text-xs font-semibold text-slate-700 sm:flex">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  activeBottlenecks.length > 0 ? "bg-amber-500 animate-ping" : "bg-emerald-500"
+                  activeBottlenecks.length > 0
+                    ? "bg-amber-500"
+                    : error && !dataReady
+                      ? "bg-rose-500"
+                      : "bg-emerald-500"
                 }`}
               />
               {activeBottlenecks.length > 0
                 ? t("admin.alertBottlenecks", { n: fmtMetric(activeBottlenecks.length) })
                 : dataReady
                   ? t("admin.flowNominal")
-                  : t("admin.flowChecking")}
+                  : error
+                    ? t("admin.flowUnavailable")
+                    : t("admin.flowChecking")}
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-4">
+            <LanguageSwitcher />
             <div aria-live="off" className="text-xs text-ink-subtle font-medium hidden md:block">
               {t("admin.autoRefreshLast", { time: formatClock(lastUpdated) || "—" })}
             </div>
 
             <button
+              type="button"
               onClick={() => {
                 setIsRefreshing(true);
                 fetchData();
@@ -473,12 +515,15 @@ export default function AdminDashboardPage() {
             </button>
 
             <button
+              type="button"
               onClick={() => {
                 void handleExport();
               }}
-              className="rounded-xl border border-border bg-surface px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-canvas transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              disabled={exporting}
+              aria-busy={exporting}
+              className="rounded-xl border border-border bg-surface px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-canvas transition disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              {t("admin.exportToday")}
+              {exporting ? t("common.loading") : t("admin.exportToday")}
             </button>
 
             <Link
@@ -489,18 +534,19 @@ export default function AdminDashboardPage() {
             </Link>
 
             <button
+              type="button"
               onClick={() => {
                 clearPortalSession();
                 router.replace("/login/admin");
               }}
-              className="text-xs font-semibold text-ink-subtle hover:text-rose-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-subtle hover:text-rose-600 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("login.signOut")}
             </button>
 
             <Link
               href="/"
-              className="text-xs font-semibold text-ink-subtle hover:text-ink transition"
+              className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-subtle hover:text-ink transition motion-reduce:transition-none"
             >
               {t("common.publicView")}
             </Link>
@@ -562,7 +608,7 @@ export default function AdminDashboardPage() {
         )}
         <div aria-busy={loading} className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
           <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("admin.statTotalIntake")}
             </p>
             <p aria-live="off" className="mt-1 text-3xl font-black text-ink">
@@ -572,7 +618,7 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("admin.statWaiting")}
             </p>
             <p aria-live="off" className="mt-1 text-3xl font-black text-blue-600">
@@ -584,17 +630,17 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("admin.statConsulting")}
             </p>
-            <p aria-live="off" className="mt-1 text-3xl font-black text-indigo-600">
+            <p aria-live="off" className="mt-1 text-3xl font-black text-info">
               {loading ? t("common.loadingEllipsis") : (overview ? fmtMetric(overview.consulting_patients) : "—")}
             </p>
             <p className="mt-1 text-[11px] text-ink-muted font-medium">{t("admin.statConsultingHint")}</p>
           </div>
 
           <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("admin.statCompleted")}
             </p>
             <p aria-live="off" className="mt-1 text-3xl font-black text-emerald-600">
@@ -604,7 +650,7 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("admin.statPriority")}
             </p>
             <p aria-live="off" className="mt-1 text-3xl font-black text-rose-600">
@@ -614,7 +660,7 @@ export default function AdminDashboardPage() {
           </div>
 
           <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-ink-muted">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("admin.statPhysicians")}
             </p>
             <p aria-live="off" className="mt-1 text-3xl font-black text-ink">
@@ -661,9 +707,13 @@ export default function AdminDashboardPage() {
                     <span className="mt-0.5 text-base">⚠️</span>
                     <div>
                       <p className="font-bold text-amber-900 text-sm">
-                        {t("admin.queueLoad", { dept: item.department_name, load_level: item.load_level })}
+                        {t("admin.queueLoad", { dept: deptLabel(item.department_code, item.department_name), load_level: loadNames[item.load_level] })}
                       </p>
-                      <p className="mt-0.5 text-warning font-medium">{item.suggestion}</p>
+                      <p className="mt-0.5 text-warning font-medium">{item.suggestion.startsWith("Doctor is on break")
+                        ? "Bác sĩ đang nghỉ. Hãy kiểm tra các lượt cần ưu tiên và bố trí bác sĩ thay thế."
+                        : item.load_level === "Critical"
+                          ? "Hàng chờ quá tải. Cân nhắc bổ sung bác sĩ cho khoa này."
+                          : "Hàng chờ tăng cao. Hãy theo dõi lượng người đến khám."}</p>
                     </div>
                   </div>
 
@@ -673,7 +723,7 @@ export default function AdminDashboardPage() {
                     </span>
                     <Link
                       href="/doctor"
-                      className="rounded-lg bg-amber-600 px-3 py-1 text-xs font-bold text-white hover:bg-amber-700 transition"
+                      className="inline-flex min-h-6 items-center rounded-lg bg-warning px-3 py-1 text-xs font-bold text-white hover:bg-amber-900 transition motion-reduce:transition-none"
                     >
                       {t("admin.manageOpd")}
                     </Link>
@@ -717,7 +767,7 @@ export default function AdminDashboardPage() {
             <div className="h-72 w-full">
               {analytics && analytics.hourly_patient_flow.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={analytics.hourly_patient_flow} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                  <AreaChart data={analytics.hourly_patient_flow} margin={{ top: 10, right: 10, left: -20, bottom: 0 }} title={t("admin.flowChartTitle")} desc={t("admin.flowChartDesc")} aria-label={t("admin.flowChartTitle")}>
                     <defs>
                       <linearGradient id="patientFlow" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#2563eb" stopOpacity={0.4} />
@@ -735,7 +785,7 @@ export default function AdminDashboardPage() {
                         fontSize: "12px",
                       }}
                     />
-                    <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "10px" }} />
+                    <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "10px" }} formatter={(value) => <span className="font-semibold text-ink-muted">{value}</span>} />
                     <Area
                       type="monotone"
                       dataKey="patients"
@@ -777,9 +827,9 @@ export default function AdminDashboardPage() {
             <div className="h-56 w-full">
               {analytics && analytics.priority_distribution.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
-                  <PieChart>
+                  <PieChart title={t("admin.priorityChartTitle")} desc={t("admin.priorityChartDesc")} aria-label={t("admin.priorityChartTitle")}>
                     <Pie
-                      data={analytics.priority_distribution}
+                      data={analytics.priority_distribution.map(row => ({ ...row, priority: priorityName(row.priority) }))}
                       dataKey="count"
                       nameKey="priority"
                       cx="50%"
@@ -787,6 +837,7 @@ export default function AdminDashboardPage() {
                       innerRadius={50}
                       outerRadius={75}
                       paddingAngle={3}
+                      rootTabIndex={-1}
                     >
                       {analytics.priority_distribution.map((entry, index) => (
                         <Cell key={`cell-${index}`} fill={PRIORITY_COLORS[index % PRIORITY_COLORS.length]} />
@@ -817,7 +868,7 @@ export default function AdminDashboardPage() {
                     className="h-2.5 w-2.5 rounded-full"
                     style={{ backgroundColor: PRIORITY_COLORS[idx % PRIORITY_COLORS.length] }}
                   />
-                  <span className="font-semibold text-slate-700">{item.priority}:</span>
+                  <span className="font-semibold text-slate-700">{priorityName(item.priority)}:</span>
                   <span className="text-ink-subtle font-bold">{item.count}</span>
                 </div>
               ))}
@@ -841,7 +892,16 @@ export default function AdminDashboardPage() {
           <div className="h-72 w-full">
             {analytics && analytics.department_workload.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={analytics.department_workload} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                <BarChart
+                  title={t("admin.workloadChartTitle")}
+                  desc={t("admin.workloadChartDesc")}
+                  aria-label={t("admin.workloadChartTitle")}
+                  data={analytics.department_workload.map((d) => ({
+                    ...d,
+                    name: deptLabel(d.code, d.name),
+                  }))}
+                  margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                >
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                   <XAxis dataKey="name" tick={{ fontSize: 11, fill: "#64748b" }} />
                   <YAxis tick={{ fontSize: 11, fill: "#64748b" }} />
@@ -853,7 +913,7 @@ export default function AdminDashboardPage() {
                       fontSize: "12px",
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "10px" }} />
+                  <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "10px" }} formatter={(value) => <span className="font-semibold text-ink-muted">{value}</span>} />
                   <Bar dataKey="waiting" name={t("admin.statWaiting")} fill="#3b82f6" radius={[6, 6, 0, 0]} />
                   <Bar dataKey="completed" name={t("admin.statCompleted")} fill="#10b981" radius={[6, 6, 0, 0]} />
                 </BarChart>
@@ -879,7 +939,7 @@ export default function AdminDashboardPage() {
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-100 bg-slate-50/30 text-ink-subtle font-bold uppercase tracking-wider text-[10px]">
+              <thead className="border-b border-slate-100 bg-slate-50/30 text-ink-subtle font-bold uppercase tracking-wider text-[11px]">
                 <tr>
                   <th scope="col" className="px-6 py-3.5">{t("common.department")}</th>
                   <th scope="col" className="px-6 py-3.5">{t("admin.colDoctor")}</th>
@@ -902,20 +962,20 @@ export default function AdminDashboardPage() {
                 {deptLoads.map((opd) => (
                   <tr key={opd.department_id} className="hover:bg-slate-50/50 transition">
                     <td className="px-6 py-4 font-bold text-ink text-sm">
-                      {opd.department_name}
+                      {deptLabel(opd.department_code, opd.department_name)}
                     </td>
                     <td className="px-6 py-4">
                       <div className="flex items-center gap-2">
                         <span className={`h-2 w-2 rounded-full ${opd.is_available ? "bg-emerald-500" : "bg-amber-500"}`} />
-                        <span className="font-semibold text-slate-800">{opd.doctor_name}</span>
+                        <span className="font-semibold text-slate-800">{displayLabel(opd.doctor_name)}</span>
                         {!opd.is_available && (
-                          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 border border-amber-200">
+                          <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-700 border border-amber-200">
                             {t("admin.onBreakBadge")}
                           </span>
                         )}
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-ink-muted font-medium">{opd.room_number}</td>
+                    <td className="px-6 py-4 text-ink-muted font-medium">{displayLabel(opd.room_number)}</td>
                     <td className="px-6 py-4 text-right tabular-nums">
                       <span className="font-black text-ink text-sm">{fmtMetric(opd.waiting)}</span>
                       <span className="text-ink-subtle text-[11px] ml-1">{t("admin.unitPatients")}</span>
@@ -930,11 +990,11 @@ export default function AdminDashboardPage() {
                       )}
                     </td>
                     <td className="px-6 py-4 font-bold text-blue-600 text-right tabular-nums">
-                      {fmtWait(opd.avg_wait_minutes, t("admin.noWait"))}
+                      {fmtWait(opd.avg_wait_minutes, t("admin.noWait"), t("common.minutes"))}
                     </td>
                     <td className="px-6 py-4">
                       <span
-                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider ${
                           opd.load_level === "Critical"
                             ? "bg-rose-50 text-rose-700 border border-rose-200"
                             : opd.load_level === "Elevated"
@@ -942,7 +1002,7 @@ export default function AdminDashboardPage() {
                             : "bg-emerald-50 text-success border border-emerald-200"
                         }`}
                       >
-                        {opd.load_level}
+                        {loadNames[opd.load_level]}
                       </span>
                     </td>
                     <td className="px-6 py-4 text-right">
@@ -971,7 +1031,7 @@ export default function AdminDashboardPage() {
                 {t("admin.histDesc")}
               </p>
             </div>
-            <span className="w-fit rounded-full border border-border bg-surface px-3 py-1 text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
+            <span className="w-fit rounded-full border border-border bg-surface px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
               {t("admin.histBadge")}
             </span>
           </div>
@@ -1007,7 +1067,7 @@ export default function AdminDashboardPage() {
                   },
                 ].map((card) => (
                   <div key={card.label} className="rounded-2xl border border-border bg-slate-50/40 p-4">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
                       {card.label}
                     </p>
                     <p className="mt-2 text-2xl font-black text-slate-950">{card.value}</p>
@@ -1026,7 +1086,7 @@ export default function AdminDashboardPage() {
                   </p>
                   <div className="mt-4 h-64">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={demoOverview.weekly}>
+                      <AreaChart data={demoOverview.weekly} title={t("admin.demandChartTitle")} desc={t("admin.demandChartDesc")} aria-label={t("admin.demandChartTitle")}>
                         <defs>
                           <linearGradient id="demoRequested" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="0%" stopColor="#3b82f6" stopOpacity={0.35} />
@@ -1048,7 +1108,7 @@ export default function AdminDashboardPage() {
                             fontSize: "12px",
                           }}
                         />
-                        <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "10px" }} />
+                        <Legend wrapperStyle={{ fontSize: "12px", paddingTop: "10px" }} formatter={(value) => <span className="font-semibold text-ink-muted">{value}</span>} />
                         <Area
                           type="monotone"
                           dataKey="requested"
@@ -1086,7 +1146,7 @@ export default function AdminDashboardPage() {
                   </p>
                   <div className="mt-3 overflow-x-auto">
                     <table className="w-full text-left text-xs">
-                      <thead className="border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-ink-subtle">
+                      <thead className="border-b border-slate-100 text-[11px] font-bold uppercase tracking-wider text-ink-subtle">
                         <tr>
                           <th scope="col" className="py-2 pr-3">{t("admin.colService")}</th>
                           <th scope="col" className="px-3 py-2 text-right tabular-nums">{t("admin.colVisits")}</th>
@@ -1134,13 +1194,13 @@ export default function AdminDashboardPage() {
                     {demoOverview.staff_attendance.length === 0 && (
                       <li className="text-xs font-medium text-ink-subtle">{t("admin.noAttendance")}</li>
                     )}
-                    {demoOverview.staff_attendance.slice(0, 6).map((person) => (
-                      <li key={`${person.name}-${person.service}`}>
+                    {demoOverview.staff_attendance.slice(0, 6).map((person, index) => (
+                      <li key={`${person.name}-${person.service}-${index}`}>
                         <div className="flex items-center justify-between gap-3 text-xs">
                           <span className="font-bold text-slate-800">
                             {person.name}
                             <span className="ml-2 font-medium text-ink-subtle capitalize">
-                              {person.role.replace("_", " ")}
+                              {({ doctor: "Bác sĩ", nurse: "Điều dưỡng", nursing_assistant: "Hộ lý" } as Record<string, string>)[person.role] ?? person.role}
                             </span>
                           </span>
                           <span className="font-bold text-ink-muted">{fmtPct(person.attendance_pct)}</span>

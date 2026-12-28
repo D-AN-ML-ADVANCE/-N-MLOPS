@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
 
-export type PortalRole = "admin" | "hospital" | "staff";
+export type PortalRole = "admin" | "hospital" | "staff" | "reception";
 
 export type PortalSession = {
   role: PortalRole;
@@ -26,18 +26,20 @@ export const ROLE_ROUTES: Record<PortalRole, string> = {
   admin: "/admin",
   hospital: "/hospital",
   staff: "/doctor",
+  reception: "/reception",
 };
 
 export const LOGIN_ROUTES: Record<PortalRole, string> = {
   admin: "/login/admin",
   hospital: "/login/hospital",
   staff: "/login/staff",
+  reception: "/login/reception",
 };
 
 let portalCache: PortalSession | null = null;
 let patientCache: PatientSession | null = null;
 
-const PORTAL_ROLES_SET = new Set<string>(["admin", "hospital", "staff"]);
+const PORTAL_ROLES_SET = new Set<string>(["admin", "hospital", "staff", "reception"]);
 
 /**
  * True for a JWT-shaped token that must not be trusted as a session:
@@ -306,6 +308,7 @@ export async function patientLandingRoute(phone: string): Promise<string> {
         typeof record.id === "number"
       ) {
         const status = String(record.status ?? "").toLowerCase();
+        if (status === "awaiting_assignment" || (record.visit_step && ["waiting", "called", "consulting"].includes(status))) return `/journey?visit=${record.id}`;
         if (["waiting", "called", "consulting"].includes(status)) {
           return `/queue/${record.id}`;
         }

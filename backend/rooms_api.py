@@ -30,7 +30,7 @@ from sqlalchemy import Float, case, cast, func, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload as _selectinload
 
-from auth import _secret_is_valid, claims_may_access, require_patient_or_role, require_role
+from auth import require_patient_token, valid_employee, _secret_is_valid, claims_may_access, require_patient_or_role, require_role
 from database import get_db
 from database import ist_day_of as _ist_day_of_created, is_token_unique_violation as _is_token_violation, phone_intake_lock as _phone_intake_lock
 from models.department import Department
@@ -45,6 +45,7 @@ AWAITING = "awaiting_assignment"
 PRIORITY_ORDER = {"emergency": 1, "elderly": 2, "pregnant": 2, "follow_up": 3, "regular": 4}
 DEFAULT_AVG_MINUTES = 8.0  # mirrors AVERAGE_CONSULTATION_TIME in main.py
 STAFF = ("staff", "admin")
+DESK = require_role("reception")
 
 logger = logging.getLogger(__name__)
 
@@ -892,7 +893,7 @@ def create_room(payload: RoomCreate, db: Session = Depends(get_db)):
     }
 
 
-@router.get("", dependencies=[Depends(require_role(*STAFF))])
+@router.get("", dependencies=[Depends(require_role(*STAFF, "reception"))])
 def list_rooms(db: Session = Depends(get_db)):
     # Lane DEEP2-4: selectinload services in ONE extra query (was room.services
     # lazy-load per room).
@@ -1042,7 +1043,7 @@ def check_in_shift(shift_id: int, db: Session = Depends(get_db)):
 # Snapshot (UC02 / UC08)
 # ---------------------------------------------------------------------------
 
-@router.get("/snapshot", dependencies=[Depends(require_role("staff", "admin", "hospital"))])
+@router.get("/snapshot", dependencies=[Depends(require_role("staff", "admin", "hospital", "reception"))])
 def get_snapshot(service: str = Query(..., max_length=MAX_SERVICE_LEN), db: Session = Depends(get_db)):
     return _snapshot_payload(db, _bounded_service(service), _utcnow())
 
@@ -1092,7 +1093,7 @@ def _live_room_row(db: Session, room: Room, now: datetime, durations_by_room: di
     }
 
 
-@router.get("/live", dependencies=[Depends(require_role("staff", "admin", "hospital"))])
+@router.get("/live", dependencies=[Depends(require_role("staff", "admin", "hospital", "reception"))])
 def get_rooms_live(db: Session = Depends(get_db)):
     """Service-less aggregate snapshot keyed by room code for clinic maps."""
     now = _utcnow()
@@ -1105,12 +1106,12 @@ def get_rooms_live(db: Session = Depends(get_db)):
     }
 
 
-@router.get("/transfer-suggestions", dependencies=[Depends(require_role(*STAFF))])
+@router.get("/transfer-suggestions", dependencies=[Depends(require_role(*STAFF, "reception"))])
 def get_transfer_suggestions(service: str = Query(..., max_length=MAX_SERVICE_LEN), db: Session = Depends(get_db)):
     return _transfer_suggestions_payload(db, _bounded_service(service), _utcnow())
 
 
-@router.get("/awaiting", dependencies=[Depends(require_role(*STAFF))])
+@router.get("/awaiting", dependencies=[Depends(require_role(*STAFF, "reception"))])
 def list_awaiting(
     limit: int | None = Query(None, ge=1, le=500),
     offset: int = Query(0, ge=0),
@@ -1144,9 +1145,13 @@ def list_awaiting(
     return out
 
 
-@router.get("/{room_id}/queue", dependencies=[Depends(require_role(*STAFF))])
+@router.get("/{room_id}/queue", dependencies=[Depends(require_role(*STAFF, "reception"))])
 def room_queue(room_id: int, db: Session = Depends(get_db)):
     _get_room_or_404(db, room_id)
+    return [_visit_out(p, a) for p, a in _queue_rows(db, room_id).all()]
+
+
+def _queue_rows(db, room_id):
     # Lane DEEP2-4: SQL-side priority ordering (emergency<elderly/
     # pregnant<follow_up<regular<other, then token) + JOIN patients and
     # their active assignment in ONE query (was: patients JOIN (1) +
@@ -1165,10 +1170,9 @@ def room_queue(room_id: int, db: Session = Depends(get_db)):
             Assignment.status == "active",
             Patient.status.in_(ACTIVE_STATUSES),
         )
-        .order_by(_prio.asc(), Patient.token_number.asc())
-        .all()
+        .order_by(_prio.asc(), Patient.token_number.asc(), Patient.id.asc())
     )
-    return [_visit_out(p, a) for p, a in rows]
+    return rows
 
 
 # ---------------------------------------------------------------------------
@@ -1187,7 +1191,7 @@ class VisitCreate(BaseModel):
     _ctrl_visit = field_validator("name", "symptoms", "idempotency_key", "service", mode="before")(lambda cls, v: _reject_control(v))
 
 
-@router.post("/visits", dependencies=[Depends(require_role(*STAFF))])
+@router.post("/visits", dependencies=[Depends(DESK)])
 def create_reception_visit(payload: VisitCreate, db: Session = Depends(get_db)):
     # Unified phone lock: serialize idempotency check + active-visit check
     # + token allocation + insert per phone (PG advisory xact lock +
@@ -1197,11 +1201,29 @@ def create_reception_visit(payload: VisitCreate, db: Session = Depends(get_db)):
         return _create_reception_visit_locked(payload, db)
 
 
+@router.post("/my-visits")
+def self_register(payload: VisitCreate, claims=Depends(require_patient_token), db: Session = Depends(get_db)):
+    if claims["phone"] != payload.phone:
+        raise HTTPException(403, "Verify your own phone first.")
+    if payload.priority not in ("regular", None):
+        raise HTTPException(422, "Priority must be confirmed at reception.")
+    # Separate replay keys by verified identity and channel.
+    import hashlib
+    digest = hashlib.sha256(f"{payload.phone}:{payload.idempotency_key}".encode()).hexdigest()
+    return create_reception_visit(payload.model_copy(update={"idempotency_key": "web:" + digest}), db)
+
+
+def _intake_replay(existing, payload):
+    if existing.phone != payload.phone:
+        raise HTTPException(409, "Intake key already in use.")
+    return _visit_out(existing)
+
+
 def _create_reception_visit_locked(payload: VisitCreate, db: Session = Depends(get_db)):
     key = payload.idempotency_key.strip()
     existing = db.query(Patient).filter(Patient.intake_key == key).first()
     if existing:
-        return _visit_out(existing)
+        return _intake_replay(existing, payload)
 
     name = payload.name.strip()
     if not name:
@@ -1275,7 +1297,7 @@ def _create_reception_visit_locked(payload: VisitCreate, db: Session = Depends(g
             db.rollback()
             existing2 = db.query(Patient).filter(Patient.intake_key == key).first()
             if existing2:
-                return _visit_out(existing2)
+                return _intake_replay(existing2, payload)
             if _is_token_violation(_exc):
                 patient = None
                 time.sleep(0.02 * (_attempt + 1))
@@ -1300,7 +1322,7 @@ class AssignmentCreate(BaseModel):
     _ctrl_key = field_validator("idempotency_key", mode="before")(lambda cls, v: _reject_control(v))
 
 
-@router.post("/assignments", dependencies=[Depends(require_role(*STAFF))])
+@router.post("/assignments", dependencies=[Depends(DESK)])
 def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
     key = payload.idempotency_key.strip()
     existing = (
@@ -1424,7 +1446,7 @@ class TransferCreate(BaseModel):
     _ctrl_reason = field_validator("reason", "idempotency_key", mode="before")(lambda cls, v: _reject_control(v))
 
 
-@router.post("/assignments/transfer", dependencies=[Depends(require_role(*STAFF))])
+@router.post("/assignments/transfer", dependencies=[Depends(DESK)])
 def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
     if payload.idempotency_key:
         existing = (
@@ -1592,8 +1614,25 @@ class VisitEventCreate(BaseModel):
     _ctrl_key = field_validator("idempotency_key", mode="before")(lambda cls, v: _reject_control(v))
 
 
+@router.post("/visits/{patient_id}/cancel", dependencies=[Depends(DESK)])
+def desk_cancel(patient_id: int, db: Session = Depends(get_db)):
+    return _record_event(patient_id, VisitEventCreate(type="cancel"), db, waiting_only=True)
+
+
+@router.post("/my-visits/{patient_id}/cancel")
+def self_cancel(patient_id: int, claims=Depends(require_patient_token), db: Session = Depends(get_db)):
+    patient = _get_patient_or_404(db, patient_id)
+    if not claims_may_access(claims, patient):
+        raise HTTPException(403, "This record belongs to another patient.")
+    return _record_event(patient_id, VisitEventCreate(type="cancel"), db, waiting_only=True)
+
+
 @router.post("/visits/{patient_id}/events", dependencies=[Depends(require_role(*STAFF))])
 def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session = Depends(get_db)):
+    return _record_event(patient_id, payload, db)
+
+
+def _record_event(patient_id, payload, db, *, waiting_only=False):
     patient = _get_patient_or_404(db, patient_id)
     assignment = _active_assignment(db, patient.id)
 
@@ -1825,7 +1864,7 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
     elif payload.type == "cancel":
         if patient.status not in ("waiting","called","consulting","awaiting_assignment"):
             raise HTTPException(status_code=409, detail=f"Cannot cancel a visit in status '{patient.status}'.")
-        _allowed, _new_status, _vals = ("waiting","called","consulting","awaiting_assignment"), "cancelled", {}
+        _allowed, _new_status, _vals = (("waiting",) if waiting_only else ("waiting", "called", "consulting", AWAITING)), "cancelled", {}
     elif payload.type == "absent":
         if patient.status not in ("waiting","called","consulting"):
             raise HTTPException(status_code=409, detail=f"Cannot mark absent a visit in status '{patient.status}'.")
@@ -2021,7 +2060,12 @@ def get_journey(
     else:
         next_step = f"Your visit is {patient.status}; please see reception if needed."
 
+    ahead = None
+    if claims["kind"] == "patient" and active and patient.status == "waiting":
+        ids = _queue_rows(db, active.room_id).filter(Patient.status == "waiting").with_entities(Patient.id)
+        ahead = next((index for index, (uid,) in enumerate(ids) if uid == patient.id), None)
     payload = {
+        "waiting_ahead": ahead,
         "visit": _visit_out(patient, active, active_room),
         "current_room_code": current_room_code,
         "assignments": assignment_rows,
@@ -2284,7 +2328,7 @@ def list_clinical_orders(patient_id: int, db: Session = Depends(get_db)):
 # SSE stream (UC08) – gửi snapshot live theo interval 5s, client có thể fallback polling
 # ---------------------------------------------------------------------------
 
-async def snapshot_stream(service: str, max_frames: int, request=None):
+async def snapshot_stream(service: str, max_frames: int, request=None, claims=None):
     """Yield SSE-wrapped snapshot payloads roughly every 5 seconds.
 
     ``max_frames=0`` streams until the client disconnects (hard-capped at
@@ -2304,6 +2348,8 @@ async def snapshot_stream(service: str, max_frames: int, request=None):
                 logger.exception("snapshot_stream: is_disconnected check failed")
         db = next(get_db())
         try:
+            if claims and not valid_employee(claims, db):
+                return
             payload = _snapshot_payload(db, _normalize_service(service), _utcnow())
             data = json.dumps(payload)
         except HTTPException as exc:
@@ -2332,13 +2378,13 @@ async def snapshot_stream(service: str, max_frames: int, request=None):
                 logger.exception("snapshot_stream: is_disconnected check failed")
 
 
-@router.get("/stream", dependencies=[Depends(require_role("staff", "admin", "hospital"))])
-def get_snapshot_stream(service: str = Query(..., max_length=MAX_SERVICE_LEN), request: Request = None, frames: int = Query(0, ge=0, le=SSE_MAX_FRAMES)):
+@router.get("/stream")
+def get_snapshot_stream(claims=Depends(require_role("staff", "admin", "hospital", "reception")), service: str = Query(..., max_length=MAX_SERVICE_LEN), request: Request = None, frames: int = Query(0, ge=0, le=SSE_MAX_FRAMES)):
     """Live snapshot stream. `frames` caps the stream length (0 = until disconnect, hard cap 120)."""
     capped = min(max(0, frames), SSE_MAX_FRAMES) if frames else 0
     service = _bounded_service(service)
     return StreamingResponse(
-        snapshot_stream(service, capped, request=request),
+        snapshot_stream(service, capped, request=request, claims=claims),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Expires": "0"},
     )

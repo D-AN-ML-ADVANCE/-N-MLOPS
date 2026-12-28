@@ -68,7 +68,7 @@ export default function OpengraphImage() {
             color: "#93c5fd",
           }}
         >
-          Live OPD queues · Priority-aware tokens · Real-time wait times
+          Đăng ký khám · Theo dõi hàng chờ · Chỉ đường đến phòng
         </div>
       </div>
     ),

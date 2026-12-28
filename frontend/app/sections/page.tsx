@@ -1,5 +1,7 @@
 "use client";
 
+import { displayLabel } from "@/lib/display";
+
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -36,6 +38,17 @@ const SECTIONS: SectionCard[] = [
     accent: {
       chip: "border-emerald-200 bg-emerald-50 text-success",
       badge: "bg-emerald-100 text-success",
+    },
+  },
+  {
+    key: "reception",
+    badge: "2D",
+    titleKey: "sections.reception.title",
+    descriptionKey: "sections.reception.description",
+    criteriaKeys: ["sections.reception.criterion1", "sections.reception.criterion2"],
+    accent: {
+      chip: "border-teal-200 bg-teal-50 text-teal-800",
+      badge: "bg-teal-100 text-teal-800",
     },
   },
   {
@@ -123,7 +136,7 @@ export default function SectionsPage() {
               </div>
               <div>
                 <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-                <p className="hidden text-[0.625rem] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
+                <p className="hidden text-[11px] font-semibold uppercase tracking-widest text-ink-subtle sm:block">
                   {t("brand.tagline")}
                 </p>
               </div>
@@ -139,7 +152,7 @@ export default function SectionsPage() {
               <LanguageSwitcher />
               <Link
                 href="/"
-                className="hidden text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:inline"
+                className="hidden py-1 text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:inline"
               >
                 {t("common.backHome")}
               </Link>
@@ -181,12 +194,12 @@ export default function SectionsPage() {
                     </div>
 
                     {signedInPortal && (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider text-success">
-                        {t("sections.signedInAs", { name: activePortal?.name || role || "" })}
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
+                        {t("sections.signedInAs", { name: displayLabel(activePortal?.name || role) })}
                       </span>
                     )}
                     {signedInPatient && (
-                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[0.625rem] font-bold uppercase tracking-wider text-success">
+                      <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
                         {t("sections.patientSignedIn", { phone: activePatient?.phone || "" })}
                       </span>
                     )}
@@ -270,7 +283,7 @@ export default function SectionsPage() {
                         className="rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t(
-                          section.key === "staff"
+                          section.key === "reception" ? "sections.reception.cta" : section.key === "staff"
                             ? "sections.staff.cta"
                             : section.key === "hospital"
                               ? "sections.hospital.cta"

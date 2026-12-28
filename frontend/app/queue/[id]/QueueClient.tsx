@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { formatClock, formatDateTime } from "@/lib/format";
-import { clearPatientSession, patientFetch } from "@/lib/auth";
+import { isNetworkError, isTimeoutError } from "@/lib/api";
+import { clearPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
 import {
   DEPARTMENT_KEYS,
   PRIORITY_KEYS,
@@ -57,15 +58,21 @@ export default function QueueClient() {
   const params = useParams();
   const router = useRouter();
   const { t } = useI18n();
+  const hydrated = useHydrated();
+  const patientSession = usePatientSession();
 
   const patientIdRaw = params.id;
   const patientId = Array.isArray(patientIdRaw)
     ? patientIdRaw[0]
     : patientIdRaw;
-  // Only numeric ids are real tokens. Interpolating undefined/an array/the
-  // static "active" placeholder made `/patients/undefined` polls that 404
-  // forever instead of landing on the missing-token error state.
-  const isValidId = typeof patientId === "string" && /^\d+$/.test(patientId);
+  // Only positive numeric ids are real tokens. Interpolating
+  // undefined/an array/the static "active" placeholder made
+  // `/patients/undefined` polls that 404 forever instead of landing on the
+  // missing-token error state.
+  const isValidId =
+    typeof patientId === "string" &&
+    /^\d+$/.test(patientId) &&
+    Number(patientId) > 0;
 
   const [patient, setPatient] = useState<Patient | null>(null);
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
@@ -76,6 +83,41 @@ export default function QueueClient() {
   const [cancelling, setCancelling] = useState(false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [announcement, setAnnouncement] = useState("");
+
+  const leaveTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const keepWaitingRef = useRef<HTMLButtonElement | null>(null);
+  const terminalNoticeRef = useRef<HTMLDivElement | null>(null);
+  const focusCancelledRef = useRef(false);
+  const focusLeaveAfterFailRef = useRef(false);
+
+  // The Leave queue trigger unmounts while the inline confirmation is shown, so
+  // focus would drop to <body>. Move it to the safe option (Keep waiting) on open.
+  useEffect(() => {
+    if (confirmingLeave) keepWaitingRef.current?.focus();
+  }, [confirmingLeave]);
+
+  // On a failed cancel the confirmation panel unmounts while focus is on its
+  // "Yes" button, which would drop focus to <body>. Return it to the Leave
+  // trigger so the keyboard user can read the alert and retry.
+  useEffect(() => {
+    if (confirmingLeave || !focusLeaveAfterFailRef.current) return;
+    focusLeaveAfterFailRef.current = false;
+    leaveTriggerRef.current?.focus();
+  }, [confirmingLeave]);
+
+  // After a confirmed cancel the Leave button is gone; move focus to the
+  // terminal-status notice once the refreshed patient state renders.
+  useEffect(() => {
+    if (!focusCancelledRef.current) return;
+    if (!patient || !["completed", "cancelled", "skipped"].includes(patient.status)) return;
+    focusCancelledRef.current = false;
+    terminalNoticeRef.current?.focus();
+  }, [patient]);
+
+  const dismissLeaveConfirm = useCallback(() => {
+    setConfirmingLeave(false);
+    requestAnimationFrame(() => leaveTriggerRef.current?.focus());
+  }, []);
 
   // Prevents overlapping polls and lets us cancel the request on unmount.
   const inFlight = useRef(false);
@@ -180,9 +222,11 @@ export default function QueueClient() {
       setError((prev) =>
         hasLoadedRef.current
           ? prev
-          : err instanceof TypeError
+          : isNetworkError(err)
             ? t("login.errorUnreachable")
-            : t("queue.errorLoad")
+            : isTimeoutError(err)
+              ? t("common.errorTimeout")
+              : t("queue.errorLoad")
       );
     } finally {
       // A same-route id change (or unmount) aborts this request and either
@@ -201,6 +245,24 @@ export default function QueueClient() {
   // Initial load + polling that pauses while the tab is hidden.
   useEffect(() => {
     if (!isValidId) {
+      // A non-numeric id (e.g. the static /queue/active placeholder) is never
+      // a token. Wait for the client session read, then either send a signed-in
+      // patient to their own active token (or registration) or show the login
+      // call to action. Numeric ids keep the fetch/404 behaviour above.
+      if (!hydrated) {
+        setLoading(true);
+        return;
+      }
+      if (patientSession) {
+        let cancelled = false;
+        setLoading(true);
+        void patientLandingRoute(patientSession.phone).then((route) => {
+          if (!cancelled) router.replace(route);
+        });
+        return () => {
+          cancelled = true;
+        };
+      }
       setLoading(false);
       setError(t("queue.errorPatientMissing"));
       return;
@@ -251,13 +313,14 @@ export default function QueueClient() {
       // abortRef and skips the shared guards, so clear them here.
       inFlight.current = false;
     };
-  }, [fetchQueueData, isValidId, t]);
+  }, [fetchQueueData, isValidId, t, hydrated, patientSession, router]);
 
   const handleCancelVisit = async () => {
     if (!patient) return;
 
     setCancelling(true);
     setActionError("");
+    focusLeaveAfterFailRef.current = false;
 
     try {
       const response = await patientFetch(`/patients/${patient.id}/cancel`, {
@@ -267,20 +330,43 @@ export default function QueueClient() {
         throw new Error(cancelErrorMessage(response.status, t));
       }
 
+      // Drop any poll that was already in flight (its response predates the
+      // cancel) so the terminal state shows immediately instead of after the
+      // next 5 s tick, then fetch a fresh snapshot.
+      abortRef.current?.abort();
+      abortRef.current = null;
+      inFlight.current = false;
+      focusCancelledRef.current = true;
       await fetchQueueData();
     } catch (err) {
+      focusCancelledRef.current = false;
+      focusLeaveAfterFailRef.current = true;
       setActionError(
-        err instanceof TypeError
+        isNetworkError(err)
           ? t("login.errorUnreachable")
-          : err instanceof Error && err.message
-            ? err.message
-            : t("queue.cancelFailed")
+          : isTimeoutError(err)
+            ? t("common.errorTimeout")
+            : err instanceof Error && err.message
+              ? err.message
+              : t("queue.cancelFailed")
       );
     } finally {
       setCancelling(false);
       setConfirmingLeave(false);
     }
   };
+
+  useEffect(() => {
+    if (!confirmingLeave) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        dismissLeaveConfirm();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [confirmingLeave, dismissLeaveConfirm]);
 
   if (loading) {
     return (
@@ -317,12 +403,36 @@ export default function QueueClient() {
             {error || t("queue.errorPatientMissing")}
           </p>
 
-          <button
-            onClick={() => router.push("/")}
-            className="mt-6 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 active:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-          >
-            {t("common.backHome")}
-          </button>
+          {!isValidId ? (
+            <>
+              <p className="mt-2 text-sm text-ink-subtle">
+                {t("login.patientHint")}
+              </p>
+              <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+                <Link
+                  href="/verify"
+                  className="rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white hover:bg-blue-700 active:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {t("login.patientCta")}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => router.push("/")}
+                  className="rounded-xl border border-border bg-surface px-5 py-3 text-sm font-bold text-slate-700 hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                >
+                  {t("common.backHome")}
+                </button>
+              </div>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => router.push("/")}
+              className="mt-6 rounded-xl bg-blue-600 px-5 py-3 text-sm font-bold text-white hover:bg-blue-700 active:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              {t("common.backHome")}
+            </button>
+          )}
         </div>
         </main>
       </>
@@ -362,7 +472,7 @@ export default function QueueClient() {
         </p>
 
         <h1 className="mt-3 text-4xl font-black">
-          Token #{patient.token_number}
+          Số {patient.token_number}
         </h1>
 
         <p className="mt-1 text-sm font-semibold">
@@ -379,7 +489,7 @@ export default function QueueClient() {
             {patient.age}
           </p>
           <p>
-            <span className="font-semibold">{t("queue.slip.mobile")}:</span> +91{" "}
+            <span className="font-semibold">{t("queue.slip.mobile")}:</span> {" "}
             {patient.phone}
           </p>
           <p>
@@ -481,16 +591,20 @@ export default function QueueClient() {
 
             {canLeaveQueue && !confirmingLeave && (
               <button
+                ref={leaveTriggerRef}
                 type="button"
                 onClick={() => setConfirmingLeave(true)}
-                className="rounded-xl border border-rose-200 bg-surface px-4 py-2.5 text-sm font-bold text-rose-600 shadow-sm transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="min-h-11 rounded-xl border border-rose-200 bg-surface px-4 py-2.5 text-sm font-bold text-rose-600 shadow-sm transition hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("queue.leave")}
               </button>
             )}
 
             {canLeaveQueue && confirmingLeave && (
-              <div className="flex flex-wrap items-center justify-end gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2">
+              <div
+                role="group"
+                className="flex min-w-0 flex-wrap items-center justify-end gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2"
+              >
                 <span className="text-xs font-semibold text-rose-700">
                   {t("queue.cancelQuestion")}
                 </span>
@@ -499,16 +613,17 @@ export default function QueueClient() {
                   type="button"
                   onClick={handleCancelVisit}
                   disabled={cancelling}
-                  className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-rose-700 active:bg-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="min-h-11 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-rose-700 active:bg-rose-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {cancelling ? t("queue.cancelling") : t("queue.yesLeave")}
                 </button>
 
                 <button
+                  ref={keepWaitingRef}
                   type="button"
-                  onClick={() => setConfirmingLeave(false)}
+                  onClick={dismissLeaveConfirm}
                   disabled={cancelling}
-                  className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className="min-h-11 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:bg-canvas focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("queue.keepWaiting")}
                 </button>
@@ -532,7 +647,7 @@ export default function QueueClient() {
                 {t("queue.patient")}
               </p>
 
-              <p className="mt-2 text-lg font-bold text-ink">
+              <p className="mt-2 break-words text-lg font-bold text-ink">
                 {patient.name}
               </p>
             </div>
@@ -573,7 +688,7 @@ export default function QueueClient() {
 
               {!isTerminal && (
                 <div className="flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1">
-                  <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                  <span className="h-2 w-2 rounded-full bg-emerald-500" />
 
                   <span className="text-xs font-bold text-emerald-600">
                     {t("queue.live")}
@@ -648,7 +763,11 @@ export default function QueueClient() {
             </div>
 
             {isTerminal && (
-              <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5">
+              <div
+                ref={terminalNoticeRef}
+                tabIndex={-1}
+                className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
                 <p className="text-sm font-semibold text-warning">
                   {patient.status === "completed"
                     ? t("queue.completedTitle")
@@ -707,7 +826,7 @@ export default function QueueClient() {
                 <span className="text-sm font-semibold text-ink-muted">
                   {t("register.departmentLabel")}
                 </span>
-                <span className="text-sm font-bold text-ink">
+                <span className="min-w-0 break-words text-right text-sm font-bold text-ink">
                   {department}
                 </span>
               </div>

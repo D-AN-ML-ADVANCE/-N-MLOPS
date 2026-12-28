@@ -84,8 +84,8 @@ def _sqlite_fallback_url() -> str:
                 shutil.copyfile(db_path, tmp_db)
             except Exception:
                 pass
-        return f"sqlite:///{tmp_db}"
-    return f"sqlite:///{db_path}"
+        return f"sqlite:///{tmp_db.as_posix()}"
+    return f"sqlite:///{db_path.as_posix()}"
 
 
 def _get_database_url():

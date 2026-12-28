@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QueueLess · Xem lại kiểm thử 2D</title>
+<style>body{margin:0;background:#102638;color:white;font:16px system-ui;text-align:center}header{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;padding:12px}button{border:0;border-radius:8px;padding:12px 17px;font:inherit;cursor:pointer}img{max-width:100%;max-height:calc(100vh - 110px)}small{color:#a7f3d0}</style>
+<header><small>Ảnh kiểm thử local</small><b id="label" aria-live="polite"></b><button id="prev">← Trước</button><button id="play">Tạm dừng</button><button id="next">Sau →</button></header>
+<img id="frame" alt="">
+<script>
+const steps=[['register','Đăng ký lượt khám'],['reception','Tiếp nhận ở quầy'],['map','Chọn phòng trên sơ đồ'],['assigned','Nhận phòng P706'],['route','Xem đường đi 2D'],['queue','Chọn lượt cần chuyển'],['choose','Xem các phòng phù hợp'],['transfer','Nhận phòng mới P101'],['cancel','Hủy lượt thử nghiệm'],['admin','Kiểm tra phân quyền'],['finish','Trở lại quầy']];
+let i=0,timer;
+function draw(d=0){i=(i+d+steps.length)%steps.length;const [file,title]=steps[i];frame.src='live-'+String(i+1).padStart(2,'0')+'-'+file+'.png';frame.alt=title;label.textContent=(i+1)+'/11 · '+title}
+function pause(){clearInterval(timer);timer=null;play.textContent='Phát tiếp'}
+function run(){timer=setInterval(()=>draw(1),4200);play.textContent='Tạm dừng'}
+prev.onclick=()=>{pause();draw(-1)};next.onclick=()=>{pause();draw(1)};play.onclick=()=>timer?pause():run();draw();run();
+</script></html>

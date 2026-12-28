@@ -14,7 +14,7 @@ export default function robots(): MetadataRoute.Robots {
         allow: "/",
         // Patient identity (OTP/token flows) and staff portals should not be
         // indexed; the public transparency pages are the SEO surface.
-        disallow: ["/queue/", "/verify", "/register", "/doctor", "/hospital", "/admin", "/login"],
+        disallow: ["/queue/", "/verify", "/register", "/doctor", "/hospital", "/admin", "/login", "/journey", "/reception"],
       },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,

@@ -9,7 +9,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import SkipLink from "@/components/SkipLink";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { useI18n } from "@/lib/i18n";
+import type { TranslationKey } from "@/lib/i18n";
 import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
+import { isNetworkError, isTimeoutError } from "@/lib/api";
 import { formatClock, formatDateTime } from "@/lib/format";
 import {
   getSnapshot,
@@ -18,26 +23,43 @@ import {
   type RoomSummary,
 } from "@/lib/rooms";
 
+/** Maps transport failures to localized copy; real server HTTP messages pass through. */
+function describeError(err: unknown, network: string, timeout: string, fallback: string): string {
+  if (isNetworkError(err)) return network;
+  if (isTimeoutError(err)) return timeout;
+  return err instanceof Error ? err.message : fallback;
+}
+
 const SERVICE_OPTIONS = [
-  { code: "general", label: "General Medicine" },
-  { code: "orthopedics", label: "Orthopedics" },
-  { code: "cardiology", label: "Cardiology" },
-  { code: "dental", label: "Dental" },
-  { code: "neurology", label: "[PERSON_NAME]" },
-  { code: "gastro", label: "Gastroenterology" },
-];
+  { code: "general", labelKey: "dept.general" },
+  { code: "orthopedics", labelKey: "dept.orthopedics" },
+  { code: "cardiology", labelKey: "dept.cardiology" },
+  { code: "dental", labelKey: "dept.dental" },
+  { code: "neurology", labelKey: "dept.neurology" },
+  { code: "gastro", labelKey: "dept.gastro" },
+] as const;
+
+const ROOM_STATUS_KEYS: Record<string, TranslationKey> = {
+  ready: "rooms.status.ready",
+  busy: "rooms.status.busy",
+  called: "rooms.status.called",
+  paused: "rooms.status.paused",
+  unconfirmed: "rooms.status.unconfirmed",
+  closed: "rooms.status.closed",
+};
 
 const POSITION_STYLES: Record<string, string> = {
   ready: "border-emerald-200 bg-emerald-50 text-emerald-800",
   busy: "border-blue-200 bg-blue-50 text-blue-800",
-  called: "border-amber-200 bg-amber-50 text-amber-800",
-  paused: "border-slate-200 bg-slate-100 text-slate-600",
-  unconfirmed: "border-amber-200 bg-amber-50 text-amber-800",
-  closed: "border-slate-200 bg-slate-100 text-slate-500",
+  called: "border-amber-200 bg-amber-50 text-warning",
+  paused: "border-border bg-surface-muted text-ink-muted",
+  unconfirmed: "border-amber-200 bg-amber-50 text-warning",
+  closed: "border-border bg-surface-muted text-ink-muted",
 };
 
 export default function ReceptionTwinPage() {
   const router = useRouter();
+  const { t } = useI18n();
   const session = usePortalSession();
   const hydrated = useHydrated();
   const [service, setService] = useState("general");
@@ -46,28 +68,35 @@ export default function ReceptionTwinPage() {
   const [error, setError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
   const [streaming, setStreaming] = useState(false);
-  const inFlight = useRef(false);
+  const inFlight = useRef<{ service: string; seq: number } | null>(null);
+  const refreshSeq = useRef(0);
+  const streamingRef = useRef(false);
 
   const refresh = useCallback(async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
+    const svc = service;
+    const pending = inFlight.current;
+    if (pending && pending.service === svc) return;
+    const seq = ++refreshSeq.current;
+    inFlight.current = { service: svc, seq };
     try {
-      const snap = await getSnapshot(service);
+      const snap = await getSnapshot(svc);
+      if (seq !== refreshSeq.current) return;
       setSnapshot(snap);
       setError(null);
       setLastRefreshed(new Date());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load the coordination snapshot.");
+      if (seq !== refreshSeq.current) return;
+      setError(describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("twin.errorLoad")));
     } finally {
-      inFlight.current = false;
-      setLoading(false);
+      if (inFlight.current?.seq === seq) inFlight.current = null;
+      if (seq === refreshSeq.current) setLoading(false);
     }
-  }, [service]);
+  }, [service, t]);
 
   useEffect(() => {
     if (!hydrated) return;
-    if (!session || (session.role !== "staff" && session.role !== "admin")) {
-      router.replace("/login/staff");
+    if (!session || (session.role !== "staff" && session.role !== "admin" && session.role !== "reception")) {
+      router.replace("/login/reception");
       return;
     }
 
@@ -78,8 +107,20 @@ export default function ReceptionTwinPage() {
     const abort = new AbortController();
     let pollTimer: ReturnType<typeof setInterval> | null = null;
 
+    const setStreamingState = (value: boolean) => {
+      streamingRef.current = value;
+      setStreaming(value);
+    };
+
+    const stopPolling = () => {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    };
+
     const startPolling = () => {
-      if (pollTimer) return;
+      if (pollTimer || abort.signal.aborted) return;
       pollTimer = setInterval(() => void refresh(), 5000);
     };
 
@@ -87,18 +128,22 @@ export default function ReceptionTwinPage() {
       service,
       {
         onFrame: (snap) => {
+          if (abort.signal.aborted) return;
+          stopPolling();
+          setStreamingState(true);
           setSnapshot(snap);
           setError(null);
           setLastRefreshed(new Date());
           setLoading(false);
-          setStreaming(true);
         },
         onError: () => {
-          setStreaming(false);
+          if (abort.signal.aborted) return;
+          setStreamingState(false);
           startPolling();
         },
         onClose: () => {
-          setStreaming(false);
+          if (abort.signal.aborted) return;
+          setStreamingState(false);
           if (!abort.signal.aborted) startPolling();
         },
       },
@@ -108,7 +153,7 @@ export default function ReceptionTwinPage() {
     // Safety net: if no frame arrives shortly, poll anyway so the page is
     // never blank when the stream is silently buffered by a proxy.
     const fallbackTimer = setTimeout(() => {
-      if (!streaming) startPolling();
+      if (!streamingRef.current && !abort.signal.aborted) startPolling();
     }, 6000);
 
     const onVisibility = () => {
@@ -117,72 +162,77 @@ export default function ReceptionTwinPage() {
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       abort.abort();
+      refreshSeq.current += 1;
+      inFlight.current = null;
+      streamingRef.current = false;
+      stopPolling();
       closeStream();
       clearTimeout(fallbackTimer);
       if (pollTimer) clearInterval(pollTimer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-    // `streaming` is intentionally not a dependency: it only gates the
-    // one-shot fallback timer inside this effect run.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated, session, router, refresh, service]);
 
   return (
-    <main className="min-h-screen bg-[#f8fafc] text-slate-900">
-      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-          <div>
-            <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
-              Coordination twin · UC08
+    <>
+      <SkipLink />
+      <main id="main" className="min-h-screen scroll-mt-24 bg-[#f8fafc] text-ink">
+      <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
+              {t("twin.kicker")}
             </p>
-            <h1 className="text-lg font-black text-slate-950">Live room load</h1>
+            <h1 className="text-lg font-black text-slate-950">{t("twin.title")}</h1>
           </div>
-          <div className="flex items-center gap-4 text-xs font-semibold text-slate-500">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 text-xs font-semibold text-ink-subtle">
             <span className="hidden sm:inline">
-              {streaming ? "Streaming" : "Polling"} · updated {formatClock(lastRefreshed) || "—"}
+              {streaming ? t("twin.streaming") : t("twin.polling")} {t("twin.updated", { time: formatClock(lastRefreshed) || "—" })}
             </span>
-            <Link href="/reception" className="text-blue-600 hover:text-blue-700 font-bold">
-              Reception desk ↗
+            <Link href="/reception" className="inline-flex min-h-6 items-center text-blue-600 hover:text-info font-bold">
+              {t("rooms.navReception")}
             </Link>
+            <LanguageSwitcher className="shrink-0" />
             <button
+              type="button"
               onClick={() => {
                 clearPortalSession();
-                router.replace("/login/staff");
+                router.replace("/login/reception");
               }}
-              className="hover:text-rose-600"
+              className="min-h-11 hover:text-rose-600"
             >
-              Sign out
+              {t("login.signOut")}
             </button>
           </div>
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-6 py-8 space-y-6">
+      <div className="mx-auto max-w-7xl px-6 py-8 space-y-6" aria-busy={loading}>
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <label htmlFor="twin-service" className="text-xs font-bold text-slate-700">
-              Service
+              {t("admin.colService")}
             </label>
             <select
               id="twin-service"
               value={service}
               onChange={(e) => setService(e.target.value)}
-              className="ml-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+              className="ml-2 min-h-11 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
             >
               {SERVICE_OPTIONS.map((o) => (
                 <option key={o.code} value={o.code}>
-                  {o.label}
+                  {t(o.labelKey)}
                 </option>
               ))}
             </select>
           </div>
           {snapshot && (
-            <p className="text-xs text-slate-500" aria-live="polite">
-              Snapshot {formatDateTime(snapshot.generated_at) || "—"}
+            <p className="min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">
+              {t("twin.snapshot", { time: formatDateTime(snapshot.generated_at) || "—" })}
               {snapshot.recommended_room_code && (
                 <>
                   {" "}
-                  · recommended: <strong className="text-slate-800">{snapshot.recommended_room_code}</strong>
+                  {t("twin.recommendedPrefix")} <strong className="text-slate-800">{snapshot.recommended_room_code}</strong>
                 </>
               )}
             </p>
@@ -190,16 +240,28 @@ export default function ReceptionTwinPage() {
         </div>
 
         {error && (
-          <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800">
-            {error}
-          </p>
+          <div
+            role="alert"
+            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
+          >
+            <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void refresh()}
+              className="min-h-11 rounded-xl border border-rose-300 bg-surface px-3 py-2 font-bold text-danger hover:bg-rose-100 disabled:opacity-50"
+            >
+              {t("common.retry")}
+            </button>
+          </div>
         )}
 
         {loading && !snapshot ? (
-          <p className="py-16 text-center text-xs text-slate-400">Loading live snapshot…</p>
-        ) : !snapshot || snapshot.rooms.length === 0 ? (
-          <p className="py-16 text-center text-xs text-slate-500">
-            No dispatch rooms yet. Create rooms and open checked-in shifts to see load here.
+          <p className="py-16 text-center text-xs text-ink-subtle">{t("twin.loading")}</p>
+        ) : error && !snapshot ? null :
+        !snapshot || snapshot.rooms.length === 0 ? (
+          <p className="py-16 text-center text-xs text-ink-subtle">
+            {t("twin.empty")}
           </p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -209,59 +271,79 @@ export default function ReceptionTwinPage() {
           </div>
         )}
       </div>
-    </main>
+      </main>
+    </>
   );
 }
 
 function RoomCard({ room, recommended }: { room: RoomSummary; recommended: boolean }) {
+  const { t } = useI18n();
   const style = POSITION_STYLES[room.position_status] ?? POSITION_STYLES.closed;
+  const statusKey = ROOM_STATUS_KEYS[room.position_status];
+  const statusLabel = statusKey ? t(statusKey) : room.position_status;
+  const ageSeconds = room.signal_age_seconds == null ? null : Math.round(room.signal_age_seconds);
+  // Long outages read better in minutes than "653s ago"; under a minute keeps seconds.
+  const agoLabel = ageSeconds == null
+    ? null
+    : ageSeconds >= 60
+      ? t("twin.signalAgoMin", { n: Math.round(ageSeconds / 60) })
+      : t("twin.signalAgo", { n: ageSeconds });
+  const signalState =
+    room.signal_fresh == null
+      ? ageSeconds == null
+        ? t("twin.signalNone")
+        : agoLabel ?? ""
+      : room.signal_fresh
+        ? t("twin.signalFresh", { age: ageSeconds == null ? t("twin.signalJustNow") : agoLabel ?? "" })
+        : t("twin.signalStale", { age: ageSeconds == null ? "—" : agoLabel ?? "" });
   return (
-    <article className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-black text-slate-950">
+    <article className="min-w-0 rounded-3xl border border-border bg-surface p-5 shadow-sm">
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="min-w-0 text-xl font-black text-slate-950 [overflow-wrap:anywhere]">
             {room.code}
-            {recommended && <span className="ml-2 align-middle text-[11px] font-bold text-blue-600">recommended</span>}
+            {recommended && <span className="ml-2 align-middle text-[11px] font-bold text-blue-600">{t("rooms.recommended")}</span>}
           </h2>
-          <p className="mt-0.5 text-xs text-slate-500">{room.name}</p>
+          <p className="mt-0.5 min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">{room.name}</p>
         </div>
-        <span className={`rounded-full border px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${style}`}>
-          {room.position_status}
+        <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-black uppercase tracking-wider ${style}`}>
+          {statusLabel}
         </span>
       </div>
 
       <dl className="mt-5 grid grid-cols-3 gap-3 text-center">
-        <div className="rounded-2xl bg-slate-50 p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Waiting</dt>
-          <dd className="mt-1 text-2xl font-black text-slate-900">{room.waiting_count}</dd>
+        <div className="min-w-0 rounded-2xl bg-canvas p-3">
+          <dt className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">{t("admin.colWaiting")}</dt>
+          <dd className="mt-1 text-2xl font-black text-ink">{room.waiting_count}</dd>
         </div>
-        <div className="rounded-2xl bg-slate-50 p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Est. wait</dt>
-          <dd className="mt-1 text-2xl font-black text-slate-900">
+        <div className="min-w-0 rounded-2xl bg-canvas p-3">
+          <dt className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">{t("card.estWait")}</dt>
+          <dd className="mt-1 text-2xl font-black text-ink">
             {room.estimated_wait_minutes}
-            <span className="text-xs font-bold text-slate-500"> min</span>
+            <span className="text-xs font-bold text-ink-subtle"> {t("common.minutes")}</span>
           </dd>
         </div>
-        <div className="rounded-2xl bg-slate-50 p-3">
-          <dt className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Version</dt>
-          <dd className="mt-1 text-2xl font-black text-slate-900">{room.room_version}</dd>
+        <div className="min-w-0 rounded-2xl bg-canvas p-3">
+          <dt className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">{t("twin.version")}</dt>
+          <dd className="mt-1 text-2xl font-black text-ink">{room.room_version}</dd>
         </div>
       </dl>
 
-      <p className="mt-3 text-[11px] font-semibold text-slate-500">
-        Signal: {room.signal_fresh == null ? (room.signal_age_seconds == null ? "no signal yet" : `${Math.round(room.signal_age_seconds)}s ago`) : room.signal_fresh ? `fresh (${room.signal_age_seconds == null ? "just now" : `${Math.round(room.signal_age_seconds)}s ago`})` : `stale (${room.signal_age_seconds == null ? "—" : `${Math.round(room.signal_age_seconds)}s ago`})`}
-        {room.median_consult_minutes != null && <> · median consult {room.median_consult_minutes} min</>}
+      <p className="mt-3 min-w-0 text-[11px] font-semibold text-ink-subtle [overflow-wrap:anywhere]">
+        {t("twin.signalLabel", { state: signalState })}
+        {room.median_consult_minutes != null && <>{" "}{t("twin.medianConsult", { n: room.median_consult_minutes })}</>}
         {room.map_x != null && room.map_y != null && <> · map ({room.map_x}, {room.map_y})</>}
       </p>
-      <p className="mt-4 text-xs font-semibold text-slate-600">
-        {room.eligible ? "Accepting new visits" : "Not accepting new visits right now"}
-        {room.called_token !== null && <> · calling #{room.called_token}</>}
-        {room.consulting_token !== null && <> · consulting #{room.consulting_token}</>}
+      <p className="mt-4 min-w-0 text-xs font-semibold text-ink-muted [overflow-wrap:anywhere]">
+        {room.eligible ? t("twin.accepting") : t("twin.notAccepting")}
+        {room.called_token !== null && <>{" "}{t("twin.calling", { n: room.called_token })}</>}
+        {room.consulting_token !== null && <>{" "}{t("twin.consulting", { n: room.consulting_token })}</>}
       </p>
-      <p className="mt-1 text-[11px] text-slate-400">
-        Shift {room.has_active_shift ? "open" : "closed"} · check-in {room.staff_checked_in ? "yes" : "no"} ·
-        avg {room.avg_minutes} min/visit
-        {room.last_assigned_at ? ` · last assigned ${formatClock(room.last_assigned_at)}` : ""}
+      <p className="mt-1 min-w-0 text-[11px] text-ink-subtle [overflow-wrap:anywhere]">
+        {room.has_active_shift ? t("twin.shiftOpen") : t("twin.shiftClosed")} ·{" "}
+        {room.staff_checked_in ? t("twin.checkInYes") : t("twin.checkInNo")} ·{" "}
+        {t("twin.avgPerVisit", { n: room.avg_minutes })}
+        {room.last_assigned_at ? <>{" "}{t("twin.lastAssigned", { time: formatClock(room.last_assigned_at) })}</> : ""}
       </p>
     </article>
   );

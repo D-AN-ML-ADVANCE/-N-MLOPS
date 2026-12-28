@@ -1,0 +1,11 @@
+# CI-only Python tools, pinned. Compile to requirements-ci.txt with:
+#   uv pip compile backend/requirements-ci.in --generate-hashes -o backend/requirements-ci.txt
+# CI installs with --require-hashes, so this file must stay hash-locked.
+ruff==0.17.7
+mypy==2.4.1
+bandit==1.9.4
+pip-audit==2.10.1
+pytest-cov==7.1.0
+setuptools==84.2.1
+wheel==0.47.0
+pip==26.0.1

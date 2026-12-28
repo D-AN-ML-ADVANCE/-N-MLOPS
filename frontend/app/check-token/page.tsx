@@ -58,12 +58,12 @@ export default function CheckTokenPage() {
       }
 
       if (verifiedForThisPhone || !patient.requires_verification) {
-        router.push(`/queue/${patient.id}`);
+        router.push(patient.visit_step ? `/journey?visit=${patient.id}` : `/queue/${patient.id}`);
         return;
       }
 
       // A record exists, but this browser has not proven the number yet.
-      router.push(`/verify?phone=${cleanPhone}&next=/queue/${patient.id}`);
+      router.push(`/verify?phone=${cleanPhone}`);
     } catch (err) {
       console.error("Check token error:", err);
       setError(t("verify.errorUnreachable"));
@@ -77,20 +77,20 @@ export default function CheckTokenPage() {
       <SkipLink />
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
       <header className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <Link href="/" className="flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-6 sm:py-4">
+          <Link href="/" className="flex min-w-0 items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
               Q
             </div>
             <div>
               <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-ink-subtle">
+              <p className="text-[11px] font-semibold uppercase tracking-widest text-ink-subtle">
                 {t("brand.tagline")}
               </p>
             </div>
           </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
             <LanguageSwitcher />
             <Link
               href="/"
@@ -127,10 +127,11 @@ export default function CheckTokenPage() {
               </label>
               <div className="relative mt-2">
                 <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-sm font-bold text-slate-700">
-                  +91
+                  VN
                 </div>
                 <input
                   id="phone"
+                  name="phone"
                   type="tel"
                   maxLength={10}
                   value={phone}
@@ -147,7 +148,7 @@ export default function CheckTokenPage() {
                       e.currentTarget.form?.requestSubmit();
                     }
                   }}
-                  placeholder="9876543210"
+                  placeholder="0901234567"
                   className="w-full rounded-xl border border-border bg-surface py-3.5 pl-14 pr-4 text-sm font-semibold text-ink placeholder:text-ink-subtle focus:border-blue-600 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-blue-100"
                   disabled={loading}
                   autoFocus
@@ -160,7 +161,7 @@ export default function CheckTokenPage() {
                 <p>{t("check.notFound")}</p>
                 <Link
                   href="/verify"
-                  className="mt-2 inline-block font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                  className="mt-2 inline-block py-1 font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
                 >
                   {t("check.registerNow")}
                 </Link>
@@ -195,7 +196,7 @@ export default function CheckTokenPage() {
               {t("check.newHere")}{" "}
               <Link
                 href="/verify"
-                className="font-bold text-blue-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                className="inline-block py-1 font-bold text-blue-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
               >
                 {t("check.getNew")}
               </Link>

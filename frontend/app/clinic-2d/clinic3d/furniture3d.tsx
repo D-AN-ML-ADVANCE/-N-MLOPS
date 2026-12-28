@@ -20,7 +20,9 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, Suspense } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { useGLTF } from "@react-three/drei";
+import { useThree } from "@react-three/fiber";
 import { CLINIC_ROOMS, ROOM_FURNITURE } from "@/lib/clinic2d-data";
 import {
   buildAllFurniture,
@@ -123,9 +125,41 @@ const ASSET_MODELS: Partial<Record<FurnitureKind, string>> = {
 function AssetInstances({ kind, items }: { kind: FurnitureKind; items: FurnitureObject[] }) {
   const url = ASSET_MODELS[kind];
   const gltf = useGLTF(url as string);
-  // Mỗi instance cần một clone riêng: dùng chung một Object3D cho nhiều
-  // <primitive> sẽ khiến three chỉ giữ bản xuất hiện cuối. Tính bbox một
-  // lần trên mẫu gốc, clone scene con cho từng vị trí đặt.
+  // Static shadow map (ClinicSceneR3F sets autoUpdate=false): the GLB loads
+  // asynchronously inside Suspense fallback=null, so the first shadow pass on
+  // mount can run before these instanced trees exist (instrumented 3 shadow
+  // draws instead of 5). Request one shadow refresh + render as soon as the
+  // asset instances are laid out so the initial overview has tree shadows.
+  const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
+  const shadowMapRef = useRef<{ needsUpdate: boolean } | null>(null);
+  // PERF v94: GLB tinh (vd tree_default: 2 primitive) truoc day clone scene
+  // cho tung item -> moi cay 2 draw call main + 2 shadow (8 cay = 32 call ca
+  // hai pass). Nay gom thanh 1 InstancedMesh / primitive: 2 call main + 2
+  // shadow cho toan bo cay. Geometry/vat lieu lay nguyen tu gltf cache (KHONG
+  // dispose — cache dung chung), ma tran instance = transform item * ma tran
+  // primitive, dung dung cong thuc cua <group><primitive> cu (T*R * T*S *
+  // matrixWorld cua mesh) nen hinh ve giong tung pixel.
+  const parts = useMemo(() => {
+    const root = gltf.scene;
+    root.updateMatrixWorld(true);
+    const out: {
+      geometry: THREE.BufferGeometry;
+      material: THREE.Material;
+      matrix: THREE.Matrix4;
+    }[] = [];
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material) || !mesh.geometry) return;
+      out.push({
+        geometry: mesh.geometry,
+        material: mesh.material as THREE.Material,
+        matrix: mesh.matrixWorld.clone(),
+      });
+    });
+    return out;
+  }, [gltf.scene]);
+  // bbox mot lan tren mau goc (nhu ban clone cu)
   const base = useMemo(() => {
     const box = new THREE.Box3().setFromObject(gltf.scene);
     return {
@@ -134,50 +168,144 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
       minY: box.min.y,
     };
   }, [gltf.scene]);
-  const instances = useMemo(
-    () =>
-      items.map(() => {
-        const cloned = gltf.scene.clone(true);
-        cloned.traverse((o) => {
-          if ((o as THREE.Mesh).isMesh) {
-            o.castShadow = false;
-            o.receiveShadow = false;
-            o.raycast = () => {};
-          }
-        });
-        return cloned;
-      }),
-    [gltf.scene, items],
-  );
-  if (!url || base.size.length() === 0) return null;
+  const meshRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
+  const mergedRef = useRef<THREE.InstancedMesh | null>(null);
+  // PERF v97: GLB tree có 2 primitive (woodBark + leafsGreen) cùng tham số PBR
+  // (metalness/roughness) và không có texture map: bake part.matrix + vertex
+  // colour (= material.color linear) rồi gộp thành 1 geometry + 1 material
+  // vertexColors -> 1 InstancedMesh (main 2->1 call, shadow 2->1 call). Nếu
+  // GLB sau này khác tham số/texture thì rơi về đường nhiều mesh như cũ.
+  const mergedParts = useMemo(() => {
+    if (parts.length < 2) return null;
+    const mats = parts.map((p) => p.material as THREE.MeshStandardMaterial);
+    const m0 = mats[0];
+    if (!m0 || !("color" in m0)) return null;
+    const sig = (m: THREE.MeshStandardMaterial) =>
+      [m.type, m.metalness, m.roughness, m.side, m.transparent, m.opacity, m.depthWrite,
+        m.map ? 1 : 0, m.normalMap ? 1 : 0, m.alphaMap ? 1 : 0, m.vertexColors ? 1 : 0,
+        m.emissive ? m.emissive.getHexString() : "", m.emissiveIntensity ?? 1].join("|");
+    const s0 = sig(m0);
+    if (!mats.every((m) => sig(m) === s0)) return null;
+    if (m0.map || m0.normalMap || m0.alphaMap || m0.vertexColors) return null;
+    const geos = parts.map((p, i) => {
+      const g = p.geometry.clone();
+      g.applyMatrix4(p.matrix);
+      const pos = g.getAttribute("position");
+      if (!pos) { g.dispose(); return null; }
+      const c = mats[i].color;
+      const arr = new Float32Array(pos.count * 3);
+      for (let k = 0; k < pos.count; k++) {
+        arr[k * 3] = c.r;
+        arr[k * 3 + 1] = c.g;
+        arr[k * 3 + 2] = c.b;
+      }
+      g.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+      return g;
+    });
+    if (geos.some((g) => g === null)) { geos.forEach((g) => g?.dispose()); return null; }
+    const merged = mergeGeometries(geos as THREE.BufferGeometry[], false);
+    geos.forEach((g) => g?.dispose());
+    if (!merged) return null;
+    const material = new THREE.MeshStandardMaterial({
+      color: "#ffffff",
+      vertexColors: true,
+      metalness: m0.metalness,
+      roughness: m0.roughness,
+      side: m0.side,
+      emissive: m0.emissive ? m0.emissive.clone() : new THREE.Color(0x000000),
+      emissiveIntensity: m0.emissiveIntensity ?? 1,
+    });
+    return { geometry: merged, material };
+  }, [parts]);
+
+  useLayoutEffect(() => {
+    if (!parts.length) return;
+    const one = new THREE.Vector3(1, 1, 1);
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const euler = new THREE.Euler();
+    const offset = new THREE.Vector3();
+    const uniformScale = new THREE.Vector3();
+    const itemGroup = new THREE.Matrix4(); // T(pos) * RY(rot)
+    const itemChild = new THREE.Matrix4(); // T(offset) * S(uniform)
+    const inst = new THREE.Matrix4();
+    const nativeLong = Math.max(base.size.x, base.size.y, base.size.z) || 1;
+    const place = (mesh: THREE.InstancedMesh, partMatrix?: THREE.Matrix4) => {
+      items.forEach((o, i) => {
+        const boxH = o.y0 > 0 ? Math.max(o.h - o.y0, 0.1) : o.h;
+        const specLong = Math.max(o.w, boxH, o.d);
+        const uniform = specLong / nativeLong;
+        euler.set(0, THREE.MathUtils.degToRad(o.rotDeg), 0);
+        quat.setFromEuler(euler);
+        pos.set(o.cx, o.y0, o.cz);
+        offset.set(-base.center.x * uniform, -base.minY * uniform, -base.center.z * uniform);
+        itemGroup.compose(pos, quat, one);
+        itemChild.compose(offset, new THREE.Quaternion(), uniformScale.set(uniform, uniform, uniform));
+        inst.multiplyMatrices(itemGroup, itemChild);
+        if (partMatrix) inst.multiply(partMatrix);
+        mesh.setMatrixAt(i, inst);
+      });
+      mesh.count = items.length;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+    };
+    if (mergedParts) {
+      // part.matrix đã bake vào merged geometry -> chỉ còn itemGroup * itemChild.
+      if (mergedRef.current) place(mergedRef.current);
+    } else {
+      parts.forEach((part, pi) => {
+        const mesh = meshRefs.current[pi];
+        if (mesh) place(mesh, part.matrix);
+      });
+    }
+    shadowMapRef.current = gl.shadowMap;
+    shadowMapRef.current.needsUpdate = true;
+    invalidate();
+  }, [parts, mergedParts, items, base, gl, invalidate]);
+
+  // Chi giai phong instance buffer (geometry/material thuoc gltf cache);
+  // mergedParts (clone + material riêng) thì dispose bằng disposeOnce.
+  useEffect(() => () => {
+    meshRefs.current.forEach((m) => m?.dispose());
+    meshRefs.current = [];
+  }, []);
+  useEffect(() => () => {
+    if (mergedParts) {
+      disposeOnce(mergedParts.geometry);
+      disposeOnce(mergedParts.material);
+    }
+  }, [mergedParts]);
+
+  if (!url || base.size.length() === 0 || !parts.length) return null;
   return (
     <group>
-      {items.map((o, i) => {
-        const boxH = o.y0 > 0 ? Math.max(o.h - o.y0, 0.1) : o.h;
-        const specSize = [o.w, boxH, o.d];
-        const native = [base.size.x, base.size.y, base.size.z];
-        const nativeLong = Math.max(native[0], native[1], native[2]);
-        const specLong = Math.max(specSize[0], specSize[1], specSize[2]);
-        const uniform = specLong / nativeLong;
-        const rot = THREE.MathUtils.degToRad(o.rotDeg);
-        return (
-          <group
-            key={`${kind}-${i}`}
-            position={[o.cx, o.y0, o.cz]}
-            rotation={[0, rot, 0]}
-          >
-            <primitive
-              object={instances[i]}
-              scale={uniform}
-              position={[
-                -base.center.x * uniform,
-                -base.minY * uniform,
-                -base.center.z * uniform,
-              ]}
-            />
-          </group>
-        );
-      })}
+      {mergedParts ? (
+        <instancedMesh
+          key={`${kind}-merged`}
+          ref={mergedRef}
+          args={[mergedParts.geometry, mergedParts.material, Math.max(1, items.length)]}
+          dispose={null}
+          frustumCulled={false}
+          castShadow
+          receiveShadow
+          raycast={() => null}
+        />
+      ) : (
+        parts.map((part, pi) => (
+          <instancedMesh
+            key={`${kind}-${pi}`}
+            ref={(m) => { meshRefs.current[pi] = m; }}
+            args={[part.geometry, part.material, Math.max(1, items.length)]}
+            dispose={null}
+            frustumCulled={false}
+            castShadow
+            receiveShadow
+            raycast={() => null}
+          />
+        ))
+      )}
     </group>
   );
 }
@@ -193,41 +321,52 @@ export interface ClinicFurnitureProps {
 }
 
 /**
- * One InstancedMesh per colour (PERF-OPT P2-C): kinds sharing a colour in
- * FURNITURE_KINDS share one mesh instead of one mesh per kind
- * (26 kinds -> 13 colours). A single unit BoxGeometry(1,1,1) scaled
- * per-instance via matrix (w / boxH / d), rotated by rotDeg (0 | 90),
- * centred at (cx, y0 + boxH/2, cz). No per-item meshes.
+ * PERF v93: ONE InstancedMesh for every coloured furniture box (was 13
+ * meshes, one per colour). Per-instance colour comes from `setColorAt`
+ * (`instanceColor` multiplied with the shared white material + baked
+ * vertex AO), so main pass + shadow pass both drop from 13 calls to 1.
+ * A single unit BoxGeometry(1,1,1) is scaled per-instance via matrix
+ * (w / boxH / d), rotated by rotDeg (0 | 90), centred at (cx, y0 + boxH/2, cz).
  *
  * Height note (furnitureSpec): for the ceiling-mounted `projector`,
  * `h` is its TOP height and `y0` (2.3) its base, so the visible box
  * thickness is `h - y0`. Every other kind has y0 = 0 and boxH = h.
- * That stays per-item inside the shared colour mesh.
+ * That stays per-item inside the shared mesh.
  */
-function ColorInstances({
-  color,
+function FurnitureInstances({
   items,
   geometry,
 }: {
-  color: string;
-  items: FurnitureObject[];
+  items: { item: FurnitureObject; color: string }[];
   geometry: THREE.BufferGeometry;
 }) {
   const meshRef = useRef<THREE.InstancedMesh | null>(null);
 
+  // IMPROVE v120: shadow map tĩnh (ClinicSceneR3F đặt autoUpdate=false). Lần layout
+  // đầu chạy TRƯỚC shadow pass đầu tiên của three nên bản đồ bóng đã dựng từ ma
+  // trận đúng; nhưng nếu `items` đổi SAU đó (prop `objects` động) thì shadow map
+  // vẫn giữ silhouette cũ vì không ai xin vẽ lại. Các cụm castShadow khác đã làm
+  // việc này (scenery.tsx:1053, AssetInstances bên dưới, ClinicSceneR3F:326/353).
+  const gl = useThree((s) => s.gl);
+  const invalidate = useThree((s) => s.invalidate);
+  // Alias qua ref y như AssetInstances (shadowMapRef) để không mutate giá trị
+  // trả từ hook (eslint react-hooks/immutability).
+  const shadowMapRef = useRef<{ needsUpdate: boolean } | null>(null);
+  const laidOutRef = useRef(false);
+
   // IMPROVE vòng57: unit box do ClinicFurniture sở hữu và truyền xuống, để mọi
-  // nhóm màu dùng CHUNG một BoxGeometry (trước đây mỗi nhóm tạo riêng).
-  // Colour straight from the spec catalogue (mirrors the 2D palette):
-  // medical equipment teal/blue, plants green, vehicles slate/grey,
-  // furniture wood/slate, street light yellow, etc.
+  // instance dùng CHUNG một BoxGeometry.
+  // vertexColors: the shared unit box carries baked vertical AO shading
+  // (top bright, base darker) so each piece reads as a lit volume.
   const material = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.85,
+        color: "#ffffff",
+        roughness: 0.8,
         metalness: 0.05,
+        vertexColors: true,
       }),
-    [color],
+    [],
   );
 
   useLayoutEffect(() => {
@@ -239,8 +378,9 @@ function ColorInstances({
     const euler = new THREE.Euler();
     const position = new THREE.Vector3();
     const scale = new THREE.Vector3();
+    const tone = new THREE.Color();
 
-    items.forEach((o, i) => {
+    items.forEach(({ item: o, color }, i) => {
       const boxH = o.y0 > 0 ? Math.max(o.h - o.y0, 0.1) : o.h;
       euler.set(0, THREE.MathUtils.degToRad(o.rotDeg), 0);
       quaternion.setFromEuler(euler);
@@ -248,15 +388,27 @@ function ColorInstances({
       scale.set(o.w, boxH, o.d);
       matrix.compose(position, quaternion, scale);
       mesh.setMatrixAt(i, matrix);
+      // Catalogue colour is the same hex previously used as material.color.
+      mesh.setColorAt(i, tone.set(color));
     });
 
     mesh.count = items.length;
     mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     // Instanced bounds do not cover instances: never cull per-mesh.
     mesh.frustumCulled = false;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
-  }, [items]);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+
+    // Chỉ xin vẽ lại bản đồ bóng khi layout KHÔNG phải lần đầu (xem chú thích ở
+    // ref): lần đầu đã nằm trước shadow pass nên miễn phí, không thêm draw call.
+    if (laidOutRef.current) {
+      shadowMapRef.current = gl.shadowMap;
+      shadowMapRef.current.needsUpdate = true;
+      invalidate();
+    }
+    laidOutRef.current = true;
+  }, [items, gl, invalidate]);
 
   useEffect(
     () => () => {
@@ -275,8 +427,8 @@ function ColorInstances({
       args={[geometry, material, items.length]}
       dispose={null}
       frustumCulled={false}
-      castShadow={false}
-      receiveShadow={false}
+      castShadow
+      receiveShadow
       // Room picking/highlighting is owned by ClinicScenery; furniture
       // must never intercept pointer events meant for the floor/rooms.
       raycast={() => null}
@@ -285,18 +437,16 @@ function ColorInstances({
 }
 
 export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProps) {
-  // P2-C: group by FURNITURE_KINDS[kind].color, not by kind.
-  const groupedByColor = useMemo(() => {
-    const groups = new Map<string, FurnitureObject[]>();
+  // PERF v93: one flat list (item + catalogue colour) for the single
+  // instanced mesh; tree asset kinds stay on the GLB path below.
+  const boxItems = useMemo(() => {
+    const list: { item: FurnitureObject; color: string }[] = [];
     const base = objects ?? buildAllFurniture(CLINIC_ROOMS);
     for (const item of [...base, ...deriveVisualExtras(base)]) {
       if (ASSET_MODELS[item.kind]) continue;
-      const color = FURNITURE_KINDS[item.kind].color;
-      const bucket = groups.get(color);
-      if (bucket) bucket.push(item);
-      else groups.set(color, [item]);
+      list.push({ item, color: FURNITURE_KINDS[item.kind].color });
     }
-    return groups;
+    return list;
   }, [objects]);
 
   const groupedByAssetKind = useMemo(() => {
@@ -314,18 +464,28 @@ export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProp
   // IMPROVE vòng57: ONE unit box for every colour group (was one per group).
   // Owner of the shared geometry: disposed exactly once on unmount; children
   // opt out of R3F auto-disposal with dispose={null} and never dispose it.
-  const unitBox = useMemo(() => new THREE.BoxGeometry(1, 1, 1), []);
+  const unitBox = useMemo(() => {
+    const g = new THREE.BoxGeometry(1, 1, 1);
+    // Baked vertical AO: bottom of every furniture box 0.76, top 1.0.
+    const pos = g.getAttribute("position");
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const t = Math.min(1, Math.max(0, pos.getY(i) + 0.5));
+      const c = 0.76 + 0.24 * (t * t * (3 - 2 * t));
+      colors[i * 3] = c;
+      colors[i * 3 + 1] = c;
+      colors[i * 3 + 2] = c;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    return g;
+  }, []);
   useEffect(() => () => disposeOnce(unitBox), [unitBox]);
 
   if (!visible) return null;
 
   return (
     <group name="clinic-furniture">
-      {[...groupedByColor.entries()]
-        .filter(([, items]) => items.length > 0)
-        .map(([color, items]) => (
-          <ColorInstances key={color} color={color} items={items} geometry={unitBox} />
-        ))}
+      {boxItems.length > 0 ? <FurnitureInstances items={boxItems} geometry={unitBox} /> : null}
       {[...groupedByAssetKind.entries()].map(([kind, items]) => (
         <Suspense key={kind} fallback={null}>
           <AssetInstances kind={kind} items={items} />
@@ -334,5 +494,3 @@ export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProp
     </group>
   );
 }
-
-export default ClinicFurniture;

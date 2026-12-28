@@ -15,7 +15,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))
 
 _TEMP_DIR = tempfile.mkdtemp(prefix="queueless-tests-")
-os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TEMP_DIR) / 'test.db'}"
+os.environ["DATABASE_URL"] = f"sqlite:///{(Path(_TEMP_DIR) / 'test.db').as_posix()}"
 os.environ["OTP_DEBUG"] = "true"
 # The suite shares one client IP; raise the per-IP OTP ceilings so only the
 # dedicated throttle test exercises the limiter.

@@ -1,5 +1,7 @@
 "use client";
 
+import { displayLabel } from "@/lib/display";
+
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -7,7 +9,8 @@ import { apiUrl, fetchWithTimeout, isAbortError, isTimeoutError } from "@/lib/ap
 import { formatClock } from "@/lib/format";
 import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
-import { useI18n } from "@/lib/i18n";
+import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 
 type Patient = {
   id: number;
@@ -71,6 +74,10 @@ type DepartmentData = {
 export default function DoctorPortalPage() {
   const router = useRouter();
   const { t } = useI18n();
+  // Localized department label: known department codes come from the shared
+  // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
+  const deptLabel = (code: string | null | undefined, fallback: string) =>
+    code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
   const session = usePortalSession();
   const hydrated = useHydrated();
   const [selectedDept, setSelectedDept] = useState("cardiology");
@@ -79,6 +86,25 @@ export default function DoctorPortalPage() {
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
+  // Inline confirmation for the one-way queue transitions (skip/complete),
+  // replacing the native browser confirm dialog. One open at a time, focus returns to
+  // the trigger button on cancel.
+  const [confirmTarget, setConfirmTarget] = useState<{
+    patientId: number;
+    action: "skip" | "complete";
+  } | null>(null);
+  const confirmTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const confirmDismissRef = useRef<HTMLButtonElement | null>(null);
+  // The trigger unmounts while the inline confirmation is shown, so focus moves to
+  // the safe option (Cancel) on open instead of dropping to <body>.
+  useEffect(() => {
+    if (confirmTarget) confirmDismissRef.current?.focus();
+  }, [confirmTarget]);
+  // Synchronous single-flight guard: `actionLoading` is React state and stays
+  // stale until the next render, so a fast double click / Enter could fire two
+  // queue mutations (e.g. Call Next calls two patients). The ref flips in the
+  // same tick as the click, before any await.
+  const actionInFlightRef = useRef(false);
   // Single polite announcement for the Call Next transition; empty otherwise so
   // nothing is announced on ordinary re-renders/polls.
   const [callAnnouncement, setCallAnnouncement] = useState("");
@@ -130,7 +156,14 @@ export default function DoctorPortalPage() {
 
   const currentOpd = {
     id: selectedDept,
-    name: departments.find(d => d.code === selectedDept)?.name || DEPARTMENTS.find(d => d.id === selectedDept)?.name || DEPARTMENTS_FALLBACK_PLACEHOLDER,
+    name: (() => {
+      const fromApi = departments.find(d => d.code === selectedDept);
+      if (fromApi) return deptLabel(fromApi.code, fromApi.name);
+      const fallbackDept = DEPARTMENTS.find(d => d.id === selectedDept);
+      return fallbackDept
+        ? deptLabel(fallbackDept.id, fallbackDept.name)
+        : DEPARTMENTS_FALLBACK_PLACEHOLDER;
+    })(),
     // Doctor and room come only from the database. While the department list
     // is loading (or a department has no doctor assigned) the header shows a
     // neutral placeholder instead of the sample constants' names, which read
@@ -142,7 +175,8 @@ export default function DoctorPortalPage() {
   const isDoctorAvailable = assignedDoctor ? assignedDoctor.is_available : true;
 
   const handleToggleAvailability = async (): Promise<boolean> => {
-    if (!assignedDoctor || actionLoading) return false;
+    if (!assignedDoctor || actionLoading || actionInFlightRef.current) return false;
+    actionInFlightRef.current = true;
     setActionLoading(true);
     try {
       const res = await portalFetch(`/doctors/${assignedDoctor.id}/toggle-availability`, {
@@ -175,9 +209,8 @@ export default function DoctorPortalPage() {
         });
         return true;
       } else {
-        const data = await res.json().catch(() => null);
         setMessage({
-          text: typeof data?.detail === "string" ? data.detail : t("doctor.errorAvailability"),
+          text: t("doctor.errorAvailability"),
           type: "error",
         });
         setRetryAction(() => handleToggleAvailability);
@@ -189,6 +222,7 @@ export default function DoctorPortalPage() {
       setRetryAction(() => handleToggleAvailability);
       return false;
     } finally {
+      actionInFlightRef.current = false;
       setActionLoading(false);
     }
   };
@@ -290,13 +324,11 @@ export default function DoctorPortalPage() {
     };
   }, [fetchDepartmentPatients, hydrated, session, router]);
 
-  // Submit failures move focus to the feedback banner; repeated poll-refresh
-  // errors do not steal focus every 4 s.
+  // Action feedback moves focus to the banner (success and error) so the outcome
+  // is announced and focus is not lost when the trigger unmounts; repeated
+  // poll-refresh errors do not steal focus every 4 s.
   useEffect(() => {
-    if (
-      message?.type === "error" &&
-      message.code !== "refresh"
-    ) {
+    if (message && message.code !== "refresh") {
       feedbackRef.current?.focus();
     }
   }, [message]);
@@ -356,6 +388,8 @@ export default function DoctorPortalPage() {
   // QUEUE ACTIONS
   // --------------------------------------------------
   const handleCallNext = async (): Promise<boolean> => {
+    if (actionInFlightRef.current) return false;
+    actionInFlightRef.current = true;
     setActionLoading(true);
     setMessage(null);
     setCallAnnouncement(t("doctor.announceCalling"));
@@ -375,10 +409,7 @@ export default function DoctorPortalPage() {
         // A normal server refusal (e.g. 409) stays informational.
         const transient = res.status === 429 || res.status >= 500;
         setMessage({
-          text:
-            typeof data?.detail === "string"
-              ? data.detail
-              : t("doctor.errorCallNext"),
+          text: t("doctor.errorCallNext"),
           type: transient ? "error" : "info",
         });
         if (transient) setRetryAction(() => handleCallNext);
@@ -405,6 +436,7 @@ export default function DoctorPortalPage() {
       setRetryAction(() => handleCallNext);
       return false;
     } finally {
+      actionInFlightRef.current = false;
       setActionLoading(false);
       setCallAnnouncement("");
     }
@@ -414,12 +446,8 @@ export default function DoctorPortalPage() {
     patientId: number,
     action: "consult" | "complete" | "skip" | "call" | "requeue"
   ): Promise<boolean> => {
-    // Skip and complete are one-way queue transitions: a misclick while
-    // polling cannot be undone from this console, so confirm first.
-    if (action === "skip" || action === "complete") {
-      const label = action === "skip" ? t("doctor.confirmSkip") : t("doctor.confirmComplete");
-      if (!window.confirm(label)) return false;
-    }
+    if (actionInFlightRef.current) return false;
+    actionInFlightRef.current = true;
     setActionLoading(true);
     setMessage(null);
     try {
@@ -435,10 +463,7 @@ export default function DoctorPortalPage() {
 
       if (!res.ok) {
         setMessage({
-          text:
-            typeof updated?.detail === "string"
-              ? updated.detail
-              : t("doctor.errorUpdateStatus", { action }),
+          text: t("doctor.errorUpdateStatus", { action }),
           type: "error",
         });
         setRetryAction(() => () => handleUpdateStatus(patientId, action));
@@ -470,8 +495,22 @@ export default function DoctorPortalPage() {
       setRetryAction(() => () => handleUpdateStatus(patientId, action));
       return false;
     } finally {
+      actionInFlightRef.current = false;
       setActionLoading(false);
     }
+  };
+
+  // Runs the skip/complete action the operator already confirmed inline, then
+  // closes the inline confirmation (unless a different confirm was opened).
+  const handleConfirmedUpdate = async (): Promise<void> => {
+    const pending = confirmTarget;
+    if (!pending) return;
+    await handleUpdateStatus(pending.patientId, pending.action);
+    setConfirmTarget((current) =>
+      current && current.patientId === pending.patientId && current.action === pending.action
+        ? null
+        : current
+    );
   };
 
   const getPriorityBadge = (priority: string) => {
@@ -515,8 +554,8 @@ export default function DoctorPortalPage() {
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
       {/* STAFF CONSOLE HEADER */}
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3.5">
-          <div className="flex items-center gap-4">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-6 py-3.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-4">
             <Link href="/" className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 font-black text-white shadow-sm">
                 Q
@@ -525,9 +564,9 @@ export default function DoctorPortalPage() {
                 <p className="font-extrabold tracking-tight text-ink leading-tight">
                   QueueLess
                 </p>
-                <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+                <h1 className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
                   {t("doctor.subtitle")}
-                </p>
+                </h1>
               </div>
             </Link>
 
@@ -536,27 +575,28 @@ export default function DoctorPortalPage() {
             {/* Current Department Badge: signed-in employee identity first,
                 then the department's on-duty doctor and room from the DB. */}
             <div className="hidden sm:flex items-center gap-2 rounded-xl bg-surface-muted px-3 py-1 text-xs font-semibold text-slate-700">
-              <span>🩺 {identityLabel(session?.name, currentOpd.doctor)}</span>
+              <span>🩺 {identityLabel(session?.name ? displayLabel(session.name) : undefined, displayLabel(currentOpd.doctor))}</span>
               {currentOpd.room !== t("doctor.fallbackRoom") && (
                 <>
                   <span className="text-ink-subtle">•</span>
-                  <span>{currentOpd.room}</span>
+                  <span>{displayLabel(currentOpd.room)}</span>
                 </>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-4">
+            <LanguageSwitcher />
             {/* Live Polling Status */}
             <div className="flex items-center gap-2 text-xs font-medium text-ink-subtle">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
               <span aria-live="off" className="hidden md:inline">
                 {t("doctor.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
               </span>
             </div>
 
             {/* Doctor Availability Toggle */}
-            <button
+            <button type="button"
               onClick={handleToggleAvailability}
               disabled={actionLoading}
               className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
@@ -569,19 +609,19 @@ export default function DoctorPortalPage() {
               {isDoctorAvailable ? t("doctor.doctorAvailable") : t("doctor.doctorOnBreak")}
             </button>
 
-            <button
+            <button type="button"
               onClick={() => {
                 clearPortalSession();
                 router.replace("/login/staff");
               }}
-              className="text-xs font-semibold text-ink-subtle hover:text-rose-600 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-subtle hover:text-rose-600 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("login.signOut")}
             </button>
 
             <Link
               href="/"
-              className="text-xs font-semibold text-ink-muted hover:text-blue-600 transition"
+              className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-muted hover:text-blue-600 transition motion-reduce:transition-none"
             >
               {t("common.publicView")}
             </Link>
@@ -599,21 +639,22 @@ export default function DoctorPortalPage() {
           {deptList.map((dept) => {
             const isSelected = dept.id === selectedDept;
             return (
-              <button
+              <button type="button"
                 key={dept.id}
                 onClick={() => {
                   setLoading(true);
                   setSelectedDept(dept.id);
                   setMessage(null);
+                  setConfirmTarget(null);
                 }}
                 disabled={actionLoading}
-                className={`rounded-xl px-4 py-2 text-xs font-bold transition-all disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                className={`min-w-0 max-w-full whitespace-normal break-words rounded-xl px-4 py-2 text-left text-xs font-bold transition-all disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   isSelected
                     ? "bg-blue-600 text-white shadow-md shadow-blue-200"
                     : "bg-surface text-ink-muted border border-border hover:border-blue-300 hover:bg-canvas"
                 }`}
               >
-                {dept.name}
+                {deptLabel(dept.id, dept.name)}
               </button>
             );
           })}
@@ -648,7 +689,7 @@ export default function DoctorPortalPage() {
                   {retryBusy ? t("common.retrying") : t("common.retry")}
                 </button>
               )}
-              <button
+              <button type="button"
                 onClick={() => setMessage(null)}
                 aria-label={t("doctor.closeBanner")}
                 className="text-ink-subtle hover:text-ink-muted font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -714,7 +755,7 @@ export default function DoctorPortalPage() {
             <div className="rounded-3xl border-2 border-blue-600/20 bg-surface p-6 shadow-xl shadow-blue-500/5 relative overflow-hidden">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-widest text-blue-600">
+                  <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
                     {t("doctor.activeConsultation")}
                   </p>
                   <h2
@@ -730,7 +771,7 @@ export default function DoctorPortalPage() {
                   <span
                     className={`rounded-full px-3 py-1 text-xs font-black uppercase tracking-wider ${
                       activePatient.status === "consulting"
-                        ? "bg-emerald-100 text-emerald-800 animate-pulse"
+                        ? "bg-emerald-100 text-emerald-800"
                         : "bg-amber-100 text-warning"
                     }`}
                   >
@@ -768,7 +809,7 @@ export default function DoctorPortalPage() {
 
                   {/* Symptoms / Notes */}
                   <div className="rounded-xl bg-canvas p-4 border border-slate-100">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-slate-700">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
                       {t("doctor.symptomsLabel")}
                     </p>
                     <p className="mt-1 text-xs font-semibold text-slate-800 italic">
@@ -779,7 +820,7 @@ export default function DoctorPortalPage() {
                   {/* ACTION BUTTONS FOR ACTIVE PATIENT */}
                   <div className="space-y-2.5 pt-2">
                     {activePatient.status === "called" && (
-                      <button
+                      <button type="button"
                         onClick={() => handleUpdateStatus(activePatient.id, "consult")}
                         disabled={actionLoading}
                         className="w-full rounded-xl bg-primary py-3.5 text-xs font-bold text-white shadow-lg shadow-emerald-200 transition hover:bg-primary-hover disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -789,8 +830,11 @@ export default function DoctorPortalPage() {
                     )}
 
                     {activePatient.status === "consulting" && (
-                      <button
-                        onClick={() => handleUpdateStatus(activePatient.id, "complete")}
+                      <button type="button"
+                        onClick={(e) => {
+                          confirmTriggerRef.current = e.currentTarget;
+                          setConfirmTarget({ patientId: activePatient.id, action: "complete" });
+                        }}
                         disabled={actionLoading}
                         className="w-full rounded-xl bg-blue-600 py-3.5 text-xs font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
@@ -799,14 +843,55 @@ export default function DoctorPortalPage() {
                     )}
 
                     <div className="flex gap-2">
-                      <button
-                        onClick={() => handleUpdateStatus(activePatient.id, "skip")}
+                      <button type="button"
+                        onClick={(e) => {
+                          confirmTriggerRef.current = e.currentTarget;
+                          setConfirmTarget({ patientId: activePatient.id, action: "skip" });
+                        }}
                         disabled={actionLoading}
                         className="flex-1 rounded-xl border border-border bg-surface py-2.5 text-xs font-bold text-ink-muted hover:bg-canvas transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t("doctor.btnSkip")}
                       </button>
                     </div>
+
+                    {confirmTarget && confirmTarget.patientId === activePatient.id && (
+                      <div
+                        role="group"
+                        onKeyDown={(event) => {
+                          if (event.key === "Escape") {
+                            event.stopPropagation();
+                            setConfirmTarget(null);
+                            requestAnimationFrame(() => confirmTriggerRef.current?.focus());
+                          }
+                        }}
+                        className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3"
+                      >
+                        <span className="min-w-0 flex-1 break-words text-xs font-semibold text-amber-900">
+                          {confirmTarget.action === "skip"
+                            ? t("doctor.confirmSkip")
+                            : t("doctor.confirmComplete")}
+                        </span>
+                        <button type="button"
+                          disabled={actionLoading}
+                          onClick={() => void handleConfirmedUpdate()}
+                          className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          {t("common.confirm")}
+                        </button>
+                        <button type="button"
+                          ref={confirmDismissRef}
+                          disabled={actionLoading}
+                          onClick={() => {
+                            setConfirmTarget(null);
+                            requestAnimationFrame(() => confirmTriggerRef.current?.focus());
+                          }}
+                          className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-border-strong disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          {t("common.cancelAction")}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (
@@ -836,7 +921,7 @@ export default function DoctorPortalPage() {
                 </span>
               </div>
 
-              <button
+              <button type="button"
                 onClick={handleCallNext}
                 disabled={actionLoading || waitingPatients.length === 0}
                 aria-busy={actionLoading}
@@ -853,7 +938,7 @@ export default function DoctorPortalPage() {
             <div className="rounded-3xl border border-border bg-surface shadow-sm overflow-hidden">
               {/* TABS HEADER */}
               <div className="flex border-b border-border bg-slate-50/70 px-6 pt-4">
-                <button
+                <button type="button"
                   onClick={() => setActiveTab("waiting")}
                   className={`pb-3.5 text-xs font-bold transition border-b-2 mr-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                     activeTab === "waiting"
@@ -863,7 +948,7 @@ export default function DoctorPortalPage() {
                 >
                   {t("doctor.tabWaiting", { n: waitingPatients.length.toLocaleString() })}
                 </button>
-                <button
+                <button type="button"
                   onClick={() => setActiveTab("history")}
                   className={`pb-3.5 text-xs font-bold transition border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                     activeTab === "history"
@@ -929,7 +1014,7 @@ export default function DoctorPortalPage() {
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
-                            <button
+                            <button type="button"
                               onClick={() => handleUpdateStatus(patient.id, "call")}
                               disabled={actionLoading}
                               className="rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -989,7 +1074,7 @@ export default function DoctorPortalPage() {
 
                             {(patient.status === "skipped" ||
                               patient.status === "cancelled") && (
-                              <button
+                              <button type="button"
                                 onClick={() => handleUpdateStatus(patient.id, "requeue")}
                                 disabled={actionLoading}
                                 className="rounded-lg border border-blue-200 bg-blue-50/60 px-2.5 py-1 text-xs font-bold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"

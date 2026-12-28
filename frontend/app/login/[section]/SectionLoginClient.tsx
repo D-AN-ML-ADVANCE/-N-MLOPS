@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
@@ -18,14 +18,15 @@ import {
   type PortalRole,
 } from "@/lib/auth";
 
-const PORTAL_SECTIONS = ["admin", "hospital", "staff"] as const;
+const PORTAL_SECTIONS = ["admin", "hospital", "staff", "reception"] as const;
 
-type SectionKey = "admin" | "hospital" | "staff" | "patient";
+type SectionKey = "admin" | "hospital" | "staff" | "reception" | "patient";
 
 const TITLE_KEYS = {
   admin: "login.adminTitle",
   hospital: "login.hospitalTitle",
   staff: "login.staffTitle",
+  reception: "login.receptionTitle",
   patient: "login.patientTitle",
 } as const;
 
@@ -33,6 +34,7 @@ const SUBTITLE_KEYS = {
   admin: "login.adminSubtitle",
   hospital: "login.hospitalSubtitle",
   staff: "login.staffSubtitle",
+  reception: "login.receptionSubtitle",
   patient: "login.patientSubtitle",
 } as const;
 
@@ -40,6 +42,7 @@ const SECTION_NAV_KEYS = {
   admin: "nav.admin",
   hospital: "nav.hospital",
   staff: "nav.staff",
+  reception: "nav.reception",
   patient: "nav.signIn",
 } as const;
 
@@ -47,6 +50,7 @@ const SECTION_LOGIN_ROUTES = {
   admin: "/login/admin",
   hospital: "/login/hospital",
   staff: "/login/staff",
+  reception: "/login/reception",
   patient: "/login/patient",
 } as const;
 
@@ -68,6 +72,10 @@ export default function SectionLoginClient() {
   const [code, setCode] = useState("");
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
+  // Synchronous single-flight guard: `busy` state is not visible to a second
+  // click/Enter in the same tick, so a fast double submit would burn two
+  // staff-login attempts against the per-IP rate limit.
+  const submitInFlight = useRef(false);
   const [error, setError] = useState("");
   const [mismatchRole, setMismatchRole] = useState<PortalRole | null>(null);
 
@@ -98,6 +106,7 @@ export default function SectionLoginClient() {
     try {
       router.push(await patientLandingRoute(patientSession.phone));
     } finally {
+      submitInFlight.current = false;
       setBusy(false);
     }
   }
@@ -120,6 +129,8 @@ export default function SectionLoginClient() {
       return;
     }
 
+    if (submitInFlight.current) return;
+    submitInFlight.current = true;
     setBusy(true);
     try {
       const response = await fetchWithTimeout(apiUrl("/auth/staff-login"), {
@@ -161,15 +172,20 @@ export default function SectionLoginClient() {
     } catch {
       setError(t("login.errorUnreachable"));
     } finally {
+      // Release the synchronous single-flight guard, or every later submit on
+      // this mounted form (new PIN, section switch) is silently swallowed.
+      submitInFlight.current = false;
       setBusy(false);
     }
   }
 
   if (!isValid) {
+    // Transient redirect state for an unknown section slug: no page landmark
+    // or heading is rendered so the document never has two main landmarks.
     return (
-      <main className="min-h-screen bg-background px-6 py-10">
+      <div className="min-h-screen bg-background px-3 py-4 sm:px-6 sm:py-10">
         <p className="mx-auto max-w-md text-sm text-ink-subtle" role="status">{t("common.loading")}</p>
-      </main>
+      </div>
     );
   }
 
@@ -181,10 +197,10 @@ export default function SectionLoginClient() {
       >
         {t("a11y.skipToContent")}
       </a>
-      <main id="main" className="min-h-screen bg-background px-6 py-10">
+      <main id="main" className="min-h-screen bg-background px-3 py-4 sm:px-6 sm:py-10">
         <div className="mx-auto max-w-md">
           <nav className="mb-6 flex items-center justify-between">
-            <Link href="/" className="text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/" className="inline-block py-1 text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("common.backHome")}
             </Link>
             <span
@@ -250,7 +266,7 @@ export default function SectionLoginClient() {
                 </Link>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-5 px-8 py-8">
+              <form onSubmit={handleSubmit} aria-busy={busy} className="space-y-5 px-8 py-8">
                 <div>
                   <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
                     {t("login.employeeCode")}

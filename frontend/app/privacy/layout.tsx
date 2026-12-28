@@ -5,9 +5,8 @@ import type { Metadata } from "next";
 // Keep the copy here in sync with app/privacy/page.tsx.
 export const metadata: Metadata = {
   openGraph: {
-    title: "Privacy Policy",
-    description:
-      "How QueueLess handles patient mobile numbers and visit data: purpose, retention, and your rights.",
+    title: "Chính sách quyền riêng tư",
+    description: "Chính sách quyền riêng tư · QueueLess",
     url: "/privacy",
   },
   alternates: {

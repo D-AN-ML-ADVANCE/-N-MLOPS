@@ -1,16 +1,11 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist } from "next/font/google";
 import { LanguageProvider } from "@/lib/i18n";
 import "./globals.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
+  subsets: ["latin", "vietnamese"],
 });
 
 // Coordinator-granted narrow exception for UI-FOUNDATION (round 2, item 1):
@@ -23,11 +18,10 @@ const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://queueless
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: "QueueLess — Smart Hospital Queue & OPD Flow",
+    default: "QueueLess · Đăng ký và điều phối khám bệnh",
     template: "%s | QueueLess",
   },
-  description:
-    "Real-time OPD queues, priority-aware digital tokens, and live wait times for hospital outpatients.",
+  description: "Đăng ký khám, tra cứu hàng chờ và xem đường đến phòng khám · QueueLess",
   applicationName: "QueueLess",
   // Home canonical. Next replaces (does not deep-merge) `alternates`, so every
   // other route declares its own canonical in its segment layout and never
@@ -37,27 +31,25 @@ export const metadata: Metadata = {
     canonical: "/",
   },
   openGraph: {
-    title: "QueueLess — Smart Hospital Queue & OPD Flow",
-    description:
-      "Know the queue before you arrive: live OPD boards, priority-aware digital tokens, and real-time wait estimates for hospital outpatients.",
+    title: "QueueLess · Đăng ký và điều phối khám bệnh",
+    description: "Đăng ký khám, tra cứu hàng chờ và xem đường đến phòng khám · QueueLess",
     url: "/",
     siteName: "QueueLess",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "QueueLess — Smart Hospital Queue & OPD Flow",
-    description:
-      "Know the queue before you arrive: live OPD boards, priority-aware digital tokens, and real-time wait estimates.",
+    title: "QueueLess · Đăng ký và điều phối khám bệnh",
+    description: "Đăng ký khám, tra cứu hàng chờ và xem đường đến phòng khám · QueueLess",
   },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
+      lang="vi"
       style={{ colorScheme: "light" }}
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${geistSans.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
         <LanguageProvider>{children}</LanguageProvider>

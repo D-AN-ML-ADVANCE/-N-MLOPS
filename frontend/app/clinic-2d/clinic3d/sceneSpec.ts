@@ -14,7 +14,7 @@
  *
  * INTEGRATION SURFACE FOR ROOT (exports in this file):
  *   Constants : S, WALL_H, WALL_T, DOOR_W_PX, DOOR_H_M, EYE_H
- *   Mapping   : toWorld(px, py, y?), pxToM(px), rectToWorld(rect)
+ *   Mapping   : toWorld(px, py, y?), rectToWorld(rect)
  *   Doors     : doorwayForRoom(room)         // doorway ON THE WALL EDGE (visual)
  *   Walls     : wallBoxesForRoom(room), buildWallsByCategory(rooms)
  *   Floors    : corridorRects()              // 6 lanes + 2 spines (px rects)
@@ -43,6 +43,7 @@ import {
   FLOOR_W, FLOOR_H, ENTRANCE_POINT, ER_ENTRANCE_POINT, ROOM_FURNITURE,
   type ClinicRoom, type ClinicCategory, type ClinicFurniture,
 } from "@/lib/clinic2d-data";
+import { roomLabelLinesFor } from "@/lib/clinic2d-i18n";
 
 // ---------------------------------------------------------------- constants
 export const S = 0.05; // metres per SVG px in 3D
@@ -67,8 +68,6 @@ export const ER_YARD_COLOR = "#fecaca";
 export interface Pt3 { x: number; y: number; z: number }
 export interface PxRect { x: number; y: number; w: number; h: number }
 export interface WorldRect { cx: number; cz: number; w: number; d: number }
-
-export const pxToM = (px: number): number => px * S;
 
 export function toWorld(px: number, py: number, y = 0): Pt3 {
   return { x: (px - FLOOR_W / 2) * S, y, z: (py - FLOOR_H / 2) * S };
@@ -408,14 +407,16 @@ export interface LabelSpec {
 }
 
 /** Canvas-sprite label: room CODE + up to 2 labelLines. No 3D text geometry.
- *  Status/queue text stays in the 2D HTML panel (GEOMETRY.md §4.2). */
-export function labelSpecForRoom(room: ClinicRoom): LabelSpec {
+ *  Status/queue text stays in the 2D HTML panel (GEOMETRY.md §4.2).
+ *  v125: the short lines follow the locale, so an English viewer sees the
+ *  authored English map labels instead of the Vietnamese ones. */
+export function labelSpecForRoom(room: ClinicRoom, locale = "vi"): LabelSpec {
   const dw = doorwayForRoom(room);
   const insetPx = 26;
   const px = dw.cxPx + dw.inward.x * insetPx;
   const py = dw.cyPx + dw.inward.y * insetPx;
-  const lines = room.labelLines.slice(0, 2);
-  const worldW = Math.min(2.4, room.rect.w * S * 0.8);
+  const lines = roomLabelLinesFor(room, locale).slice(0, 2);
+  const worldW = Math.min(2.6, room.rect.w * S * 0.8);
   return {
     roomId: room.id, code: room.code, lines,
     position: toWorld(px, py, 2.25),
@@ -514,6 +515,8 @@ export interface SceneSpec {
 
 export interface BuildSceneInput {
   rooms: ClinicRoom[];
+  /** Locale for the sprite label lines (defaults to Vietnamese). */
+  locale?: string;
   /** Already-simplified px points from buildRoute/routeBetweenRooms (optional). */
   routePointsPx?: { x: number; y: number }[];
   /** Origin px for marker A; defaults per selected room category when given. */
@@ -534,7 +537,7 @@ export function buildSceneSpec(input: BuildSceneInput): SceneSpec {
     floors: buildFloors(rooms),
     furnitureByKind: buildFurnitureByKind(rooms),
     doorLeaves: rooms.map(doorLeafForRoom),
-    labels: rooms.map(labelSpecForRoom),
+    labels: rooms.map((r) => labelSpecForRoom(r, input.locale)),
     colliders: buildColliders(rooms),
     route, markers,
     spawns: {

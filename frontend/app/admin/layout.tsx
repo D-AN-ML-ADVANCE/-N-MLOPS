@@ -4,15 +4,11 @@ import type { Metadata } from "next";
 // metadata; this server layout segment supplies it. Canonical is set here
 // because app/layout.tsx's "/" canonical would otherwise be inherited.
 export const metadata: Metadata = {
-  title: "Admin Dashboard",
-  description:
-    "Staff-only QueueLess console: live queue state per department, today's visit records, and " +
-      "the operator tools behind the public board.",
+  title: "Tổng quan quản trị",
+  description: "Tổng quan quản trị · QueueLess",
   openGraph: {
-    title: "Admin Dashboard",
-    description:
-      "Staff-only QueueLess console: live queue state per department, today's visit records, and " +
-      "the operator tools behind the public board.",
+    title: "Tổng quan quản trị",
+    description: "Tổng quan quản trị · QueueLess",
     url: "/admin",
   },
   alternates: {

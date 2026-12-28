@@ -10,10 +10,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { id } = await params;
   const isActive = id === "active";
-  const title = isActive ? "My Queue Status" : "Queue Status";
-  const description = isActive
-    ? "Your live token: number, position in the OPD queue, estimated wait, and a single action to leave the queue."
-    : "Live token number, position in the OPD queue and estimated wait, with an action to leave the queue if you no longer need it.";
+  const title = isActive ? "Lượt khám của tôi" : "Thông tin hàng chờ";
+  const description = "Theo dõi số thứ tự, thời gian chờ dự kiến và hủy lượt khám.";
   const url = `/queue/${id}`;
 
   return {

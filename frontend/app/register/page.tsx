@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
+import { idempotencyKey } from "@/lib/rooms";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import { clearPatientSession, patientFetch } from "@/lib/auth";
+import { isNetworkError, isTimeoutError } from "@/lib/api";
 
 // Pure error mapping: every non-2xx status resolves to a key that already
 // exists in both dictionaries, so no backend `detail` string is ever rendered.
@@ -17,14 +20,8 @@ function registerErrorMessage(
   error: unknown,
   t: (key: TranslationKey) => string
 ): string {
-  if (error instanceof TypeError) return t("login.errorUnreachable");
-  if (
-    error &&
-    typeof error === "object" &&
-    (error as { name?: string }).name === "TimeoutError"
-  ) {
-    return t("register.errorGeneric");
-  }
+  if (isNetworkError(error)) return t("login.errorUnreachable");
+  if (isTimeoutError(error)) return t("common.errorTimeout");
   if (error instanceof Error && error.message) return error.message;
   return t("register.errorGeneric");
 }
@@ -40,6 +37,7 @@ export default function RegisterPage() {
   // it already gates the page on `phoneVerified` anyway.
   const [verifiedPhone, setVerifiedPhone] = useState("");
 
+  const [dispatch, setDispatch] = useState(true);
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   const [department, setDepartment] = useState("");
@@ -135,7 +133,7 @@ export default function RegisterPage() {
     setIsSubmitting(true);
 
     try {
-      const response = await patientFetch("/patients", {
+      const response = await patientFetch(dispatch ? "/rooms/my-visits" : "/patients", {
         method: "POST",
 
         headers: {
@@ -146,8 +144,9 @@ export default function RegisterPage() {
           name: name.trim(),
           age: Number(age),
           phone: verifiedPhone,
-          department: department,
-          priority: priority,
+          ...(dispatch
+            ? { service: department, idempotency_key: idempotencyKey("self") }
+            : { department, priority }),
           symptoms: symptoms.trim() || null,
         }),
       });
@@ -184,7 +183,7 @@ export default function RegisterPage() {
       if (typeof data?.id !== "number") {
         throw new Error(t("register.errorGeneric"));
       }
-      router.push(`/queue/${data.id}`);
+      router.push(dispatch ? `/journey?visit=${data.id}` : `/queue/${data.id}`);
 
     } catch (error) {
       console.error(
@@ -206,7 +205,7 @@ export default function RegisterPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
+      <main id="main" className="min-h-screen bg-[#f6f9fc] px-3 py-4 sm:px-6 sm:py-10">
 
       <div className="mx-auto max-w-3xl">
 
@@ -253,7 +252,7 @@ export default function RegisterPage() {
                 </p>
 
                 <p className="mt-1 text-sm font-semibold text-slate-800">
-                  +91 {verifiedPhone}
+                  {verifiedPhone}
                 </p>
 
               </div>
@@ -269,7 +268,7 @@ export default function RegisterPage() {
           <form
             onSubmit={handleSubmit}
             noValidate
-            className="space-y-6 p-6 sm:p-8"
+            className="space-y-6 p-4 sm:p-8"
           >
 
             {/* NAME */}
@@ -285,6 +284,7 @@ export default function RegisterPage() {
 
               <input
                 id="name"
+                name="name"
                 aria-invalid={Boolean(errors.name)}
                 aria-describedby={errors.name ? "name-error" : undefined}
                 type="text"
@@ -326,6 +326,7 @@ export default function RegisterPage() {
 
               <input
                 id="age"
+                name="age"
                 aria-invalid={Boolean(errors.age)}
                 aria-describedby={errors.age ? "age-error" : undefined}
                 type="number"
@@ -370,6 +371,7 @@ export default function RegisterPage() {
 
               <select
                 id="department"
+                name="department"
                 aria-invalid={Boolean(errors.department)}
                 aria-describedby={
                   errors.department ? "department-error" : undefined
@@ -443,9 +445,11 @@ export default function RegisterPage() {
 
             </div>
 
-            {/* PRIORITY */}
-
-            <div>
+            <label className="flex gap-3 rounded-xl bg-teal-50 p-4 font-semibold text-teal-900">
+              <input type="checkbox" checked={dispatch} onChange={e => setDispatch(e.target.checked)} />
+              Nhận phòng qua lễ tân và xem đường đi 2D
+            </label>
+            {dispatch ? <p className="text-sm">Liên hệ quầy tiếp nhận nếu cần xác nhận ưu tiên.</p> : <div>
 
               <label
                 htmlFor="priority"
@@ -456,6 +460,7 @@ export default function RegisterPage() {
 
               <select
                 id="priority"
+                name="priority"
                 value={priority}
                 onChange={(e) =>
                   setPriority(e.target.value)
@@ -489,7 +494,7 @@ export default function RegisterPage() {
                 {t("register.priorityNote")}
               </p>
 
-            </div>
+            </div>}
 
             {/* SYMPTOMS */}
 
@@ -507,6 +512,7 @@ export default function RegisterPage() {
 
               <textarea
                 id="symptoms"
+                name="symptoms"
                 maxLength={1000}
                 value={symptoms}
                 onChange={(e) =>
@@ -557,12 +563,12 @@ export default function RegisterPage() {
             {/* DPDP consent notice: registering is the consent act. */}
             <p className="rounded-xl border border-border bg-canvas px-4 py-3 text-center text-xs leading-5 text-ink-muted">
               {t("register.consent")}{" "}
-              <a
+              <Link
                 href="/privacy"
                 className="font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("register.consentLink")}
-              </a>
+              </Link>
             </p>
 
           </form>

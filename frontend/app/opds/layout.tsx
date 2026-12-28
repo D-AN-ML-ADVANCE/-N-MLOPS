@@ -4,15 +4,11 @@ import type { Metadata } from "next";
 // metadata; this server layout segment supplies it. Canonical is set here
 // because app/layout.tsx's "/" canonical would otherwise be inherited.
 export const metadata: Metadata = {
-  title: "Live OPD Board",
-  description:
-    "Public OPD board: every department with its doctor, consultation room, timing, queue " +
-      "length and the token currently being served.",
+  title: "Tình hình các khoa",
+  description: "Tình hình các khoa · QueueLess",
   openGraph: {
-    title: "Live OPD Board",
-    description:
-      "Public OPD board: every department with its doctor, consultation room, timing, queue " +
-      "length and the token currently being served.",
+    title: "Tình hình các khoa",
+    description: "Tình hình các khoa · QueueLess",
     url: "/opds",
   },
   alternates: {

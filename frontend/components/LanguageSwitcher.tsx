@@ -10,33 +10,15 @@ export default function LanguageSwitcher({
   const { locale, setLocale, t } = useI18n();
 
   return (
-    <div
-      role="group"
+    <select
       aria-label={t("language.label")}
-      className={`inline-flex items-center rounded-full border border-border bg-surface p-0.5 shadow-sm ${className}`}
+      value={locale}
+      onChange={event => setLocale(event.target.value as typeof locale)}
+      className={`min-h-10 max-w-full cursor-pointer rounded-xl border border-border bg-surface px-2 text-xs font-semibold text-ink focus-visible:outline-2 focus-visible:outline-blue-600 ${className}`}
     >
-      {LOCALES.map((code) => {
-        const active = locale === code;
-
-        return (
-          <button
-            key={code}
-            type="button"
-            onClick={() => setLocale(code)}
-            aria-pressed={active}
-            aria-label={t("language.switchTo", {
-              language: LOCALE_LABELS[code],
-            })}
-            className={`min-h-6 min-w-11 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold transition motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus ${
-              active
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-ink-subtle hover:text-blue-600 focus-visible:text-blue-600"
-            }`}
-          >
-            <span lang={code}>{LOCALE_LABELS[code]}</span>
-          </button>
-        );
-      })}
-    </div>
+      {LOCALES.map(code => (
+        <option key={code} lang={code} value={code}>{LOCALE_LABELS[code]}</option>
+      ))}
+    </select>
   );
 }
