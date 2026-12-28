@@ -376,7 +376,7 @@ function VerifyFlow() {
 
             {error && (
               <div role="alert" className="mt-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3">
-                <p className="text-sm font-medium text-rose-700">{error}</p>
+                <p className="min-w-0 break-words text-sm font-medium text-rose-700">{error}</p>
               </div>
             )}
 
@@ -417,7 +417,7 @@ function VerifyFlow() {
 
             {message && !error && (
               <div role="status" className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                <p className="text-sm font-medium text-success">{message}</p>
+                <p className="min-w-0 break-words text-sm font-medium text-success">{message}</p>
               </div>
             )}
           </div>

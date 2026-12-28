@@ -728,7 +728,7 @@ export default function DoctorPortalPage() {
               <button type="button"
                 onClick={() => setMessage(null)}
                 aria-label={t("doctor.closeBanner")}
-                className="text-ink-subtle hover:text-ink-muted font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-ink-subtle hover:text-ink-muted font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 ✕
               </button>
@@ -827,9 +827,9 @@ export default function DoctorPortalPage() {
                       #{activePatient.token_number}
                     </p>
 
-                    <div className="mt-3 pt-3 border-t border-blue-200/60 flex items-center justify-between">
-                      <div>
-                        <p className="text-base font-black text-ink">
+                    <div className="mt-3 pt-3 border-t border-blue-200/60 flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="min-w-0 break-words text-base font-black text-ink">
                           {activePatient.name}
                         </p>
                         <p className="text-xs text-ink-subtle font-medium">
@@ -848,7 +848,7 @@ export default function DoctorPortalPage() {
                     <p className="text-[11px] font-bold uppercase tracking-wider text-slate-700">
                       {t("doctor.symptomsLabel")}
                     </p>
-                    <p className="mt-1 text-xs font-semibold text-slate-800 italic">
+                    <p className="mt-1 min-w-0 break-words text-xs font-semibold text-slate-800 italic">
                       {activePatient.symptoms || t("doctor.noSymptoms")}
                     </p>
                   </div>
@@ -1026,17 +1026,17 @@ export default function DoctorPortalPage() {
                           key={patient.id}
                           className="py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition hover:bg-slate-50/50 rounded-xl px-2"
                         >
-                          <div className="flex items-start gap-3">
+                          <div className="flex min-w-0 items-start gap-3">
                             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-muted font-bold text-ink-muted text-xs">
                               #{index + 1}
                             </span>
-                            <div>
-                              <div className="flex items-center gap-2">
+                            <div className="min-w-0">
+                              <div className="flex min-w-0 flex-wrap items-center gap-2">
                                 <span className="font-black text-ink text-sm">
                                   {t("doctor.tokenPrefix", { n: patient.token_number })}
                                 </span>
                                 <span className="text-ink-subtle">•</span>
-                                <span className="font-bold text-slate-800 text-sm">
+                                <span className="min-w-0 break-words font-bold text-slate-800 text-sm">
                                   {patient.name}
                                 </span>
                                 <span className="text-xs text-ink-subtle">
@@ -1085,13 +1085,13 @@ export default function DoctorPortalPage() {
                           key={patient.id}
                           className="py-3.5 flex items-center justify-between"
                         >
-                          <div>
-                            <div className="flex items-center gap-2">
+                          <div className="min-w-0">
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
                               <span className="font-bold text-ink text-sm">
                                 {t("doctor.tokenPrefix", { n: patient.token_number })}
                               </span>
                               <span className="text-ink-subtle">•</span>
-                              <span className="text-sm font-semibold text-slate-700">
+                              <span className="min-w-0 break-words text-sm font-semibold text-slate-700">
                                 {patient.name}
                               </span>
                             </div>

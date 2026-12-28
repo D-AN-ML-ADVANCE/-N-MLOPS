@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
@@ -57,6 +57,9 @@ export default function RegisterPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
   const [netFailure, setNetFailure] = useState<FailureState | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const ageInputRef = useRef<HTMLInputElement | null>(null);
+  const departmentInputRef = useRef<HTMLSelectElement | null>(null);
 
   // --------------------------------------------------
   // CHECK MOBILE VERIFICATION
@@ -111,7 +114,16 @@ export default function RegisterPage() {
 
     setErrors(newErrors);
 
-    return Object.keys(newErrors).length === 0;
+    const valid = Object.keys(newErrors).length === 0;
+    if (!valid) {
+      // Move focus to the first invalid field so a keyboard/screen-reader user
+      // is placed where the error is instead of staying on the submit button
+      // (the inline role="alert" still announces the messages).
+      if (newErrors.name) nameInputRef.current?.focus();
+      else if (newErrors.age) ageInputRef.current?.focus();
+      else if (newErrors.department) departmentInputRef.current?.focus();
+    }
+    return valid;
   };
 
   // --------------------------------------------------
@@ -299,6 +311,7 @@ export default function RegisterPage() {
               </label>
 
               <input
+                ref={nameInputRef}
                 id="name"
                 name="name"
                 aria-invalid={Boolean(errors.name)}
@@ -341,6 +354,7 @@ export default function RegisterPage() {
               </label>
 
               <input
+                ref={ageInputRef}
                 id="age"
                 name="age"
                 aria-invalid={Boolean(errors.age)}
@@ -386,6 +400,7 @@ export default function RegisterPage() {
               </label>
 
               <select
+                ref={departmentInputRef}
                 id="department"
                 name="department"
                 aria-invalid={Boolean(errors.department)}
@@ -617,7 +632,7 @@ export default function RegisterPage() {
               {t("register.consent")}{" "}
               <Link
                 href="/privacy"
-                className="font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                className="inline-flex min-h-6 items-center font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("register.consentLink")}
               </Link>

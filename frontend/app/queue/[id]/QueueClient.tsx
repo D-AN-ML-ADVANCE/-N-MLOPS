@@ -625,7 +625,7 @@ export default function QueueClient() {
         <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <button
             onClick={() => router.push("/")}
-            className="text-left text-sm font-semibold text-ink-subtle transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            className="inline-flex min-h-6 items-center text-left text-sm font-semibold text-ink-subtle transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
           >
             {t("common.backHome")}
           </button>
@@ -634,7 +634,7 @@ export default function QueueClient() {
             <LanguageSwitcher />
             <button
               onClick={() => router.push("/check-token")}
-              className="text-sm font-semibold text-blue-600 transition hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-flex min-h-6 items-center text-sm font-semibold text-blue-600 transition hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("common.checkToken")}
             </button>

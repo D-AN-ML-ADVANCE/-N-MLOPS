@@ -382,7 +382,7 @@ export default function SectionLoginClient() {
                     </p>
                     <Link
                       href={LOGIN_ROUTES[mismatchRole]}
-                      className="mt-2 inline-block font-bold text-blue-600 underline hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      className="mt-2 inline-flex min-h-6 items-center font-bold text-blue-600 underline hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
                       {t("login.openSection", { section: t(`login.role.${mismatchRole}`) })}
                     </Link>

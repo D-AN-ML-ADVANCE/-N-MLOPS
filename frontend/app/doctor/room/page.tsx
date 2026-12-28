@@ -392,8 +392,8 @@ export default function DoctorRoomPage() {
                     <p className="text-xs font-bold uppercase tracking-wider text-blue-600">
                       {t("doctorRoom.tokenHeading", { token: activeVisit.token_number })}
                     </p>
-                    <p className="mt-1 text-lg font-black text-slate-950">{activeVisit.name}</p>
-                    <p className="text-xs text-ink-muted">
+                    <p className="mt-1 min-w-0 break-words text-lg font-black text-slate-950">{activeVisit.name}</p>
+                    <p className="min-w-0 break-words text-xs text-ink-muted">
                       {priorityLabel(activeVisit.priority)} · {statusLabel(activeVisit.status)}
                       {activeVisit.symptoms ? ` · ${activeVisit.symptoms}` : ""}
                     </p>
@@ -489,7 +489,7 @@ export default function DoctorRoomPage() {
                 <ul className="mt-5 divide-y divide-slate-100">
                   {waitingVisits.map((visit) => (
                     <li key={visit.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                      <span className="text-sm font-bold text-slate-800">
+                      <span className="min-w-0 break-words text-sm font-bold text-slate-800">
                         #{visit.token_number} {visit.name}
                         <span className="ml-2 text-xs font-semibold text-ink-subtle">
                           {priorityLabel(visit.priority)}
