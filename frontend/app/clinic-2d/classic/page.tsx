@@ -2,22 +2,22 @@ import type { Metadata } from "next";
 import Clinic2DClient from "../Clinic2DClient";
 
 export const metadata: Metadata = {
-  title: "Bản đồ phòng khám 2D",
+  title: "2D Clinic Map — Floor 1",
   description:
-    "Bản đồ 2D nhẹ tầng 1 bệnh viện: 48 khoa phòng, tìm phòng theo tên hoặc mã, lọc theo khu vực và tình trạng, xem đường đi từ cổng chính. Dành cho máy yếu, mạng chậm và trình đọc màn hình.",
+    "Lightweight 2D map of the hospital's first floor: 48 clinics and service rooms, search by name or code, filter by zone and status, and see the walking route from the main entrance. Built for low-end devices, slow networks and screen readers.",
   openGraph: {
-    title: "Bản đồ phòng khám 2D",
+    title: "2D Clinic Map — Floor 1",
     description:
-      "Bản đồ 2D nhẹ tầng 1 bệnh viện: 48 khoa phòng, tìm phòng theo tên hoặc mã, lọc theo khu vực và tình trạng, xem đường đi từ cổng chính. Dành cho máy yếu, mạng chậm và trình đọc màn hình.",
+      "Lightweight 2D map of the hospital's first floor: 48 clinics and service rooms, search by name or code, filter by zone and status, and see the walking route from the main entrance. Built for low-end devices, slow networks and screen readers.",
     url: "/clinic-2d/classic",
     siteName: "QueueLess",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Bản đồ phòng khám 2D",
+    title: "2D Clinic Map — Floor 1",
     description:
-      "Bản đồ 2D nhẹ tầng 1 bệnh viện: 48 khoa phòng, tìm phòng theo tên hoặc mã, lọc theo khu vực và tình trạng, xem đường đi từ cổng chính. Dành cho máy yếu, mạng chậm và trình đọc màn hình.",
+      "Lightweight 2D map of the hospital's first floor: 48 clinics and service rooms, search by name or code, filter by zone and status, and see the walking route from the main entrance. Built for low-end devices, slow networks and screen readers.",
   },
   alternates: {
     canonical: "/clinic-2d/classic",

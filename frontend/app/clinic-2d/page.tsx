@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import Clinic3DClient from "./Clinic3DClient";
 
 export const metadata: Metadata = {
-  title: "Bản đồ phòng khám 3D",
+  title: "3D Clinic Map — Floor 1",
   description:
-    "Bản đồ 3D tương tác tầng 1 bệnh viện: 48 khoa phòng, xem tổng quan, đi bộ trong phòng và tìm đường từ cổng chính.",
+    "Interactive 3D map of the hospital's first floor: 48 clinics and service rooms, take an overview, walk into a room, and find your way from the main entrance.",
 };
 
 export default function Clinic3DPage() {
