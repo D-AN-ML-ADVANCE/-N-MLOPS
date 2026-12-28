@@ -173,7 +173,7 @@ function walk(dir, out = []) {
   }
   return out;
 }
-const slotRe = Object.keys(EXPECTED).map((s) => s.replace(/-/g, "\\-")).join("|");
+const slotRe = Object.keys(EXPECTED).map((s) => s.replace(/[.*+?^$()|[\]{}\\]/g, "\\$&")).join("|");
 const useRe = new RegExp(`(?:^|[\\s"'\`])(?:hover:|focus:|focus-visible:|sm:|md:|lg:|disabled:)*(?:bg|text|border|ring|outline|from|via|to|fill|stroke|divide|placeholder|accent|caret|shadow)-(${slotRe})(?![\\w-])`, "g");
 let existingUse = 0;
 for (const f of ["app", "components", "lib"].flatMap((d) => walk(path.join(FRONTEND, d)))) {
