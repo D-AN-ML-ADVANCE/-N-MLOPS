@@ -44,11 +44,19 @@ export default function JourneyPage() {
 
   const [visitInput, setVisitInput] = useState("");
   const [visitId, setVisitId] = useState<number | null>(null);
-  const [journey, setJourney] = useState<VisitJourney | null>(null);
+  const [snapshot, setSnapshot] = useState<{
+    journey: VisitJourney;
+    time: Date;
+    patient: typeof patientSession;
+    portal: typeof portalSession;
+  } | null>(null);
+  const current = snapshot && snapshot.patient === patientSession && snapshot.portal === portalSession
+    ? snapshot : null;
+  const journey = current?.journey;
+  const lastRefreshed = current?.time;
   const [loading, setLoading] = useState(false);
   const [failure, setFailure] = useState<FailureState | null>(null);
   const [inputError, setInputError] = useState<string | null>(null);
-  const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
   const inFlight = useRef<{ id: number; seq: number } | null>(null);
   const refreshSeq = useRef(0);
 
@@ -60,23 +68,24 @@ export default function JourneyPage() {
     }
   }, []);
 
-  const refresh = useCallback(async (targetId: number) => {
+  const refresh = useCallback(async (targetId: number, background = false) => {
     const pending = inFlight.current;
     if (pending && pending.id === targetId) return;
     const seq = ++refreshSeq.current;
     inFlight.current = { id: targetId, seq };
-    setLoading(true);
+    if (!background) setLoading(true);
     try {
       const data = await getJourney(targetId);
       // Ignore responses that arrive after the lookup changed or unmounted.
       if (seq !== refreshSeq.current) return;
-      setJourney(data);
+      setSnapshot({ journey: data, time: new Date(), patient: patientSession, portal: portalSession });
       setFailure(null);
-      setLastRefreshed(new Date());
     } catch (err) {
       if (seq !== refreshSeq.current) return;
-      setJourney(null);
       const status = httpStatusOf(err);
+      if (status !== null && status < 500 && status !== 408 && status !== 429) {
+        setSnapshot(null);
+      }
       if (status === 404) {
         setFailure({
           kind: "error",
@@ -99,15 +108,17 @@ export default function JourneyPage() {
       if (inFlight.current?.seq === seq) inFlight.current = null;
       if (seq === refreshSeq.current) setLoading(false);
     }
-  }, []);
+  }, [patientSession, portalSession]);
 
   useEffect(() => {
     if (!hydrated || visitId === null) return;
+    setSnapshot(null);
+    setFailure(null);
     void refresh(visitId);
-    const timer = setInterval(() => void refresh(visitId), 8000);
     const onVisibility = () => {
-      if (!document.hidden) void refresh(visitId);
+      if (!document.hidden) void refresh(visitId, true);
     };
+    const timer = setInterval(onVisibility, 8000);
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       refreshSeq.current += 1;
@@ -125,33 +136,35 @@ export default function JourneyPage() {
       return;
     }
     setInputError(null);
-    setFailure(null);
-    setJourney(null);
-    setLastRefreshed(null);
     if (parsed === visitId) {
       void refresh(parsed);
     } else {
+      refreshSeq.current += 1;
+      setSnapshot(null);
+      setFailure(null);
       setVisitId(parsed);
     }
     router.replace(`/journey?visit=${parsed}`, { scroll: false });
   }
 
-  const signedInAs = patientSession
-    ? `patient ${patientSession.phone}`
-    : portalSession
-      ? `${portalSession.role} ${portalSession.name}`
-      : null;
+  const staffPortal = !patientSession && (portalSession?.role === "staff" || portalSession?.role === "admin")
+    ? portalSession : null;
+  const nav = patientSession && journey
+    ? { href: `/queue/${journey.visit.id}`, label: t("queue.title") }
+    : staffPortal
+      ? { href: "/reception/twin", label: t("rooms.navTwin") }
+      : { href: "/check-token", label: t("nav.checkToken") };
   const visitStatusKey = journey ? VISIT_STATUS_KEYS[journey.visit.status] : undefined;
   const visitStatusLabel = journey
     ? visitStatusKey
       ? t(visitStatusKey)
       : journey.visit.status
     : "";
-  // A finished/cancelled visit has no "current room" by design; saying
-  // "no room assigned yet" there would be false. Only show that badge while
-  // the visit is still active.
-  const visitIsTerminal =
-    journey?.visit.status === "completed" || journey?.visit.status === "cancelled";
+  const visitIsTerminal = journey && ["completed", "cancelled", "absent", "skipped"].includes(journey.visit.status);
+  const roomCue = !journey || failure || visitIsTerminal ? null
+    : journey.current_room_code
+      ? t("journey.atRoom", { code: journey.current_room_code })
+      : journey.visit.status === "awaiting_assignment" ? t("journey.noRoom") : null;
 
   return (
     <>
@@ -166,9 +179,9 @@ export default function JourneyPage() {
             <h1 className="text-lg font-black text-slate-950">{t("journey.title")}</h1>
           </div>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-4 text-xs font-semibold text-ink-subtle">
-            {signedInAs && <span className="hidden min-w-0 [overflow-wrap:anywhere] sm:inline">{t("journey.signedIn", { who: signedInAs })}</span>}
-            <Link href="/reception/twin" className="inline-flex min-h-6 items-center hover:text-blue-600">
-              {t("rooms.navTwin")}
+            {staffPortal && <span className="hidden min-w-0 [overflow-wrap:anywhere] sm:inline">{t("journey.signedIn", { who: `${staffPortal.role} ${staffPortal.name}` })}</span>}
+            <Link href={nav.href} className="inline-flex min-h-6 items-center hover:text-blue-600">
+              {nav.label}
             </Link>
           </div>
         </div>
@@ -226,17 +239,16 @@ export default function JourneyPage() {
           >
             <p className="font-bold">{failureText(failure, t).title}</p>
             <p className="mt-1 text-xs text-rose-700">
-              {failureText(failure, t).body}
+              {journey && lastRefreshed
+                ? t("state.staleBody", { time: formatClock(lastRefreshed) })
+                : failureText(failure, t).body}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {visitId !== null && (
                 <button
                   type="button"
                   disabled={loading}
-                  onClick={() => {
-                    setFailure(null);
-                    void refresh(visitId);
-                  }}
+                  onClick={() => void refresh(visitId)}
                   className="min-h-11 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50"
                 >
                   {loading ? t("common.retrying") : t("common.retry")}
@@ -274,13 +286,9 @@ export default function JourneyPage() {
             <section className="min-w-0 rounded-3xl border-2 border-blue-600/20 bg-surface p-6 shadow-xl shadow-blue-500/5">
               <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  {journey.current_room_code ? (
+                  {roomCue && (
                     <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
-                      {t("journey.atRoom", { code: journey.current_room_code })}
-                    </p>
-                  ) : visitIsTerminal ? null : (
-                    <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
-                      {t("journey.noRoom")}
+                      {roomCue}
                     </p>
                   )}
                   <h2 className="mt-1 min-w-0 text-2xl font-black text-slate-950 [overflow-wrap:anywhere]">
@@ -298,9 +306,11 @@ export default function JourneyPage() {
                   {visitStatusLabel}
                 </span>
               </div>
-              <p className="mt-4 min-w-0 rounded-2xl bg-blue-50/80 p-4 text-sm font-semibold text-blue-900 [overflow-wrap:anywhere]" aria-live="polite">
-                {journey.next_step}
-              </p>
+              {!failure && (
+                <p className="mt-4 min-w-0 rounded-2xl bg-blue-50/80 p-4 text-sm font-semibold text-blue-900 [overflow-wrap:anywhere]" aria-live="polite">
+                  {journey.next_step}
+                </p>
+              )}
             </section>
 
             <div className="grid gap-6 md:grid-cols-2">

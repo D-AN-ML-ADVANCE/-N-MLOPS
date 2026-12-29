@@ -29,6 +29,8 @@ type Patient = {
   phone: string;
   department: string;
   token_number: number;
+  intake_key?: string | null;
+  visit_step?: string | null;
   status: string;
   symptoms: string | null;
   priority: string;
@@ -573,6 +575,7 @@ export default function QueueClient() {
 
   const isTerminal = terminalStatuses.has(patient.status);
   const awaitingRoom = patient.status === "awaiting_assignment";
+  const receptionVisit = awaitingRoom || patient.intake_key != null || patient.visit_step != null;
 
   const canLeaveQueue =
     patient.status === "waiting" || patient.status === "called";
@@ -590,6 +593,7 @@ export default function QueueClient() {
         <p className="mt-3 text-4xl font-black">
           Token #{patient.token_number}
         </p>
+        {receptionVisit && <p>{t("journey.visitIdLabel")}: {patient.id}</p>}
 
         <p className="mt-1 text-sm font-semibold">
           {t("queue.departmentSuffix", { department })}
@@ -667,6 +671,14 @@ export default function QueueClient() {
               {t("queue.departmentSuffix", { department })}
             </p>
           </div>
+          {receptionVisit && (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-border px-6 py-2 text-sm">
+              <span>{t("journey.visitIdLabel")}: <strong>{patient.id}</strong></span>
+              <Link href={`/journey?visit=${patient.id}`} className="inline-flex min-h-11 items-center font-semibold text-blue-700 underline">
+                {t("journey.title")}
+              </Link>
+            </div>
+          )}
 
           {stale && lastUpdated && (
             <div role="status" className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 px-6 py-3 text-sm text-amber-950">
@@ -825,9 +837,6 @@ export default function QueueClient() {
             {awaitingRoom && (
               <div className="mt-4 rounded-xl bg-canvas p-4 text-sm text-ink">
                 <p>{t("queue.awaitingRoomHint")}</p>
-                <Link href={`/journey?visit=${patient.id}`} className="inline-flex min-h-11 items-center font-semibold text-blue-700 underline">
-                  {t("journey.title")}
-                </Link>
               </div>
             )}
             {!isTerminal && !awaitingRoom && (

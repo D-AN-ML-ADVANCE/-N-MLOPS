@@ -7,7 +7,6 @@ import { useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import {
-  LOGIN_ROUTES,
   ROLE_ROUTES,
   clearPatientSession,
   clearPortalSession,
@@ -180,14 +179,10 @@ export default function HomePage() {
               </Link>
             </div>
 
-            <p className="mt-3 text-xs">
-              <Link
-                href="/opds"
-                className="inline-block py-1 font-semibold text-blue-600 underline transition motion-reduce:transition-none hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                {t("landing.liveBoardLink")}
-              </Link>
-            </p>
+            <div className="mt-3 flex flex-wrap gap-x-5 text-sm font-semibold text-blue-700 underline">
+              <Link href="/opds" className="inline-flex min-h-11 items-center">{t("landing.liveBoardLink")}</Link>
+              <Link href="/clinic-2d" prefetch={false} className="inline-flex min-h-11 items-center">{t("clinic.mapLink")}</Link>
+            </div>
           </section>
 
           <section aria-labelledby="portals-heading" className="mt-6 sm:mt-8">

@@ -2,11 +2,12 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import RoomActions from "./RoomActions";
 import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
-  ArrowDownWideNarrow, ArrowLeft, Check, Clock3, DoorOpen, Link2, MapPin, Maximize2, Minus, Navigation, Plus,
-  Route, Scan, Search, Shrink, Stethoscope, TriangleAlert, Users, X,
+  ArrowDownWideNarrow, ArrowLeft, Check, Clock3, DoorOpen, MapPin, Maximize2, Minus, Navigation, Plus,
+  Scan, Search, Shrink, Stethoscope, TriangleAlert, Users, X,
 } from "lucide-react";
 import {
   CLINIC_ROOMS, ENTRANCE_POINT, FLOOR_H, FLOOR_W,
@@ -60,18 +61,6 @@ function clampView(v: ViewBox): ViewBox {
 }
 
 
-
-// BN-1 (permission matrix §5): rooms that must not offer a generic
-// "Đăng ký khám" deep-link. Non-registration rooms (training, insurance,
-// waiting hall, entrance, pharmacy, records, sterile supply, on-call,
-// info desk, canteen, call center) + restricted critical-care rooms where
-// the patient does not self-register into ICU/theatre (p601/p602/p603/p605).
-// ER/resuscitation (p604/p606) keep the CTA (priority=emergency route).
-const NON_REGISTER_ROOM_IDS = new Set(["p106", "p204", "p303", "p404", "p405", "p702", "p703", "p705", "p004", "p005", "p006"]);
-const RESTRICTED_ROOM_IDS = new Set(["p601", "p602", "p603", "p605"]);
-function canRegisterOnline(room: { id: string; open: boolean }): boolean {
-  return room.open && !NON_REGISTER_ROOM_IDS.has(room.id) && !RESTRICTED_ROOM_IDS.has(room.id);
-}
 
 function furnitureFor(room: { id: string; category: ClinicCategory }): ClinicFurniture {
   const custom = ROOM_FURNITURE[room.id];
@@ -2410,20 +2399,6 @@ export default function Clinic2DClient() {
               </div>
             </dl>
 
-            {selected.open && !canRegisterOnline(selected) && (
-              <div id="clinic-no-register-note" className="mt-3 flex items-start gap-2 rounded-xl border border-border bg-canvas px-3 py-2.5 text-sm text-slate-700" role="note">
-                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p>{t("clinic.2dBookingNotice")}</p>
-              </div>
-            )}
-
-            {!selected.open && (
-              <div id="clinic-closed-note" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" role="note">
-                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p>{t("clinic.2dClosedNotice", { hours: textFor(selected.hours, locale) })}</p>
-              </div>
-            )}
-
             <div className="mt-3">
               <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">{t("clinic.detailServices")}</p>
               <ul className="mt-1.5 flex flex-wrap gap-1.5">
@@ -2493,38 +2468,15 @@ export default function Clinic2DClient() {
               </section>
             )}
 
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              {canRegisterOnline(selected) ? (
-                <Link href="/register" title={`${t("clinic.registerTitle")} ${selected.code} — ${roomNameFor(selected, locale)}`} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-primary px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
-                  {t("clinic.registerNow")}
-                </Link>
-              ) : selected.open ? (
-                <button type="button" onClick={() => selectRoom("p203", true, true)} title={`${t("clinic.2dReceptionTitle")} ${selected.code} — ${roomNameFor(selected, locale)} ${t("clinic.2dNoOnline")}`} aria-describedby="clinic-no-register-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-800 shadow-sm hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
-                  {t("clinic.2dReceptionNote")}
-                </button>
-              ) : (
-                <Link href="/register" title={`${t("clinic.bookAheadTitle")} ${selected.code} — ${roomNameFor(selected, locale)}`} aria-describedby="clinic-closed-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-center text-sm font-extrabold leading-snug text-amber-900 shadow-sm hover:bg-amber-100 active:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
-                  {t("clinic.bookAhead")}
-                </Link>
-              )}
-              <button
-                type="button" onClick={() => setShowRoute((v) => !v)}
-                aria-pressed={showRoute}
-                className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-center text-sm font-extrabold leading-snug shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${showRoute ? "border-slate-700 bg-slate-700 text-white" : "border-emerald-600 bg-surface text-emerald-800 hover:bg-emerald-50 active:bg-emerald-100"}`}
-              >
-                <Route className="h-4 w-4 shrink-0" aria-hidden="true" /> <span className="min-w-0">{showRoute ? t("clinic.hideRoute") : selected.category === "capcuu" ? t("clinic.routeFromAmbulance") : t("clinic.routeFromGate")}</span>
-              </button>
-              <Link href="/opds" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
-                {t("clinic.opdQueue")}
-              </Link>
-              <button
-                type="button" onClick={copyRoomLink}
-                title={t("clinic.copyLinkTitle", { code: selected.code, name: roomNameFor(selected, locale) })}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
-              >
-                {linkCopied ? <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> : <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />} <span className="min-w-0" aria-live="polite">{linkCopied ? t("clinic.linkCopied") : t("clinic.copyLink")}</span>
-              </button>
-            </div>
+            <RoomActions
+              room={selected}
+              view="2D"
+              showRoute={showRoute}
+              onToggleRoute={() => setShowRoute((v) => !v)}
+              copied={linkCopied}
+              onCopy={copyRoomLink}
+              onReception={() => selectRoom("p203", true, true)}
+            />
 
             {route && (
               <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3.5">

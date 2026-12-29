@@ -3,11 +3,12 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import RoomActions from "./RoomActions";
 import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
-  ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, Link2, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
-  Route, Scan, Search, Shrink, Stethoscope, TriangleAlert, Users, X,
+  ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
+  Scan, Search, Shrink, Stethoscope, TriangleAlert, Users, X,
 } from "lucide-react";
 import {
   CLINIC_ROOMS,
@@ -1133,8 +1134,8 @@ export default function Clinic3DClient() {
                 <p className="rounded-full bg-white/90 px-4 py-2 text-sm font-bold text-slate-700 shadow">{t("clinic.loading3d")}</p>
               </div>
             ) : null}
-          <div role="img" title={`A: ${routeOriginFor(routeOriginLabel(selected), locale)} · B: ${selected.code} · ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: routeOriginFor(routeOriginLabel(selected), locale), b: `${selected.code} · ${roomNameFor(selected, locale)}` })} className="absolute bottom-3 right-3 z-20 max-w-[calc(100%-1.5rem)] truncate rounded-full sm:max-w-[48%] bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
-            <span className="hidden sm:inline">A: {routeOriginFor(routeOriginLabel(selected), locale).charAt(0).toUpperCase() + routeOriginFor(routeOriginLabel(selected), locale).slice(1)} · </span>B: {selected.code} · {roomNameFor(selected, locale)}
+          <div role="img" title={`A: ${routeOriginFor(routeOriginLabel(selected), locale)} · B: ${selected.code} · ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: routeOriginFor(routeOriginLabel(selected), locale), b: `${selected.code} · ${roomNameFor(selected, locale)}` })} className="absolute bottom-3 right-3 z-20 max-w-[calc(100%-1.5rem)] wrap-anywhere rounded-xl sm:max-w-[48%] bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
+            B: {selected.code} · {roomNameFor(selected, locale)}
           </div>
           <div id="clinic3d-live" role="status" aria-live="polite" className={`pointer-events-none absolute left-3 top-[64px] z-30 max-w-[calc(100%-160px)] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow transition-opacity duration-500 motion-reduce:transition-none ${announcement ? "opacity-100" : "opacity-0"}`}>
             {announcement}
@@ -1145,7 +1146,7 @@ export default function Clinic3DClient() {
                 type="button"
                 aria-label={t("clinic.holdForward")}
                 title={t("clinic.holdForward")}
-                className="absolute bottom-12 right-3 z-30 flex h-14 w-14 items-center justify-center rounded-full border border-border-strong bg-white/95 text-xl font-black text-slate-800 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                className="absolute bottom-16 right-3 z-30 flex h-14 w-14 items-center justify-center rounded-full border border-border-strong bg-white/95 text-xl font-black text-slate-800 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: 1, strafe: joy.x }); }}
                 onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
@@ -1161,7 +1162,7 @@ export default function Clinic3DClient() {
                 type="button"
                 aria-label={t("clinic.holdBack")}
                 title={t("clinic.holdBack")}
-                className="absolute bottom-12 right-[76px] z-30 flex h-14 w-14 items-center justify-center rounded-full border border-border-strong bg-white/95 text-xl font-black text-slate-800 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                className="absolute bottom-16 right-[76px] z-30 flex h-14 w-14 items-center justify-center rounded-full border border-border-strong bg-white/95 text-xl font-black text-slate-800 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
                 onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: -1, strafe: joy.x }); }}
                 onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
                 onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
@@ -1329,12 +1330,6 @@ export default function Clinic3DClient() {
               </div>
             </dl>
 
-            {!selected.open && (
-              <div id="clinic-closed-note" className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900" role="note">
-                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                <p>{t("clinic.2dClosedNotice", { hours: textFor(selected.hours, locale) })}</p>
-              </div>
-            )}
 
             <div className="mt-3">
               <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">{t("clinic.detailServices")}</p>
@@ -1405,37 +1400,15 @@ export default function Clinic3DClient() {
               </section>
             )}
 
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              {selected.open ? (
-                <Link href="/register" title={`${t("clinic.registerTitle")} ${selected.code} — ${roomNameFor(selected, locale)}`} className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full bg-primary px-3 py-2 text-center text-sm font-extrabold leading-snug text-white shadow hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
-                  {t("clinic.registerNow")}
-                </Link>
-              ) : (
-                <Link href="/register" title={`${t("clinic.bookAheadTitle")} ${selected.code} — ${roomNameFor(selected, locale)}`} aria-describedby="clinic-closed-note" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-2 text-center text-sm font-extrabold leading-snug text-amber-900 shadow-sm hover:bg-amber-100 active:bg-amber-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2">
-                  {t("clinic.bookAhead")}
-                </Link>
-              )}
-              <button
-                type="button" onClick={() => setShowRoute((v) => !v)}
-                aria-pressed={showRoute}
-                className={`inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-center text-sm font-extrabold leading-snug shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${showRoute ? "border-slate-700 bg-slate-700 text-white" : "border-emerald-600 bg-surface text-emerald-800 hover:bg-emerald-50 active:bg-emerald-100"}`}
-              >
-                <Route className="h-4 w-4 shrink-0" aria-hidden="true" /> <span className="min-w-0">{showRoute ? t("clinic.hideRoute") : selected.category === "capcuu" ? t("clinic.routeFromAmbulance") : t("clinic.routeFromGate")}</span>
-              </button>
-              <Link href="/opds" className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">
-                {t("clinic.opdQueue")}
-              </Link>
-              <button
-                type="button" onClick={copyRoomLink}
-                title={t("clinic.copyLinkTitle", { code: selected.code, name: roomNameFor(selected, locale) })}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-full border border-border-strong bg-surface px-3 py-2 text-center text-sm font-extrabold leading-snug text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
-              >
-                {linkCopied ? <Check className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" /> : <Link2 className="h-4 w-4 shrink-0" aria-hidden="true" />} <span className="min-w-0">{linkCopied ? t("clinic.linkCopied") : t("clinic.copyLink")}</span>
-              </button>
-              <span role="status" aria-live="polite" className="sr-only">
-                {linkCopied ? t("clinic.linkCopied") : ""}
-              </span>
-            </div>
+            <RoomActions
+              room={selected}
+              view="3D"
+              showRoute={showRoute}
+              onToggleRoute={() => setShowRoute((v) => !v)}
+              copied={linkCopied}
+              onCopy={copyRoomLink}
+              onReception={() => selectRoom("p203")}
+            />
 
             {route && (
               <div className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/70 p-3.5">
