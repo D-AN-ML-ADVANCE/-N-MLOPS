@@ -13,6 +13,8 @@ import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 
+import { PriorityReview, reviewCopy } from "./PriorityReview";
+
 type Patient = {
   id: number;
   name: string;
@@ -78,7 +80,7 @@ export default function DoctorPortalPage() {
 
 function Workspace() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   // Localized department label: known department codes come from the shared
   // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
   const deptLabel = (code: string | null | undefined, fallback: string) =>
@@ -255,6 +257,7 @@ function Workspace() {
         throw new Error(`Error ${response.status}`);
       }
       const data: Patient[] = await response.json();
+      if (controller.signal.aborted) return false;
       setPatients(data);
       patientCountRef.current = data.length;
       setLastRefreshed(new Date());
@@ -280,8 +283,10 @@ function Workspace() {
       setRetryAction(() => fetchDepartmentPatientsImpl);
       return false;
     } finally {
-      inFlight.current = false;
-      setLoading(false);
+      if (abortRef.current === controller) {
+        inFlight.current = false;
+        setLoading(false);
+      }
     }
   }, [selectedDept, t]);
 
@@ -506,6 +511,35 @@ function Workspace() {
         : current
     );
   };
+
+  async function confirmPriority(patient: Patient, priority: string) {
+    if (actionInFlightRef.current || patient.status !== "waiting") return;
+    actionInFlightRef.current = true;
+    setActionLoading(true);
+    setMessage(null);
+    const [, , , success, conflict, failure] = reviewCopy[locale];
+    let result: string = failure;
+    try {
+      const response = await portalFetch(`/patients/${patient.id}/priority`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ priority, expected_priority: patient.priority }),
+      });
+      if (response.status === 409) result = conflict;
+      else if (response.ok && (await response.json())?.priority === priority) result = success;
+    } catch {
+      result = failure;
+    } finally {
+      // Never replay a verification via Retry. Read back even after an ambiguous timeout.
+      setRetryAction(() => fetchDepartmentPatients);
+      setMessage({ text: `#${patient.token_number}: ${result}`, type: result === success ? "success" : "error" });
+      abortRef.current?.abort();
+      inFlight.current = false;
+      await fetchDepartmentPatients();
+      actionInFlightRef.current = false;
+      setActionLoading(false);
+    }
+  }
 
   const getPriorityBadge = (priority: string) => {
     switch (priority) {
@@ -1033,6 +1067,13 @@ function Workspace() {
                                   </span>
                                 )}
                               </div>
+                              {session?.role === "staff" && <PriorityReview
+                                key={patient.priority}
+                                current={patient.priority}
+                                identity={`#${patient.token_number} ${patient.name}`}
+                                busy={actionLoading}
+                                save={(priority) => confirmPriority(patient, priority)}
+                              />}
                             </div>
                           </div>
 

@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { displayPhone } from "@/lib/phone";
+import { BadgeCheck, HeartPulse, ClipboardCheck } from "lucide-react";
+import { guide, outpatient } from "./intake";
+import { primaryAction, ReceptionLink } from "@/components/PhoneField";
 import Link from "next/link";
 import { DEPARTMENT_KEYS, useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -39,7 +42,8 @@ export default function RegisterPage() {
 
 function RegistrationForm() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = guide[locale];
 
   const hydrated = useHydrated();
   const patient = usePatientSession();
@@ -49,7 +53,24 @@ function RegistrationForm() {
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   const [department, setDepartment] = useState("");
-  const [priority, setPriority] = useState("regular");
+  const [known, setKnown] = useState(false);
+  const [active, setActive] = useState<string[] | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const resolved = known ? department : "general";
+  const ready = active && (known ? active.length > 0 : active.includes("general"));
+  useEffect(() => {
+    if (!verifiedPhone) return;
+    const controller = new AbortController();
+    void patientFetch("/departments", { signal: controller.signal, cache: "no-store" })
+      .then(r => r.ok ? r.json() : [])
+      .then(data => {
+        if (controller.signal.aborted) return;
+        const choices = outpatient.filter(code => Array.isArray(data) && data.some(d => d?.code === code && d.is_active === true));
+        setActive(choices);
+        setDepartment(old => choices.includes(old) ? old : "");
+      }).catch(() => { if (!controller.signal.aborted) setActive([]); });
+    return () => controller.abort();
+  }, [verifiedPhone, refresh]);
   const [symptoms, setSymptoms] = useState("");
 
   const [errors, setErrors] = useState<{
@@ -73,7 +94,7 @@ function RegistrationForm() {
   useEffect(() => {
     if (!hydrated) return;
     const code = new URLSearchParams(window.location.search).get("department");
-    const selected = code && Object.hasOwn(DEPARTMENT_KEYS, code) ? code : "";
+    const selected = code && outpatient.includes(code) ? code : "";
     if (!patient) {
       router.replace(selected ? "/verify?department=" + selected : "/verify");
       return;
@@ -86,7 +107,7 @@ function RegistrationForm() {
         router.replace(route);
         return;
       }
-      if (selected) setDepartment(selected);
+      if (selected) { setDepartment(selected); setKnown(true); }
       setCheckedPatient(patient);
     });
     return () => { cancelled = true; };
@@ -120,7 +141,7 @@ function RegistrationForm() {
       newErrors.age = t("register.errorAgeValid");
     }
 
-    if (!department) {
+    if (!active?.includes(resolved)) {
       newErrors.department = t("register.errorDepartment");
     }
 
@@ -147,7 +168,7 @@ function RegistrationForm() {
   ) => {
     e.preventDefault();
 
-    if (submitting.current || !verifiedPhone || getPatientSession() !== patient) return;
+    if (!ready || submitting.current || !verifiedPhone || getPatientSession() !== patient) return;
 
     const isValid = validateForm();
 
@@ -172,9 +193,8 @@ function RegistrationForm() {
           name: name.trim(),
           age: Number(age),
           phone: verifiedPhone,
-          department: department,
-          priority: priority,
-          symptoms: symptoms.trim() || null,
+          department: resolved,
+          symptoms: symptoms.replace(/\s+/g, " ").trim() || null,
         }),
       });
 
@@ -188,10 +208,15 @@ function RegistrationForm() {
           // The OTP session expired — verify again, then come back.
           clearPatientSession();
           try { sessionStorage.setItem("pendingVerifyPhone", verifiedPhone); } catch { /* Enter it again. */ }
-          router.replace(`/verify?department=${department}`);
+          router.replace(known ? `/verify?department=${department}` : "/verify");
           return;
         }
 
+        if (response.status === 422) {
+          setRefresh(v => v + 1);
+          setServerError(copy.unavailable);
+          return;
+        }
         const detail = data?.detail;
 
         // 409: this mobile number already holds a live token.
@@ -251,62 +276,19 @@ function RegistrationForm() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
-
-      <div className="mx-auto max-w-3xl">
-
-        {/* HEADER */}
-
-        <div className="mb-8">
-
-          <p className="text-sm font-bold uppercase tracking-widest text-blue-600">
-            QUEUELESS
-          </p>
-
-          <h1 className="mt-2 text-4xl font-extrabold tracking-tight text-slate-950">
-            {t("register.title")}
-          </h1>
-
-          <p className="mt-3 text-sm font-medium text-ink-muted">
-            {t("register.subtitle")}
-          </p>
-
-          <div className="mt-4">
-            <LanguageSwitcher />
-          </div>
-
+      <main id="main" className="min-h-screen bg-canvas px-3 py-4 text-ink sm:px-6 sm:py-7">
+      <div className="mx-auto max-w-2xl">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{t("register.title")}</h1>
+          <LanguageSwitcher />
         </div>
-
-        {/* REGISTRATION CARD */}
-
-        <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-xl shadow-slate-200/50">
-
-          {/* VERIFIED MOBILE */}
-
-          <div className="border-b border-slate-100 bg-emerald-50 px-6 py-5 sm:px-8">
-
-            <div className="flex items-center gap-3">
-
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                ✓
-              </div>
-
-              <div>
-
-                <p className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                  {t("register.verified")}
-                </p>
-
-                <p className="mt-1 break-words text-sm font-semibold text-slate-800">
-                  {displayPhone(verifiedPhone)}
-                </p>
-
-              </div>
-
-            </div>
-
+        <p className="mb-4 flex gap-3 text-sm leading-6"><HeartPulse aria-hidden className="mt-0.5 shrink-0 text-danger" size={21} />{copy.urgent}</p>
+        <div className="rounded-2xl border border-border bg-surface">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-4 text-sm sm:px-6">
+            <BadgeCheck aria-hidden size={20} className="text-info" />
+            <span>{t("register.verified")}</span>
+            <strong className="tabular-nums">{displayPhone(verifiedPhone, true)}</strong>
           </div>
-
           {/* FORM — noValidate keeps the styled bilingual inline errors as the
               single feedback channel (the number input's native min/max bubble
               would otherwise pre-empt them in the browser's language). */}
@@ -315,10 +297,10 @@ function RegistrationForm() {
             id="register-form"
             onSubmit={handleSubmit}
             noValidate
-            className="space-y-6 p-6 sm:p-8"
+            className="space-y-5 p-4 sm:p-6"
           >
 
-            {/* NAME */}
+            <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
 
             <div>
 
@@ -346,7 +328,7 @@ function RegistrationForm() {
                   errors.name
                     ? "border-rose-400"
                     : "border-border"
-                } bg-surface px-4 py-3 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
+                } bg-surface px-4 py-3 text-base font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
               />
 
               {errors.name && (
@@ -378,10 +360,8 @@ function RegistrationForm() {
                 name="age"
                 aria-invalid={Boolean(errors.age)}
                 aria-describedby={errors.age ? "age-error" : undefined}
-                type="number"
-                min="1"
-                max="120"
-                step="1"
+                type="text"
+                maxLength={3}
                 inputMode="numeric"
                 value={age}
                 onChange={(e) =>
@@ -392,7 +372,7 @@ function RegistrationForm() {
                   errors.age
                     ? "border-rose-400"
                     : "border-border"
-                } bg-surface px-4 py-3 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
+                } bg-surface px-4 py-3 text-base font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
               />
 
               {errors.age && (
@@ -407,107 +387,37 @@ function RegistrationForm() {
 
             </div>
 
-            {/* DEPARTMENT */}
-
-            <div>
-
-              <label
-                htmlFor="department"
-                className="mb-2 block text-sm font-bold text-ink"
-              >
-                {t("register.departmentLabel")}
-              </label>
-
-              <select
-                ref={departmentInputRef}
-                id="department"
-                name="department"
-                aria-invalid={Boolean(errors.department)}
-                aria-describedby={
-                  errors.department ? "department-error" : undefined
-                }
-                value={department}
-                onChange={(e) =>
-                  setDepartment(e.target.value)
-                }
-                className={`w-full rounded-xl border ${
-                  errors.department
-                    ? "border-rose-400"
-                    : "border-border"
-                } bg-surface px-4 py-3 text-sm font-semibold text-ink outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
-              >
-
-                <option value="">
-                  {t("register.departmentPlaceholder")}
-                </option>
-
-                {Object.entries(DEPARTMENT_KEYS).map(([code, key]) => (
-                  <option key={code} value={code}>{t(key)}</option>
-                ))}
-              </select>
-
-              {errors.department && (
-                <p
-                  id="department-error"
-                  role="alert"
-                  className="mt-1.5 text-xs font-medium text-rose-600"
-                >
-                  {errors.department}
-                </p>
+            </div>
+            <fieldset disabled={isSubmitting} className="min-w-0">
+              <legend className="mb-2 font-bold">{copy.route}</legend>
+              {[false, true].map(specific => (
+                <label key={String(specific)} className="mb-2 flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm has-checked:border-info has-checked:bg-canvas">
+                  <input className="mt-1 shrink-0 accent-blue-700" type="radio" name="path" value={specific ? "known" : "unsure"} checked={specific === known}
+                    onChange={() => { setKnown(specific); setErrors(prev => ({ ...prev, department: undefined })); setServerError(""); }} />
+                  <span className="font-semibold">{specific ? copy.known : copy.unsure}
+                    {!specific && !known && active?.includes("general") && <span className="mt-1 block font-normal leading-5 text-ink-muted">{copy.explain}</span>}
+                  </span>
+                </label>
+              ))}
+              {!active ? <p role="status">{t("common.loading")}</p> : !ready ? (
+                <div role="status" className="text-sm">
+                  {copy.unavailable}
+                  <button className="focus-ring min-h-11 px-2 font-bold text-info" type="button" onClick={() => { setActive(null); setRefresh(v => v + 1); }}>{t("common.retry")}</button>
+                  <ReceptionLink />
+                </div>
+              ) : known && (
+                <div className="mt-4">
+                  <label className="mb-2 block text-sm font-semibold" htmlFor="department">{t("register.departmentLabel")}</label>
+                  <select className="focus-ring min-h-12 w-full rounded-xl border border-border-strong bg-surface px-3 text-base text-ink" ref={departmentInputRef} id="department" name="department" required value={department}
+                    aria-invalid={!!errors.department} aria-describedby={errors.department ? "department-error" : undefined}
+                    onChange={e => { setDepartment(e.target.value); setErrors(prev => ({ ...prev, department: undefined })); }}>
+                    <option value="">{t("register.departmentPlaceholder")}</option>
+                    {active.map(code => <option key={code} value={code}>{t(DEPARTMENT_KEYS[code])}</option>)}
+                  </select>
+                  {errors.department && <p id="department-error" role="alert" className="mt-2 text-sm text-danger">{errors.department}</p>}
+                </div>
               )}
-
-            </div>
-
-            {/* PRIORITY */}
-
-            <div>
-
-              <label
-                htmlFor="priority"
-                className="mb-2 block text-sm font-bold text-ink"
-              >
-                {t("register.priorityLabel")}
-              </label>
-
-              <select
-                id="priority"
-                name="priority"
-                value={priority}
-                onChange={(e) =>
-                  setPriority(e.target.value)
-                }
-                className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold text-ink outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
-              >
-
-                <option value="regular">
-                  {t("priority.regular")}
-                </option>
-
-                <option value="emergency">
-                  {t("priority.emergency")}
-                </option>
-
-                <option value="elderly">
-                  {t("priority.elderly")}
-                </option>
-
-                <option value="pregnant">
-                  {t("priority.pregnant")}
-                </option>
-
-                <option value="follow_up">
-                  {t("priority.follow_up")}
-                </option>
-
-              </select>
-
-              <p className="mt-2 text-xs font-medium leading-5 text-ink-muted">
-                {t("register.priorityNote")}
-              </p>
-
-            </div>
-
-            {/* SYMPTOMS */}
+            </fieldset>
 
             <div>
 
@@ -515,7 +425,7 @@ function RegistrationForm() {
                 htmlFor="symptoms"
                 className="mb-2 block text-sm font-bold text-ink"
               >
-                {t("register.symptomsLabel")}
+                {copy.reason}
                 <span className="ml-1 font-semibold text-ink-subtle">
                   {t("register.optional")}
                 </span>
@@ -529,9 +439,9 @@ function RegistrationForm() {
                 onChange={(e) =>
                   setSymptoms(e.target.value)
                 }
-                rows={4}
+                rows={2}
                 placeholder={t("register.symptomsPlaceholder")}
-                className="w-full resize-none rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                className="w-full resize-y rounded-xl border border-border bg-surface px-4 py-3 text-base font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               />
 
             </div>
@@ -589,26 +499,11 @@ function RegistrationForm() {
               </div>
             )}
 
-            {/* SUBMIT */}
-
-            <button
-              type="submit"
-              disabled={
-                isSubmitting || !verifiedPhone
-              }
-              className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white transition hover:bg-blue-700 active:bg-blue-800 focus:outline-none focus:ring-4 focus:ring-blue-200 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-
-              {isSubmitting
-                ? t("register.submitting")
-                : t("register.submit")}
-
+            <p className="flex gap-2 border-t border-border pt-4 text-sm leading-6 text-ink-muted"><ClipboardCheck size={19} aria-hidden className="mt-0.5 shrink-0" />{copy.policy}</p>
+            <button type="submit" disabled={isSubmitting || !verifiedPhone || !ready} className={primaryAction + " disabled:opacity-60"}>
+              {isSubmitting ? t("register.submitting") : t("register.submit")}
+              {!isSubmitting && active?.includes(resolved) && <span>· {t(DEPARTMENT_KEYS[resolved])}</span>}
             </button>
-
-            <p className="text-center text-xs font-medium text-ink-muted">
-              {t("register.linkNote")}
-            </p>
-
             {/* DPDP consent notice: registering is the consent act. */}
             <p className="rounded-xl border border-border bg-canvas px-4 py-3 text-center text-xs leading-5 text-ink-muted">
               {t("register.consent")}{" "}
@@ -624,11 +519,7 @@ function RegistrationForm() {
 
         </div>
 
-        {/* FOOTER */}
-
-        <div className="mt-5 text-center text-xs font-medium text-ink-subtle">
-          {t("register.security")}
-        </div>
+        <ReceptionLink />
 
       </div>
 

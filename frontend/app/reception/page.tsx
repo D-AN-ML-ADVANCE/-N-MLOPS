@@ -11,7 +11,8 @@ import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { PRIORITY_KEYS, useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
-import { clearPortalSession } from "@/lib/auth";
+import { reviewCopy } from "../doctor/PriorityReview";
+import { clearPortalSession, usePortalSession } from "@/lib/auth";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
 import { classifyFailure, failureText } from "@/lib/fetch-state";
 import { formatClock } from "@/lib/format";
@@ -76,7 +77,8 @@ export default function ReceptionPage() {
 
 function Workspace() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const clinical = usePortalSession()?.role === "staff";
 
   const [service, setService] = useState("general");
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
@@ -104,6 +106,8 @@ function Workspace() {
   const { country, setCountry } = usePhoneCountry();
   const [phone, setPhone] = useState("");
   const [priority, setPriority] = useState("regular");
+  const [confirmed, setConfirmed] = useState(false);
+  const needsReview = priority !== "regular" && (!confirmed || !clinical);
   const [selectedVisitId, setSelectedVisitId] = useState<number | null>(null);
   const [transferFrom, setTransferFrom] = useState<RoomSummary | null>(null);
   const [transferVisitRow, setTransferVisitRow] = useState<ReceptionVisit | null>(null);
@@ -172,7 +176,7 @@ function Workspace() {
 
   async function handleIntake(event: React.FormEvent) {
     event.preventDefault();
-    if (busyRef.current) return;
+    if (busyRef.current || needsReview) return;
     const canonicalPhone = patientPhone(phone, country);
     if (!canonicalPhone) {
       setBanner({ text: t("verify.errorPhone"), kind: "error" });
@@ -202,6 +206,9 @@ function Workspace() {
       if (isKnownService(created.service)) setService(created.service);
       setName("");
       setPhone("");
+      setAge("");
+      setPriority("regular");
+      setConfirmed(false);
       await refresh(true);
     } catch (err) {
       setBanner({
@@ -448,7 +455,7 @@ function Workspace() {
             <p className="mt-1 text-xs text-ink-subtle">
               {t("reception.issueHint")}
             </p>
-            <form onSubmit={handleIntake} className="mt-5 space-y-4">
+            <form onChange={e => { if (e.target.id !== "confirm-intake-priority") setConfirmed(false); }} onSubmit={handleIntake} className="mt-5 space-y-4">
               <div>
                 <label htmlFor="reception-name" className="text-xs font-bold text-slate-700">
                   {t("reception.patientName")}
@@ -485,6 +492,7 @@ function Workspace() {
                   </label>
                   <select
                     id="reception-priority"
+                    disabled={!clinical || busy}
                     name="priority"
                     value={priority}
                     onChange={(e) => setPriority(e.target.value)}
@@ -523,9 +531,13 @@ function Workspace() {
                   ))}
                 </select>
               </div>
+              {clinical && priority !== "regular" && <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-ink">
+                <input id="confirm-intake-priority" type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
+                {reviewCopy[locale][1]}
+              </label>}
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || needsReview}
                 className="w-full rounded-xl bg-blue-600 py-3 text-xs font-bold text-white shadow-md shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50"
               >
                 {busy ? t("reception.working") : t("reception.issueButton")}
