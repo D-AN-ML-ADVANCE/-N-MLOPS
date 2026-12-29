@@ -2475,6 +2475,9 @@ export default function Clinic2DClient() {
               onToggleRoute={() => setShowRoute((v) => !v)}
               copied={linkCopied}
               onCopy={copyRoomLink}
+              onSwitchMap={() => {
+                if (urlTimerRef.current !== null) window.clearTimeout(urlTimerRef.current);
+              }}
               onReception={() => selectRoom("p203", true, true)}
             />
 

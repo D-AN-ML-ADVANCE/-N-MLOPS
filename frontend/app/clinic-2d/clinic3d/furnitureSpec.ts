@@ -79,10 +79,10 @@ export interface FurnitureKindDef {
 /** Catalogue: w/d/h = metres. Colour tags mirror the 2D SVG palette. */
 export const FURNITURE_KINDS: Record<FurnitureKind, FurnitureKindDef> = {
   bed:             { labelVi: "Giường bệnh",        color: "#e2e8f0", w: 2.0, d: 0.95, h: 0.55, collider: true,  wallMount: false, y0: 0 },
-  bedside_table:   { labelVi: "Bàn đầu giường",     color: "#b45309", w: 0.45, d: 0.4,  h: 0.6,  collider: true,  wallMount: false, y0: 0 },
+  bedside_table:   { labelVi: "Bàn đầu giường",     color: "#c89160", w: 0.45, d: 0.4,  h: 0.6,  collider: true,  wallMount: false, y0: 0 },
   exam_table:      { labelVi: "Bàn khám / bàn mổ",  color: "#f8fafc", w: 1.9, d: 0.65, h: 0.75, collider: true,  wallMount: false, y0: 0 },
   doctor_chair:    { labelVi: "Ghế bác sĩ",         color: "#334155", w: 0.55, d: 0.55, h: 0.95, collider: false, wallMount: false, y0: 0 },
-  waiting_chair:   { labelVi: "Ghế chờ",            color: "#b45309", w: 0.55, d: 0.5,  h: 0.8,  collider: false, wallMount: false, y0: 0 },
+  waiting_chair:   { labelVi: "Ghế chờ",            color: "#278395", w: 0.55, d: 0.5,  h: 0.8,  collider: false, wallMount: false, y0: 0 },
   reception_counter:{ labelVi: "Quầy tiếp đón",     color: "#0ea5e9", w: 2.2, d: 0.7,  h: 1.05, collider: true,  wallMount: false, y0: 0 },
   records_cabinet: { labelVi: "Tủ hồ sơ",           color: "#94a3b8", w: 1.6, d: 0.45, h: 1.9,  collider: true,  wallMount: true,  y0: 0 },
   drug_shelf:      { labelVi: "Kệ thuốc",           color: "#94a3b8", w: 1.8, d: 0.4,  h: 1.9,  collider: true,  wallMount: true,  y0: 0 },
@@ -97,7 +97,7 @@ export const FURNITURE_KINDS: Record<FurnitureKind, FurnitureKindDef> = {
   projector:       { labelVi: "Máy chiếu / màn hình", color: "#334155", w: 0.35, d: 0.3, h: 2.55, collider: false, wallMount: true,  y0: 2.3 },
   fridge:          { labelVi: "Tủ lạnh thuốc/máu",  color: "#e2e8f0", w: 0.8, d: 0.7,  h: 1.9,  collider: true,  wallMount: true,  y0: 0 },
   lab_bench:       { labelVi: "Bàn xét nghiệm",     color: "#f8fafc", w: 2.2, d: 0.7,  h: 0.9,  collider: true,  wallMount: false, y0: 0 },
-  desk:            { labelVi: "Bàn làm việc / bàn học", color: "#b45309", w: 1.3, d: 0.65, h: 0.75, collider: true, wallMount: false, y0: 0 },
+  desk:            { labelVi: "Bàn làm việc / bàn học", color: "#c89160", w: 1.3, d: 0.65, h: 0.75, collider: true, wallMount: false, y0: 0 },
   tree_outdoor:    { labelVi: "Cây sân",            color: "#16a34a", w: 0.9, d: 0.9,  h: 3.2,  collider: true,  wallMount: false, y0: 0 },
   car:             { labelVi: "Xe ô tô bãi Nam",    color: "#64748b", w: 4.2, d: 1.8,  h: 1.45, collider: true,  wallMount: false, y0: 0 },
   motorcycle:      { labelVi: "Xe máy bãi Nam",     color: "#475569", w: 2.0, d: 0.6,  h: 1.1,  collider: false, wallMount: false, y0: 0 },

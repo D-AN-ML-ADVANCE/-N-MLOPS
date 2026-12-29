@@ -320,24 +320,72 @@ export interface ClinicFurnitureProps {
   objects?: FurnitureObject[];
 }
 
-/**
- * PERF v93: ONE InstancedMesh for every coloured furniture box (was 13
- * meshes, one per colour). Per-instance colour comes from `setColorAt`
- * (`instanceColor` multiplied with the shared white material + baked
- * vertex AO), so main pass + shadow pass both drop from 13 calls to 1.
- * A single unit BoxGeometry(1,1,1) is scaled per-instance via matrix
- * (w / boxH / d), rotated by rotDeg (0 | 90), centred at (cx, y0 + boxH/2, cz).
- *
- * Height note (furnitureSpec): for the ceiling-mounted `projector`,
- * `h` is its TOP height and `y0` (2.3) its base, so the visible box
- * thickness is `h - y0`. Every other kind has y0 = 0 and boxH = h.
- * That stays per-item inside the shared mesh.
- */
+// Local centre X/Z, bottom and dimensions as fractions of the placement box.
+// The rotated bed's head must point toward -Z to match deriveVisualExtras.
+type Part = readonly [x: number, bottom: number, z: number, width: number, height: number, depth: number, tint?: string];
+const steel = "#829bad";
+const enamel = "#edf5fa";
+const rubber = "#314655";
+const teal = "#198c91";
+const pedestal: Part[] = [
+  [0, 0, 0, .62, .1, .88, steel],
+  [0, .1, 0, .26, .64, .56, enamel],
+];
+const monitor: Part[] = [
+  [0, 0, 0, .92, .06, .9, rubber],
+  [0, .06, 0, .19, .6, .2, steel],
+  [0, .66, 0, 1, .34, .38, enamel],
+  [0, .7, .2, .9, .26, .03, "#102d3a"],
+  [-.23, .8, .22, .36, .015, .02, "#44efad"],
+  [-.04, .77, .22, .035, .13, .02, "#44efad"],
+  [.14, .8, .22, .33, .015, .02, "#44efad"],
+  [.37, .87, .22, .09, .035, .02, "#ffbd53"],
+];
+const parts: Partial<Record<FurnitureKind, Part[]>> = {
+  bed: [
+    [-.35, 0, 0, .06, .47, .77, steel], [.35, 0, 0, .06, .47, .77, steel],
+    [0, .47, 0, 1, .15, 1, steel], [0, .62, 0, .96, .32, .91],
+    [-.28, .94, 0, .4, .06, .91], [.2, .94, 0, .56, .06, .91, "#73c6ce"],
+    [-.04, .94, 0, .08, .06, .93, "#c1ecec"],
+    [0, .62, -.48, .65, .37, .04, enamel], [0, .62, .48, .65, .37, .04, enamel],
+  ],
+  exam_table: [...pedestal, [0, .74, 0, 1, .08, 1, steel],
+    [-.35, .82, 0, .28, .18, .96, teal], [.15, .82, 0, .69, .18, .96, "#49afb5"]],
+  waiting_chair: [
+    [-.39, 0, 0, .08, .5, .77, steel], [.39, 0, 0, .08, .5, .77, steel],
+    [0, .5, .06, 1, .12, .88], [0, .5, -.44, .96, .5, .12],
+  ],
+  doctor_chair: [
+    [0, 0, 0, .92, .06, .16, rubber], [0, 0, 0, .16, .06, .92, rubber],
+    [0, .06, 0, .16, .38, .16, steel], [0, .44, .07, 1, .11, .86],
+    [0, .44, -.43, .86, .56, .14],
+  ],
+  desk: [[0, .9, 0, 1, .1, 1], [-.43, 0, 0, .05, .9, .87, steel],
+    [.43, 0, 0, .05, .9, .87, steel], [0, .4, -.38, .81, .5, .06, enamel]],
+  bedside_table: [[0, 0, 0, .86, .92, .85, enamel], [0, .92, 0, 1, .08, 1],
+    [0, .59, .44, .82, .29, .03], [0, .73, .47, .32, .04, .06, rubber]],
+  reception_counter: [[0, 0, 0, .9, .1, .77, rubber], [0, .1, 0, .96, .83, .88],
+    [0, .93, 0, 1, .07, 1, enamel], [0, .68, .46, .96, .08, .04, "#9ce5ed"]],
+  ecg_monitor: monitor,
+  ventilator: [...monitor, [0, .15, 0, .86, .39, .88, enamel], [0, .4, .46, .78, .09, .04]],
+  cart: [[0, .1, 0, 1, .08, 1], [0, .5, 0, 1, .07, 1], [0, .89, 0, 1, .11, 1, enamel],
+    [-.44, 0, 0, .06, .89, .79, steel], [.44, 0, 0, .06, .89, .79, steel],
+    [-.18, .57, 0, .39, .21, .7, teal]],
+  oxygen_tank: [[0, 0, 0, 1, .08, 1, rubber], [0, .08, 0, .88, .72, .88],
+    [0, .8, 0, .7, .09, .7, enamel], [0, .89, 0, .23, .08, .23, steel],
+    [0, .97, 0, .53, .03, .22, "#e9ac45"]],
+  iv_pole: [[0, 0, 0, 1, .035, 1, rubber], [0, .035, 0, .24, .945, .24, steel],
+    [0, .98, 0, 1, .02, .24, steel]],
+};
+const solid: Part[] = [[0, 0, 0, 1, 1, 1]];
+type BoxInstance = { item: FurnitureObject; part: Part };
+
+// All parts share one instanced draw and one shadow draw.
 function FurnitureInstances({
   items,
   geometry,
 }: {
-  items: { item: FurnitureObject; color: string }[];
+  items: BoxInstance[];
   geometry: THREE.BufferGeometry;
 }) {
   const meshRef = useRef<THREE.InstancedMesh | null>(null);
@@ -382,15 +430,17 @@ function FurnitureInstances({
     const scale = new THREE.Vector3();
     const tone = new THREE.Color();
 
-    items.forEach(({ item: o, color }, i) => {
-      const boxH = o.y0 > 0 ? Math.max(o.h - o.y0, 0.1) : o.h;
-      euler.set(0, THREE.MathUtils.degToRad(o.rotDeg), 0);
+    items.forEach(({ item: o, part }, i) => {
+      const [x, bottom, z, w, h, d, color = FURNITURE_KINDS[o.kind].color] = part;
+      const height = o.h - o.y0;
+      euler.set(0, -THREE.MathUtils.degToRad(o.rotDeg), 0);
       quaternion.setFromEuler(euler);
-      position.set(o.cx, o.y0 + boxH / 2, o.cz);
-      scale.set(o.w, boxH, o.d);
+      position.set(x * o.w, o.y0 + (bottom + h / 2) * height, z * o.d).applyQuaternion(quaternion);
+      position.x += o.cx;
+      position.z += o.cz;
+      scale.set(w * o.w, h * height, d * o.d);
       matrix.compose(position, quaternion, scale);
       mesh.setMatrixAt(i, matrix);
-      // Catalogue colour is the same hex previously used as material.color.
       mesh.setColorAt(i, tone.set(color));
     });
 
@@ -442,11 +492,11 @@ export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProp
   // PERF v93: one flat list (item + catalogue colour) for the single
   // instanced mesh; tree asset kinds stay on the GLB path below.
   const boxItems = useMemo(() => {
-    const list: { item: FurnitureObject; color: string }[] = [];
+    const list: BoxInstance[] = [];
     const base = objects ?? buildAllFurniture(CLINIC_ROOMS);
     for (const item of [...base, ...deriveVisualExtras(base)]) {
       if (ASSET_MODELS[item.kind]) continue;
-      list.push({ item, color: FURNITURE_KINDS[item.kind].color });
+      for (const part of parts[item.kind] ?? solid) list.push({ item, part });
     }
     return list;
   }, [objects]);

@@ -20,9 +20,10 @@ type Props = {
   onToggleRoute: () => void;
   onCopy: () => void;
   onReception: () => void;
+  onSwitchMap: () => void;
 };
 
-export default function RoomActions({ room, view, showRoute, copied, onToggleRoute, onCopy, onReception }: Props) {
+export default function RoomActions({ room, view, showRoute, copied, onToggleRoute, onCopy, onReception, onSwitchMap }: Props) {
   const { t, locale } = useI18n();
   const code = departments.get(room.id);
   const emergency = room.category === "capcuu";
@@ -57,7 +58,7 @@ export default function RoomActions({ room, view, showRoute, copied, onToggleRou
           <Route className="h-4 w-4 shrink-0" aria-hidden="true" />
           {showRoute ? t("clinic.hideRoute") : emergency ? t("clinic.routeFromAmbulance") : t("clinic.routeFromGate")}
         </button>
-        <Link href={`${otherMap}?room=${room.id}`} prefetch={false} className={control}>
+        <Link href={`${otherMap}?room=${room.id}`} onNavigate={onSwitchMap} prefetch={false} className={control}>
           {view === "3D" ? t("clinic.map2dLabel") : t("clinic.map3dLabel")}
         </Link>
         <Link href="/opds" className={control}>{t("clinic.opdQueue")}</Link>

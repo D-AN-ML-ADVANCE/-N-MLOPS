@@ -160,7 +160,7 @@ export const DRAG_PITCH_DEG_PER_PX = 0.12;
 export const OVERVIEW_POLAR_MIN_DEG = 15; // đo từ phương ngang mặt sàn (UX §2.1)
 export const OVERVIEW_POLAR_MAX_DEG = 80;
 export const OVERVIEW_DIST_MIN_M = 2.2;
-export const OVERVIEW_DIST_MAX_M = 95;
+export const OVERVIEW_DIST_MAX_M = 140;
 // Initial orbit angle used by both the home pose and the floor fit.
 export const OVERVIEW_HOME_POLAR_DEG = 33;
 export const FLY_DISTANCE_M = 7.5;
@@ -286,6 +286,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       orbit.update();
       orbit.enableDamping = wasDamping;
     }
+    // Store polar angles from +Y, as OrbitControls and homeFitDistance do.
     const pol = deg(p.polarDeg);
     const az = deg(p.azimuthDeg);
     const horiz = Math.sin(pol) * p.distance;
@@ -324,8 +325,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     return {
       target: { x: orbit.target.x, z: orbit.target.z },
       azimuthDeg: (Math.atan2(off.x, off.z) * 180) / Math.PI,
-      // polar của OrbitControls đo từ +y; UX đo elevation từ mặt sàn:
-      polarDeg: clamp(90 - polarDeg, OVERVIEW_POLAR_MIN_DEG, OVERVIEW_POLAR_MAX_DEG),
+      polarDeg,
       distance: clamp(distance, OVERVIEW_DIST_MIN_M, OVERVIEW_DIST_MAX_M),
     };
   }
@@ -336,7 +336,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   // frame. The old width/depth formula ignored near-edge foreshortening, so on
   // narrow (mobile) canvases the east/west wings fell outside the viewport.
   function homeFitDistance(aspect: number): number {
-    const a = Math.max(0.6, aspect);
+    const a = Math.max(0.5, aspect);
     const vHalf = Math.tan((camera.fov * Math.PI) / 360);
     const e = ((90 - OVERVIEW_HOME_POLAR_DEG) * Math.PI) / 180; // elevation above floor
     const sinE = Math.sin(e);
@@ -403,6 +403,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   function startFly(to: OrbitPose, instant: boolean) {
     // Chỉ fly ở overview; walk thì việc đổi selectedId do root xử lý (§4.3).
     if (mode !== "overview") return;
+    syncMotion();
     if (instant || reducedMotion) {
       cancelFly();
       applyOrbitPose(to);
@@ -486,7 +487,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     if (isTypingTarget(e.target)) return; // typing guard dùng chung (UX §2 mở đầu)
     const code = e.code;
     const movementKeys = ["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
-    if (movementKeys.includes(code) || code === "ShiftLeft" || code === "ShiftRight") cancelFly();
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     if (!e.repeat) {
       switch (code) {
@@ -503,8 +504,13 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     }
 
     if (mode === "walk") {
+      if (code === "ShiftLeft" || code === "ShiftRight") {
+        keys.add(code);
+        return;
+      }
       if (movementKeys.includes(code)) {
         if (!wrapperFocused() && e.target !== document.body) return; // chỉ khi wrapper/body giữ ngữ cảnh (UX §2.1.2 tinh thần)
+        if (code.startsWith("Arrow")) e.preventDefault();
         keys.add(code);
         // Xoay/gõ theo phím là input rời rạc: dưới R3F frameloop="demand"
         // (internalLoop=false) ensureLoop() là no-op, nên PHẢI xin 1 frame
@@ -519,6 +525,10 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
     // Overview keyboard — chỉ khi wrapper focused (UX §2.1.2)
     if (!wrapperFocused()) return;
+    if (code.startsWith("Arrow") || code === "PageUp" || code === "PageDown") {
+      e.preventDefault();
+      cancelFly();
+    }
     const p = currentOrbitPose();
     const stepM = PAN_STEP_FRACTION * p.distance;
     const az = deg(p.azimuthDeg);
@@ -533,8 +543,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       case "Minus": case "NumpadSubtract": dollyBy(ZOOM_OUT); break;
       case "KeyQ": orbitStep(-ORBIT_STEP_DEG); break;
       case "KeyE": orbitStep(ORBIT_STEP_DEG); break;
-      case "PageUp":   applyOrbitPose({ ...p, polarDeg: clamp(p.polarDeg + 10, OVERVIEW_POLAR_MIN_DEG, OVERVIEW_POLAR_MAX_DEG) }); break;
-      case "PageDown": applyOrbitPose({ ...p, polarDeg: clamp(p.polarDeg - 10, OVERVIEW_POLAR_MIN_DEG, OVERVIEW_POLAR_MAX_DEG) }); break;
+      case "PageUp":   applyOrbitPose({ ...p, polarDeg: Math.max(90 - OVERVIEW_POLAR_MAX_DEG, p.polarDeg - 10) }); break;
+      case "PageDown": applyOrbitPose({ ...p, polarDeg: Math.min(90 - OVERVIEW_POLAR_MIN_DEG, p.polarDeg + 10) }); break;
       default: return;
     }
     requestRender();
@@ -554,6 +564,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       else tapCandidate = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
     }
     if (mode !== "walk") return; // overview: OrbitControls tự xử lý drag/pinch
+    if (drag.active) return;
     drag.active = true;
     drag.pointerId = e.pointerId;
     drag.lastX = e.clientX; drag.lastY = e.clientY; drag.movedPx = 0;
@@ -624,7 +635,10 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   }
 
   function onWheel(e: WheelEvent) {
-    if (e.ctrlKey || e.metaKey) return; // browser zoom — pass through (UX §2.1.1)
+    // Handle wheel once, before OrbitControls applies its own zoom.
+    if (mode !== "overview") return;
+    e.stopImmediatePropagation();
+    if (!e.deltaY || e.ctrlKey || e.metaKey) return; // browser zoom — pass through (UX §2.1.1)
     if (mode === "overview") {
       cancelFly();
       e.preventDefault(); // listener non-passive (attach với { passive:false })
@@ -644,26 +658,35 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     }
   }
 
-  // Resize: controller không giữ renderer (STACK: component mỏng) — chỉ báo
-  // kích thước mới để root cập nhật camera.aspect + renderer.setSize.
-  // Tuy nhiên draft giữ callback tối thiểu qua onRequestRender sau khi đổi
-  // aspect tại chỗ cho tiện: root nên override bằng ResizeObserver riêng
-  // nếu muốn kiểm soát layout; attach vẫn an toàn khi có cả hai (idempotent).
   function onOrbitChange() { notifyZoomLimit(currentOrbitPose().distance); requestRender(); }
 
+  // Refit only an untouched home view. Preserve intentional pan, zoom and rotation.
+  let lastHomeDistance = 0;
+  let resizeObserver: ResizeObserver | undefined;
   function onResize() {
     const w = container.clientWidth, h = container.clientHeight;
     if (w > 0 && h > 0) {
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      const pose = mode === "walk" ? savedOrbit : currentOrbitPose();
+      const home = homePose();
+      if (!fly && pose && Math.abs(pose.distance - lastHomeDistance) < 0.01 &&
+          Math.hypot(pose.target.x, pose.target.z) < 0.01 && Math.abs(pose.azimuthDeg) < 0.01 &&
+          Math.abs(pose.polarDeg - OVERVIEW_HOME_POLAR_DEG) < 0.01) {
+        if (mode === "walk") savedOrbit = home;
+        else applyOrbitPose(home);
+      }
+      lastHomeDistance = home.distance;
       requestRender();
     }
   }
 
   const rmQuery: MediaQueryList | null =
     typeof window !== "undefined" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-  function onRmChange(ev: MediaQueryListEvent) {
-    reducedMotion = ev.matches;
+  function syncMotion() {
+    const next = !!(opts.reducedMotion || rmQuery?.matches);
+    if (next === reducedMotion) return;
+    reducedMotion = next;
     // Reduced motion also means no eased pointer tail: orbit snaps exactly
     // like a non-damped drag, so the loop can park immediately.
     if (orbit) {
@@ -691,7 +714,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   function isParkable() {
     if (fly) return false;
     if (mode !== "walk") return !dampingActive;
-    return keys.size === 0 && touch.forward === 0 && touch.strafe === 0 && touch.turn === 0;
+    return keys.size === Number(hurt("ShiftLeft")) + Number(hurt("ShiftRight")) && touch.forward === 0 && touch.strafe === 0 && touch.turn === 0;
   }
 
   function ensureLoop() {
@@ -745,7 +768,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       // opts.reducedMotion có thể là false mặc định của shell trước khi effect
       // matchMedia của shell chạy; vẫn phải tôn trọng OS khi rmQuery.matches=true.
       reducedMotion = (opts.reducedMotion ?? false) || (rmQuery?.matches ?? false);
-      rmQuery?.addEventListener?.("change", onRmChange);
+      rmQuery?.addEventListener?.("change", syncMotion);
 
       orbit = new OrbitControls(camera, canvas);
       // Smooth pointer orbit: OrbitControls damping eases the last drag/zoom
@@ -774,9 +797,12 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       canvas.addEventListener("pointermove", onPointerMove);
       canvas.addEventListener("pointerup", onPointerEnd);
       canvas.addEventListener("pointercancel", onPointerEnd);
-      canvas.addEventListener("wheel", onWheel, { passive: false });
+      canvas.addEventListener("wheel", onWheel, { capture: true, passive: false });
       canvas.addEventListener("dblclick", onDblClickGuard);
-      window.addEventListener("resize", onResize);
+      if (typeof ResizeObserver !== "undefined") {
+        resizeObserver = new ResizeObserver(onResize);
+        resizeObserver.observe(container);
+      } else window.addEventListener("resize", onResize);
       onResize();
 
       // Start the overview on the perspective-accurate home pose so the first
@@ -793,7 +819,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       cancelAnimationFrame(rafId);
       cancelFly();
       clearTransientInput();
-      rmQuery?.removeEventListener?.("change", onRmChange);
+      rmQuery?.removeEventListener?.("change", syncMotion);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
@@ -802,8 +828,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerEnd);
       canvas.removeEventListener("pointercancel", onPointerEnd);
-      canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("wheel", onWheel, true);
       canvas.removeEventListener("dblclick", onDblClickGuard);
+      resizeObserver?.disconnect();
       window.removeEventListener("resize", onResize);
       if (weRequestedPointerLock && document.pointerLockElement === canvas) document.exitPointerLock();
       weRequestedPointerLock = false;
@@ -822,7 +849,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
         if (setOpts?.spawn) {
           walk.pos = { ...setOpts.spawn.pos };
           walk.yawDeg = ((setOpts.spawn.yawDeg % 360) + 360) % 360;
-          walk.pitchDeg = 0;
+          walk.pitchDeg = -12;
         }
         applyWalkPose();
       } else {
@@ -842,7 +869,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
           // Giữ góc hiện tại (UX §4.1); cold-start từ home thì from đã là home.
           azimuthDeg: from.azimuthDeg,
           polarDeg: from.polarDeg,
-          distance: flyOpts?.distanceM ?? FLY_DISTANCE_M,
+          // Keep side entrances and their signs inside portrait viewports.
+          distance: flyOpts?.distanceM ?? Math.max(FLY_DISTANCE_M, 10 / Math.max(0.5, camera.aspect)),
         },
         flyOpts?.instant ?? false,
       );
@@ -864,7 +892,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       if (mode !== "walk") return;
       walk.pos = { ...spawn.pos };
       walk.yawDeg = ((spawn.yawDeg % 360) + 360) % 360;
-      walk.pitchDeg = 0;
+      walk.pitchDeg = -12;
       applyWalkPose();
       requestRender();
     },
@@ -886,6 +914,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
     step(dtMs) {
       if (!attached) return false;
+      syncMotion();
       if (mode === "walk") stepWalk(dtMs);
       else {
         stepFly(performance.now());

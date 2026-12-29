@@ -58,11 +58,11 @@ export const CAT_COLORS: Record<ClinicCategory, string> = {
   kham: "#dcfce7", canlam: "#dbeafe", capcuu: "#fee2e2",
   dichvu: "#fef3c7", hanhchinh: "#e2e8f0", daotao: "#ede9fe",
 };
-export const WALL_COLOR = "#f8fafc";
+export const WALL_COLOR = "#fffaf1";
 // Slate corridors separate the pale room floors from the concrete slab.
 export const FLOOR_COLOR = "#dbe3ee";
 export const CORRIDOR_COLOR = "#7e93ad";
-export const OUTDOOR_COLOR = "#8c9aa8";
+export const OUTDOOR_COLOR = "#94b99b";
 export const ER_YARD_COLOR = "#fecaca";
 
 // ------------------------------------------------------------ basic mapping
@@ -249,6 +249,29 @@ export function buildFloors(rooms: ClinicRoom[]): FloorSets {
   outdoor.push(box(apron.cx, apron.cz, apron.w, apron.d, 0.02, OUTDOOR_COLOR, "outdoor:apron"));
   const slab = rectToWorld({ x: 10, y: 40, w: 1180, h: 756 });
   outdoor.push(box(slab.cx, slab.cz, slab.w, slab.d, 0.03, FLOOR_COLOR, "outdoor:slab"));
+  // Perimeter paths and low planting leave both approaches clear.
+  const landscape = (x: number, y: number, w: number, h: number, height: number, color: string) => {
+    const r = rectToWorld({ x, y, w, h });
+    outdoor.push(box(r.cx, r.cz, r.w, r.d, height, color, "outdoor:landscape"));
+  };
+  const paving = "#d5cfc1";
+  landscape(-32, -2, 1264, 42, 0.035, paving);
+  landscape(-32, 40, 42, 756, 0.035, paving);
+  landscape(1190, 40, 42, 756, 0.035, paving);
+  landscape(-32, 796, 1264, 42, 0.035, paving);
+  landscape(648, 900, 100, 160, 0.035, paving);
+  for (const x of [-74, 1240]) {
+    for (const y of [12, 212, 566, 766]) {
+      landscape(x, y, 34, 144, 0.18, paving);
+      landscape(x + 4, y + 4, 26, 136, 0.45, "#467967");
+    }
+  }
+  for (const x of [10, 204, 398, 842, 1036]) {
+    for (const y of [-48, 852]) {
+      landscape(x, y, 150, 32, 0.18, paving);
+      landscape(x + 4, y + 4, 142, 24, 0.38, "#54876a");
+    }
+  }
   for (const r of entranceRects()) {
     const w = rectToWorld(r);
     outdoor.push(box(w.cx, w.cz, w.w, w.d, 0.05, FLOOR_COLOR, "outdoor:entrance"));

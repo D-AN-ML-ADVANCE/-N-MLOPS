@@ -155,10 +155,10 @@ function GroundPlate() {
       const g = ctx.createLinearGradient(0, 0, 0, 256);
       // near edge (bottom of the plane, toward the camera) lighter, far edge
       // darker so the ground falls away and the slab sits in front of it.
-      g.addColorStop(0, "#41505f");
-      g.addColorStop(0.45, "#4d5e6f");
-      g.addColorStop(0.78, "#5f7284");
-      g.addColorStop(1, "#74889b");
+      g.addColorStop(0, "#51766e");
+      g.addColorStop(0.45, "#658b80");
+      g.addColorStop(0.78, "#82a697");
+      g.addColorStop(1, "#9cbcad");
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 8, 256);
     }
@@ -326,12 +326,12 @@ function drawLabelCell(
   ctx.fillStyle = spec.fg;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.font = `900 ${Math.round(spec.canvasH * 0.3)}px system-ui, sans-serif`;
-  ctx.fillText(spec.code, ox + spec.canvasW / 2, oy + spec.canvasH * 0.3);
-  const lineBase = status.longWait ? 0.56 : 0.62;
+  ctx.fillText(spec.code, ox + spec.canvasW / 2, oy + (status.longWait ? 32 : spec.canvasH * 0.3), 176);
+  const lineBase = status.longWait ? (spec.lines.length > 1 ? 0.45 : 0.55) : 0.62;
   const lineStep = status.longWait ? 0.17 : 0.2;
   spec.lines.forEach((line, i) => {
-    ctx.font = `700 ${Math.round(spec.canvasH * 0.16)}px system-ui, sans-serif`;
-    ctx.fillText(line, ox + spec.canvasW / 2, oy + spec.canvasH * (lineBase + i * lineStep));
+    ctx.font = `800 ${status.longWait ? 21 : Math.round(spec.canvasH * 0.16)}px system-ui, sans-serif`;
+    ctx.fillText(line, ox + spec.canvasW / 2, oy + spec.canvasH * (lineBase + i * lineStep), spec.canvasW - 24);
   });
   if (status.longWait) {
     // Badge goc duoi-phai nhu 2D (#b45309, chu trang lay tu clinic.longWait);
@@ -344,7 +344,7 @@ function drawLabelCell(
     ctx.fillStyle = "#b45309"; ctx.fill();
     ctx.lineWidth = 3; ctx.strokeStyle = "#ffffff"; ctx.stroke();
     ctx.fillStyle = "#ffffff";
-    ctx.fillText(longWaitLabel, bx + bw / 2, by + bh / 2 + 1);
+    ctx.fillText(longWaitLabel, bx + bw / 2, by + bh / 2 + 1, bw - 14);
   }
 }
 
@@ -362,6 +362,7 @@ interface LabelAtlas {
  *  then re-encodes to the renderer output space (parity with SpriteMaterial). */
 function createBillboardAtlasMaterial(texture: THREE.CanvasTexture): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
+    toneMapped: false,
     uniforms: { uMap: { value: texture } },
     vertexShader: /* glsl */ `
       attribute vec3 iPos;
@@ -577,7 +578,7 @@ function drawAreaLabelCell(
   ctx.roundRect(ox + 4, oy + 4, 504, 88, 44);
   ctx.lineWidth = 8; ctx.strokeStyle = fg; ctx.stroke();
   ctx.fillStyle = fg;
-  ctx.fillText(text, ox + 256, oy + 52);
+  ctx.fillText(text, ox + 256, oy + 52, usableW);
 }
 
 export function ClinicScenery(props: ClinicSceneryProps) {
@@ -636,7 +637,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       const geos = boxes.map((b) => boxGeometry(b, wallHeightScale));
       const merged = mergeGeometries(geos, false);
       geos.forEach((g) => g.dispose());
-      if (merged) inShaded.push(addVerticalShade(merged, 0.8, 1.0));
+      if (merged) inShaded.push(addVerticalShade(merged, 0.65, 1.0));
     }
     if (!inShaded.length) return null;
     const all = mergeGeometries(inShaded, false);
@@ -644,13 +645,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     return all;
   }, [spec, wallHeightScale]);
 
-  // ONE material for the whole built envelope: walls, door leaves and (through
-  // vertex colours) their baked vertical AO. Walls and doors used to carry
-  // separate materials tuned to different roughness/sheen, which made doorways
-  // read as a second competing surface. The plan should be carried by the
-  // floor colours and the corridor network, not by envelope material noise, so
-  // the shell is a single matte off-white plaster and doors differ only by
-  // being thin leaves in a doorway.
+// Shared matte material for plaster and timber.
   const structureMaterial = useMemo(
     () =>
       new THREE.MeshStandardMaterial({
@@ -663,12 +658,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   );
   useEffect(() => () => disposeOnce(structureMaterial), [structureMaterial]);
 
-  // PERF v97: ground = outdoor apron/slab/entrance/ER yard (3 colour meshes) +
-  // corridor lanes/spines (1) + 48 doorway thresholds (1) = 5 draw calls ->
-  // ONE merged vertex-coloured geometry (1 draw call). Sills do NOT follow
-  // wallHeightScale (hard y/h before, PERF-OPT P1-A), so the whole ground is
-  // built once and never rebuilt on mode change. Threshold colour keeps the
-  // old material hex #dbe3ec; y0=0.005+h=0.07 keeps centre y=0.04.
+// Ground and scaled doorway trim share one draw call.
   const groundGeometry = useMemo(() => {
     const thresholds: BoxSpec[] = CLINIC_ROOMS.map((room) => {
       const dw = doorwayForRoom(room);
@@ -681,8 +671,26 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         color: "#dbe3ec", tag: `threshold:${room.id}`,
       };
     });
-    return mergeColoredBoxes([...spec.floors.outdoor, ...spec.floors.corridor, ...thresholds]);
-  }, [spec]);
+    const frames: BoxSpec[] = [];
+    for (const room of CLINIC_ROOMS) {
+      const dw = doorwayForRoom(room);
+      const alongX = dw.side === "bottom";
+      const width = dw.widthPx * S;
+      const height = DOOR_H_M * wallHeightScale;
+      const color = room.category === "capcuu" ? "#ae4148" : "#315f70";
+      const trim = (offset: number, span: number, y0: number, h: number) => {
+        frames.push({
+          cx: dw.center.x + (alongX ? offset : 0), cz: dw.center.z + (alongX ? 0 : offset),
+          w: alongX ? span : WALL_T + 0.05, d: alongX ? WALL_T + 0.05 : span,
+          color, y0, h, tag: "frame:" + room.id,
+        });
+      };
+      trim(-(width + 0.09) / 2, 0.09, 0, height);
+      trim((width + 0.09) / 2, 0.09, 0, height);
+      trim(0, width + 0.18, height, 0.14 * wallHeightScale);
+    }
+    return mergeColoredBoxes([...spec.floors.outdoor, ...spec.floors.corridor, ...thresholds, ...frames]);
+  }, [spec, wallHeightScale]);
 
   // Door leaves: thin box hinged at the jamb, swung by spec angleRad.
   // P1-B (PERF-OPT): 48 per-leaf meshes -> 1 InstancedMesh over the shared
@@ -725,8 +733,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       const t = Math.min(1, Math.max(0, pos.getY(i) / DOOR_H_M + 0.5));
       const c = 0.8 + 0.2 * (t * t * (3 - 2 * t));
       colors[i * 3] = c;
-      colors[i * 3 + 1] = c;
-      colors[i * 3 + 2] = c;
+      colors[i * 3 + 1] = c * 0.62;
+      colors[i * 3 + 2] = c * 0.32;
     }
     g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     return g;
@@ -1276,9 +1284,9 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const markerCoeff = Math.max(0.30, (2 * 72) / vw);
     if (labelAtlas) {
       // Desktop overview: aim for 64 CSS px per card, capped at 3.51 m
-      // against the 6.25 m column pitch. Zoomed-in cards keep their base size.
+      // against the 6.25 m column pitch. Limit close-ups to 156 CSS px.
       const overviewWidth = !cull && vw >= 768 ? (2 * 64 * tanH) / vw : 0;
-      if (overviewWidth) camera.updateMatrixWorld(); // Demand frames can end immediately after a camera jump.
+      if (!cull) camera.updateMatrixWorld(); // Demand frames can end immediately after a camera jump.
       const view = camera.matrixWorldInverse.elements;
       const attr = labelAtlas.geometry.getAttribute("iVisible") as THREE.InstancedBufferAttribute;
       const arr = attr.array as Float32Array;
@@ -1306,10 +1314,12 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         if (cull) {
           const d = Math.sqrt(d2);
           f = Math.min(1, Math.max(0.05, (labelCoeff * d * tanH) / Math.max(label.worldW, 1e-3)));
-        } else if (overviewWidth) {
+        } else {
           const { x, y, z } = label.position;
           const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
-          f = Math.min(1.35, Math.max(1, (overviewWidth * depth) / label.worldW));
+          const maxWidth = Math.min(156, vw * 0.36);
+          const cap = (2 * maxWidth * tanH * Math.max(0, depth)) / (vw * label.worldW);
+          f = Math.min(cap, 1.35, Math.max(1, (overviewWidth * depth) / label.worldW));
         }
         if (arr[i] !== v) { arr[i] = v; dirty = true; }
         const sx = base[i * 2] * f;
@@ -1397,13 +1407,13 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {/* Warm sky / cool ground bounce: lifts shaded wall faces and the floor
           without flattening the key light. Tuned (0.5 -> 0.62) together with
           the fill so greys stay readable across the 48 category floors. */}
-      <hemisphereLight args={["#fff6e8", "#93a6bd", 0.62]} />
+      <hemisphereLight args={["#fff6e8", "#adbbcb", 0.62]} />
       {/* Soft floor bounce (keeps undersides of desks/beds from dropping to
           black; 1 extra light, no shadow cost). */}
       <ambientLight intensity={0.16} color="#eef4fb" />
       <directionalLight
         position={[28, 60, 28]}
-        intensity={2.1}
+        intensity={2.25}
         color="#fff1dc"
         castShadow
         shadow-mapSize-width={2048}
@@ -1587,8 +1597,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {(showRoute || markers.length > 0) && (
         <group name="clinic3d-route">
           {showRoute && ribbonGeometry && (
-            <mesh geometry={ribbonGeometry} raycast={() => null} receiveShadow>
-              <meshStandardMaterial color="#059669" emissive="#065f46" emissiveIntensity={0.55} roughness={0.8} />
+            <mesh geometry={ribbonGeometry} raycast={() => null}>
+              <meshBasicMaterial color="#007653" toneMapped={false} />
             </mesh>
           )}
           {/* HIDDEN26: static direction wedges, 1 instanced draw call, route-on only */}

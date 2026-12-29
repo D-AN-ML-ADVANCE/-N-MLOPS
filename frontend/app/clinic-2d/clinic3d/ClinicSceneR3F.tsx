@@ -17,7 +17,6 @@
  */
 
 import {
-  Component,
   forwardRef,
   memo,
   useCallback,
@@ -27,13 +26,12 @@ import {
   useMemo,
   useRef,
   useState,
-  type ReactNode,
   type RefObject,
 } from "react";
 import * as THREE from "three";
 import { Canvas, useFrame } from "@react-three/fiber";
 import {
-  CLINIC_ROOMS,
+  CLINIC_ROOMS, FLOOR_W, FLOOR_H,
   ENTRANCE_POINT,
   ER_ENTRANCE_POINT,
   roomById,
@@ -42,8 +40,9 @@ import { CameraRig } from "./cameraRig";
 import { SparkLayer } from "./sparkLayer";
 import { ClinicScenery } from "./scenery";
 import { ClinicFurniture } from "./furniture3d";
-import { rectToWorld, toWorld } from "./sceneSpec";
+import { rectToWorld, toWorld, S } from "./sceneSpec";
 import type { ClinicControls, ClinicMode, WalkSpawn } from "./controls";
+import { SceneBoundary } from "./ClinicScene";
 import type {
   ClinicSceneHandle,
   ClinicSceneProps,
@@ -101,13 +100,20 @@ function yawToward(from: Center, to: Center): number {
   return ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
 }
 
-/**
- * Điểm spawn walk — đúng `spawnForSelected()` cũ (ClinicScene.tsx:374-383):
- *   origin = route.points[0] ?? (phòng chọn thuộc capcuu ? ER_ENTRANCE_POINT : ENTRANCE_POINT)
- *   aim    = route.points[1] ?? room.door của phòng chọn
- *   yawDeg = yawToward(origin, aim) chuẩn hoá [0,360)
- * `routeFromRoomId` là prop chết ở bản cũ (không dòng nào đọc) — KHÔNG dùng.
- */
+function WalkLocator({ marker }: { marker: RefObject<SVGGElement | null> }) {
+  const facing = useMemo(() => new THREE.Vector3(), []);
+  // Follow the demand-rendered camera without scheduling a second frame loop.
+  useFrame(({ camera }) => {
+    if (!marker.current) return;
+    const x = camera.position.x / S + FLOOR_W / 2;
+    const y = camera.position.z / S + FLOOR_H / 2;
+    camera.getWorldDirection(facing);
+    const angle = Math.atan2(facing.x, -facing.z) * 180 / Math.PI;
+    marker.current.setAttribute("transform", `translate(${x} ${y}) rotate(${angle})`);
+  });
+  return null;
+}
+
 function computeWalkSpawn(props: ClinicSceneProps): WalkSpawn {
   const room = roomById(props.selectedId) ?? CLINIC_ROOMS[0];
   const pts = props.route?.points;
@@ -115,26 +121,6 @@ function computeWalkSpawn(props: ClinicSceneProps): WalkSpawn {
   const origin = toWorld(originPx.x, originPx.y);
   const aimPx = pts?.[1] ?? room.door;
   const aim = toWorld(aimPx.x, aimPx.y);
-  // Ảnh proof walk-entry: spawn ở cổng (697,818) chỉ cách tường nam hàng
-  // phòng cuối (y=782) 1.8m; yaw xiên lên-trái tới (635,794) vẫn nhìn thẳng
-  // vào tường. Nhìn dọc lối đi thật về nút giao phía đông (760,794) — đoạn
-  // này nằm hoàn toàn dưới tường (y>=794>782) nên thấy hành lang mở.
-  // Nhưng proof 03 (yaw 69.15° tới (760,794)): tia trung tâm vẫn cắt đường
-  // tường y=782 tại x≈792px (trong phòng cột 765–879, cửa 813–831 nên
-  // trượt), cách mắt ~5.1m — tường xám ép trái >60% khung hình. Aim xa
-  // nhất về phía đông dọc lane5 tới nút giao g5-6 (1002,794) cùng data
-  // GAP_X: yaw 85.50°, tia trung tâm cắt y=782 tại x≈1154px (ngoài dãy
-  // phòng tới x=1004) nên hành lang mở thẳng trước mặt; raycast 2D che
-  // tường giảm 62.5% → 41.0% HFOV (vFOV 50°). Chỉ đổi aim — pos spawn,
-  // route và nhánh ER giữ nguyên.
-  const isMainEntrance = originPx === ENTRANCE_POINT || (originPx.x === 697 && originPx.y === 818);
-  if (isMainEntrance) {
-    const laneJunction = toWorld(1002, 794);
-    return {
-      pos: { x: origin.x, z: origin.z },
-      yawDeg: yawToward({ x: origin.x, z: origin.z }, laneJunction),
-    };
-  }
   // HIDDEN28-ERVIEW (lane er-view27, thu hẹp aim): spawn ER (1188,484) aim
   // mặc định tới erCorner (1188,542) cho yaw 180° nhìn dọc tường đông
   // (x=1180px, tâm spawn cách tường 0.4m về phía đông) nên tường hồng ép
@@ -159,30 +145,6 @@ function computeWalkSpawn(props: ClinicSceneProps): WalkSpawn {
     pos: { x: origin.x, z: origin.z },
     yawDeg: yawToward({ x: origin.x, z: origin.z }, { x: aim.x, z: aim.z }),
   };
-}
-
-/**
- * Canvas của @react-three/fiber v9 không có prop onError/onReady trong
- * types (chỉ `fallback`); lỗi mount/render của Canvas và cây con được
- * bắt bằng boundary nội bộ này rồi chuyển props.onError (đã latch ở cha).
- */
-class ClinicSceneErrorBoundary extends Component<
-  { onError: (error: unknown) => void; children: ReactNode },
-  { failed: boolean }
-> {
-  state = { failed: false };
-
-  static getDerivedStateFromError(): { failed: boolean } {
-    return { failed: true };
-  }
-
-  componentDidCatch(error: unknown): void {
-    this.props.onError(error);
-  }
-
-  render(): ReactNode {
-    return this.state.failed ? null : this.props.children;
-  }
 }
 
 /**
@@ -281,6 +243,7 @@ export function applyWebglContextRestored(
 
 const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
   function ClinicSceneR3F(props, ref) {
+    const locator = useRef<SVGGElement>(null);
     const propsRef = useRef(props);
     useEffect(() => { propsRef.current = props; });
 
@@ -289,7 +252,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
     const mountedRef = useRef(false);
     const readyReportedRef = useRef(false);
     const errorReportedRef = useRef(false);
-    const createdRef = useRef(false);
+    const [failed, setFailed] = useState(false);
     const suppressNextNonceForRef = useRef<string | null>(null);
     const prevSelectedRef = useRef<string | null>(null);
     // Latch shared by both WebGL context handlers; `mounted` gates notifications
@@ -318,7 +281,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       mode: props.mode,
     }));
 
-    useEffect(() => {
+    useLayoutEffect(() => {
       const contextState = contextStateRef.current;
       mountedRef.current = true;
       contextState.mounted = true;
@@ -344,6 +307,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
     const reportErrorOnce = useCallback((error: unknown) => {
       if (!mountedRef.current || errorReportedRef.current) return;
       errorReportedRef.current = true;
+      setFailed(true);
       propsRef.current.onError(error);
     }, []);
     const reportReadyOnce = useCallback(() => {
@@ -351,6 +315,27 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       readyReportedRef.current = true;
       propsRef.current.onReady();
     }, []);
+
+    // Background tabs can suspend the first frame indefinitely.
+    useEffect(() => {
+      if (failed) return;
+      let timer: number | undefined;
+      const arm = () => {
+        window.clearTimeout(timer);
+        if (document.hidden || readyReportedRef.current) return;
+        timer = window.setTimeout(() => {
+          if (!readyReportedRef.current && !contextStateRef.current.lost) {
+            reportErrorOnce(new Error("3D map did not render its first frame"));
+          }
+        }, 30000);
+      };
+      arm();
+      document.addEventListener("visibilitychange", arm);
+      return () => {
+        window.clearTimeout(timer);
+        document.removeEventListener("visibilitychange", arm);
+      };
+    }, [failed, reportErrorOnce]);
 
     // Context loss is recoverable, so it must NOT consume the one-shot error
     // latch used by real render failures. preventDefault() asks the browser to
@@ -361,22 +346,27 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
     const onContextRestored = useCallback(() => {
       // Shadow map is static (autoUpdate=false, xem onCreated): sau khi context
       // mất/khôi phục phải xin three vẽ lại bản đồ bóng 1 lần.
-      const gl = glRef.current;
-      if (gl) gl.shadowMap.needsUpdate = true;
-      applyWebglContextRestored(contextStateRef.current, () => propsRef.current.onContextRestored?.());
+      applyWebglContextRestored(contextStateRef.current, () => {
+        const gl = glRef.current;
+        if (gl) {
+          gl.shadowMap.needsUpdate = true;
+          gl.invalidate();
+        }
+        propsRef.current.onContextRestored?.();
+      });
     }, []);
 
     // Both listeners attach/gỡ theo canvasEl do onCreated set (effect chạy sau
     // onCreated khi state đổi). Idempotent ở mức DOM: đúng 1 listener mỗi loại.
     useEffect(() => {
-      if (!canvasEl) return;
+      if (!canvasEl || failed) return;
       canvasEl.addEventListener("webglcontextlost", onContextLost);
       canvasEl.addEventListener("webglcontextrestored", onContextRestored);
       return () => {
         canvasEl.removeEventListener("webglcontextlost", onContextLost);
         canvasEl.removeEventListener("webglcontextrestored", onContextRestored);
       };
-    }, [canvasEl, onContextLost, onContextRestored]);
+    }, [canvasEl, failed, onContextLost, onContextRestored]);
 
     // walkSpawn theo đúng spawnForSelected cũ; giữ bản "hiện tại" cho respawnAtOrigin().
     const walkSpawn = useMemo(
@@ -490,6 +480,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       }
     }, []);
 
+    if (failed) return null;
     return (
       <div
         data-testid="clinic3d-canvas-host"
@@ -497,14 +488,14 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
         role="img"
         aria-label={CANVAS_ARIA_LABEL[props.locale === "en" ? "en" : "vi"]}
       >
-        <ClinicSceneErrorBoundary onError={reportErrorOnce}>
+        <SceneBoundary onError={reportErrorOnce}>
           <Canvas
             shadows
             dpr={dpr}
             gl={{ antialias: true, powerPreference: "high-performance" }}
             frameloop="demand" // demand + D1-D5 (PERF-OPT §4): idle 0 frame/giây, chỉ vẽ khi có tương tác/state đổi
             camera={{ fov: 50, position: [0, 34, 44], near: 0.1, far: 500 }}
-            onCreated={({ gl, camera }) => {
+            onCreated={({ gl, camera, invalidate }) => {
               // three 0.186 removed PCFSoftShadowMap; R3F's `shadows` boolean
               // still requests it, which logs a deprecation warning and falls
               // back anyway — pin the supported PCF filter explicitly.
@@ -516,17 +507,16 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               gl.shadowMap.autoUpdate = false;
               gl.shadowMap.needsUpdate = true;
               camera.lookAt(0, 0, 0);
-              glRef.current = { canvas: gl.domElement, shadowMap: gl.shadowMap };
+              glRef.current = { invalidate, get shadowMap() { return gl.shadowMap; } };
               setCanvasEl(gl.domElement);
               // Canvas thô không lọt tab order (QA 3.7): wrapper của shell mới là focus target.
               gl.domElement.setAttribute("aria-hidden", "true");
               gl.domElement.tabIndex = -1;
-              createdRef.current = true;
             }}
           >
             <color attach="background" args={["#e8f1fa"]} />
             <fog attach="fog" args={["#e8f1fa", 85, 220]} />
-            <ClinicSceneErrorBoundary onError={reportErrorOnce}>
+            <SceneBoundary onError={reportErrorOnce}>
               <CameraRig
                 mode={props.mode}
                 reducedMotion={props.reducedMotion}
@@ -555,6 +545,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 locale={props.locale}
               />
               <ClinicFurniture />
+              {props.mode === "walk" && <WalkLocator marker={locator} />}
               {SPARK_ENABLED ? (
                 <SparkLayer
                   enabled
@@ -572,16 +563,29 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 onReadyOnce={reportReadyOnce}
               />
               <DrawStatsReporter />
-            </ClinicSceneErrorBoundary>
+            </SceneBoundary>
           </Canvas>
-        </ClinicSceneErrorBoundary>
+        </SceneBoundary>
+        {props.mode === "walk" && (
+          <svg aria-hidden="true" viewBox="-80 -50 1400 1030" className="pointer-events-none absolute left-3 top-16 z-10 w-[min(29%,174px)] rounded-lg border border-white/80 bg-slate-900/90 shadow">
+            {CLINIC_ROOMS.map(({ id, rect }) => (
+              <rect key={id} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx="10" fill={id === props.selectedId ? "#fbbf24" : "#64748b"} />
+            ))}
+            {props.showRoute && props.route && (
+              <polyline points={props.route.points.map(({ x, y }) => `${x},${y}`).join(" ")} fill="none" stroke="#5eead4" strokeWidth="23" strokeLinejoin="round" />
+            )}
+            <g ref={locator}>
+              <path d="M0 -90 L60 60 L0 35 L-60 60 Z" fill="#2563eb" stroke="white" strokeWidth="17" strokeLinejoin="round" />
+            </g>
+          </svg>
+        )}
       </div>
     );
   },
 ));
 
 type WebGLRendererLike = {
-  canvas: HTMLCanvasElement;
+  invalidate(): void;
   shadowMap: { autoUpdate: boolean; needsUpdate: boolean };
 };
 

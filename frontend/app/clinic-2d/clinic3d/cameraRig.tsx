@@ -159,7 +159,7 @@ export function CameraRig(props: CameraRigProps) {
           z: Math.min(26, Math.max(-25, moved.z)),
         };
       },
-      reducedMotion: propsRef.current.reducedMotion,
+      get reducedMotion() { return propsRef.current.reducedMotion; },
       internalLoop: false, // R3F useFrame dưới đây là nhịp lái duy nhất (tránh double-step)
       // pointerLockOnDrag: giữ mặc định false của controls (đúng UX spec).
     });

@@ -1,6 +1,8 @@
 "use client";
 
-import type { RefObject } from "react";
+import Link from "next/link";
+import { Component, type ReactNode, type RefObject } from "react";
+import { useI18n } from "@/lib/i18n";
 import type { RouteResult } from "@/lib/clinic2d-data";
 import type { ClinicMode } from "./controls";
 
@@ -44,4 +46,36 @@ export interface ClinicSceneProps {
   onContextLost?(): void;
   /** The GPU context came back and rendering can resume. */
   onContextRestored?(): void;
+}
+
+export class SceneBoundary extends Component<
+  { onError: (error: unknown) => void; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown): void {
+    this.props.onError(error);
+  }
+
+  render(): ReactNode {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+export function ClassicMapLink({ selectedId }: { selectedId: string }) {
+  const { t } = useI18n();
+  return (
+    <Link
+      href={`/clinic-2d/classic?room=${encodeURIComponent(selectedId)}`}
+      prefetch={false}
+      className="inline-flex min-h-11 items-center justify-center rounded-xl bg-slate-900 px-4 py-2 text-sm font-bold text-white hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900"
+    >
+      {t("clinic.map2dLabel")}
+    </Link>
+  );
 }
