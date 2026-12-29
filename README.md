@@ -1,449 +1,672 @@
-<div align="center">
+# QueueLess | Quản lý hàng đợi và điều phối khám ngoại trú
 
-# 🏥 QueueLess
+**QueueLess** giúp người bệnh xem tình hình từng khoa, lấy số và theo dõi lượt khám. Nhân viên có thể gọi theo khoa hoặc phân người bệnh vào từng phòng đang có ca trực. Quản lý bệnh viện cấu hình khoa, bác sĩ, lịch khám; quản trị viên theo dõi tải và xuất báo cáo.
 
-### Intelligent Hospital Queue & Patient Flow Management System
+**Muốn chạy thử?** Xem [cài đặt](#cai-dat), sau đó làm theo [kịch bản lấy số và gọi khám](#huong-dan). Muốn trình bày đồ án, bắt đầu từ [kiến trúc](#kien-truc), [ca sử dụng](#use-case) và [sơ đồ dữ liệu](#du-lieu).
 
-*Zero blind waiting · Priority-aware triage · Bilingual (EN / हिन्दी)*
+> **Phạm vi bản mẫu:** Chỉ dùng dữ liệu giả khi trình diễn. Số phút chờ là ước tính theo quy tắc, không phải giờ hẹn hay kết luận y khoa. Bản đồ minh họa 48 phòng không phải bảng điều phối trực tiếp. Bản hiện tại chưa tích hợp dịch vụ gửi SMS thật.
 
-[![Live Application](https://img.shields.io/badge/Live_App-queueless--web--4i0a.onrender.com-0070f3?style=for-the-badge&logo=render&logoColor=white)](https://queueless-web-4i0a.onrender.com)
-[![API Docs](https://img.shields.io/badge/Swagger-OpenAPI_Docs-85EA2D?style=for-the-badge&logo=swagger)](https://queueless-api-kbty.onrender.com/docs)
-[![Tests](https://img.shields.io/badge/Tests-182_collecting_(2026--12--13)-3fb950?style=for-the-badge&logo=pytest&logoColor=white)](#3-testing--quality)
-[![Python](https://img.shields.io/badge/FastAPI-Python_3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white)](#-tech-stack)
-[![Rust](https://img.shields.io/badge/Axum-Rust_1.80+-DEA584?style=for-the-badge&logo=rust&logoColor=white)](#-tech-stack)
-[![Next.js](https://img.shields.io/badge/Next.js_19-React-000000?style=for-the-badge&logo=next.js&logoColor=white)](#-tech-stack)
+| Mục lục | Nội dung |
+|---|---|
+| [1. Bài toán](#bai-toan) | Mục tiêu, thuật ngữ và ranh giới hệ thống |
+| [2. Kiến trúc](#kien-truc) | Các tầng, luồng dữ liệu, cập nhật trạng thái |
+| [3. Phân rã chức năng](#phan-ra) | Trách nhiệm từng module, màn hình và mã nguồn |
+| [4. Tác nhân và ca sử dụng](#use-case) | Phân quyền, điều kiện, kết quả và trạng thái |
+| [5. Cơ sở dữ liệu](#du-lieu) | ERD, từ điển 18 bảng, khóa và vòng đời dữ liệu |
+| [6. Cài đặt](#cai-dat) | Khởi chạy local, cấu hình, tài khoản mẫu |
+| [7. Hướng dẫn sử dụng](#huong-dan) | Hai kịch bản xuyên suốt, quản lý và bản đồ |
+| [8. API](#api) | Hợp đồng giao tiếp, trình tự gọi API và lỗi |
+| [9. Dữ liệu mẫu](#du-lieu-mau) | Nhập CSV, kiểm tra chất lượng và đọc báo cáo |
+| [10. Kiểm thử](#kiem-thu) | Lệnh kiểm tra, tình huống nghiệm thu và kết quả đo |
+| [11. Triển khai và vận hành](#van-hanh) | Pages, Render, bảo mật và xử lý sự cố |
 
-</div>
+<a id="bai-toan"></a>
 
----
+## 1. Bài toán và phạm vi
 
-### 🌐 Live Application
-👉 **[https://queueless-web-4i0a.onrender.com](https://queueless-web-4i0a.onrender.com)**
+Ở quầy khám ngoại trú (OPD, *Outpatient Department*), người đến sau có thể được gọi trước theo mức ưu tiên. Một khoa cũng có thể có nhiều phòng phục vụ cùng dịch vụ. Vì vậy, **số in trên phiếu, vị trí trong hàng và phòng hiện tại là ba thông tin khác nhau**.
 
-> **Experience QueueLess Live:** The application is deployed and running live at **[https://queueless-web-4i0a.onrender.com](https://queueless-web-4i0a.onrender.com)**. Choose your section (Patient, Staff, Hospital, or Admin) to access real-time hospital queues, OPD wait-time estimation, and management consoles.
+| Vấn đề | Cách QueueLess xử lý | Dấu hiệu kiểm chứng |
+|---|---|---|
+| Khó biết nên đến khoa nào, phải đợi bao lâu | Bảng công khai hiển thị lịch, bác sĩ, số chờ và thời gian ước tính | Xem `/opds` mà không đăng nhập ứng dụng |
+| Gửi lại đăng ký sau khi mạng chậm | API kiểm tra lượt đang hoạt động theo số điện thoại trong ngày | Không cấp số thứ hai; giao diện có thể mở lại lượt cũ |
+| Nhiều phòng cùng dịch vụ nhưng tải không đều | So sánh phòng đủ điều kiện, gợi ý phân hoặc chuyển phòng | Nhân viên xác nhận, lịch sử phân công vẫn tra cứu được |
+| Hai nhân viên thao tác trên dữ liệu khác thời điểm | Kiểm tra phiên bản phòng và khóa chống ghi lặp | Thao tác xung đột bị từ chối, không tự ghi đè quyết định mới |
+| Khó phân biệt tải hôm nay và thống kê lịch sử | Tách dữ liệu khám vận hành và bộ CSV minh họa | Đối chiếu `/admin` với báo cáo nhập dữ liệu |
 
----
+**Ví dụ:** URL `/queue/42` mở lượt có `patients.id = 42`. Phiếu có thể mang số `#7` ở khoa Nội tổng quát nhưng đang đứng thứ 3 vì còn 2 lượt chờ trước. Nếu lượt này được phân vào P901, P901 là mã phòng chứ không phải mã phiếu. JWT dùng đăng nhập cũng không phải số thứ tự.
 
-## 📖 About QueueLess
+<a id="kien-truc"></a>
 
-**QueueLess** is an intelligent, full-stack hospital outpatient department (OPD) queue and patient flow management system. It was designed from the ground up to solve long waiting room bottlenecks, chaotic queuing, and lack of operational transparency in outpatient healthcare facilities.
+## 2. Kiến trúc hệ thống
 
-### 🎯 Core Objectives & Solutions
-- **Zero Blind Waiting:** Patients view real-time queue lengths, doctor availability, and estimated consultation wait times before and during their hospital visit.
-- **Priority-Aware Clinical Triage:** The queue automatically prioritizes patients based on clinical urgency (`Emergency` > `Elderly` / `Pregnant` > `Follow-up` > `Regular`), ensuring critical cases are seen first.
-- **Dual-Backend Architecture:** A native **Rust (Axum + Tokio + SQLx)** alternative backend is being hardened (auth, guards, response shapes) alongside the full-featured **Python (FastAPI + SQLAlchemy)** primary API. Historical Rust figures (~12MB RAM, sub-millisecond execution) were measured when recorded and have not been re-measured after hardening.
-- **Role-Based Portals:** Dedicated, secure consoles for Patients, Medical Staff, Hospital Managers, and System Administrators.
-- **Bilingual Accessibility:** Native one-click toggle between English and Hindi across patient-facing interfaces.
-
----
-
-## 🏗️ Architecture
+### 2.1. Thành phần và ranh giới triển khai
 
 ```mermaid
 flowchart LR
-    P["🧑‍🦽 Patient<br/>mobile + OTP"]
-    E["🩺 Staff · 🏥 Hospital · 📊 Admin<br/>code + PIN"]
-
-    subgraph FE["Frontend — Next.js 19 (Cloudflare Pages)"]
-        W["Bilingual Web App<br/>EN / हिन्दी"]
+    Patient["Người bệnh"] --> Web
+    Team["Nhân viên, quản lý, quản trị"] --> Web
+    subgraph Browser["Trình duyệt"]
+        Web["Next.js App Router + React"]
+        Map["Bản đồ SVG và WebGL"]
+        Client["API client, phiên và xử lý lỗi"]
+        Web --> Map
+        Web --> Client
     end
-
-    subgraph BE["Backend — choose one"]
-        F["🐍 FastAPI + SQLAlchemy<br/>full-featured primary API"]
-        R["⚡ Axum + Tokio + SQLx<br/>alternative backend (hardening)"]
+    Pages["Cloudflare Pages: HTML, JS, CSS"] --> Web
+    Catalog["Danh mục 48 phòng trong frontend"] --> Map
+    subgraph Server["FastAPI trên Uvicorn"]
+        API["REST + kiểm tra quyền"]
+        Dept["Hàng đợi khoa, danh mục và báo cáo"]
+        Rooms["Ca trực, điều phối và sự kiện"]
+        ORM["SQLAlchemy"]
+        API --> Dept --> ORM
+        API --> Rooms --> ORM
     end
-
-    DB[("SQLite (dev)<br/>PostgreSQL (prod)")]
-
-    P --> W
-    E --> W
-    W -- "REST + JWT (role-checked)" --> F
-    W -. "alternative (hardening)" .-> R
-    F --> DB
-    R --> DB
+    Client -->|"HTTP JSON, Bearer khi cần"| API
+    Rooms -->|"SSE cho bảng điều phối"| Client
+    ORM --> DB[("SQLite local hoặc PostgreSQL")]
+    CSV["CSV mẫu trên môi trường demo"] --> Import["Trình nhập dữ liệu"] --> DB
 ```
 
-**Visit state machine** — every transition is enforced server-side, and stale
-visits from previous days can never join or block today's queue:
+- **Giao diện:** [Next.js 16.3.5, React 19.2.8, TypeScript, Tailwind CSS 4](frontend/package.json). Recharts vẽ biểu đồ; Three.js và React Three Fiber dựng cảnh 3D. Bản xuất tĩnh chạy phần tương tác trong trình duyệt, không chứa máy chủ FastAPI.
+- **Dịch vụ chính:** [FastAPI 0.115.0, Pydantic 2.9.0, SQLAlchemy 2.1.10](backend/requirements.txt). Một ứng dụng Python gồm nhóm API theo khoa và router `/rooms`. API kiểm tra quyền và điều kiện nghiệp vụ trước khi ghi DB. Trình duyệt không kết nối trực tiếp với DB.
+- **Lưu trữ:** SQLite dùng cho phát triển; [Render Blueprint](render.yaml) khai báo PostgreSQL 16. Hai luồng khám dùng chung bảng `patients` nhưng không phải mọi lượt đều có phân công phòng.
+- **Nhánh thử nghiệm:** [backend_rust](backend_rust/README.md) dùng Axum, Tokio và SQLx với tính năng SQLite trong [Cargo.toml](backend_rust/Cargo.toml). Có thể thử riêng bằng `cd backend_rust && cargo run --release` (mặc định `8001`). Không cần Rust để chạy hướng dẫn này; không giả định Rust hỗ trợ đầy đủ các API Python hoặc dùng chung DB đang vận hành.
+
+### 2.2. Hệ thống cập nhật dữ liệu như thế nào?
+
+| Màn hình | Cách nhận dữ liệu | Điều cần chú ý |
+|---|---|---|
+| `/opds` | Gọi `GET /opds` định kỳ 8 giây khi tab hiển thị | Nếu lần mới lỗi, giữ dữ liệu cũ và thời điểm thành công cuối cùng |
+| `/queue/{id}` | Đọc lượt và `queue-status`, chu kỳ 5 giây khi còn hoạt động | Lượt kết thúc không cần tiếp tục cập nhật như lượt đang chờ |
+| `/doctor`, `/admin` | Theo khoa 4 giây; bảng quản trị 5 giây | Không suy ra thứ tự khám từ số phiếu đơn lẻ |
+| `/reception`, `/doctor/room` | Tải lại theo chu kỳ 5 giây và sau thao tác | Phiên bản vừa đọc có thể đã cũ khi xác nhận |
+| `/reception/twin` | Ưu tiên SSE (Server-Sent Events), chuyển sang hỏi lại sau mỗi 5 giây khi luồng lỗi hoặc không khởi tạo được | SSE dùng để nhận thay đổi; ghi dữ liệu vẫn qua HTTP |
+| `/clinic-2d`, `/clinic-2d/classic` | Đọc danh mục đóng gói cùng frontend | Tên phòng, số chờ và trạng thái trên bản đồ là dữ liệu minh họa |
+
+### 2.3. Cách tính thời gian chờ
+
+| Nơi hiển thị | Công thức hiện có | Ví dụ |
+|---|---|---|
+| Bảng khoa `/opds` | Số lượt đang chờ của khoa × 8 phút | 5 lượt chờ → 40 phút |
+| Phiếu đang chờ `/queue/{id}` | Số lượt chờ đứng trước sau khi xếp ưu tiên × 8 phút | Vị trí thứ 3 → 2 × 8 = 16 phút |
+| Đề xuất phòng | Thời gian còn lại ước tính của lượt đang phục vụ + số lượt chờ × thời lượng tham chiếu của phòng | Còn 3 phút, 2 lượt chờ, 6 phút/lượt → 15 phút |
+
+Với từng cặp phòng và dịch vụ, hệ thống dùng trung vị thời lượng khám hợp lệ. Nếu chưa có lịch sử, hệ thống dùng số phút đã cấu hình cho dịch vụ tại phòng hoặc mặc định 8 phút.
+
+Hai công thức theo khoa không cộng riêng phần thời gian còn lại của lượt đang khám. Đây là [quy tắc trong API khoa](backend/main.py) và [API phòng](backend/rooms_api.py), không phải mô hình học máy. Lượt ưu tiên mới hoặc thay đổi ca có thể làm kết quả thay đổi.
+
+<a id="phan-ra"></a>
+
+## 3. Phân rã chức năng và mã nguồn
+
+### 3.1. Tổ chức thư mục
+
+```text
+QueueLess/
+├── frontend/
+│   ├── app/           Trang, bố cục và tương tác theo tuyến URL
+│   ├── components/    Thành phần giao diện dùng chung
+│   ├── lib/           API client, phiên, bản dịch và đồ thị bản đồ
+│   └── public/        Tài sản tĩnh, mô hình 3D và quy tắc chuyển tiếp
+├── backend/
+│   ├── main.py        Khởi tạo FastAPI, quản lý khoa, lượt khám và báo cáo
+│   ├── rooms_api.py   Điều phối phòng, ca, sự kiện và hành trình
+│   ├── schemas/       Kiểu dữ liệu và kiểm tra đầu vào
+│   ├── models/        Ánh xạ bảng SQLAlchemy
+│   ├── demo_data/     Nguồn CSV minh họa
+│   ├── tests/         Kiểm thử API trên SQLite tạm
+│   └── tests_pg/      Kiểm thử riêng cho PostgreSQL
+├── backend_rust/      Dịch vụ thử nghiệm độc lập
+├── tests/             Kịch bản kiểm thử trình duyệt
+├── docs/              Tài liệu kỹ thuật và vận hành
+└── render.yaml        Khai báo môi trường triển khai Render
+```
+
+### 3.2. Từ màn hình đến mã xử lý
+
+| Phân hệ | Màn hình hoặc đầu vào | Xử lý và đầu ra | Điểm vào mã nguồn |
+|---|---|---|---|
+| Trang công khai | `/`, `/sections`, `/opds`, `/privacy` | Chọn cổng, xem tải khoa, chính sách dữ liệu | [Trang chủ](frontend/app/page.tsx), [bảng OPD](frontend/app/opds/page.tsx) |
+| Định danh | `/login/{section}`, `/verify` | Xác thực OTP hoặc mã nhân viên và PIN, điều hướng theo vai trò | [Đăng nhập](frontend/app/login/%5Bsection%5D/SectionLoginClient.tsx), [JWT và quyền](backend/auth.py) |
+| Tự phục vụ | `/register`, `/check-token`, `/queue/{id}` | Đăng ký, tra cứu, theo dõi, in hoặc hủy phiếu | [Đăng ký](frontend/app/register/page.tsx), [phiếu khám](frontend/app/queue/%5Bid%5D/QueueClient.tsx) |
+| Khám theo khoa | `/doctor` | Chọn khoa, gọi, khám, hoàn tất, bỏ qua, xếp lại | [Bàn bác sĩ](frontend/app/doctor/page.tsx), [API khoa](backend/main.py) |
+| Tiếp nhận và phân phòng | `/reception`, `/reception/twin` | Cấp lượt tại quầy, so sánh tải, phân hoặc chuyển phòng | [Quầy](frontend/app/reception/page.tsx), [bảng điều phối](frontend/app/reception/twin/page.tsx) |
+| Khám theo phòng | `/doctor/room`, `/journey?visit={id}` | Ghi sự kiện, quản lý bước khám, tra cứu lịch sử | [Phòng khám](frontend/app/doctor/room/page.tsx), [hành trình](frontend/app/journey/page.tsx), [API phòng](backend/rooms_api.py) |
+| Quản lý bệnh viện | `/hospital` | Tạo và sửa khoa, bác sĩ, giờ khám, tình trạng sẵn sàng | [Quản lý danh mục](frontend/app/hospital/page.tsx) |
+| Quản trị | `/admin`, `/admin/rooms` | Theo dõi tải, xuất CSV, tạo phòng và mở ca | [Báo cáo](frontend/app/admin/page.tsx), [phòng và ca](frontend/app/admin/RoomShifts.tsx) |
+| Chỉ đường | `/clinic-2d`, `/clinic-2d/classic` | Tìm, lọc và tính lộ trình trên sơ đồ tầng 1 | [Danh mục và đồ thị](frontend/lib/clinic2d-data.ts), [cảnh 3D](frontend/app/clinic-2d/clinic3d/ClinicSceneR3F.tsx), [SVG 2D](frontend/app/clinic-2d/Clinic2DClient.tsx) |
+| Dữ liệu lịch sử | Bốn tệp CSV, `GET /demo/overview` | Kiểm tra, nhập, tổng hợp chỉ số chất lượng | [Công cụ nhập](backend/import_demo_data.py), [mô hình demo](backend/models/demo.py) |
+
+**Thành phần dùng chung:** [api.ts](frontend/lib/api.ts) chọn địa chỉ API, [auth.ts](frontend/lib/auth.ts) quản lý phiên người bệnh và nhân viên, [fetch-state.ts](frontend/lib/fetch-state.ts) phân biệt lỗi mạng, quá hạn và lỗi HTTP, [rooms.ts](frontend/lib/rooms.ts) đóng gói yêu cầu điều phối. [Từ điển giao diện](frontend/lib/i18n.tsx) có tiếng Anh và Hindi; [danh mục bản đồ](frontend/lib/clinic2d-i18n.ts) có tên gốc tiếng Việt và nhãn rút gọn tiếng Anh. Không phải mọi tên phòng đều được dịch sang Hindi.
+
+<a id="use-case"></a>
+
+## 4. Tác nhân và ca sử dụng
+
+### 4.1. Tác nhân và phạm vi quyền
+
+Sơ đồ nhóm các ca sử dụng theo người thực hiện. Một vai trò có thể làm nhiều việc; chẳng hạn, nhân viên có thể vừa tiếp nhận tại quầy vừa thao tác ở bàn bác sĩ.
+
+```mermaid
+flowchart LR
+    Guest[Khách] --> Public([K05, K06: Xem tải khoa và tìm đường])
+    Patient[Người bệnh] --> Self([K01, K03: Lấy số, theo dõi, hủy phiếu])
+    Patient --> Journey([UC07: Xem hành trình])
+    Staff[Nhân viên] --> Journey
+    Staff --> Queue([K02, K04: Gọi và xếp lại hàng])
+    Staff --> Rooms([UC01 đến UC04: Tiếp nhận, phân phòng và khám])
+    Staff --> Steps([UC05, UC06: Nhận ca và xử lý chỉ định])
+    Staff --> Load([UC08: Theo dõi tải phòng])
+    Hospital[Quản lý bệnh viện] --> Load
+    Hospital --> Catalog([Q01: Quản lý khoa và bác sĩ])
+    Admin[Quản trị viên] --> Setup([UC09, UC05: Tạo phòng và lập ca])
+    Admin --> Reports([Q02: Phân tích và xuất báo cáo])
+    Admin -.->|Có thêm quyền của| Staff
+    Admin -.->|Có thêm quyền của| Hospital
+```
+
+| Tác nhân | Quyền trong FastAPI |
+|---|---|
+| Khách chưa đăng nhập | Tra cứu khoa, bác sĩ và lịch khám qua `/departments`, `/doctors`, `/opds`. |
+| Người bệnh (`patient`) | Xác thực số điện thoại bằng OTP, tự đăng ký, xem và hủy phiếu của mình khi trạng thái cho phép. |
+| Nhân viên (`staff`) | Tiếp nhận, điều hành hàng đợi, nhận ca, phân phòng, chuyển phòng và ghi nhận sự kiện khám. |
+| Quản lý bệnh viện (`hospital`) | Quản lý khoa, bác sĩ và theo dõi tải phòng. Vai trò này không có quyền gọi bệnh nhân. |
+| Quản trị viên (`admin`) | Có các quyền nghiệp vụ của `staff` và `hospital`, được tạo phòng, lập ca, xem phân tích và xuất báo cáo. |
+
+Người bệnh dùng `POST /auth/request-otp` và `POST /auth/verify-otp`. Ba vai trò nội bộ đăng nhập qua `POST /auth/staff-login`.
+Xem [xác thực và phân quyền](backend/auth.py), [hàng đợi theo khoa](backend/main.py) và [điều phối theo phòng](backend/rooms_api.py).
+
+### 4.2. Phiếu khám và bản ghi phân phòng
+
+- **Phiếu khám** đại diện cho một lượt khám (`patient_id`). Số thứ tự (`token_number`) bắt đầu từ 1, tăng theo khoa và ngày bệnh viện.
+- **Phân phòng** tạo một bản ghi phân công (`assignment_id`) liên kết lượt khám với phòng và ca. Phân phòng không cấp thêm số thứ tự.
+- Tự đăng ký qua `POST /patients` đưa lượt khám thẳng vào hàng đợi khoa (`waiting`), không tự tạo bản ghi phân phòng.
+- Tiếp nhận qua `POST /rooms/visits` cấp số ngay nhưng lượt khám còn chờ phân phòng (`awaiting_assignment`).
+- Chuyển phòng đóng phân công cũ và tạo phân công mới. Người bệnh giữ nguyên `patient_id` và `token_number`.
+
+### 4.3. Ca sử dụng theo phòng
+
+| Mã | Tác vụ | Điều kiện trước | Kết quả |
+|---|---|---|---|
+| UC01 | Tiếp nhận tại quầy | Nhân viên chọn dịch vụ hợp lệ, số điện thoại chưa có lượt đang hoạt động trong ngày. | Tạo phiếu khám chờ phân phòng. |
+| UC02 | Đề xuất và phân phòng | Phiếu chờ phân phòng, phòng đủ điều kiện và phiên bản còn khớp. | `POST /rooms/assignments` tạo phân công đang hiệu lực và đưa phiếu vào hàng chờ của phòng. |
+| UC03 | Gọi và khám | Phiếu đang chờ có phân công hiệu lực, phòng chưa giữ lượt khác. | `POST /rooms/visits/{patient_id}/events` ghi nhận gọi, khám và kết thúc lượt. |
+| UC04 | Chuyển phòng | Phiếu còn `waiting`, phòng đích khác phòng hiện tại và nhận được dịch vụ. | `POST /rooms/assignments/transfer` chuyển phiếu sang hàng chờ đích. |
+| UC05 | Lập và nhận ca | Quản trị viên lập ca qua `POST /rooms/shifts`, nhân viên có ca để nhận. | `POST /rooms/shifts/{shift_id}/check-in` ghi nhận nhân viên đã có mặt. |
+| UC06 | Chỉ định và xác nhận thực hiện | Nhân viên tạo một bước cho lượt chưa kết thúc. | Bước mới có trạng thái `pending`. Khi nhân viên xác nhận đã thực hiện, bước chuyển sang `done`. Chưa thể hoàn tất lượt tại phòng nếu còn bước chờ. |
+| UC07 | Theo dõi hành trình | Người bệnh có quyền trên phiếu hoặc người xem là `staff` hay `admin`. | `GET /rooms/visits/{patient_id}/journey` trả về diễn biến lượt khám. |
+| UC08 | Theo dõi tải phòng | Người xem có vai trò nội bộ. | `GET /rooms/snapshot` trả về tải và thời gian chờ ước tính, `/rooms/stream` cung cấp cập nhật trực tiếp. |
+| UC09 | Khai báo phòng | Quản trị viên cung cấp thông tin phòng hợp lệ. | `POST /rooms` tạo phòng để lập ca và điều phối. |
+
+### 4.4. Ca sử dụng theo khoa và quản lý
+
+| Mã | Tác vụ | Điều kiện trước | Kết quả hoặc ngoại lệ |
+|---|---|---|---|
+| K01 | Tự đăng ký | Số điện thoại khớp phiên OTP, khoa đang nhận đăng ký. | Nhận số chờ. Sai số điện thoại trả `403`, trùng lượt đang hoạt động trong ngày trả `409` kèm `detail.patient_id` để mở lại phiếu. |
+| K02 | Gọi lượt kế tiếp | Nhân viên chọn khoa, không có lượt đang được gọi hoặc đang khám trong khoa hôm nay. | `PUT /patients/call-next` gọi lượt đứng đầu hoặc thông báo hàng đợi trống. |
+| K03 | Theo dõi và hủy | Người bệnh sở hữu phiếu. | Xem `/patients/{patient_id}/queue-status`. `PUT /patients/{patient_id}/cancel` chỉ cho hủy khi `waiting` hoặc `called`. |
+| K04 | Xếp lại hàng | Phiếu `skipped` hoặc `cancelled`, khoa còn hoạt động, không có lượt khác đang hoạt động cùng số điện thoại và khoa không bận. | `PUT /patients/{patient_id}/requeue` giữ số nếu cùng ngày, cấp số mới nếu khác ngày. Không tự khôi phục phân công cũ. |
+| K05 | Tra cứu tải khoa | Không cần đăng nhập. | Xem giờ khám, số người chờ và thời gian ước tính tại `/opds`. |
+| K06 | Tìm đường | Chọn phòng trong danh mục bản đồ. | Nhận lộ trình đến phòng đã chọn và xem thông tin phòng mà không tạo lượt khám. |
+| Q01 | Quản lý danh mục | `hospital` hoặc `admin` đăng nhập. | Cập nhật danh mục qua `/hospital/departments` và `/hospital/doctors`. |
+| Q02 | Tổng hợp báo cáo | `admin` đăng nhập. | Xem `/admin/analytics` hoặc tải dữ liệu trong ngày qua `/admin/export/today.csv`. |
+
+### 4.5. Trạng thái lượt khám
 
 ```mermaid
 stateDiagram-v2
-    [*] --> waiting: register (daily token #)
-    waiting --> called: call next / call now
-    called --> consulting: patient entered
-    consulting --> completed: finish (frees room)
-    called --> skipped: no-show
-    skipped --> waiting: requeue
-    cancelled --> waiting: requeue
-    waiting --> cancelled: patient leaves
+    [*] --> awaiting_assignment : Tiếp nhận tại quầy
+    [*] --> waiting : Tự đăng ký
+    awaiting_assignment --> waiting : Phân phòng
+    awaiting_assignment --> cancelled : Hủy tại quầy
+    waiting --> waiting : Chuyển phòng
+    waiting --> called : Gọi
+    called --> consulting : Bắt đầu khám
+    consulting --> completed : Hoàn tất
+    called --> completed : Hoàn tất trực tiếp
+    called --> absent : Ghi nhận vắng tại phòng
+    called --> skipped : Bỏ qua
+    waiting --> cancelled : Hủy
+    called --> cancelled : Hủy
+    skipped --> waiting : Xếp lại theo khoa
+    cancelled --> waiting : Xếp lại theo khoa
     completed --> [*]
-```
----
-
-### ⚡ Rust vs. Python Performance Benchmarks
-
-QueueLess provides two backend implementations. The table below is historical: it records measurements taken when the numbers were first captured on a local runtime. It has **not** been re-run after the Rust hardening work (auth/guards/response shapes), so treat it as a dated record, not a current claim of parity or performance.
-
-| Metric | Python (FastAPI + SQLAlchemy) | Rust (Axum + SQLx) | Improvement |
-| :--- | :--- | :--- | :--- |
-| **RAM Footprint** | `84.12 MB` | **`12.56 MB`** | **~85% memory reduction** (7x lighter) |
-| **Cold Start / Initialization** | ~`1,500 ms` | **`19 ms`** | **~78x faster boot time** |
-| **Compiled Binary Size** | — | **`5.9 MB`** (release) | Ultra-compact deployment |
-| **Throughput / Execution** | GIL bytecode | Native machine code + async epoll/IOCP | High concurrent capacity |
-
----
-
----
-
-## 🚀 Key Features
-
-- **📱 Patient Self-Service Portal**
-  - Server-issued OTP verification with expiry, resend cooldown, and attempt limits.
-  - Department selection with real-time OPD status and doctor availability.
-  - Priority category selection (Emergency, Elderly, Pregnant, Follow-up, Regular).
-  - Instant token generation with live queue position and estimated wait time tracking.
-  - Printable token slip and self-service "leave queue" cancellation.
-  - Token and queue lookup by registered phone number.
-  - One live token per phone number, so patients cannot double-book.
-
-- **🩺 Doctor & Staff Portal**
-  - Department-specific queue dashboard scoped to the current hospital day.
-  - Priority-based patient queue with "Call Next", "Start Consultation", "Complete", "Skip", and "Cancel" actions.
-  - Requeue action restores a skipped/cancelled patient to the waiting queue.
-  - Room-occupancy guard: only one patient can be called into a department at a time.
-  - Real-time doctor availability toggle.
-
-- **📊 Admin Operations Dashboard**
-  - Hospital-wide operational metrics: total registrations, active consultations, waiting patients, and completed visits.
-  - Department workload distribution and bottleneck indicators.
-  - Visual analytics for patient flow and department performance.
-  - Historical dataset section: 1,000 imported visits, 52-week demand vs admissions, service performance, roster attendance and the import quality report.
-
-- **⚡ Priority-Aware Queue Algorithm**
-  - Intelligent queue ordering based on clinical priority (Emergency > Pregnant/Elderly > Follow-up > Regular).
-  - Dynamic estimated wait time calculations based on active consultations and queue length.
-  - Tokens restart at #1 for each department every hospital day.
-
-- **🌐 Bilingual Patient Experience (English & हिन्दी)**
-  - Seamless one-click language switcher between English and Hindi across all patient flows (landing page, OTP verification, department selection, and live token receipts).
-  - Culturally accessible terminology tailored for outpatient departments.
-
-- **🔒 Consistency & Safety Rules**
-  - Visit state machine (waiting → called → consulting → completed) rejects invalid transitions.
-  - Duplicate active registrations return the patient's existing token instead of issuing a new one.
-  - Live queue operations (call-next, room guard, wait estimates) are scoped to the hospital day — stale visits from previous days can never join or block today's queue.
-  - Day-scoped analytics use real registration timestamps in hospital (IST) time.
-
----
-
-## 🛡️ Security, Privacy & Data Retention
-
-- **Role enforcement, twice.** Portals gate on the signed-in role and every API route re-checks it server-side (`require_role`, `require_patient_token`, `claims_may_access`) — opening a console URL directly cannot bypass it.
-- **Hardened OTP flow.** Codes expire after 5 minutes, allow 5 verification attempts, enforce a per-phone resend cooldown, and are additionally rate-limited **per client IP** (`OTP_REQUEST_IP_LIMIT` / `OTP_VERIFY_IP_LIMIT`) so rotating phone numbers cannot sidestep the limits.
-- **Privacy policy & consent.** The public OPD board shows only department/doctor/room/queue-length data — never patient names, phones, or symptoms (covered by automated tests). Patients see a consent notice at registration and the policy lives at [`/privacy`](http://localhost:3000/privacy) (English + हिन्दी), including DPDP Act 2023 rights.
-- **Data retention.** Live visit records are purged after 90 days by default (`PATIENT_RETENTION_DAYS`, `0` disables). The historical admin dataset is synthetic demo data, not real patient records.
-- **Operational notes for real deployments:** register a DLT-approved SMS sender ID and templates in India before sending real OTPs, and appoint a DPDP grievance contact.
-
----
-
-## 🔐 Portals & Access
-
-QueueLess ships four separate sections. `/sections` is the hub; each section has its own sign-in and only exposes what its role allows.
-
-| Section | Sign in at | Credentials | Can do |
-| --- | --- | --- | --- |
-| **Patient** | `/login/patient` | 10-digit mobile + OTP | Register a token, track position, leave the queue, read only their own visits |
-| **Staff** | `/login/staff` | Employee code + PIN | Call, consult, complete, skip or requeue patients; toggle doctor availability |
-| **Hospital** | `/login/hospital` | Employee code + PIN | Manage departments, doctors, OPD hours and availability |
-| **Admin** | `/login/admin` | Employee code + PIN | Hospital-wide analytics, bottleneck oversight, plus hospital and staff consoles |
-
-Employee logins are created on first backend start and can be overridden with environment variables:
-
-| Section | Variables | Development default |
-| --- | --- | --- |
-| Admin | `ADMIN_CODE` / `ADMIN_PIN` | `ADM-001` / `123456` |
-| Hospital | `HOSPITAL_CODE` / `HOSPITAL_PIN` | `HOSP-001` / `123456` |
-| Staff | `STAFF_CODE` / `STAFF_PIN` | `DR-101` / `123456` |
-
-Each section verifies the role twice: the login response must match the section the employee
-opened (a Hospital code tried on `/login/admin` is rejected and linked to its own section), and
-the API enforces the same matrix through `require_role`, `require_patient_token` and
-`claims_may_access` — so opening a console URL directly still cannot bypass it.
-
-Sessions are signed JWTs. Set `AUTH_SECRET` in production; without it the backend generates an
-ephemeral per-process secret, so employees are signed out whenever the API restarts.
-
----
-
-## 🛠️ Tech Stack
-
-### Frontend
-- **Framework:** Next.js (App Router, TypeScript, React 19)
-- **Styling:** Tailwind CSS, Lucide Icons
-- **HTTP Client:** Fetch API with centralized API utilities and bilingual i18n support
-
-### Backend Services (Dual Options)
-- **⚡ Rust Backend (`backend_rust`):**
-  - **Framework:** Axum 0.7 (Tokio async runtime)
-  - **Database:** SQLx 0.8 (compile-time verified queries, SQLite & PostgreSQL ready)
-  - **Security:** PBKDF2-HMAC-SHA256 password hashing, HS256 JWT tokens
-  - **Performance (historical, pre-hardening):** ~12MB RAM, 19ms cold boot, 5.9MB release binary — recorded when measured, not re-measured since
-- **🐍 Python Backend (`backend`):**
-  - **Framework:** FastAPI (Python 3.10+ ASGI with Uvicorn)
-  - **ORM / Database:** SQLAlchemy 2.0 with PostgreSQL (Production) / SQLite (Local Fallback)
-  - **Validation:** Pydantic 2.0 models
-  - **Test Suite:** 182 tests collected (đo ngày 2026-12-13, `pytest --collect-only`)
-
----
-
-## 📂 Project Structure
-
-```text
-Hospital-Management/
-├── backend_rust/          # Native Rust service (Axum + SQLx), alternative backend being hardened
-│   ├── src/
-│   │   ├── auth.rs        # PBKDF2 hashing & JWT token verification
-│   │   ├── db.rs          # Database pooling, migrations & seeding
-│   │   ├── handlers.rs    # Complete REST endpoints (matching frontend contracts)
-│   │   ├── models.rs      # Data models and DTO structs
-│   │   └── main.rs        # Axum router, CORS layer & server listener
-│   ├── Cargo.toml         # Rust crate dependencies
-│   ├── Dockerfile         # Multi-stage optimized Docker build (<30MB image)
-│   └── README.md          # Rust backend guide & benchmarks
-├── backend/               # 🐍 Python FastAPI service
-│   ├── models/            # SQLAlchemy database models (queue + demo history)
-│   ├── schemas/           # Pydantic request/response schemas
-│   ├── demo_data/         # Checked-in historical hospital CSVs
-│   ├── tests/             # Pytest API and dataset suites (182 tests, đo ngày 2026-12-13)
-│   ├── database.py        # Database connection & session management
-│   ├── import_demo_data.py# Idempotent historical dataset importer
-│   ├── main.py            # FastAPI routes, endpoints & seeding
-│   ├── requirements.txt   # Python dependencies
-│   └── .env.example       # Backend environment variables template
-├── frontend/              # 🌐 Next.js Bilingual Web Application
-│   ├── app/
-│   │   ├── page.tsx       # Primary homepage: Sections Portal Hub
-│   │   ├── opds/          # Live OPD transparency board
-│   │   ├── admin/         # Admin analytics & dataset console
-│   │   ├── doctor/        # Doctor consultation & queue management
-│   │   ├── hospital/      # Hospital ops & department schedule manager
-│   │   ├── login/[section]/ # Role-based portal authentication
-│   │   ├── sections/      # Portal navigation directory
-│   │   ├── register/      # Patient OPD registration
-│   │   ├── queue/[id]/    # Live queue tracking & token slip
-│   │   ├── verify/        # Mobile OTP verification
-│   │   ├── privacy/       # Privacy policy & data retention (EN + हिन्दी)
-│   │   ├── opengraph-image.tsx # Generated social-share card
-│   │   └── check-token/   # Token lookup by phone number
-│   ├── lib/               # Shared utilities & API client
-│   ├── package.json       # Node dependencies
-│   └── .env.local.example # Frontend environment variables template
-├── render.yaml            # Render Blueprint deployment definition
-├── DEPLOY_RENDER.md       # Render deployment instructions
-├── DEPLOY_CLOUDFLARE.md   # Cloudflare Pages deployment guide
-├── PROJECT_SYNOPSIS.md    # Academic synopsis & architecture document
-└── README.md
+    absent --> [*]
 ```
 
----
+Sơ đồ thể hiện các nhánh chính. Nhân viên còn có thể ghi nhận `skip`, `absent` hoặc `cancel` tại phòng khi phiếu đang `waiting` hoặc `consulting`.
+Trong luồng sự kiện theo phòng, khi lượt khám hoàn tất, bị bỏ qua, vắng hoặc bị hủy, phân công đang hiệu lực sẽ đóng. Nếu còn chỉ định `pending`, sự kiện `complete` tại phòng trả `409`.
 
-## ⚙️ Getting Started
+### 4.6. Quy tắc ưu tiên và điều phối
 
-### Prerequisites
-- **Node.js 18+ & npm**
-- **Python 3.10+** (if running Python backend)
-- **Rust & Cargo 1.80+** (if running Rust backend)
-- **Git**
+1. Gọi kế tiếp theo khoa và danh sách hàng đợi phòng cùng xếp **cấp cứu** trước, rồi **người cao tuổi hoặc thai phụ** (đồng hạng), **tái khám**, cuối cùng **thông thường**. Cùng mức ưu tiên thì số nhỏ hơn đứng trước.
+2. Phòng phải hoạt động, hỗ trợ dịch vụ và có ca đang mở đúng giờ, đã nhận ca và cho phép nhận thêm lượt. Hệ thống gợi ý phòng đủ điều kiện có thời gian chờ ước tính thấp nhất. Nhân viên xác nhận phân công.
+3. Nếu không có phòng phù hợp, phiếu tiếp tục chờ phân phòng. Nếu phiên bản phòng thay đổi, API trả `409`. Nhân viên cần lấy lại thông tin phòng trước khi xác nhận lại.
+4. Mỗi phòng chỉ giữ một lượt `called` hoặc `consulting` tại một thời điểm. Khác với thao tác gọi theo khoa, hai phòng khác nhau có thể gọi độc lập.
 
----
+<a id="du-lieu"></a>
 
-### 1. Backend Setup
+## 5. Cơ sở dữ liệu
 
-You can choose either the **Rust** or **Python** backend:
+Backend FastAPI dùng SQLAlchemy để quản lý [18 bảng](backend/models/__init__.py). Mỗi hàng trong `patients` đại diện cho **một lượt khám**, không phải hồ sơ bệnh nhân dùng chung cho nhiều lần khám. Khi chuyển phòng, lượt khám giữ nguyên số thứ tự và có thêm bản ghi phân phòng.
 
-#### Option A: Running the Rust Backend (alternative, hardening) ⚡
+### 5.1. Lưu trữ và khởi tạo
+
+- [Cấu hình kết nối](backend/database.py) đọc `DATABASE_URL`. Khi `APP_ENV=production`, ứng dụng yêu cầu PostgreSQL và trình điều khiển `psycopg2`, không tự chuyển sang SQLite.
+- Khi phát triển cục bộ, nếu không cấu hình kết nối, ứng dụng dùng SQLite tại `backend/queueless.db`. SQLite bật `PRAGMA foreign_keys=ON` trên mỗi kết nối. Trên Vercel, tệp SQLite dự phòng nằm ở `/tmp/queueless.db`, không phù hợp để lưu lâu dài.
+- Khi khởi động, [main.py](backend/main.py) gọi `Base.metadata.create_all()` để tạo bảng còn thiếu, sau đó chạy `ensure_schema()` và `ensure_indexes()` trước khi khởi tạo dữ liệu ban đầu.
+- Với cơ sở dữ liệu cũ, các hàm trên bổ sung một số cột, điền giá trị còn thiếu và tạo chỉ mục. Chúng không áp dụng lại toàn bộ `CHECK` cho bảng đã có. Dữ liệu trùng có thể khiến một số chỉ mục duy nhất bị bỏ qua.
+
+### 5.2. Sơ đồ quan hệ (ERD)
+
+Sơ đồ chỉ vẽ 20 khóa ngoại (FK) do mô hình khai báo. Nhãn trên đường nối là cột ở bảng bên phải, tham chiếu `id` của bảng bên trái. Ký hiệu `|o` bên trái cho biết FK có thể nhận `NULL`.
+
+```mermaid
+erDiagram
+    departments ||--o{ doctors : department_id
+    departments ||--o{ opd_schedules : department_id
+    doctors ||--o{ opd_schedules : doctor_id
+    departments |o--o{ users : department_id
+    rooms ||--o{ room_services : room_id
+    rooms ||--o{ room_shifts : room_id
+    rooms ||--o| room_states : room_id
+    rooms ||--o{ room_staff_assignments : room_id
+    users |o--o{ room_staff_assignments : user_id
+    patients ||--o{ assignments : patient_id
+    rooms ||--o{ assignments : room_id
+    room_shifts |o--o{ assignments : shift_id
+    patients ||--o{ room_events : patient_id
+    rooms |o--o{ room_events : room_id
+    assignments |o--o{ room_events : assignment_id
+    patients ||--o{ clinical_steps : patient_id
+    rooms |o--o{ clinical_steps : room_id
+    assignments |o--o{ clinical_steps : assignment_id
+    departments |o--o{ demo_staff : department_id
+    demo_staff ||--o{ demo_staff_shifts : staff_id
+    demo_visits
+    demo_service_weekly
+    demo_import_meta
+```
+
+**Liên kết nghiệp vụ, không phải FK:** `patients.department` và `rooms.department_code` lưu chuỗi nhận diện khoa. `doctors.room_number` không tham chiếu bắt buộc đến `rooms.code`. Trong `room_staff_assignments`, chỉ `user_id` là FK đến `users`, không phải `employee_code` hay `staff_name`.
+
+### 5.3. Từ điển bảng
+
+Tất cả các bảng đều có khóa chính `id` kiểu số nguyên. Các bảng dưới đây liệt kê những cột chính ngoài `id`.
+
+**Danh mục, tài khoản và hàng đợi**
+
+| Bảng | Chức năng | Cột chính |
+|---|---|---|
+| [departments](backend/models/department.py) | Danh mục khoa | `code`, `name`, `description`, `is_active` |
+| [doctors](backend/models/doctor.py) | Bác sĩ và phòng khám | `department_id`, `name`, `specialization`, `room_number`, `is_available` |
+| [opd_schedules](backend/models/opd_schedule.py) | Lịch khám ngoại trú | `department_id`, `doctor_id`, `timing`, `is_active` |
+| [users](backend/models/user.py) | Tài khoản nội bộ | `employee_code`, `pin_hash`, `role`, `name`, `department_id`, `is_active` |
+| [patients](backend/models/patient.py) | Tiếp nhận và cấp số | `name`, `age`, `phone`, `symptoms`, `department`, `token_day`, `token_number`, `priority`, `status`, `intake_key` |
+
+`patients` còn lưu `visit_step` và các mốc `created_at`, `called_at`, `consulted_at`, `completed_at` để theo dõi tiến trình khám.
+
+**[Phòng và điều phối](backend/models/room_twin.py)**
+
+| Bảng | Chức năng | Cột chính |
+|---|---|---|
+| `rooms` | Danh mục và vị trí phòng | `code`, `name`, `name_vi`, `name_en`, `department_code`, `zone`, `category`, `map_x`, `map_y`, `is_active` |
+| `room_services` | Dịch vụ và thời lượng dự kiến | `room_id`, `service_code`, `avg_minutes` |
+| `room_shifts` | Ca trực và khả năng nhận lượt mới | `room_id`, `staff_name`, `open_at`, `close_at`, `checked_in_at`, `last_signal_at`, `accepts_new`, `status` |
+| `room_states` | Phiên bản trạng thái phòng | `room_id`, `version`, `updated_at` |
+| `room_staff_assignments` | Phân công nhân viên theo phòng | `room_id`, `user_id`, `employee_code`, `staff_name`, `role` |
+| `assignments` | Lịch sử phân và chuyển phòng | `patient_id`, `room_id`, `shift_id`, `status`, `reason`, `idempotency_key`, `assigned_at`, `closed_at` |
+| `room_events` | Nhật ký thao tác | `patient_id`, `room_id`, `assignment_id`, `type`, `idempotency_key`, `created_at` |
+| `clinical_steps` | Chỉ định và kết quả thực hiện | `patient_id`, `room_id`, `assignment_id`, `type`, `note`, `status`, `completed_at`, `completed_by` |
+
+**[Dữ liệu minh họa](backend/models/demo.py)**
+
+| Bảng | Chức năng | Cột chính |
+|---|---|---|
+| `demo_visits` | Lượt khám lịch sử | `patient_ref`, `name`, `age`, `arrival_date`, `departure_date`, `service`, `satisfaction` |
+| `demo_service_weekly` | Nhu cầu và năng lực theo tuần | `week`, `month`, `service`, `available_beds`, `patients_request`, `patients_admitted`, `patients_refused` |
+| `demo_staff` | Nhân sự mẫu | `staff_ref`, `name`, `role`, `service`, `department_id` |
+| `demo_staff_shifts` | Tình trạng có mặt theo tuần | `staff_id`, `week`, `present` |
+| `demo_import_meta` | Thông tin lần nhập | `key`, `value` |
+
+### 5.4. Ràng buộc và chỉ mục
+
+- **Cấp số:** `age` từ 1 đến 120, `token_number` lớn hơn 0. `uq_patients_dept_day_token` bảo đảm bộ (`department`, `token_day`, `token_number`) duy nhất khi `token_day` khác `NULL`. Ngày cấp số tính theo IST (UTC+05:30), còn `created_at` lưu theo UTC không kèm múi giờ.
+- **Chống ghi lặp:** `uq_patients_intake_key` ngăn trùng `intake_key` khác `NULL`. `assignments.idempotency_key` cũng duy nhất khi có giá trị, còn `room_events.idempotency_key` chỉ có chỉ mục tra cứu, không có ràng buộc duy nhất.
+- **Hàng đợi:** `patients.status` nhận `waiting`, `awaiting_assignment`, `called`, `consulting`, `completed`, `skipped`, `cancelled` hoặc `absent`. `priority` nhận `emergency`, `elderly`, `pregnant`, `follow_up` hoặc `regular`.
+- **Điều phối:** `uq_assignments_one_active_per_patient` chỉ áp dụng khi `status = 'active'`. Một lượt có thể có nhiều bản ghi `closed` nhưng tối đa một bản ghi `active`. `room_states.room_id` duy nhất và `version` không âm.
+- **Phòng và ca:** `uq_room_services_room_service` ngăn trùng cặp (`room_id`, `service_code`). Ca có trạng thái `open` hoặc `closed` và phải có `close_at > open_at`. [API điều phối](backend/rooms_api.py) kiểm tra ca trùng giờ và chặn hoàn tất lượt khám khi còn bước `pending` chưa chuyển sang `done`.
+- **Tra cứu:** `ix_patients_dept_status_created_token` hỗ trợ lọc hàng đợi theo khoa, trạng thái và thời gian. `ix_assignments_room_status_time` hỗ trợ tra cứu phân công theo phòng, trạng thái và thời điểm phân phòng.
+
+### 5.5. Thời hạn lưu và dữ liệu demo
+
+- Khi khởi động, backend lên lịch dọn lượt khám cũ theo `PATIENT_RETENTION_DAYS` (mặc định 90 ngày, đặt `0` để tắt). Việc này không xóa các bảng lịch sử demo.
+- [Công cụ nhập demo](backend/import_demo_data.py) có thể tạo cả số chờ trong `patients` cho ngày hiện tại. Dùng `--no-live-queue` nếu chỉ muốn nhập lịch sử. Chỉ chạy trên cơ sở dữ liệu thử nghiệm có thể xóa bỏ, không dùng dữ liệu bệnh nhân thật.
+
+<a id="cai-dat"></a>
+
+## 6. Cài đặt và chạy cục bộ
+
+Dùng Git, Python 3.11 hoặc 3.12 (các bản trong CI), Node.js 22 và npm. Các ví dụ dùng Bash trên Linux, macOS hoặc WSL. Nếu đã có mã nguồn, mở **hai terminal tại thư mục chứa README này** và bỏ qua bước clone.
+
 ```bash
-cd backend_rust
-cargo run --release
+git clone --branch tien-feature https://github.com/D-AN-ML-ADVANCE/-N-MLOPS.git QueueLess
+cd QueueLess
 ```
-*Server will start instantly on `http://127.0.0.1:8001` (or `PORT=8000`). RAM figures in this README are historical (pre-hardening), not re-measured.*
 
-#### Option B: Running the Python FastAPI Backend 🐍
+### 6.1. Terminal A: API và SQLite
+
 ```bash
 cd backend
-
-# Create and activate virtual environment
-python -m venv venv
-# Windows:
-.\venv\Scripts\activate
-# Linux/macOS:
-source venv/bin/activate
-
-# Install dependencies & run
-pip install -r requirements.txt
-uvicorn main:app --reload --port 8000
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+export APP_ENV=development
+export DATABASE_URL=sqlite:///./queueless-demo.db
+export OTP_DEBUG=true
+python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
-*Backend API will be accessible at: `http://127.0.0.1:8000` | Swagger Docs: `http://127.0.0.1:8000/docs`*
 
----
+Các lệnh trên chọn riêng `backend/queueless-demo.db` để không ghi vào `queueless.db` mặc định. Chỉ bật `OTP_DEBUG` trong môi trường phát triển cô lập. Dùng số giả; không đưa API này ra Internet. Cấu hình trong shell được ưu tiên hơn tệp `backend/.env` (xem [cấu hình mẫu](backend/.env.example)). Không dùng nguyên URL PostgreSQL minh họa trong file mẫu.
 
-### 2. Frontend Setup
+**PowerShell:** thay `python3 -m venv .venv` và `source ...` bằng `py -3.12 -m venv .venv` và `.\.venv\Scripts\Activate.ps1`. Thay ba lệnh `export` bằng:
+
+```powershell
+$env:APP_ENV = "development"
+$env:DATABASE_URL = "sqlite:///./queueless-demo.db"
+$env:OTP_DEBUG = "true"
+```
+
+Sau khi API khởi động, thử [kiểm tra kết nối DB](http://127.0.0.1:8000/health), [danh sách khoa](http://127.0.0.1:8000/opds) và [Swagger UI](http://127.0.0.1:8000/docs). Với SQLite mới, API trả về 6 khoa ban đầu: `general`, `cardiology`, `dental`, `orthopedics`, `neurology`, `gastro`. Chưa cần nhập CSV.
+
+### 6.2. Terminal B: giao diện web
 
 ```bash
 cd frontend
-
-# Install dependencies
-npm install
-
-# (Optional) Configure environment variables
-cp .env.local.example .env.local
-
-# Run development server
+npm ci
 npm run dev
 ```
-Frontend application will be accessible at: `http://localhost:3000`
 
----
+Mở [http://127.0.0.1:3000](http://127.0.0.1:3000). Khi chạy đúng cặp cổng `3000` và `8000` trên localhost, không cần cấu hình thêm. Nếu đổi máy chủ hoặc cổng, đặt hai dòng sau trong `frontend/.env.local` theo [file mẫu](frontend/.env.local.example), rồi khởi động lại Next.js:
 
-### 3. Testing & Quality
+```dotenv
+NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
+NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3000
+```
 
-The API ships with an end-to-end pytest suite that runs against a throwaway SQLite database.
+Cài gói trong `frontend/`, không nhầm với `package.json` ở gốc dành cho công cụ kiểm thử. Khi xong, nhấn `Ctrl+C` ở cả hai terminal. Tệp SQLite vẫn được giữ cho lần chạy sau.
+
+### 6.3. Tài khoản và phiên đăng nhập
+
+| Cổng | Đường dẫn | Dữ liệu thử trên DB phát triển mới | Sau khi đăng nhập |
+|---|---|---|---|
+| Người bệnh | `/login/patient` hoặc `/verify` | Số giả 10 chữ số, ví dụ `0000000000`; dùng mã 6 chữ số ở **Prototype OTP** | Đăng ký hoặc mở lại phiếu |
+| Nhân viên | `/login/staff` | `DR-101`, PIN `123456` | `/doctor` |
+| Quản lý bệnh viện | `/login/hospital` | `HOSP-001`, PIN `123456` | `/hospital` |
+| Quản trị viên | `/login/admin` | `ADM-001`, PIN `123456` | `/admin` |
+
+**PIN mẫu không phải OTP.** OTP được tạo theo yêu cầu, có hiệu lực 5 phút, tối đa 5 lần thử; phải chờ 30 giây để gửi lại. API còn giới hạn theo IP. Người dùng nội bộ phải vào đúng cổng; một phiên `admin` có thể mở các màn hình được cấp quyền mà không cần đăng nhập lại bằng cổng khác.
+
+Các mã trên chỉ là mặc định khi chưa đặt biến `*_CODE`/`*_PIN` khác. Backend chỉ tạo tài khoản khi mã nhân viên chưa tồn tại. Đổi PIN trong biến môi trường rồi khởi động lại không thay PIN của bản ghi đã có.
+
+<a id="huong-dan"></a>
+
+## 7. Hướng dẫn sử dụng theo vai trò
+
+Dùng hai hồ sơ trình duyệt khác nhau để mô phỏng nhiều nhân viên. Các tab trong cùng hồ sơ chia sẻ phiên cổng nội bộ. Tên nút trong hướng dẫn theo giao diện tiếng Anh. Đường dẫn bắt đầu bằng `/` trong phần này là đường dẫn **web**, không phải địa chỉ API.
+
+### 7.1. Kịch bản A: người bệnh tự lấy số, bác sĩ gọi theo khoa
+
+| Bước | Ai và ở đâu | Thao tác | Kết quả cần thấy |
+|---|---|---|---|
+| 1 | Người bệnh, `/opds` | Xem **General Medicine**, giờ khám, số đang phục vụ và số người chờ | Dữ liệu tổng hợp, không có tên hay triệu chứng người bệnh |
+| 2 | Người bệnh, `/` | Chọn **Get my token**, nhập `0000000000`, yêu cầu và nhập OTP thử nghiệm | Lần đầu chuyển sang `/register`; đã có lượt đang hoạt động thì mở lại lượt đó |
+| 3 | Người bệnh, `/register` | Nhập tên giả, tuổi 30, chọn **General Medicine**, mức thường, bấm **Get My Token** | Mở `/queue/{id}`, trạng thái `waiting`. Ghi lại ID trên URL và số thứ tự trên phiếu |
+| 4 | Nhân viên, `/doctor` | Chọn đúng khoa rồi bấm **Call Next Patient** | Nếu không có lượt ưu tiên hơn, phiếu vừa tạo chuyển thành `called` |
+| 5 | Nhân viên, `/doctor` | Khi người bệnh vào phòng, chọn **Start Consultation**, sau đó **Complete Consultation & Free Room** | `consulting` → `completed`, có thể gọi lượt tiếp theo |
+| 6 | Người bệnh, `/check-token` | Nhập lại số điện thoại; xác thực OTP nếu trình duyệt chưa có phiên hợp lệ | Mở lại thông tin lượt khám, ưu tiên lượt còn hoạt động trong ngày |
+
+- **Muốn in hoặc hủy:** mở trang phiếu. Với lượt còn đủ điều kiện, chọn **Cancel token**, đọc hộp xác nhận. **Keep waiting** hoặc `Esc` đóng hộp và không hủy lượt.
+- **Không có mặt khi được gọi:** nhân viên có thể chọn **Skip Patient (No Show)**. Khi người bệnh quay lại, chọn **Requeue** nếu quy tắc ở mục 4 cho phép.
+- **Mất mạng:** nếu thấy **Older data**, xem thời điểm cập nhật cuối rồi chọn **Refresh now**. Khi chưa nhận được dữ liệu nào, chọn **Retry**. Không suy diễn lỗi kết nối thành hàng chờ trống.
+
+### 7.2. Kịch bản B: tiếp nhận tại quầy, phân phòng và theo dõi hành trình
+
+Kịch bản này bắt đầu bằng **một lượt mới tại quầy**. Không tạo lại lượt A để đưa vào phòng. Dùng `general` ở tất cả các bước và một số điện thoại giả khác.
+
+1. **Quản trị viên**, sau khi đăng nhập, mở `/admin/rooms`. Nhập mã phòng chưa tồn tại, ví dụ `P901`, tên phòng, dịch vụ General Medicine và 8 phút/lượt. Chọn **Create room**.
+2. Chọn P901, nhập người trực, đặt giờ mở trước hiện tại và giờ đóng sau hiện tại. Bật nhận lượt mới, bấm **Open shift**, sau đó **Check in latest shift** ngay trong màn hình này. Một phòng chỉ được khai báo nhưng chưa có ca hợp lệ thì chưa thể nhận người bệnh.
+3. **Nhân viên**, mở `/reception`. Nhập tên giả, tuổi 24, số `0000000001`, dịch vụ và mức ưu tiên. Chọn **Issue token**. Lượt mới xuất hiện ở danh sách chờ phân phòng.
+4. Chọn lượt vừa tạo, kiểm tra số chờ và thời gian ước tính, chọn **Send here** tại P901. Quan sát `/reception/twin` để xem tải phòng thay đổi.
+5. **Thử chuyển phòng (tùy chọn):** tạo thêm P902 với cùng dịch vụ và ca hợp lệ. Khi lượt vẫn ở `waiting`, chọn lượt từ phòng nguồn rồi bấm **Move here** ở phòng đích. Nếu có **Use this suggestion**, thao tác đó chỉ điền gợi ý, chưa chuyển lượt.
+6. **Bác sĩ**, mở `/doctor/room`, chọn phòng đang giữ lượt. Bấm **Call Now** → **Start consultation**. Nếu tạo chỉ định, đánh dấu từng bước đã thực hiện trước khi chọn **Complete & free room**.
+7. **Nhân viên hoặc người bệnh có phiên phù hợp** mở `/journey`, nhập **ID lượt khám**. Có thể dùng `/journey?visit=42` nếu ID thật là 42. Kiểm tra lịch sử các lần phân công, chuyển phòng và sự kiện; không nhập số thứ tự thay cho ID.
+
+### 7.3. Quản lý bệnh viện và quản trị viên
+
+- **`/hospital`:** chọn **Add department** để tạo khoa hoặc chọn khoa hiện có. Thêm bác sĩ bằng **Add doctor**, khai báo chuyên môn, phòng và giờ khám. Đổi trạng thái sẵn sàng/nghỉ rồi kiểm tra `/opds`. Mã khoa tự tạo không tự động xuất hiện trên mọi biểu mẫu: [schema đăng ký](backend/schemas/patient.py) và danh sách chọn dịch vụ của UI có tập mã riêng.
+- **`/admin`:** so sánh số tiếp nhận, đang chờ, đang khám và đã hoàn tất trong ngày. Xem phân bố theo khoa và các cảnh báo quá tải. **Export today (CSV)** xuất danh sách lượt trong ngày, có dữ liệu cá nhân. Khu vực lịch sử dùng nguồn ở [mục 9](#du-lieu-mau).
+- **`/admin/rooms`:** trang cho phép `staff` và `admin` mở, nhưng API chỉ cho `admin` tạo phòng và mở ca. Chức năng nhận ca được cấp cho `staff` và `admin`. Vai trò `hospital` có thể đọc snapshot/stream qua API, không đồng nghĩa với quyền mở màn hình `/reception/twin`.
+
+### 7.4. Tìm đường trên bản đồ 3D và 2D
+
+| Nhu cầu | Cách làm |
+|---|---|
+| Tìm quầy tiếp nhận | Mở `/clinic-2d`, gõ `P203` rồi nhấn `Enter`. Kiểm tra tên, vị trí, dịch vụ và đường đi trong bảng chi tiết. |
+| Xem toàn tầng hoặc đi bộ | Chọn **Overview** hoặc **Walk**; khi vùng bản đồ có tiêu điểm, dùng `1` hoặc `2`. Kéo để xoay, dùng cuộn hoặc nút thu phóng ở chế độ tổng quan. |
+| Dùng máy không hỗ trợ WebGL | Mở `/clinic-2d/classic`. Chọn phòng trên SVG hoặc danh sách, phóng to để đọc nhãn. A là điểm xuất phát và B là đích. |
+| Theo một lộ trình mẫu | Trên bản đồ 3D, dùng **Walk the journey** hoặc chọn từng chặng. Đây là đường đi minh họa, không phải lịch sử cá nhân trong `/journey`. |
+
+Cả hai bản đồ dùng [đồ thị hành lang](frontend/lib/clinic2d-data.ts). Thuật toán Dijkstra tìm đường ngắn nhất qua các nút hành lang, trục nối và cửa phòng; điểm xuất phát phụ thuộc khu thường hoặc cấp cứu. Bản 2D vẽ đường động trên lớp SVG riêng để không vẽ lại toàn bộ sơ đồ mỗi khung hình. Bản 3D dựng cảnh theo yêu cầu và dùng chung hình học cho các vật thể lặp lại. **Tạo P901 ở quầy không tự thêm P901 vào danh mục 48 phòng.**
+
+<a id="api"></a>
+
+## 8. API và luồng giao tiếp
+
+Ở môi trường phát triển, [Swagger UI](http://127.0.0.1:8000/docs) cho phép nhập yêu cầu thử. [OpenAPI JSON](http://127.0.0.1:8000/openapi.json) của bản FastAPI được kiểm tra có **54 đường dẫn, 57 thao tác HTTP**. Bảng sau chọn các thao tác chính. Trong mục này, mọi đường dẫn đều tính từ **gốc API**, không phải máy chủ giao diện.
+
+| Nhóm | Yêu cầu tiêu biểu | Quyền và kết quả |
+|---|---|---|
+| Sức khỏe dịch vụ | `GET /live`, `GET /health`, `GET /ready` | Kiểm tra tiến trình, kết nối DB và khả năng phục vụ |
+| Tra cứu công khai | `GET /opds`, `GET /departments`, `GET /doctors` | Không cần phiên ứng dụng, trả danh mục hoặc tải tổng hợp |
+| Xác thực | `POST /auth/request-otp`, `POST /auth/verify-otp`, `POST /auth/staff-login` | Xác minh OTP trả `patient_token`, đăng nhập nội bộ trả `access_token` |
+| Phiếu cá nhân | `POST /patients`, `GET /patients/{patient_id}`, `GET /patients/{patient_id}/queue-status` | Phiên người bệnh gắn với số điện thoại; chỉ tra cứu phiếu thuộc quyền của mình |
+| Bàn bác sĩ | `GET /patients`, `PUT /patients/call-next?department=general`, `PUT /patients/{patient_id}/consult`, `PUT /patients/{patient_id}/complete` | Nhân viên hoặc quản trị viên đọc hàng, gọi, khám và kết thúc |
+| Ca và phòng | `POST /rooms`, `POST /rooms/shifts`, `POST /rooms/shifts/{shift_id}/check-in` | Quản trị viên tạo phòng và ca, nhân viên có thể nhận ca |
+| Điều phối | `POST /rooms/visits`, `GET /rooms/awaiting`, `POST /rooms/assignments`, `POST /rooms/assignments/transfer` | Nhân viên hoặc quản trị viên tiếp nhận và điều phối |
+| Tải phòng | `GET /rooms/snapshot`, `GET /rooms/stream` | Các vai trò nội bộ lấy trạng thái hiện tại hoặc nhận cập nhật SSE |
+| Chỉ định | `POST /rooms/visits/{patient_id}/clinical/orders`, `POST /rooms/clinical/{step_id}/complete` | Nhân viên hoặc quản trị viên tạo và xác nhận bước đã thực hiện |
+| Xác minh QR | `GET /rooms/visits/{patient_id}/qr`, `POST /rooms/visits/qr/verify` | Nhân viên hoặc quản trị viên lấy và kiểm tra dữ liệu đã ký. Nội dung có số điện thoại, không chia sẻ công khai. |
+| Danh mục | `GET /hospital/overview`, `POST /hospital/departments`, `POST /hospital/doctors` | Quản lý bệnh viện hoặc quản trị viên |
+| Báo cáo | `GET /admin/analytics`, `GET /admin/export/today.csv`, `GET /demo/overview` | Quản trị viên; phân biệt dữ liệu vận hành và lịch sử demo |
+
+### 8.1. Ví dụ tự đăng ký
+
+Kiểm tra API trong một terminal khác trước khi thử tạo phiếu:
+
+```bash
+curl --fail --silent --show-error http://127.0.0.1:8000/health
+curl --fail --silent --show-error http://127.0.0.1:8000/opds
+```
+
+Với yêu cầu cần xác thực, gửi `Authorization: Bearer <token>`. Ví dụ dưới đây là thân JSON của `POST /patients` sau khi xác thực thành công đúng số điện thoại. Thay `<token>` bằng `patient_token`, không dùng mã OTP làm token.
+
+```json
+{
+  "name": "Demo",
+  "age": 30,
+  "phone": "0000000000",
+  "department": "general",
+  "priority": "regular"
+}
+```
+
+```mermaid
+sequenceDiagram
+    actor P as Người bệnh
+    participant W as Giao diện
+    participant A as FastAPI
+    participant D as Cơ sở dữ liệu
+    P->>W: Nhập số điện thoại
+    W->>A: POST /auth/request-otp
+    A-->>W: Phản hồi yêu cầu OTP
+    P->>W: Nhập mã xác minh
+    W->>A: POST /auth/verify-otp
+    A-->>W: patient_token
+    P->>W: Xác nhận đăng ký
+    W->>A: POST /patients kèm Bearer
+    A->>D: Kiểm tra lượt đang hoạt động trong ngày
+    alt Chưa có lượt và khoa nhận đăng ký
+        A->>D: Cấp số và lưu lượt chờ
+        D-->>A: ID và số thứ tự
+        A-->>W: 201 và phiếu mới
+    else Đã có lượt đang hoạt động
+        A-->>W: 409 và ID lượt hiện có
+    end
+    W->>A: GET /patients/{patient_id}/queue-status
+    A-->>W: Trạng thái, vị trí và thời gian ước tính
+    W-->>P: Hiển thị phiếu
+```
+
+Đây là tình huống gửi biểu mẫu, kể cả khi một thẻ trình duyệt khác vừa đăng ký thành công. Nếu đã tìm thấy lượt ngay sau xác thực, UI có thể mở thẳng phiếu cũ. Với `GET /patients/by-phone/{phone}`, khi tìm thấy lượt, phản hồi ẩn danh chỉ có thông tin hạn chế như `id`, `phone` và `requires_verification`. Biết ID không thay thế xác thực.
+
+### 8.2. Xử lý ghi đồng thời và lỗi
+
+- **Phân phòng:** lấy `room_version` từ snapshot mới nhất. Gửi `patient_id`, `room_id`, `expected_room_version` và `idempotency_key`. Dùng lại cùng khóa nếu gửi lại **cùng một thao tác** do mất phản hồi.
+- **Chuyển phòng:** gửi `patient_id`, `to_room_id`, `expected_from_version` và `expected_to_version`. API còn nhận `reason` và `idempotency_key`. Khi có xung đột, đọc lại cả hai phòng trước khi quyết định.
+
+| HTTP | Cần kiểm tra | Xử lý ở giao diện |
+|---|---|---|
+| `401` / `403` | Thiếu phiên, phiên hết hạn, sai quyền hoặc không sở hữu phiếu | Xác thực lại đúng cổng và đúng số điện thoại |
+| `404` | ID hoặc tài nguyên không tồn tại | Đối chiếu ID lượt với URL, không lấy số thứ tự thay ID |
+| `409` | Trùng lượt, khoa/phòng bận, sai phiên bản hoặc còn chỉ định chờ | Đọc `detail`, mở phiếu cũ nếu trùng hoặc tải lại trạng thái trước khi thao tác |
+| `422` | Dữ liệu không đúng schema | Xem vị trí trường lỗi trong `detail`, sửa biểu mẫu |
+| `429` | Quá giới hạn yêu cầu | Dừng gửi lặp, đợi hết khoảng giới hạn |
+| `503` hoặc lỗi mạng | Dịch vụ chưa sẵn sàng hoặc không kết nối được | Kiểm tra `/health`, đối chiếu lần cập nhật cuối và thử lại |
+
+<a id="du-lieu-mau"></a>
+
+## 9. Dữ liệu mẫu và báo cáo lịch sử
+
+**Không cần nhập CSV để chạy hai kịch bản ở mục 7.** Nếu muốn xem lịch sử ở `/admin`, dừng API cục bộ và dùng một DB demo riêng có thể xóa bỏ. Từ thư mục gốc, với môi trường Python ở mục 6:
 
 ```bash
 cd backend
-pip install -r requirements-dev.txt
-python -m pytest tests -q
+source .venv/bin/activate
+export APP_ENV=development
+export DATABASE_URL=sqlite:///./queueless-demo.db
+python import_demo_data.py --no-live-queue
 ```
 
-Coverage includes OTP issuance/verification, duplicate registrations, the full visit flow,
-priority dispatch, room-occupancy conflicts, requeue, daily token reset, and analytics shape.
-The demo import has its own suite (`tests/test_demo_data.py`) that checks row counts,
-referential integrity, idempotency, registration into imported departments, and admin-only
-access to the dataset summary.
+Khởi động lại API với cùng `DATABASE_URL`, đăng nhập quản trị viên, xem phần lịch sử và so sánh với `GET /demo/overview`. [Ảnh minh họa trên trang quản trị](demo-dataset-admin-verified.png).
 
-The frontend is checked with TypeScript and a production build:
+**Kết quả nhập thử từ [bốn tệp CSV](backend/demo_data) trên SQLite riêng:**
+
+| Nguồn | Dòng đầu vào | Dòng nhận | Đích và cách hiểu |
+|---|---:|---:|---|
+| `patients.csv` | 1.000 | 1.000 | `demo_visits`: lượt lịch sử, không phải số đang chờ |
+| `services_weekly.csv` | 208 | 208 | `demo_service_weekly`: 4 dịch vụ × 52 tuần |
+| `staff.csv` | 110 | 110 | `demo_staff`: 18 bác sĩ, 69 điều dưỡng, 23 trợ lý điều dưỡng |
+| `staff_schedule.csv` | 6.552 | 5.720 | `demo_staff_shifts`: 832 dòng bị loại vì 16 tên không khớp danh mục |
+
+Có 77 dòng lệch vai trò hoặc dịch vụ. Công cụ dùng thông tin nhân sự từ `staff.csv` khi ghép theo tên, không trừ 77 dòng lần nữa. Tùy chọn `--no-live-queue` không tạo lượt chờ mới nhưng vẫn có thể thêm khoa và bác sĩ. Lần thử trên DB riêng tạo 4 khoa, 18 bác sĩ và 0 lượt chờ.
+
+Nếu bỏ `--no-live-queue`, công cụ còn tạo mặc định 6 lượt cho mỗi dịch vụ, có thể điều chỉnh bằng `--live-per-service N`. Không dùng tùy chọn đặt lại dữ liệu trên DB cần giữ. Không bỏ qua cơ chế chặn nhập vào môi trường production hoặc tệp vận hành `queueless.db`.
+
+<a id="kiem-thu"></a>
+
+## 10. Kiểm thử và tiêu chí nghiệm thu
+
+### 10.1. Lệnh kiểm tra
+
+Chạy từng khối từ thư mục gốc sau khi cài đặt theo mục 6. [Bộ test API](backend/tests) dùng [cấu hình SQLite tạm](backend/tests/conftest.py), không cần khởi động Uvicorn thủ công.
+
+```bash
+cd backend
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt PyYAML==6.0.4
+APP_ENV=test python -m pytest tests -q
+```
+
+Cài thêm PyYAML theo [phiên bản CI](backend/requirements-ci.txt) vì [test cấu hình Render](backend/tests/test_demo_data.py) đọc YAML, còn `requirements-dev.txt` chưa khai báo gói này.
+
+[Bộ kiểm thử PostgreSQL](backend/tests_pg/README.md) chạy riêng, có thao tác xóa và tạo lại cấu trúc dữ liệu. Chỉ đặt `QL_TEST_POSTGRES_URL` trỏ tới một DB thử nghiệm có thể hủy, không trỏ tới DB dùng chung hoặc production.
 
 ```bash
 cd frontend
-npx tsc --noEmit
+./node_modules/.bin/tsc --noEmit
+./node_modules/.bin/eslint app components lib
 npm run build
 ```
 
----
+Xem thêm [kiểm thử trình duyệt](tests), [workflow CI](.github/workflows/ci.yml) và [tài liệu CI/CD](docs/ci-cd/README.md). Workflow CI khai báo sự kiện pull request hướng tới `main`, push vào `main` và chạy thủ công. Không coi việc đẩy nhánh tính năng là bằng chứng CI đã chạy.
 
-### 4. Loading the Historical Demo Dataset
+### 10.2. Nghiệm thu theo hành vi
 
-The `backend/demo_data/` folder ships a hospital dataset used to populate the app with realistic
-history and a live queue:
+| Thử nghiệm | Cách kiểm tra | Điều kiện đạt |
+|---|---|---|
+| Tự phục vụ | Làm kịch bản A trên DB mới, gửi cùng yêu cầu đăng ký hai lần trước khi gọi | Lần đầu `201`, lần sau `409`; chỉ một lượt và lượt đó đi qua `waiting → called → consulting → completed` |
+| Phân phòng | Làm kịch bản B, thử trước và sau khi nhận ca | Phòng chưa đủ điều kiện không được gợi ý. Sau khi phân và khám xong, hành trình vẫn truy được |
+| Xung đột | Hai phiên cùng đọc một phiên bản phòng, phiên thứ nhất thay đổi hàng, phiên thứ hai dùng phiên bản cũ | Từ chối thao tác cũ, không gán một người cho hai phòng cùng lúc |
+| Giới hạn quyền | Đăng nhập `hospital`, thử gọi lượt; dùng phiên người bệnh khác để đọc phiếu | Không cho thao tác trái quyền, không lộ nội dung phiếu |
+| Phục hồi | Sau khi `/opds` đã hiển thị dữ liệu, ngắt API, chờ lần tải kế rồi bật lại | Có cảnh báo dữ liệu cũ, có thể làm mới; lần tải đầu lỗi phải có cách thử lại |
+| Bản đồ | Tìm P203, đổi vùng, chọn phòng, thu phóng trên desktop và điện thoại | Đúng phòng, có chỉ đường, không tràn trang; có thể dùng bản 2D thay cho 3D |
 
-| File | Rows | Contents |
-| --- | --- | --- |
-| `patients.csv` | 1,000 | Completed inpatient visits, Jan 2025 – Jan 2026 |
-| `services_weekly.csv` | 208 | 52 weeks × 4 services: beds, requests, admissions, refusals, satisfaction, morale, events |
-| `staff.csv` | 110 | Roster: 18 doctors, 69 nurses, 23 nursing assistants |
-| `staff_schedule.csv` | 6,552 | Weekly attendance (126 people × 52 weeks) |
+**Mốc kiểm tra cục bộ tại `fdd9ad50e13d4e5c`:**
 
-Import it from the backend directory (the importer creates its own tables):
+- `APP_ENV=test python -m pytest tests -q` trên Python 3.12 và SQLite: **136 bài kiểm thử đạt**, 1 cảnh báo về API AnyIO cũ trong Starlette TestClient. Kết quả này không bao gồm bộ PostgreSQL.
+- Trên bản sao FastAPI với SQLite mới, đã chạy qua API cả hai luồng ở mục 7: đăng ký trùng trả `409`, gọi và hoàn tất theo khoa; tạo P901, mở và nhận ca, tiếp nhận, phân phòng, ghi sự kiện đến khi hoàn tất và đọc hành trình thành công. Đây là kiểm tra tích hợp API, không phải thử nghiệm tại bệnh viện.
+- Bản xuất tĩnh được kiểm tra trên 24 đường dẫn × 3 kích thước (1280×900, 390×844, 320×568). Cả 72 trường hợp trả về đúng kết quả mong đợi: 69 phản hồi `200` và 3 phản hồi `404` có chủ đích, không có lỗi JavaScript chưa xử lý trên trang.
+- Ở bản đồ 2D, khi tách lớp đường đi đang chạy khỏi SVG chính, số lần gọi `requestAnimationFrame` mỗi giây tăng từ 4,9 lên 60,3 trên desktop và từ 4,1 lên 60,3 ở kích thước điện thoại. Cảnh 3D trong Chromium với SwiftShader dùng 1 canvas, 26 lệnh vẽ và 20.554 tam giác. Tần suất callback không đồng nghĩa số khung WebGL thực vẽ. Các số đo này không phải cam kết hiệu năng cho mọi thiết bị.
+
+<a id="van-hanh"></a>
+
+## 11. Triển khai và vận hành
+
+### 11.1. Frontend tĩnh và API riêng
+
+[render.yaml](render.yaml) mô tả PostgreSQL 16, dịch vụ API Python và một dịch vụ web Node.js. Khi dùng Cloudflare Pages thay cho dịch vụ web Node.js, xuất tĩnh giao diện và chỉ định URL API ngay lúc build:
 
 ```bash
-cd backend
-python import_demo_data.py                 # add missing rows and refresh today's demo tokens
-python import_demo_data.py --reset         # wipe this dataset first, then re-import
-python import_demo_data.py --no-live-queue # history only; leave the live queue alone
-python import_demo_data.py --live-per-service 10  # tokens per service for today (default 6)
+cd frontend
+STATIC_EXPORT=true \
+NEXT_PUBLIC_API_URL=https://queueless-api-kbty.onrender.com \
+NEXT_PUBLIC_SITE_URL=https://queueless-hospital.pages.dev \
+npm run build
 ```
 
-The importer is idempotent: rows are matched by natural key (patient ref, week + service, staff
-ref, staff + week), so re-running only refreshes today's demo tokens. A JSON report is printed and
-stored in `demo_import_meta`, and the Admin console renders it under **Historical Hospital Dataset**
-(visit totals, length of stay, satisfaction, weekly demand vs admissions, service performance,
-roster attendance, and the import quality report). The Admin console is available at `/admin`
-after signing in with `ADM-001` / `123456` in development.
+1. Kiểm tra thư mục `frontend/out/`. Đưa **nội dung bản xuất** lên dự án Pages `queueless-hospital`, không tải mã nguồn, `.env` hay DB lên Pages. Các biến `NEXT_PUBLIC_*` được đưa vào mã trình duyệt, không dùng để lưu bí mật.
+2. Giữ [quy tắc chuyển tiếp](frontend/public/_redirects) `/queue/* /queue/active 200`. Khi mở trực tiếp `/queue/42`, Pages phục vụ trang tĩnh chung còn client đọc ID số từ URL. Kiểm tra cả thao tác tải lại tab, không chỉ điều hướng từ trang đăng ký.
+3. Cập nhật `FRONTEND_ORIGINS` phía API để cho phép đúng nguồn của giao diện, gồm `https://queueless-hospital.pages.dev` nếu dùng địa chỉ trên. Tách nhiều nguồn bằng dấu phẩy. Kiểm tra từ trình duyệt, không chỉ bằng curl.
+4. Xác minh trang chủ, `/opds`, một phiếu hợp lệ và đường dẫn không tồn tại. Địa chỉ trong lệnh build là đích cấu hình, không đảm bảo truy cập công khai. Nếu Pages chuyển hướng `302` tới Cloudflare Access thì cần quyền truy cập theo chính sách của chủ dự án.
 
-<p align="center">
-  <img src="demo-dataset-admin-verified.png" alt="QueueLess Admin Console - Historical Hospital Dataset & Analytics" width="900" />
-</p>
+### 11.2. Cấu hình và giới hạn bảo mật
 
-**Service mapping.** `emergency`, `surgery`, `general_medicine` and `icu` become first-class
-departments (Emergency, Surgery, General Medicine Ward, Intensive Care Unit). Each CSV doctor is
-imported as a clinical doctor with an OPD schedule, so the four services appear on the public page,
-the staff console and the hospital console. Six dataset visits per service are also seeded as
-today's waiting tokens (prefixed phone `90000009`) so the live screens have data; they are
-replaced on every import run.
+| Thiết lập | Yêu cầu vận hành |
+|---|---|
+| `APP_ENV=production`, `DATABASE_URL` | Dùng PostgreSQL, sao lưu và kiểm tra khôi phục trước thay đổi schema. API ẩn `/docs` và `/openapi.json` ở chế độ này. |
+| `AUTH_SECRET`, `ADMIN_PIN`, `HOSPITAL_PIN`, `STAFF_PIN` | Dùng khóa ký ngẫu nhiên dài, tối thiểu 16 ký tự, và PIN riêng khác giá trị mẫu. Quản lý bằng kho bí mật của môi trường triển khai. |
+| `OTP_DEBUG=false` | Không trả mã thử nghiệm. Đây **không** phải tích hợp SMS: phải bổ sung kênh gửi mã trước khi cung cấp đăng ký OTP cho người dùng thật. |
+| `OTP_REQUEST_IP_LIMIT`, `OTP_VERIFY_IP_LIMIT` | Mặc định tối đa 10 yêu cầu gửi và 30 lần xác minh theo IP trong 600 giây. OTP và bộ đếm nằm trong bộ nhớ tiến trình; cấu hình hiện tại chạy 1 worker. Cần kho dùng chung nếu mở rộng nhiều tiến trình. |
+| `TRUST_PROXY_HEADERS` | Để `false` khi chạy trực tiếp. Chỉ bật khi proxy tin cậy kiểm soát tiêu đề chuyển tiếp IP. |
+| `PATIENT_RETENTION_DAYS` | Mặc định 90 ngày. Đối chiếu yêu cầu lưu trữ của đơn vị trước khi sử dụng. |
 
-**Data-quality decisions.** `staff_schedule.csv` cannot be joined by id: none of its 126 ids exist
-in `staff.csv`, 16 names belong to patients rather than staff, and 77 matched names disagree with
-the roster on role/service. The roster is authoritative: shifts are joined by name, the roster's
-role/service win, and the 832 rows for the 16 unknown names are rejected and listed in the report.
-`patients.csv` and `services_weekly.csv` are validated strictly (ISO dates, departure ≥ arrival,
-age 0–120, `requested = admitted + refused`, `admitted ≤ beds`, 0–100 scores) and the import
-aborts without writing if any row fails.
+Không đưa `.env`, JWT, OTP, PIN thật, số điện thoại, dữ liệu khám hoặc CSV xuất từ hệ thống thật vào Git, ảnh chụp hay nhật ký công khai. Cần rà soát quyền, nhật ký truy cập, lưu trữ dữ liệu và quy trình nghiệp vụ trước khi áp dụng ngoài môi trường thử nghiệm.
 
----
+### 11.3. Xử lý sự cố
 
-## 🔌 API Reference (selected)
+| Hiện tượng | Cách kiểm tra và khắc phục |
+|---|---|
+| Trang mở được nhưng không có danh sách khoa | Kiểm tra `/health` rồi `/opds` trên máy chủ API. Nếu API phản hồi nhưng trình duyệt chặn, kiểm tra CORS. Nếu URL API đã đổi, build lại frontend. |
+| Không thấy mã OTP khi chạy local | Xác nhận terminal khởi chạy Uvicorn đã đặt `APP_ENV=development` và `OTP_DEBUG=true`, rồi khởi động lại. Không bật debug trên dịch vụ công khai. |
+| Đăng nhập bằng PIN mẫu thất bại | Kiểm tra đúng cổng, mã nhân viên và DB đã dùng. PIN trong DB cũ không được ghi đè lúc khởi động. |
+| Quầy không thấy phòng phù hợp | Kiểm tra mã dịch vụ, phòng đang hoạt động, khoảng thời gian ca, đã nhận ca và cờ cho phép nhận lượt. Tải lại snapshot nếu vừa thay đổi ca. |
+| Không thể hoàn tất lượt ở phòng | Kiểm tra trạng thái hiện tại, phòng đang giữ phân công và các bước chỉ định còn `pending`. |
+| Không thấy biểu đồ lịch sử sau khi nhập | So sánh `DATABASE_URL` của lệnh nhập và của API; với SQLite, kiểm tra cả thư mục chạy lệnh. |
+| 3D không hiển thị | Kiểm tra hỗ trợ WebGL của trình duyệt hoặc dùng `/clinic-2d/classic`. |
 
-| Method | Path | Purpose |
-| --- | --- | --- |
-| `GET` | `/health` | Readiness probe (API + database) |
-| `POST` | `/auth/request-otp` | Issue a 6-digit OTP for a mobile number |
-| `POST` | `/auth/verify-otp` | Verify an OTP (5 min TTL, 5 attempts) and issue a patient session token |
-| `POST` | `/auth/staff-login` | Employee code + PIN sign-in for the admin, hospital and staff sections |
-| `GET` | `/hospital/overview` | Departments, doctors and OPD hours for the hospital section |
-| `GET` | `/opds` | Public OPD load, wait times, and serving token |
-| `POST` | `/patients` | Register a visit and issue a daily token |
-| `GET` | `/patients?department=&status=&today=` | Filter queue records |
-| `GET` | `/patients/by-phone/{phone}` | Latest/active visit for a mobile number |
-| `PUT` | `/patients/call-next?department=` | Priority-aware dispatch |
-| `PUT` | `/patients/{id}/consult` \| `/complete` \| `/skip` \| `/cancel` | Visit state transitions |
-| `PUT` | `/patients/{id}/requeue` | Return a skipped/cancelled visit to the queue |
-| `GET` | `/patients/{id}/queue-status` | Live position and estimated wait |
-| `GET` | `/admin/overview` \| `/admin/department-load` \| `/admin/analytics` | Operations dashboards (admin only) |
-| `GET` | `/demo/overview` | Historical dataset summary and import quality report (admin only) |
+**Tài liệu liên quan:** [Đề cương học thuật](PROJECT_SYNOPSIS.md) trình bày bối cảnh và phương pháp. Khi có khác biệt, đối chiếu với mã nguồn của phiên bản đang chạy.
 
-Protected routes return `401` without a session, `403` when the role is wrong, and patient
-tokens are scoped to their own mobile number (`403` on another patient's record).
-
-Interactive docs are available at `http://127.0.0.1:8000/docs`.
-
----
-
-## ☁️ Deployment
-
-### 1. Cloudflare Pages (Frontend Edge CDN) ⛅
-The Next.js frontend is deployed globally across Cloudflare's high-speed edge network with automated CI/CD connected to the repository:
-- **Live Production URL:** [https://queueless.pages.dev](https://queueless.pages.dev)
-- **Automated Deployment:** Pushing commits to `main` triggers automated Cloudflare Pages builds and zero-downtime edge deployments.
-- **Build Configuration:**
-  - **Framework Preset:** Next.js (Static HTML Export)
-  - **Root Directory:** `frontend`
-  - **Build Command:** `npm run build` (automatically outputs static export to `out/` via `CF_PAGES=1`)
-  - **Output Directory:** `out`
-  - **Environment Variables:** `NEXT_PUBLIC_API_URL=https://queueless-api-kbty.onrender.com`
-- **Deployment Guide:** See [DEPLOY_CLOUDFLARE.md](DEPLOY_CLOUDFLARE.md) for step-by-step dashboard connection and Wrangler CLI instructions.
-- **Cloudflare Developer Environment:** Equipped with official Cloudflare Agent Skills and remote Model Context Protocol (`https://mcp.cloudflare.com/mcp`) integration in `.vscode/mcp.json`.
-
-### 2. Render Blueprint (Full-Stack Backend & PostgreSQL) 🚀
-QueueLess includes an infrastructure-as-code **Render Blueprint** (`render.yaml`) that provisions the FastAPI backend, Next.js frontend web service, and managed PostgreSQL instance:
-- **Backend API:** [https://queueless-api-kbty.onrender.com](https://queueless-api-kbty.onrender.com)
-- **Interactive OpenAPI / Swagger Docs:** [https://queueless-api-kbty.onrender.com/docs](https://queueless-api-kbty.onrender.com/docs)
-- **Render Web Frontend:** [https://queueless-web-4i0a.onrender.com](https://queueless-web-4i0a.onrender.com)
-- **Deployment Guide:** See [DEPLOY_RENDER.md](DEPLOY_RENDER.md).
-
-> [!NOTE]
-> The historical demo dataset is not imported automatically on first deploy. To populate a deployed environment, run
-> `python import_demo_data.py` once against its database (set `DATABASE_URL` to the deployed
-> connection string); until then the app works with the six seeded OPD departments and an empty
-> historical section.
-
----
-
-## 📄 Academic Synopsis
-
-For the complete academic synopsis including problem statement, system architecture, database design, and methodology, see [PROJECT_SYNOPSIS.md](PROJECT_SYNOPSIS.md).
-
----
-
-## 📜 License
-
-This project is licensed under the MIT License.
+**Giấy phép:** Dự án sử dụng giấy phép MIT. Tài sản Kenney có thông tin CC0 riêng: [nội thất](frontend/public/clinic3d/models/kenney-furniture/CC0-LICENSE.txt) và [thiên nhiên](frontend/public/clinic3d/models/kenney-nature/CC0-LICENSE.txt).
