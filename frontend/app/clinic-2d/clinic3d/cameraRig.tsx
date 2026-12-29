@@ -63,6 +63,7 @@ export interface CameraRigProps {
   /** Điểm spawn vào walk + yaw khởi tạo do shell tính (entrance/ER...). */
   walkSpawn: WalkSpawn;
   previewSpawn?: WalkSpawn;
+  running: boolean;
   /** Shell giữ ref này để gọi dollyBy/orbitStep/setTouchMove/respawn... từ DOM ngoài Canvas. */
   controlsRef: { current: ClinicControls | null };
   onModeRequest: (mode: ClinicMode, reason: CameraModeRequestReason) => void;
@@ -171,6 +172,11 @@ export function CameraRig(props: CameraRigProps) {
     // Tạo một lần. containerEl/controlsRef là ref ổn định từ shell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gl, camera, invalidate]);
+
+  // Keep speed changes separate from setMode: toggling Run must not respawn.
+  useEffect(() => {
+    controlsRef.current?.setRunning(props.running && props.mode === "walk");
+  }, [controlsRef, props.running, props.mode, camera, gl]);
 
   // --- Đồng bộ mode do shell giữ -------------------------------------------
   useEffect(() => {

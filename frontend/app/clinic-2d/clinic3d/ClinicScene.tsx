@@ -27,6 +27,7 @@ export interface ClinicSceneProps {
   route: RouteResult | null;
   showRoute: boolean;
   mode: ClinicMode;
+  running: boolean;
   preview?: { narrow: boolean; station: "kiosk" | "counter" | "waiting" } | { station: "inside" | "outside"; roomId: string };
   busyRooms: ReadonlySet<string>;
   calls: readonly { code: string; token: number }[];

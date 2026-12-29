@@ -331,7 +331,7 @@ function drawLabelCell(
   const lineBase = status.longWait ? (spec.lines.length > 1 ? 0.45 : 0.55) : 0.62;
   const lineStep = status.longWait ? 0.17 : 0.2;
   spec.lines.forEach((line, i) => {
-    ctx.font = `800 ${status.longWait ? 21 : Math.round(spec.canvasH * 0.16)}px system-ui, sans-serif`;
+    ctx.font = `800 ${status.longWait ? 21 : Math.round(spec.canvasH * (spec.lines.length === 1 ? 0.21 : 0.175))}px system-ui, sans-serif`;
     ctx.fillText(line, ox + spec.canvasW / 2, oy + spec.canvasH * (lineBase + i * lineStep), spec.canvasW - 24);
   });
   if (status.longWait) {
@@ -612,15 +612,46 @@ function buildDoorCodes(locale: string, calls: ClinicSceneryProps["calls"]) {
   const planes = rooms.map((room, i) => {
     const col = i % columns;
     const row = Math.floor(i / columns);
-    ctx.fillStyle = doorInk[room.category];
-    ctx.fillRect(col * 256, row * 96, 256, 96);
-    ctx.fillStyle = "white";
+    const x = col * 256;
+    const y = row * 96;
+    const center = x + 128;
     const call = calls.find(c => c.code === room.code);
-    const center = col * 256 + 128;
-    ctx.font = "bold 43px Arial, sans-serif";
-    ctx.fillText(call ? room.code + "  #" + call.token : room.code, center, row * 96 + 30, 228);
-    ctx.font = "bold 24px Arial, sans-serif";
-    ctx.fillText(roomNameFor(room, locale), center, row * 96 + 70, 228);
+    ctx.fillStyle = doorInk[room.category];
+    ctx.fillRect(x, y, 256, 46);
+    ctx.fillStyle = "white";
+    ctx.fillRect(x, y + 46, 256, 50);
+    ctx.font = "bold 40px Arial, sans-serif";
+    if (call) {
+      ctx.fillText(room.code, x + 69, y + 26, 112);
+      ctx.fillRect(x + 128, y + 11, 2, 28);
+      ctx.font = "bold 34px Arial, sans-serif";
+      ctx.fillText(`#${call.token}`, x + 191, y + 26, 106);
+    } else {
+      ctx.fillText(room.code, center, y + 26, 228);
+    }
+
+    // Balance by rendered width so both lines keep the full localized name.
+    const name = roomNameFor(room, locale);
+    ctx.fillStyle = "#10243c";
+    ctx.font = "bold 29px Arial, sans-serif";
+    if (ctx.measureText(name).width <= 228 || !name.includes(" ")) {
+      ctx.fillText(name, center, y + 69, 228);
+    } else {
+      ctx.font = "bold 20px Arial, sans-serif";
+      let split = 0;
+      let best = Infinity;
+      for (let j = 1; j < name.length; j++) {
+        if (name[j] !== " ") continue;
+        const width = Math.max(ctx.measureText(name.slice(0, j)).width,
+          ctx.measureText(name.slice(j + 1)).width);
+        if (width < best) {
+          best = width;
+          split = j;
+        }
+      }
+      ctx.fillText(name.slice(0, split), center, y + 59, 228);
+      ctx.fillText(name.slice(split + 1), center, y + 80, 228);
+    }
 
     const door = doorwayForRoom(room);
     const plane = new THREE.PlaneGeometry(door.widthPx * S + (room.zone === "east" ? 0.03 : 0.23), 0.46);

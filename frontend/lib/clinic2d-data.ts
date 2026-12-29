@@ -232,17 +232,21 @@ export const CLINIC_ROOMS: ClinicRoom[] = [
 export const roomById = (id: string) => CLINIC_ROOMS.find((r) => r.id === id);
 
 export function searchRooms(query: string, zone: ClinicZone | "all", category: ClinicCategory | "all"): ClinicRoom[] {
-  // Split on any non-alphanumeric run so hyphenated queries ("x-quang",
-  // "sieu-am", "tai-mui-hong") tokenize like their spaced forms. Room codes
-  // never contain separators, and empty tokens from leading/trailing
-  // separators are dropped by filter(Boolean).
-  const terms = normalizeVi(query.trim()).split(/[^a-z0-9]+/).filter(Boolean);
+  // Fold separators before matching prefixes and aliases against existing labels.
+  const text = normalizeVi(query).replace(/[^a-z0-9]+/g, " ").trim()
+    .replace(/^(?:phong kham|khoa|department) /, "")
+    .replace(/^(?:room|phong) (?=p? ?\d)/, "")
+    .replace(/\bp (\d+)\b/g, "p$1")
+    .replace(/\becg\b/g, "dien tam do")
+    .replace(/\bx ?ray\b/g, "x quang");
   const inScope = CLINIC_ROOMS.filter((r) => {
     if (zone !== "all" && r.zone !== zone) return false;
     if (category !== "all" && r.category !== category) return false;
     return true;
   });
-  if (terms.length === 0) return inScope;
+  if (!text) return inScope;
+  const terms = text.split(" ");
+  const numericCode = /^\d+$/.test(text);
   // Multi-term AND match, ranked: exact room code first, then code prefix,
   // then Vietnamese name, then any other field (English name, doctor, service).
   // A short term (<3 chars) only counts via code or a whole name word, so e.g.
@@ -255,10 +259,13 @@ export function searchRooms(query: string, zone: ClinicZone | "all", category: C
   const phraseSquashed = phrase ? squashed(phrase) : null;
   const scored = inScope
     .map((r) => {
+      const code = r.code.toLowerCase();
+      // Bare digits search room numbers, not numbers in service descriptions.
+      if (numericCode && !code.includes(text)) return null;
       let score = 0;
       for (const term of terms) {
-        const code = r.code.toLowerCase();
-        if (code === term) score += 100;
+        if (code === term || (numericCode && code === `p${term}`)) score += 100;
+        else if (numericCode && code.startsWith(`p${term}`)) score += 60;
         else if (code.includes(term)) score += 40;
         else if (term.length >= 3
           ? r.searchNameVi.includes(term)

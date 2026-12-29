@@ -135,6 +135,7 @@ export interface ClinicControls {
   orbitStep(deltaDeg: number): void;
   dollyBy(factor: number): void;
   setTouchMove(v: { forward: number; strafe: number }): void;
+  setRunning(enabled: boolean): void;
   setTouchTurn(v: -1 | 0 | 1): void;
   /** Để root tự lái RAF: gọi mỗi frame, tự trả true nếu cần render tiếp. */
   step(dtMs: number): boolean;
@@ -149,7 +150,8 @@ export interface ClinicControls {
 
 export const EYE_HEIGHT_M = 1.6;
 export const WALK_SPEED_MPS = 1.4;
-export const WALK_SPRINT_MULT = 1.8;
+export const WALK_SPRINT_MULT = 3;
+const MAX_COLLISION_STEP_M = 0.08;
 export const TURN_RATE_DEG_S = 90; // Q/E + pad xoay giữ
 export const WALK_PITCH_CLAMP_DEG = 35;
 export const DRAG_YAW_DEG_PER_PX = 0.15; // UX §2.2.1
@@ -237,6 +239,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   // Walk pose (mutable ref nội bộ — UX §2.2: React state chỉ giữ mode).
   const walk = { pos: { x: 0, z: 0 } as Vec2M, yawDeg: 0, pitchDeg: 0 };
   // Input hợp nhất: phím + touch joystick/pad cùng ghi vào đây, đọc mỗi frame.
+  let running = false;
   const keys = new Set<string>();
   const touch = { forward: 0, strafe: 0, turn: 0 as -1 | 0 | 1 };
   // PERF (vòng improve): scratch dùng lại mỗi frame — loại allocation trong
@@ -432,8 +435,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     if (len < 1e-6) { if (turn !== 0) { applyWalkPose(); requestRender(); } return; }
     const nf = forward / Math.max(1, len); // diagonal normalised (UX §2.2.1)
     const ns = strafe / Math.max(1, len);
-    const sprint = hurt("ShiftLeft") || hurt("ShiftRight") ? WALK_SPRINT_MULT : 1;
-    const speed = WALK_SPEED_MPS * sprint; // UX: Shift tuỳ chọn, giữ vì rẻ
+    const sprint = running || hurt("ShiftLeft") || hurt("ShiftRight") ? WALK_SPRINT_MULT : 1;
+    const speed = WALK_SPEED_MPS * sprint;
 
     const yaw = deg(walk.yawDeg);
     // Forward trên mặt đất (yaw 0 -> -z/bắc; yaw tăng = quay phải, 90 -> +x/đông).
@@ -444,9 +447,12 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     const dz = (fwdZ * nf + rightZ * ns) * speed * dt;
 
     if (collideWalk) {
-      _collidePos.x = walk.pos.x;
-      _collidePos.z = walk.pos.z;
-      walk.pos = collideWalk(_collidePos, dx, dz);
+      const steps = Math.ceil(Math.hypot(dx, dz) / MAX_COLLISION_STEP_M);
+      for (let i = 0; i < steps; i++) {
+        _collidePos.x = walk.pos.x;
+        _collidePos.z = walk.pos.z;
+        walk.pos = collideWalk(_collidePos, dx / steps, dz / steps);
+      }
     } else {
       walk.pos.x = clamp(walk.pos.x + dx, -FLOOR_HALF_X_M - WORLD_MARGIN_M, FLOOR_HALF_X_M + WORLD_MARGIN_M);
       walk.pos.z = clamp(walk.pos.z + dz, -FLOOR_HALF_Z_M - WORLD_MARGIN_M, FLOOR_HALF_Z_M + WORLD_MARGIN_M);
@@ -788,7 +794,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
       container.style.touchAction = "none"; // canvas con thừa hưởng qua controls; đặt rõ cho walk drag-look
       window.addEventListener("keydown", onKeyDown);
-      window.addEventListener("keyup", onKeyUp);
+      window.addEventListener("keyup", onKeyUp, true);
       window.addEventListener("blur", onBlur);
       document.addEventListener("visibilitychange", onVisibility);
       canvas.addEventListener("pointerdown", onPointerDown);
@@ -819,7 +825,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       clearTransientInput();
       rmQuery?.removeEventListener?.("change", syncMotion);
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("blur", onBlur);
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("pointerdown", onPointerDown);
@@ -908,6 +914,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       if (touch.forward !== 0 || touch.strafe !== 0) ensureLoop();
       requestRender();
     },
+    setRunning(enabled) { running = enabled; },
     setTouchTurn(v) {
       touch.turn = v;
       if (v !== 0) ensureLoop();

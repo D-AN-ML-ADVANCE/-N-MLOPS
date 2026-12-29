@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { usePatientSession } from "@/lib/auth";
 import MyVisit, { useMapVisit } from "./MyVisit";
 import RoomBoard, { useRoomBoard } from "./RoomBoard";
+import RoomIdentity from "./RoomIdentity";
 import RoomActions from "./RoomActions";
 import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
@@ -21,9 +22,9 @@ import {
 } from "@/lib/clinic2d-data";
 import { LIST_SORTS, sortLabel, sortRooms, type ListSort } from "@/lib/clinic-shared";
 import {
-  categoryLabelFor, categoryLongFor, categoryShortFor, doctorLabelFor, floorLabelFor, isEnLocale, journeyChainFor,
-  reasonFor, roomFunctionFor, roomNameAltFor, roomNameFor,
-  routeOriginFor, routeStepFor, servicesFor, textFor, zoneLabelFor, zoneLongFor, zoneShortFor,
+  categoryLabelFor, categoryLongFor, categoryShortFor, doctorLabelFor, journeyChainFor,
+  reasonFor, roomFunctionFor, roomNameFor,
+  routeOriginFor, routeStepFor, textFor, zoneLabelFor, zoneLongFor, zoneShortFor,
 } from "@/lib/clinic2d-i18n";
 import type { ClinicMode } from "./clinic3d/controls";
 import { ClassicMapLink, SceneBoundary } from "./clinic3d/ClinicScene";
@@ -90,7 +91,7 @@ const RoomRow = memo(function RoomRow({
               className={`h-2.5 w-2.5 shrink-0 rounded-full ${room.open ? "bg-green-500" : "bg-slate-500"}`}
               aria-hidden="true"
             />
-            <span title={rName} className="min-w-0 flex-1 truncate text-sm font-bold text-slate-800">{rName}</span>
+            <span title={rName} className="min-w-0 flex-1 text-sm font-bold leading-tight text-slate-800">{rName}</span>
             {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
           </span>
           <span title={`${isForecourt(room.id) ? t("clinic.forecourt") : zoneLabelFor(room.zone, locale)} · ${textFor(room.hours, locale)}`} className="block truncate text-xs text-ink-muted">
@@ -199,6 +200,7 @@ export default function Clinic3DClient() {
   const board = useRoomBoard();
   const [doorOpen, setDoorOpen] = useState(false);
   const [preview, setPreview] = useState<ClinicSceneProps["preview"]>();
+  const [running, setRunning] = useState(false);
   const [mode, setMode] = useState<ClinicMode>("overview");
   const [journeyWalkActive, setJourneyWalkActive] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -454,17 +456,28 @@ export default function Clinic3DClient() {
   const suggest = searchOpen && !!query.trim();
   const activeIndex = Math.min(searchIndex, suggestions.length - 1);
   const pickerList = useMemo(() => (filtering ? sortedMatches : CLINIC_ROOMS), [filtering, sortedMatches]);
-  const kbRoomIndex = pickerList.findIndex((r) => r.id === selected.id);
-  const kbPrevRoom = pickerList.length === 0
+  // Keep picker keyboard order aligned with the previous and next buttons.
+  const roomGroups = useMemo(() => {
+    const groups = new Map<ClinicCategory, ClinicRoom[]>();
+    for (const room of pickerList) {
+      const list = groups.get(room.category);
+      if (list) list.push(room);
+      else groups.set(room.category, [room]);
+    }
+    return [...groups];
+  }, [pickerList]);
+  const orderedRooms = useMemo(() => roomGroups.flatMap(([, rooms]) => rooms), [roomGroups]);
+  const kbRoomIndex = orderedRooms.findIndex((r) => r.id === selected.id);
+  const kbPrevRoom = orderedRooms.length === 0
     ? CLINIC_ROOMS[0]
     : kbRoomIndex >= 0
-      ? pickerList[(kbRoomIndex - 1 + pickerList.length) % pickerList.length]
-      : pickerList[pickerList.length - 1];
-  const kbNextRoom = pickerList.length === 0
+      ? orderedRooms[(kbRoomIndex - 1 + orderedRooms.length) % orderedRooms.length]
+      : orderedRooms[orderedRooms.length - 1];
+  const kbNextRoom = orderedRooms.length === 0
     ? CLINIC_ROOMS[0]
     : kbRoomIndex >= 0
-      ? pickerList[(kbRoomIndex + 1) % pickerList.length]
-      : pickerList[0];
+      ? orderedRooms[(kbRoomIndex + 1) % orderedRooms.length]
+      : orderedRooms[0];
   // Live counts on each chip: respect the other filter + the query, so a
   // count always predicts what tapping that chip will show.
   const zoneCounts = useMemo(() => {
@@ -620,7 +633,7 @@ export default function Clinic3DClient() {
   }, [journeyWalkActive, standardJourney, queueGuardedScrollRestore]);
 
   const handleModeChange = useCallback((next: ClinicMode, reason?: ModeRequestReason) => {
-    if (next === "overview") setJourneyWalkActive(false);
+    if (next === "overview") { setRunning(false); setJourneyWalkActive(false); }
     setPreview(undefined);
     setMode(next);
     // Vào walk bằng nút/phím 2: CHỈ respawn khi đã ở walk (tránh đệ quy
@@ -697,6 +710,7 @@ export default function Clinic3DClient() {
   function goHome() {
     setPreview(undefined);
     setJourneyWalkActive(false);
+    setRunning(false);
     setMode("overview");
     sceneRef.current?.goHomeOverview();
   }
@@ -713,7 +727,7 @@ export default function Clinic3DClient() {
   // everywhere except typing targets (effect above). No modifier chord is
   // claimed globally. Enter/Space stay native (button click / select open).
   function stepKeyboardRoom(delta: number) {
-    const list = pickerList;
+    const list = orderedRooms;
     if (list.length === 0) return;
     const current = list.findIndex((r) => r.id === selected.id);
     const base = current >= 0 ? current : (delta > 0 ? -1 : 0);
@@ -722,7 +736,7 @@ export default function Clinic3DClient() {
   }
   function handleRoomPickerKeyDown(e: React.KeyboardEvent<HTMLElement>) {
     if (e.altKey || e.ctrlKey || e.metaKey) return; // never steal browser/OS chords
-    const list = pickerList;
+    const list = orderedRooms;
     const last = list.length - 1;
     switch (e.key) {
       case "ArrowLeft": e.preventDefault(); e.stopPropagation(); stepKeyboardRoom(-1); break;
@@ -887,7 +901,11 @@ export default function Clinic3DClient() {
                   <li key={room.id} id={`clinic-option-${i}`} role="option" aria-selected={i === activeIndex}
                     onMouseDown={(e) => e.preventDefault()} onClick={() => chooseSuggestion(room.id)}
                     className="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm hover:bg-slate-100 aria-selected:bg-emerald-50 aria-selected:text-emerald-900">
-                    <strong>{room.code}</strong> {roomNameFor(room, locale)}
+                    <strong className="shrink-0 rounded-md bg-slate-900 px-1.5 py-1 text-xs text-white">{room.code}</strong>
+                    <span className="min-w-0">
+                      <span className="block font-bold leading-tight">{roomNameFor(room, locale)}</span>
+                      <span className="block text-xs leading-5 text-slate-700">{categoryShortFor(room.category, locale)} · {isForecourt(room.id) ? t("clinic.forecourt") : zoneShortFor(room.zone, locale)}</span>
+                    </span>
                     {!room.open && <span className="ml-auto text-xs">{t("clinic.closed")}</span>}
                   </li>
                 ))}
@@ -899,7 +917,7 @@ export default function Clinic3DClient() {
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center gap-2 px-3 pb-2 sm:px-4">
           <button type="button" aria-expanded={filtersOpen} aria-controls="clinic-filters" onClick={() => setFiltersOpen(!filtersOpen)}
             className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-border-strong px-2 text-sm font-semibold aria-expanded:bg-slate-100">
-            {t("clinic.filters")}{filterCount > 0 && ` (${filterCount})`} <ChevronDown aria-hidden="true" className="h-4 w-4" />
+            {category === "all" ? t("clinic.filters") : categoryShortFor(category, locale)}{filterCount > 0 && ` (${filterCount})`} <ChevronDown aria-hidden="true" className="h-4 w-4" />
           </button>
           {filtering && <button type="button" onClick={() => { clearFilters(); focusSearchAfterClear(); }} className="min-h-11 px-1 text-sm font-bold text-blue-700 underline">{t("clinic.clearFilters")}</button>}
           <div id="clinic-filters" hidden={!filtersOpen} className="order-last w-full space-y-2 rounded-xl bg-slate-50 p-2">
@@ -1058,25 +1076,35 @@ export default function Clinic3DClient() {
           )}
 
           <div className={`relative ${isFullscreen ? "flex min-h-0 flex-1 flex-col" : ""}`}>
-          <div className="absolute left-3 top-3 z-30 flex flex-wrap gap-1.5" role="group" aria-label={t("clinic.modeGroup")}>
+          <div className="absolute left-2 top-3 z-30 flex gap-1 sm:left-3 sm:gap-1.5" role="group" aria-label={t("clinic.modeGroup")}>
             <button
               type="button"
               onClick={() => handleModeChange("overview", "button")}
               aria-pressed={mode === "overview"}
               aria-keyshortcuts="1"
-              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-extrabold shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${mode === "overview" ? "bg-primary text-white" : "border border-border-strong bg-white/95 text-slate-800 hover:bg-canvas active:bg-surface-muted"}`}
+              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-2 py-2 text-xs font-extrabold shadow sm:px-3.5 sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${mode === "overview" ? "bg-primary text-white" : "border border-border-strong bg-white/95 text-slate-800 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <Eye className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.modeOverview")}
+              <Eye className="hidden h-4 w-4 shrink-0 sm:inline" aria-hidden="true" /> {t("clinic.modeOverview")}
             </button>
             <button
               type="button"
               onClick={() => handleModeChange("walk", mode === "walk" ? "key2" : "button")}
               aria-pressed={mode === "walk"}
               aria-keyshortcuts="2"
-              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-extrabold shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${mode === "walk" ? "bg-primary text-white" : "border border-border-strong bg-white/95 text-slate-800 hover:bg-canvas active:bg-surface-muted"}`}
+              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-2 py-2 text-xs font-extrabold shadow sm:px-3.5 sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${mode === "walk" ? "bg-primary text-white" : "border border-border-strong bg-white/95 text-slate-800 hover:bg-canvas active:bg-surface-muted"}`}
             >
-              <Footprints className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.modeWalk")}
+              <Footprints className="hidden h-4 w-4 shrink-0 sm:inline" aria-hidden="true" /> {t("clinic.modeWalk")}
             </button>
+            {mode === "walk" && (
+              <button type="button" aria-pressed={running} aria-label={t("clinic.run")} title={t("clinic.runHint")}
+                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full border border-border-strong bg-white px-2 text-xs font-extrabold text-slate-800 shadow focus-visible:ring-2 focus-visible:ring-emerald-600 aria-pressed:border-slate-900 aria-pressed:bg-slate-900 aria-pressed:text-white sm:px-3 sm:text-sm"
+                onClick={() => {
+                  setRunning(value => !value);
+                  wrapperRef.current?.focus({ preventScroll: true });
+                }}>
+                {t("clinic.run")} <span aria-hidden="true" className="tabular-nums">{running ? "3×" : "1×"}</span>
+              </button>
+            )}
           </div>
 
           <div className="absolute right-3 top-16 z-30 flex flex-col gap-1.5">
@@ -1155,6 +1183,7 @@ export default function Clinic3DClient() {
                 route={activeRoute}
                 showRoute={showRoute}
                 mode={mode}
+                running={running}
                 reducedMotion={reducedMotion}
                 initialRoomId={initialRoomId}
                 longWaitLabel={t("clinic.longWait")}
@@ -1339,8 +1368,10 @@ export default function Clinic3DClient() {
               className="min-h-11 min-w-0 flex-1 rounded-xl border border-border-strong bg-white px-2 text-sm font-semibold"
             >
               {kbRoomIndex < 0 && <option disabled value={selected.id}>{matches.length ? selected.code : t("clinic.listEmpty")}</option>}
-              {pickerList.map((r) => (
-                <option key={r.id} value={r.id}>{r.code} — {roomNameFor(r, locale)}</option>
+              {roomGroups.map(([group, rooms]) => (
+                <optgroup key={group} label={categoryLabelFor(group, locale)}>
+                  {rooms.map(r => <option key={r.id} value={r.id}>{r.code} · {roomNameFor(r, locale)}</option>)}
+                </optgroup>
               ))}
             </select>
             <button
@@ -1396,22 +1427,7 @@ export default function Clinic3DClient() {
         <aside aria-label={t("clinic.detailPanelLabel")} className="flex min-h-0 min-w-0 flex-col gap-4">
           {/* Detail */}
           <section aria-labelledby="clinic-room-title" className="rounded-2xl border border-border bg-surface p-4 shadow-sm">
-            <div className="flex items-start gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white" style={{ background: CAT_STYLE[selected.category].solid }}>
-                {selected.category === "capcuu" ? <Navigation className="h-5 w-5" aria-hidden="true" /> : <DoorOpen className="h-5 w-5" aria-hidden="true" />}
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-md bg-slate-900 px-2 py-0.5 text-xs font-extrabold text-white">{selected.code}</span>
-                  <span className={`rounded-md px-2 py-0.5 text-xs font-extrabold ${selected.open ? "bg-green-100 text-green-800" : "bg-slate-200 text-ink-muted"}`}>
-                    {selected.open ? t("clinic.openNow") : t("clinic.closed")}
-                  </span>
-                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{isForecourt(selected.id) ? t("clinic.forecourt") : zoneLabelFor(selected.zone, locale)} · {floorLabelFor(locale)}</span>
-                </div>
-                <h2 tabIndex={-1} id="clinic-room-title" className="mt-1.5 text-2xl font-extrabold leading-snug">{roomNameFor(selected, locale)}</h2>
-                <p className="text-sm text-ink-muted"><span lang={isEnLocale(locale) ? "vi" : "en"}>{roomNameAltFor(selected, locale)}</span> · {categoryLabelFor(selected.category, locale)}</p>
-              </div>
-            </div>
+            <RoomIdentity room={selected} accent={CAT_STYLE[selected.category].solid} />
             <RoomBoard roomId={selected.id} board={board} />
             {route && (
               <details className="mt-4 rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-950">
@@ -1451,14 +1467,6 @@ export default function Clinic3DClient() {
               }}
               onReception={() => selectRoom("p203")}
             />
-            <div className="mt-3">
-              <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">{t("clinic.detailServices")}</p>
-              <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                {servicesFor(selected.services, locale).map((s) => (
-                  <li key={s} className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-slate-700">{s}</li>
-                ))}
-              </ul>
-            </div>
 
             {/* R3 relations: journey / nearest / related. Clicking calls selectRoom() (fly + deep-link), main route origin unchanged. */}
             {roomJourney && (

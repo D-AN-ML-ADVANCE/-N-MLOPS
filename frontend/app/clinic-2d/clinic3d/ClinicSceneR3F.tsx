@@ -533,6 +533,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               <CameraRig
                 previewSpawn={previewSpawn}
                 mode={props.mode}
+                running={props.running}
                 reducedMotion={props.reducedMotion}
                 selectedCenter={selectedCenter}
                 journeyWalkActive={props.journeyWalkActive}

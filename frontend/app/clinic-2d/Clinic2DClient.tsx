@@ -2,11 +2,12 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import RoomIdentity from "./RoomIdentity";
 import RoomActions from "./RoomActions";
 import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
-  ArrowDownWideNarrow, ArrowLeft, Check, Clock3, DoorOpen, MapPin, Maximize2, Minus, Navigation, Plus,
+  ArrowDownWideNarrow, ArrowLeft, Check, Clock3, MapPin, Maximize2, Minus, Navigation, Plus,
   Scan, Search, Shrink, Stethoscope, TriangleAlert, Users, X,
 } from "lucide-react";
 import {
@@ -18,9 +19,9 @@ import {
 } from "@/lib/clinic2d-data";
 import { LIST_SORTS, roomStatusText, sortLabel, sortRooms, waitTone, type ListSort } from "@/lib/clinic-shared";
 import {
-  categoryLabelFor, categoryLongFor, categoryShortFor, doctorLabelFor, floorLabelFor, isEnLocale,
+  categoryLabelFor, categoryLongFor, categoryShortFor, doctorLabelFor, floorLabelFor,
   mapCopyFor, reasonFor, roomFunctionFor, roomLabelLinesFor, roomNameAltFor, roomNameFor,
-  routeOriginFor, routeStepFor, servicesFor, textFor, zoneLabelFor, zoneLongFor, zoneShortFor,
+  routeOriginFor, routeStepFor, textFor, zoneLabelFor, zoneLongFor, zoneShortFor,
   type MapCopy,
 } from "@/lib/clinic2d-i18n";
 
@@ -2319,24 +2320,7 @@ export default function Clinic2DClient() {
         <aside aria-label={t("clinic.detailPanelLabel")} className="flex min-h-0 min-w-0 flex-col gap-4">
           {/* Detail */}
           <section aria-labelledby="clinic-room-title" className="rounded-2xl border border-border bg-surface p-4 shadow-sm">
-            <div className="flex items-start gap-3">
-              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-white" style={{ background: CAT_STYLE[selected.category].solid }}>
-                {selected.category === "capcuu" ? <Navigation className="h-5 w-5" aria-hidden="true" /> : <DoorOpen className="h-5 w-5" aria-hidden="true" />}
-              </div>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="rounded-md bg-slate-900 px-2 py-0.5 text-xs font-extrabold text-white">{selected.code}</span>
-                  <span className={`rounded-md px-2 py-0.5 text-xs font-extrabold ${selected.open ? "bg-green-100 text-green-800" : "bg-slate-200 text-ink-muted"}`}>
-                    {roomStatusText(selected, { simulationNote: true, t })}
-                  </span>
-                  {selected.open && waitTone(selected.waitMins, selected.queueNow) === "busy" ? <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-900 ring-1 ring-amber-300"><TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t("clinic.waitBusyBadge", { mins: selected.waitMins })}</span> : null}
-                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{isForecourt(selected.id) ? t("clinic.forecourt") : zoneLabelFor(selected.zone, locale)}</span>
-                </div>
-                <h2 id="clinic-room-title" ref={detailTitleRef} tabIndex={-1} className="mt-1.5 text-2xl font-extrabold leading-snug focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600">{roomNameFor(selected, locale)}</h2>
-                <p className="text-sm text-ink-muted"><span lang={isEnLocale(locale) ? "vi" : "en"}>{roomNameAltFor(selected, locale)}</span> · {categoryLabelFor(selected.category, locale)}</p>
-              </div>
-            </div>
-
+            <RoomIdentity room={selected} titleRef={detailTitleRef} accent={CAT_STYLE[selected.category].solid} />
             <dl className="mt-4 grid grid-cols-2 gap-2.5 text-sm">
               <div className="rounded-xl bg-canvas px-3 py-2.5">
                 <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><Stethoscope className="h-3.5 w-3.5" aria-hidden="true" /> <span className="min-w-0 break-words">{t("clinic.detailDoctor")}</span></dt>
@@ -2358,14 +2342,6 @@ export default function Clinic2DClient() {
               </div>
             </dl>
 
-            <div className="mt-3">
-              <p className="text-xs font-bold uppercase tracking-wide text-ink-muted">{t("clinic.detailServices")}</p>
-              <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                {servicesFor(selected.services, locale).map((s) => (
-                  <li key={s} className="rounded-full border border-border bg-surface px-2.5 py-1 text-xs font-semibold text-slate-700">{s}</li>
-                ))}
-              </ul>
-            </div>
 
             {/* R3 relations: journey / nearest / related. Clicking calls selectRoom() (fly + deep-link), main route origin unchanged. */}
             {roomJourney && (

@@ -133,7 +133,12 @@ export default function RoomBoard({ roomId, board }: Props) {
 
   return (
     <div role="status" aria-atomic="true" className="mt-3 flex flex-wrap items-center justify-between gap-1 rounded-xl bg-slate-900 px-3 py-2 text-sm text-white">
-      <span className="text-slate-100">{label}{!failed && queue && queue.room !== roomId && " · OPD: " + queue.room.toUpperCase()}</span>
+      <span className="text-slate-100">{label}</span>
+      {!failed && queue && queue.room !== roomId && (
+        <p className="order-last w-full border-t border-slate-600 pt-1 text-xs text-amber-100">
+          <b>OPD: {queue.room.toUpperCase()}</b> · {hi ? "अपना कक्ष टोकन पर जाँचें।" : "Check your token for your assigned room."}
+        </p>
+      )}
       <strong className="block text-emerald-200 tabular-nums">{message}</strong>
       {!failed && queue && !onBreak(queue) && Number.isSafeInteger(queue.waiting) && queue.waiting >= 0 && Number.isFinite(queue.wait_minutes) && queue.wait_minutes >= 0 && (
         <span className="w-full text-xs">{hi ? `प्रतीक्षा: ${queue.waiting} · लगभग ${queue.wait_minutes} मिनट` : `${queue.waiting} waiting · ~${queue.wait_minutes} min`}</span>
