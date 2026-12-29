@@ -1,5 +1,7 @@
 "use client";
 
+import { useSnapshotExpiry } from "../journey/useSnapshotExpiry";
+
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { MapPin } from "lucide-react";
@@ -81,7 +83,7 @@ function OpdCard({ opd, stale }: { opd: OpdData; stale: boolean }) {
         <p className="font-semibold text-ink">{doctor}</p>
         <p className="flex flex-wrap items-center gap-x-2">
           {roomLabel && <span>{roomLabel}</span>}
-          {mapRoom && (
+          {mapRoom && !stale && (
             <Link
               href={`/clinic-2d?room=${mapRoom.id}`}
               prefetch={false}
@@ -126,18 +128,19 @@ export default function Home() {
   const [opds, setOpds] = useState<OpdData[]>([]);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [failure, setFailure] = useState<FailureState | null>(null);
+  const [requestFailure, setFailure] = useState<FailureState | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const expired = useSnapshotExpiry(lastUpdated);
+  const failure = requestFailure ?? expired;
   // Announced only when the board data really changes, so the live region does
   // not speak on every 8 s poll.
   const [announcement, setAnnouncement] = useState("");
-  // Polite notice shown once after a failed poll starts succeeding again.
-  const [recoveryNote, setRecoveryNote] = useState("");
 
   const inFlight = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const lastFingerprint = useRef<string | null>(null);
   const hadFailure = useRef(false);
+  const retryAfter = useRef(0);
 
   const fetchOpds = useCallback(async () => {
     if (inFlight.current) {
@@ -156,14 +159,22 @@ export default function Home() {
 
     try {
       const response = await fetchWithTimeout(apiUrl("/opds"), {
-        signal: controller.signal,
+        signal: controller.signal, cache: "no-store",
       });
+      if (controller.signal.aborted) return;
       if (!response.ok) {
         hadFailure.current = true;
+        retryAfter.current = Date.now() + (response.status === 429 ? 60000 : 30000);
         setFailure(failureFromStatus(response.status, "error.offlineTitle"));
         return;
       }
       const data: OpdData[] = await response.json();
+      if (controller.signal.aborted) return;
+      if (!Array.isArray(data) || data.some(row => !row || typeof row.department !== "string" ||
+        (row.code != null && typeof row.code !== "string") || !Number.isSafeInteger(row.waiting) || row.waiting < 0)) {
+        throw new Error("Invalid department list");
+      }
+      retryAfter.current = 0;
       const fingerprint = JSON.stringify(data);
       setOpds(data);
       setFailure(null);
@@ -171,22 +182,24 @@ export default function Home() {
       setLastUpdated(stamped);
       if (hadFailure.current) {
         hadFailure.current = false;
-        setRecoveryNote(t("live.recovered", { time: formatClock(stamped) }));
-      }
-      if (lastFingerprint.current !== fingerprint) {
-        lastFingerprint.current = fingerprint;
+        setAnnouncement(t("live.recovered", { time: formatClock(stamped) }));
+      } else if (lastFingerprint.current !== fingerprint) {
         setAnnouncement(t("live.updated", { time: formatClock(stamped) }));
       }
+      lastFingerprint.current = fingerprint;
     } catch (err) {
       const mapped = classifyFailure(err, "error.offlineTitle");
       if (!mapped) return;
-      console.error("Error fetching live OPDs:", err);
+      if (controller.signal.aborted) return;
       hadFailure.current = true;
+      retryAfter.current = Date.now() + 30000;
       setFailure(mapped);
     } finally {
-      inFlight.current = false;
-      setLoading(false);
-      setIsRefreshing(false);
+      if (abortRef.current === controller && !controller.signal.aborted) {
+        inFlight.current = false;
+        setLoading(false);
+        setIsRefreshing(false);
+      }
     }
   }, [t]);
 
@@ -198,7 +211,9 @@ export default function Home() {
 
     const start = () => {
       if (interval === null) {
-        interval = setInterval(fetchOpds, 8000);
+        interval = setInterval(() => {
+          if (navigator.onLine && Date.now() >= retryAfter.current) void fetchOpds();
+        }, 8000);
       }
     };
 
@@ -220,10 +235,12 @@ export default function Home() {
 
     start();
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("online", onVisibilityChange);
 
     return () => {
       stop();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("online", onVisibilityChange);
       abortRef.current?.abort();
       // The aborted request will never settle, so clear the guard or the
       // StrictMode remount's fetch is skipped and the public board renders
@@ -285,7 +302,7 @@ export default function Home() {
               </div>
               {/* Polite live region: data changes and the recovery notice. */}
               <p role="status" aria-live="polite" className="sr-only">
-                {recoveryNote || announcement}
+                {!failure && announcement}
               </p>
               <button
                 type="button"
@@ -359,6 +376,9 @@ export default function Home() {
                   >
                     {isRefreshing ? t("common.retrying") : t("common.retry")}
                   </button>
+                  <Link href="/clinic-2d" prefetch={false} className="inline-flex min-h-11 items-center rounded-xl border border-border-strong bg-surface px-3 font-semibold text-ink">
+                    {t("clinic.mapLink")} · 3D
+                  </Link>
                   <Link
                     href="/check-token"
                     className="inline-flex items-center rounded-xl border border-rose-300 bg-surface px-4 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"

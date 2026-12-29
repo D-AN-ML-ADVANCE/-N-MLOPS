@@ -93,17 +93,22 @@ export function useMapVisit() {
 export default function MyVisit({ visit, hours, onLocate }: { visit: Visit | null; hours?: string; onLocate: (id: string) => void }) {
   const { locale } = useI18n();
   if (!visit) return null;
-  const hi = locale === "hi";
+  const [title, room, pending, hoursLabel, waiting, minutes, turn, consulting, route, token] = {
+    en: ["My visit", "Room", "Room pending", "OPD hours", "Estimated wait", "min", "It’s your turn.", "In consultation", "Show route", "My token"],
+    vi: ["Lượt khám của tôi", "Phòng", "Đang chờ phân phòng", "Giờ khám", "Dự kiến chờ", "phút", "Đã đến lượt bạn.", "Đang khám", "Chỉ đường", "Số của tôi"],
+    fr: ["Ma visite", "Salle", "Salle en attente", "Horaires", "Attente estimée", "min", "C’est votre tour.", "En consultation", "Itinéraire", "Mon ticket"],
+    hi: ["मेरी विज़िट", "कमरा", "कमरा अभी तय नहीं हुआ", "ओपीडी समय", "अनुमानित प्रतीक्षा", "मिनट", "आपकी बारी है।", "परामर्श जारी है", "रास्ता दिखाएँ", "मेरा टोकन"],
+  }[locale];
   const destination = CLINIC_ROOMS.find(room => room.code === visit.room?.toUpperCase());
   return (
-    <section aria-label={hi ? "मेरी विज़िट" : "My visit"} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm text-emerald-950">
-      <strong className="break-all">{Number.isSafeInteger(visit.token) && visit.token > 0 && "#" + visit.token + " · "}{visit.room ? `${hi ? "कमरा" : "Room"} ${visit.room}` : hi ? "कमरा अभी तय नहीं हुआ" : "Room pending"}</strong>
-      {typeof hours === "string" && hours.trim() && <span className="break-words">{hi ? "ओपीडी समय" : "OPD hours"}: {hours}</span>}
-      {visit.minutes !== null && <span>{hi ? `अनुमानित प्रतीक्षा: ${visit.minutes} मिनट` : `Estimated wait: ${visit.minutes} min`}</span>}
-      {visit.status === "called" && <strong role="alert">{hi ? "आपकी बारी है।" : "It’s your turn."}<span className="sr-only"> {visit.room}</span></strong>}
-      {visit.status === "consulting" && <span>{hi ? "परामर्श जारी है" : "In consultation"}</span>}
-      {destination && <button type="button" onClick={() => onLocate(destination.id)} className="min-h-11 rounded-lg bg-emerald-800 px-3 font-bold text-white hover:bg-emerald-900 focus-visible:ring-2">{hi ? "रास्ता दिखाएँ" : "Show route"}</button>}
-      <Link prefetch={false} href={`/queue/${visit.id}`} className="inline-flex min-h-11 items-center font-bold underline focus-visible:ring-2">{hi ? "मेरा टोकन" : "My token"}</Link>
+    <section aria-label={title} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1 text-sm text-emerald-950">
+      <strong className="break-all">{Number.isSafeInteger(visit.token) && visit.token > 0 && "#" + visit.token + " · "}{visit.room ? `${room} ${visit.room}` : pending}</strong>
+      {typeof hours === "string" && hours.trim() && <span className="break-words">{hoursLabel}: {hours}</span>}
+      {visit.minutes !== null && <span>{`${waiting}: ${visit.minutes} ${minutes}`}</span>}
+      {visit.status === "called" && <strong role="alert">{turn}<span className="sr-only"> {visit.room}</span></strong>}
+      {visit.status === "consulting" && <span>{consulting}</span>}
+      {destination && <button type="button" onClick={() => onLocate(destination.id)} className="min-h-11 rounded-lg bg-emerald-800 px-3 font-bold text-white hover:bg-emerald-900 focus-visible:ring-2">{route}</button>}
+      <Link prefetch={false} href={`/queue/${visit.id}`} className="inline-flex min-h-11 items-center font-bold underline focus-visible:ring-2">{token}</Link>
     </section>
   );
 }

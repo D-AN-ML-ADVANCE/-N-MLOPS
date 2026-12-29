@@ -10,12 +10,18 @@ import {
   type ReactNode,
 } from "react";
 
-export const LOCALES = ["en", "hi"] as const;
+import { viCore } from "./vi-core";
+import { viClinic } from "./vi-clinic";
+import { fr } from "./fr";
+
+export const LOCALES = ["en", "vi", "hi", "fr"] as const;
 export type Locale = (typeof LOCALES)[number];
 
 export const LOCALE_LABELS: Record<Locale, string> = {
   en: "English",
   hi: "हिन्दी",
+  vi: "Tiếng Việt",
+  fr: "Français",
 };
 
 const STORAGE_KEY = "queueless.locale";
@@ -1888,7 +1894,8 @@ const hi: Record<TranslationKey, string> = {
   "live.recovered": "फिर लाइव, अपडेट {time}",
 };
 
-const dictionaries: Record<Locale, Record<TranslationKey, string>> = { en, hi };
+const vi: Record<TranslationKey, string> = { ...viCore, ...viClinic };
+const dictionaries: Record<Locale, Record<TranslationKey, string>> = { en, hi, vi, fr };
 
 export const DEPARTMENT_KEYS: Record<string, TranslationKey> = {
   general: "dept.general",
@@ -1979,7 +1986,8 @@ function readStoredLocale(): Locale {
 function subscribeLocale(onStoreChange: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
     // Other tabs may write unrelated keys; only the locale key changes the snapshot.
-    if (event.key !== STORAGE_KEY) return;
+    if (event.key !== STORAGE_KEY && event.key !== null) return;
+    memoryLocale = "en";
     onStoreChange();
   };
   window.addEventListener("storage", onStorage);

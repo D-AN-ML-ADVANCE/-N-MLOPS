@@ -58,8 +58,9 @@ export function useRoomBoard() {
       setFailed(true);
     }
     let pending = false;
+    let retryAfter = 0;
     async function refresh() {
-      if (document.hidden || pending) return;
+      if (document.hidden || pending || !navigator.onLine) return;
       pending = true;
       try {
         const response = await fetchWithTimeout(apiUrl("/opds"), { signal, cache: "no-store" });
@@ -71,16 +72,20 @@ export function useRoomBoard() {
           expiry = window.setTimeout(invalidate, 30000);
           const next = verifiedQueues(rows);
           setQueues(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+          retryAfter = 0;
           setFailed(false);
         }
       } catch {
+        retryAfter = Date.now() + 60000;
         if (!signal.aborted) setFailed(true);
       } finally {
         pending = false;
       }
     }
     void refresh();
-    const timer = window.setInterval(refresh, 15000);
+    const timer = window.setInterval(() => {
+      if (Date.now() >= retryAfter) void refresh();
+    }, 15000);
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("offline", invalidate);
     window.addEventListener("online", refresh);
@@ -113,7 +118,12 @@ type Props = { roomId: string; board: ReturnType<typeof useRoomBoard> };
 
 export default function RoomBoard({ roomId, board }: Props) {
   const { locale, t } = useI18n();
-  const hi = locale === "hi";
+  const [unavailable, updateFailed, checking, idle, serving, hint, waiting, minutes] = {
+    en: ["Queue unavailable", "Queue update failed", "Checking queue…", "No token being served", "Now serving", "Check your token for your assigned room.", "waiting", "min"],
+    vi: ["Chưa có dữ liệu hàng chờ", "Không cập nhật được hàng chờ", "Đang kiểm tra…", "Chưa gọi số", "Đang gọi số", "Kiểm tra phòng được phân trên phiếu khám.", "người chờ", "phút"],
+    fr: ["File indisponible", "Échec de la mise à jour", "Vérification…", "Aucun appel en cours", "Numéro appelé", "Vérifiez la salle sur votre ticket.", "en attente", "min"],
+    hi: ["कतार की जानकारी उपलब्ध नहीं है", "कतार अपडेट नहीं हो सकी", "कतार देख रहे हैं…", "अभी कोई टोकन नहीं बुलाया गया है", "अभी टोकन", "अपना कक्ष टोकन पर जाँचें।", "प्रतीक्षारत", "मिनट"],
+  }[locale];
   const { queues, failed } = board;
   const suggested = clinicDepartment.get(roomId);
   const legacy = queues?.filter(row => row.code === suggested && row.room.startsWith("room "));
@@ -122,13 +132,13 @@ export default function RoomBoard({ roomId, board }: Props) {
   const label = code && Object.hasOwn(DEPARTMENT_KEYS, code) ? t(DEPARTMENT_KEYS[code]) : queue?.department;
   if (!label) return null;
   const token = queue && servingToken(queue);
-  let message = hi ? "कतार की जानकारी उपलब्ध नहीं है" : "Queue unavailable";
-  if (failed && queues) message = hi ? "कतार अपडेट नहीं हो सकी" : "Queue update failed";
-  else if (!failed && !queues) message = hi ? "कतार देख रहे हैं…" : "Checking queue…";
+  let message = unavailable;
+  if (failed && queues) message = updateFailed;
+  else if (!failed && !queues) message = checking;
   else if (!failed && queue && onBreak(queue)) message = t("status.onBreak");
-  else if (!failed && queue?.current_token === null) message = hi ? "अभी कोई टोकन नहीं बुलाया गया है" : "No token being served";
+  else if (!failed && queue?.current_token === null) message = idle;
   else if (!failed && token) {
-    message = hi ? `अभी टोकन #${token} की बारी है` : `Now serving #${token}`;
+    message = `${serving} #${token}`;
   }
 
   return (
@@ -136,12 +146,12 @@ export default function RoomBoard({ roomId, board }: Props) {
       <span className="text-slate-100">{label}</span>
       {!failed && queue && queue.room !== roomId && (
         <p className="order-last w-full border-t border-slate-600 pt-1 text-xs text-amber-100">
-          <b>OPD: {queue.room.toUpperCase()}</b> · {hi ? "अपना कक्ष टोकन पर जाँचें।" : "Check your token for your assigned room."}
+          <b>OPD: {queue.room.toUpperCase()}</b> · {hint}
         </p>
       )}
       <strong className="block text-emerald-200 tabular-nums">{message}</strong>
       {!failed && queue && !onBreak(queue) && Number.isSafeInteger(queue.waiting) && queue.waiting >= 0 && Number.isFinite(queue.wait_minutes) && queue.wait_minutes >= 0 && (
-        <span className="w-full text-xs">{hi ? `प्रतीक्षा: ${queue.waiting} · लगभग ${queue.wait_minutes} मिनट` : `${queue.waiting} waiting · ~${queue.wait_minutes} min`}</span>
+        <span className="w-full text-xs">{`${queue.waiting} ${waiting} · ~${queue.wait_minutes} ${minutes}`}</span>
       )}
     </div>
   );

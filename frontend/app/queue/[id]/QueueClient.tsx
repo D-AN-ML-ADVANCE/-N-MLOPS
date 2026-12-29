@@ -1,5 +1,7 @@
 "use client";
 
+import { useSnapshotExpiry } from "../../journey/useSnapshotExpiry";
+
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
@@ -12,7 +14,8 @@ import {
   type FailureState,
 } from "@/lib/fetch-state";
 import { roomById } from "@/lib/clinic2d-data";
-import { isTodayVisit, clearPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
+import { activeToday, visitGuidance } from "../../journey/visit-guidance";
+import { clearPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
 import {
   DEPARTMENT_KEYS,
   PRIORITY_KEYS,
@@ -113,7 +116,7 @@ function cancelErrorMessage(
 
 function AssignedRoom({ patient }: { patient: Patient }) {
   const owner = usePatientSession();
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const [room, setRoom] = useState<string | null>(null);
   useEffect(() => {
     if (!owner || owner.phone !== patient.phone) return;
@@ -136,12 +139,11 @@ function AssignedRoom({ patient }: { patient: Patient }) {
     return () => controller.abort();
   }, [owner, patient]);
   const destination = room && roomById(room);
-  const called = patient.status === "called";
-  if (!owner || owner.phone !== patient.phone || (!called && !destination)) return null;
+
+  if (!owner || owner.phone !== patient.phone || !destination) return null;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 px-6 py-2 font-bold text-emerald-950">
-      {called && <span role="alert">{locale === "hi" ? "आपकी बारी है।" : "It’s your turn."}</span>}
-      {destination && <Link className="inline-flex min-h-11 items-center text-blue-700 underline" href={`/clinic-2d?room=${destination.id}`}>{destination.code} · {t("clinic.map3dLabel")}</Link>}
+      {destination && <Link prefetch={false} className="inline-flex min-h-11 items-center text-blue-700 underline" href={`/clinic-2d?room=${destination.id}`}>{destination.code} · {t("clinic.mapLink")}</Link>}
     </div>
   );
 }
@@ -150,7 +152,7 @@ export default function QueueClient() {
   const params = useParams();
   const pathname = usePathname();
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const hydrated = useHydrated();
   const patientSession = usePatientSession();
 
@@ -175,10 +177,12 @@ export default function QueueClient() {
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<FailureState | null>(null);
-  const [stale, setStale] = useState(false);
+  const [pollFailed, setStale] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [missingToken, setMissingToken] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const expired = useSnapshotExpiry(lastUpdated, !!patient && !terminalStatuses.has(patient.status));
+  const stale = pollFailed || !!expired;
   const [actionError, setActionError] = useState("");
   const [cancelling, setCancelling] = useState(false);
   const [confirmingLeave, setConfirmingLeave] = useState(false);
@@ -248,7 +252,9 @@ export default function QueueClient() {
     setMissingToken(false);
     setLastUpdated(null);
     setLoading(true);
-  }, [patientId]);
+    setConfirmingLeave(false);
+    setActionError("");
+  }, [patientId, patientSession]);
 
   const fetchQueueData = useCallback(async () => {
     if (!isValidId || inFlight.current) return;
@@ -259,9 +265,9 @@ export default function QueueClient() {
 
     try {
       const [patientResponse, queueResponse] = await Promise.all([
-        patientFetch(`/patients/${patientId}`, { signal: controller.signal }),
+        patientFetch(`/patients/${patientId}`, { signal: controller.signal, cache: "no-store" }),
         patientFetch(`/patients/${patientId}/queue-status`, {
-          signal: controller.signal,
+          signal: controller.signal, cache: "no-store",
         }),
       ]);
 
@@ -303,6 +309,11 @@ export default function QueueClient() {
 
       if (controller.signal.aborted) return;
       setStale(false);
+      if (patientData.id !== Number(patientId) || patientData.phone !== patientSession?.phone) {
+        setPatient(null);
+        setNotFound(true);
+        return;
+      }
       setPatient(patientData);
       terminalRef.current = terminalStatuses.has(patientData.status);
       hasLoadedRef.current = true;
@@ -322,8 +333,8 @@ export default function QueueClient() {
       setLastUpdated(new Date());
     } catch (err) {
       const mapped = classifyFailure(err, "queue.errorLoad");
-      if (!mapped) return;
-      console.error("Queue error:", err);
+      if (!mapped || controller.signal.aborted) return;
+
       // Keep a loaded token visible through a transient poll failure; only
       // surface the full error page when nothing has loaded yet.
       if (hasLoadedRef.current) setStale(true);
@@ -340,7 +351,7 @@ export default function QueueClient() {
         setLoading(false);
       }
     }
-  }, [patientId, isValidId, t, router]);
+  }, [patientId, patientSession, isValidId, t, router]);
 
   // Retry re-runs the same request; the card stays up until it resolves so a
   // second failure replaces it instead of stacking.
@@ -416,10 +427,12 @@ export default function QueueClient() {
 
     start();
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("online", onVisibilityChange);
 
     return () => {
       stop();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("online", onVisibilityChange);
       abortRef.current?.abort();
       abortRef.current = null;
       // The aborted request's own finally now sees a different (or null)
@@ -429,7 +442,7 @@ export default function QueueClient() {
   }, [fetchQueueData, isValidId, hydrated, browserPathname, patientSession, router]);
 
   const handleCancelVisit = async () => {
-    if (!patient) return;
+    if (!patient || stale || !activeToday(patient)) return;
 
     setCancelling(true);
     setActionError("");
@@ -481,7 +494,7 @@ export default function QueueClient() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [confirmingLeave, dismissLeaveConfirm]);
 
-  if (loading) {
+  if (loading || (patient && (patient.id !== Number(patientId) || patient.phone !== patientSession?.phone))) {
     // Skeleton mirrors the loaded layout (header, token card, summary grid) so
     // the page does not jump when data arrives.
     return (
@@ -615,7 +628,7 @@ export default function QueueClient() {
   const receptionVisit = awaitingRoom || patient.intake_key != null || patient.visit_step != null;
 
   const canLeaveQueue =
-    patient.status === "waiting" || patient.status === "called";
+    !stale && activeToday(patient) && (patient.status === "waiting" || patient.status === "called");
 
   return (
     <>
@@ -647,7 +660,7 @@ export default function QueueClient() {
           </p>
           <p>
             <span className="font-semibold">{t("queue.slip.mobile")}:</span> +91{" "}
-            {patient.phone}
+            ••••••{patient.phone.slice(-4)}
           </p>
           <p>
             <span className="font-semibold">{t("queue.slip.priority")}:</span>{" "}
@@ -659,7 +672,7 @@ export default function QueueClient() {
           </p>
         </div>
 
-        <p className="mt-4 text-xs">{isTerminal || awaitingRoom ? statusLabel : t("queue.slip.note")}</p>
+        <p className="mt-4 text-xs">{stale || !activeToday(patient) || patient.status !== "waiting" ? statusLabel : t("queue.slip.note")}</p>
       </div>
 
       <div className="mx-auto max-w-5xl print:hidden">
@@ -691,7 +704,7 @@ export default function QueueClient() {
             {t("queue.title")}
           </h1>
 
-          {patient.status === "waiting" && <p className="mt-3 text-ink-subtle">{t("queue.subtitle")}</p>}
+          {!stale && activeToday(patient) && patient.status === "waiting" && <p className="mt-3 text-ink-subtle">{t("queue.subtitle")}</p>}
         </div>
 
         <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-xl shadow-slate-200/50">
@@ -708,7 +721,13 @@ export default function QueueClient() {
               {t("queue.departmentSuffix", { department })}
             </p>
           </div>
-          {!stale && !isTerminal && !awaitingRoom && isTodayVisit(patient.created_at) && (
+          {!stale && !isTerminal && (
+            <p role={activeToday(patient) && patient.status === "called" ? "alert" : "status"}
+              className="bg-blue-50 px-6 py-4 font-semibold text-blue-950">
+              {visitGuidance(locale, patient)}
+            </p>
+          )}
+          {!stale && activeToday(patient) && !awaitingRoom && (
             <AssignedRoom key={patient.id + ":" + patient.status} patient={patient} />
           )}
           {receptionVisit && (
@@ -737,7 +756,7 @@ export default function QueueClient() {
               {t("common.print")}
             </button>
 
-            {!stale && patient.status === "waiting" && queueStatus && (
+            {!stale && activeToday(patient) && patient.status === "waiting" && queueStatus && queueStatus.estimated_wait_minutes != null && (
               <button
                 type="button"
                 onClick={() => {
@@ -748,7 +767,7 @@ export default function QueueClient() {
                       ? `#${queueStatus.queue_position}`
                       : "—",
                     wait: String(queueStatus.estimated_wait_minutes ?? 0),
-                    link: window.location.href,
+                    link: new URL("/opds", window.location.origin).href,
                   });
                   // wa.me's redirect re-encodes the query and corrupts 4-byte
                   // UTF-8 (the 🏥 emoji became U+FFFD); api.whatsapp.com is
@@ -834,7 +853,7 @@ export default function QueueClient() {
               </p>
 
               <div className="mt-2 flex items-center gap-2">
-                <span className={`size-2.5 shrink-0 rounded-full ${isTerminal || stale ? "bg-slate-500" : "bg-emerald-600"}`} />
+                <span className={`size-2.5 shrink-0 rounded-full ${!activeToday(patient) || stale ? "bg-slate-500" : "bg-emerald-600"}`} />
 
                 <p className="font-bold text-ink">{statusLabel}</p>
               </div>
@@ -854,11 +873,11 @@ export default function QueueClient() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="mt-1 text-2xl font-bold text-ink">
-                  {isTerminal || awaitingRoom ? t("queue.status") : t("queue.positionTitle")}
+                  {!activeToday(patient) || stale || patient.status !== "waiting" ? t("queue.status") : t("queue.positionTitle")}
                 </h3>
               </div>
 
-              {!isTerminal && !stale && (
+              {activeToday(patient) && !stale && (
                 <div className="flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1">
                   <span className="h-2 w-2 rounded-full bg-emerald-500" />
 
@@ -871,15 +890,15 @@ export default function QueueClient() {
 
             {/* One polite status: fires only when token/status really changes. */}
             <p role="status" className="sr-only">
-              {announcement}
+              {!stale && isTerminal ? `${announcement}. ${visitGuidance(locale, patient)}` : null}
             </p>
 
-            {awaitingRoom && (
+            {!stale && activeToday(patient) && awaitingRoom && (
               <div className="mt-4 rounded-xl bg-canvas p-4 text-sm text-ink">
                 <p>{t("queue.awaitingRoomHint")}</p>
               </div>
             )}
-            {!isTerminal && !awaitingRoom && (
+            {!stale && activeToday(patient) && patient.status === "waiting" && (
               <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div className="rounded-2xl bg-canvas p-5">
                   <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
@@ -956,9 +975,7 @@ export default function QueueClient() {
                 </p>
 
                 <p className="mt-1 text-sm leading-6 text-amber-700">
-                  {patient.status === "completed"
-                    ? t("queue.completedDescription")
-                    : t("queue.inactiveDescription")}
+                  {visitGuidance(locale, patient)}
                 </p>
 
                 <Link
@@ -970,7 +987,7 @@ export default function QueueClient() {
               </div>
             )}
 
-            {!isTerminal && !stale && (
+            {activeToday(patient) && !stale && (
               <div className="mt-5 rounded-2xl border border-blue-100 bg-blue-50 p-5">
                 <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                   <div>
@@ -1026,7 +1043,7 @@ export default function QueueClient() {
                   {t("queue.phone")}
                 </span>
                 <span className="text-sm font-bold text-ink">
-                  {patient.phone}
+                  ••••••{patient.phone.slice(-4)}
                 </span>
               </div>
 

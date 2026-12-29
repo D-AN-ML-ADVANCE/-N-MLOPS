@@ -18,7 +18,7 @@ import {
   type ClinicCategory, type ClinicRoom, type ClinicZone,
 } from "@/lib/clinic2d-data";
 
-export const isEnLocale = (locale: string) => locale === "en";
+export const isEnLocale = (locale: string) => locale !== "vi";
 
 // --- short on-map labels (1-2 lines, width-budget checked) ---------------
 const ROOM_LABEL_EN: Record<string, string[]> = {
@@ -329,7 +329,7 @@ export function mapCopyFor(locale: string): MapCopy {
 }
 
 // --- room text -----------------------------------------------------------
-/** Room name in the active locale (English for en, Vietnamese otherwise). */
+/** Room name in the active locale (Vietnamese for vi, English as the fallback). */
 export function roomNameFor(room: ClinicRoom, locale: string): string {
   return isEnLocale(locale) ? room.nameEn : room.nameVi;
 }

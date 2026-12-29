@@ -46,19 +46,24 @@ const PORTAL_ROLES_SET = new Set<string>(["admin", "hospital", "staff"]);
  * of letting a hand-edited string/null exp slip past client validation.
  * Opaque (non-JWT-shaped) tokens are left to the server.
  */
-function isExpiredJwt(token: string): boolean {
+function invalidJwt(token: string, role?: PortalRole, phone?: string): boolean {
   const parts = token.split(".");
   if (parts.length !== 3) return false;
   try {
     const payload: unknown = JSON.parse(
       atob(parts[1].replace(/-/g, "+").replace(/_/g, "/"))
     );
+    // Claims can only disqualify a stored role, never grant one.
+    if (!payload || typeof payload !== "object") return true;
+    if ("kind" in payload && payload.kind !== (role ? "staff" : "patient")) return true;
+    if (role && "role" in payload && payload.role !== role) return true;
+    if (phone && "phone" in payload && payload.phone !== phone) return true;
     if (payload && typeof payload === "object" && "exp" in payload) {
       const exp = (payload as { exp: unknown }).exp;
       return typeof exp !== "number" || !Number.isFinite(exp) || exp * 1000 <= Date.now();
     }
   } catch {
-    return false;
+    return true;
   }
   return false;
 }
@@ -68,12 +73,12 @@ function isValidPortalSession(v: unknown): v is PortalSession {
   const s = v as Record<string, unknown>;
   return (
     typeof s.token === "string" &&
-    s.token.length > 0 &&
+    s.token.trim().length > 0 &&
     typeof s.name === "string" &&
     s.name.trim().length > 0 &&
     typeof s.role === "string" &&
     PORTAL_ROLES_SET.has(s.role) &&
-    !isExpiredJwt(s.token)
+    !invalidJwt(s.token, s.role as PortalRole)
   );
 }
 
@@ -82,10 +87,10 @@ function isValidPatientSession(v: unknown): v is PatientSession {
   const s = v as Record<string, unknown>;
   return (
     typeof s.token === "string" &&
-    s.token.length > 0 &&
+    s.token.trim().length > 0 &&
     typeof s.phone === "string" &&
-    s.phone.trim().length > 0 &&
-    !isExpiredJwt(s.token)
+    /^[0-9]{10}$/.test(s.phone) &&
+    !invalidJwt(s.token, undefined, s.phone)
   );
 }
 
@@ -106,7 +111,7 @@ function readPortal(): PortalSession | null {
   try {
     raw = window.localStorage.getItem(PORTAL_KEY);
   } catch {
-    return portalCache; // storage itself unavailable (privacy mode): in-memory fallback
+    return isValidPortalSession(portalCache) ? portalCache : null;
   }
   if (!raw) {
     portalCache = null;
@@ -136,7 +141,7 @@ function readPatient(): PatientSession | null {
   try {
     raw = window.localStorage.getItem(PATIENT_KEY);
   } catch {
-    return patientCache;
+    return isValidPatientSession(patientCache) ? patientCache : null;
   }
   if (!raw) {
     patientCache = null;
@@ -173,8 +178,21 @@ function subscribe(onStoreChange: () => void, storageKey: string, eventName: str
   };
 }
 
-const subscribePortal = (cb: () => void) => subscribe(cb, PORTAL_KEY, PORTAL_EVENT);
-const subscribePatient = (cb: () => void) => subscribe(cb, PATIENT_KEY, PATIENT_EVENT);
+function watchSession(cb: () => void, key: string, event: string) {
+  const unsubscribe = subscribe(cb, key, event);
+  // Catch expiry even on idle screens, including restored browser tabs.
+  const timer = window.setInterval(cb, 10_000);
+  window.addEventListener("pageshow", cb);
+  window.addEventListener("focus", cb);
+  return () => {
+    unsubscribe();
+    window.clearInterval(timer);
+    window.removeEventListener("pageshow", cb);
+    window.removeEventListener("focus", cb);
+  };
+}
+const subscribePortal = (cb: () => void) => watchSession(cb, PORTAL_KEY, PORTAL_EVENT);
+const subscribePatient = (cb: () => void) => watchSession(cb, PATIENT_KEY, PATIENT_EVENT);
 
 export function setPortalSession(session: PortalSession): void {
   try {
@@ -214,6 +232,9 @@ export function clearPatientSession(): void {
     // ignore
   }
   patientCache = null;
+  try {
+    for (const key of ["pendingVerifyPhone", "verifiedPhone", "phoneVerified"]) sessionStorage.removeItem(key);
+  } catch { /* Storage may be disabled. */ }
   window.dispatchEvent(new Event(PATIENT_EVENT));
 }
 
@@ -264,13 +285,21 @@ export async function portalFetch(path: string, init: RequestInit = {}): Promise
   // new Headers() handles plain objects, Headers instances, and tuples;
   // spreading init.headers dropped every header when it was a Headers instance.
   const headers = new Headers(init.headers);
-  const auth = portalHeaders();
+  const owner = readPortal();
+  const auth = authHeader(owner?.token);
   if (auth.Authorization) headers.set("Authorization", auth.Authorization);
   const response = await fetchWithTimeout(apiUrl(path), {
     ...init,
     headers,
   });
-  if (response.status === 401) clearPortalSession();
+  if (owner !== readPortal()) throw new DOMException("Portal session changed", "AbortError");
+  // A forbidden operation need not invalidate an otherwise valid session.
+  // A denied workspace read, however, must also remove previously loaded data.
+  const workspaceRead = /^(?:\/admin\/(?:overview|department-load|analytics)|\/hospital\/overview|\/patients|\/rooms(?:\/(?:snapshot|awaiting|\d+\/queue))?)(?:\?|$)/.test(path)
+    && (init.method ?? "GET").toUpperCase() === "GET";
+  if (owner && (response.status === 401 || (response.status === 403 && workspaceRead))) {
+    clearPortalSession();
+  }
   return response;
 }
 

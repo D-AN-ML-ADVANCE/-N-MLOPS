@@ -1,5 +1,7 @@
 "use client";
 
+import PortalGuard from "@/lib/PortalGuard";
+
 /**
  * Doctor room console (UC03): call / consult / complete / skip for one
  * logical dispatch room. The room is picked from the live snapshot; the queue
@@ -12,7 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
+import { clearPortalSession } from "@/lib/auth";
 import { formatClock } from "@/lib/format";
 import { PRIORITY_KEYS, useI18n, VISIT_STATUS_KEYS, type TranslationKey } from "@/lib/i18n";
 import {
@@ -40,9 +42,11 @@ const POSITION_STATUS_KEYS: Record<string, TranslationKey> = {
 };
 
 export default function DoctorRoomPage() {
+  return <PortalGuard access="staff"><Workspace /></PortalGuard>;
+}
+
+function Workspace() {
   const router = useRouter();
-  const session = usePortalSession();
-  const hydrated = useHydrated();
   const { t } = useI18n();
   const tRef = useRef(t);
   useEffect(() => {
@@ -120,11 +124,6 @@ export default function DoctorRoomPage() {
   }, [roomId]);
 
   useEffect(() => {
-    if (!hydrated) return;
-    if (!session || (session.role !== "staff" && session.role !== "admin")) {
-      router.replace("/login/staff");
-      return;
-    }
     // Supersede any in-flight poll from the previous room so a new selection
     // fetches immediately and the old response cannot overwrite its queue.
     activeReq.current = 0;
@@ -139,7 +138,7 @@ export default function DoctorRoomPage() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [hydrated, session, router, refresh]);
+  }, [refresh]);
 
   const activeVisit =
     queue.find((v) => v.status === "consulting") ??

@@ -1,52 +1,34 @@
 "use client";
 
-import { useEffect } from "react";
+import PortalGuard from "@/lib/PortalGuard";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import RoomShifts from "../RoomShifts";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
+import { clearPortalSession } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
 /**
  * Admin dispatch setup (UC05/UC09 minimal): mount point for RoomShifts.
  * The legacy /admin dashboard is untouched; this route wraps the standalone
- * shifts component with the same staff gate the other portals use.
+ * shifts component with the same admin gate the other portals use.
  */
 export default function AdminRoomsPage() {
+  return <PortalGuard access="admin"><Workspace /></PortalGuard>;
+}
+
+function Workspace() {
   const router = useRouter();
-  const session = usePortalSession();
-  const hydrated = useHydrated();
   const { t } = useI18n();
-  const authorized =
-    hydrated && Boolean(session) && (session?.role === "admin" || session?.role === "staff");
-
-  useEffect(() => {
-    if (hydrated && !authorized) router.replace("/login/staff");
-  }, [hydrated, authorized, router]);
-
   return (
     <>
       <SkipLink />
       <main
         id="main"
         className="min-h-screen bg-[#f8fafc] text-ink"
-        aria-busy={!authorized || undefined}
       >
-      {!authorized ? (
-        <>
-        <h1 className="sr-only">{t("rooms.title")}</h1>
-        <p
-          role="status"
-          aria-live="polite"
-          className="mx-auto max-w-7xl px-6 py-16 text-center text-sm font-semibold"
-        >
-          {t("rooms.loadingRooms")}
-        </p>
-        </>
-      ) : (
-        <>
         <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
             <div className="min-w-0">
@@ -66,7 +48,7 @@ export default function AdminRoomsPage() {
                 type="button"
                 onClick={() => {
                   clearPortalSession();
-                  router.replace("/login/staff");
+                  router.replace("/login/admin");
                 }}
                 className="inline-flex min-h-11 items-center hover:text-rose-600"
               >
@@ -80,8 +62,6 @@ export default function AdminRoomsPage() {
         <div className="mx-auto max-w-7xl px-6 py-8">
           <RoomShifts />
         </div>
-        </>
-      )}
       </main>
     </>
   );

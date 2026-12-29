@@ -1,0 +1,27 @@
+// Run with node --experimental-strip-types tests/portal-locales.mjs (Node 22.6+).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { patientPhone, phonePreview } from '../frontend/lib/phone.ts';
+import { viCore } from '../frontend/lib/vi-core.ts';
+import { viClinic } from '../frontend/lib/vi-clinic.ts';
+import { fr } from '../frontend/lib/fr.ts';
+
+const source = readFileSync(new URL('../frontend/lib/i18n.tsx', import.meta.url), 'utf8');
+const english = source.split('const en = {')[1].split('} as const;')[0];
+const entries = [...english.matchAll(/^\s*"([\w.]+)":\s*("(?:[^"\\]|\\.)*")/gm)];
+assert.ok(entries.length > 800);
+const slots = text => (text.match(/\{\w+\}/g) ?? []).sort();
+for (const [locale, dictionary] of Object.entries({ vi: { ...viCore, ...viClinic }, fr })) {
+  assert.equal(Object.keys(dictionary).length, entries.length);
+  for (const [, key, raw] of entries) {
+    assert.ok(dictionary[key]?.trim(), locale + ': ' + key);
+    assert.deepEqual(slots(dictionary[key]), slots(JSON.parse(raw)), locale + ': ' + key);
+  }
+}
+assert.equal(patientPhone('+91 (12345) 67890', 'IN'), '1234567890');
+assert.equal(patientPhone('01234567890', 'IN'), '');
+assert.equal(patientPhone('+84 912345678', 'IN'), '');
+assert.equal(patientPhone('0912345678', 'VN'), '');
+assert.equal(phonePreview('0912 345 678', 'VN', '+84'), '+84 912345678');
+assert.equal(phonePreview('+84912345678', 'VN', '+84'), '+84912345678');
+console.log('PASS: locale placeholders and national phone boundaries');

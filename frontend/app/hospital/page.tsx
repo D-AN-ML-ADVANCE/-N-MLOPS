@@ -1,5 +1,7 @@
 "use client";
 
+import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -10,9 +12,7 @@ import { classifyFailure } from "@/lib/fetch-state";
 import {
   clearPortalSession,
   portalFetch,
-  useHydrated,
   usePortalSession,
-  type PortalSession,
 } from "@/lib/auth";
 
 type Doctor = {
@@ -34,14 +34,17 @@ type DepartmentRow = {
 };
 
 export default function HospitalPage() {
+  return <PortalGuard access="hospital"><Workspace /></PortalGuard>;
+}
+
+function Workspace() {
   const router = useRouter();
   const { t } = useI18n();
   // Localized department label: known department codes come from the shared
   // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
   const deptLabel = (code: string | null | undefined, fallback: string) =>
     code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
-  const session = usePortalSession();
-  const hydrated = useHydrated();
+  const allowed = usePortalSession();
 
   const [data, setData] = useState<DepartmentRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -120,17 +123,10 @@ export default function HospitalPage() {
     room_number: "",
   });
 
-  const allowed: PortalSession | null =
-    session && (session.role === "hospital" || session.role === "admin") ? session : null;
 
   const load = useCallback(async (): Promise<boolean> => {
     try {
       const response = await portalFetch("/hospital/overview");
-      if (response.status === 401 || response.status === 403) {
-        clearPortalSession();
-        router.replace("/login/hospital");
-        return false;
-      }
       if (!response.ok) throw new Error();
       const rows: DepartmentRow[] = await response.json();
       setData(rows);
@@ -153,16 +149,11 @@ export default function HospitalPage() {
     } finally {
       setLoading(false);
     }
-  }, [router, t]);
+  }, [t]);
 
   useEffect(() => {
-    if (!hydrated) return;
-    if (!allowed) {
-      router.replace("/login/hospital");
-      return;
-    }
     void load();
-  }, [hydrated, allowed, router, load]);
+  }, [load]);
 
   // Escape closes the open editor panel without submitting anything. One document
   // listener covers the add-department, add-doctor and edit-doctor panels; it is
@@ -280,11 +271,6 @@ export default function HospitalPage() {
         headers: { "Content-Type": "application/json" },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
-      if (response.status === 401 || response.status === 403) {
-        clearPortalSession();
-        router.replace("/login/hospital");
-        return false;
-      }
       if (!response.ok) {
         setError(t("hospital.errorSave"));
         // Retry re-runs the request AND its success follow-up (reload/close
@@ -354,6 +340,7 @@ export default function HospitalPage() {
           </div>
         </div>
 
+        <PortalNavigation />
         {error && !editingDoctor && (
           <div
             ref={errorBannerRef}

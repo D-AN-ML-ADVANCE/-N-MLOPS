@@ -13,7 +13,7 @@ export default function PrivacyContent({ children }: { children: ReactNode }) {
   const { locale } = useI18n();
 
   return (
-    <div lang={locale === "hi" ? "en" : undefined} className="contents">
+    <div lang={locale !== "en" ? "en" : undefined} className="contents">
       {children}
     </div>
   );

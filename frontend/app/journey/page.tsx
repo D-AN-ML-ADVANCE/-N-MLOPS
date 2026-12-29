@@ -1,5 +1,7 @@
 "use client";
 
+import { useSnapshotExpiry } from "./useSnapshotExpiry";
+
 /**
  * Patient journey lookup (UC07, thin): shows the current room, room history
  * and milestone events for one reception visit via GET /rooms/visits/{id}/journey.
@@ -20,6 +22,7 @@ import {
   type FailureState,
 } from "@/lib/fetch-state";
 import { formatClock, formatDateTime } from "@/lib/format";
+import { activeToday, visitGuidance } from "./visit-guidance";
 import { getJourney, type VisitJourney } from "@/lib/rooms";
 
 function parseVisitId(raw: string): number | null {
@@ -37,7 +40,7 @@ function visitIdFromLocation(): number | null {
 
 export default function JourneyPage() {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const hydrated = useHydrated();
   const patientSession = usePatientSession();
   const portalSession = usePortalSession();
@@ -55,7 +58,9 @@ export default function JourneyPage() {
   const journey = current?.journey;
   const lastRefreshed = current?.time;
   const [loading, setLoading] = useState(false);
-  const [failure, setFailure] = useState<FailureState | null>(null);
+  const [requestFailure, setFailure] = useState<FailureState | null>(null);
+  const expired = useSnapshotExpiry(lastRefreshed);
+  const failure = requestFailure ?? expired;
   const [inputError, setInputError] = useState<string | null>(null);
   const inFlight = useRef<{ id: number; seq: number } | null>(null);
   const refreshSeq = useRef(0);
@@ -78,6 +83,11 @@ export default function JourneyPage() {
       const data = await getJourney(targetId);
       // Ignore responses that arrive after the lookup changed or unmounted.
       if (seq !== refreshSeq.current) return;
+      if (data.visit.id !== targetId || (patientSession && data.visit.phone !== patientSession.phone)) {
+        setSnapshot(null);
+        setFailure({ kind: "error", titleKey: "state.errorTitle", bodyKey: "journey.errorForbidden", status: 403 });
+        return;
+      }
       setSnapshot({ journey: data, time: new Date(), patient: patientSession, portal: portalSession });
       setFailure(null);
     } catch (err) {
@@ -120,11 +130,13 @@ export default function JourneyPage() {
     };
     const timer = setInterval(onVisibility, 8000);
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", onVisibility);
     return () => {
       refreshSeq.current += 1;
       if (inFlight.current?.id === visitId) inFlight.current = null;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", onVisibility);
     };
   }, [hydrated, visitId, refresh]);
 
@@ -161,8 +173,8 @@ export default function JourneyPage() {
       : journey.visit.status
     : "";
   const visitIsTerminal = journey && ["completed", "cancelled", "absent", "skipped"].includes(journey.visit.status);
-  const roomCue = !journey || failure || visitIsTerminal ? null
-    : journey.current_room_code
+  const roomCue = !journey || failure || !activeToday(journey.visit) ? null
+    : journey.visit.status !== "awaiting_assignment" && journey.current_room_code
       ? t("journey.atRoom", { code: journey.current_room_code })
       : journey.visit.status === "awaiting_assignment" ? t("journey.noRoom") : null;
 
@@ -308,7 +320,7 @@ export default function JourneyPage() {
               </div>
               {!failure && (
                 <p className="mt-4 min-w-0 rounded-2xl bg-blue-50/80 p-4 text-sm font-semibold text-blue-900 [overflow-wrap:anywhere]" aria-live="polite">
-                  {journey.next_step}
+                  <span className="sr-only">{visitStatusLabel}. </span>{visitGuidance(locale, journey.visit)}
                 </p>
               )}
             </section>

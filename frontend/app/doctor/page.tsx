@@ -1,12 +1,14 @@
 "use client";
 
+import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
+
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiUrl, fetchWithTimeout, isAbortError, isTimeoutError } from "@/lib/api";
 import { classifyFailure } from "@/lib/fetch-state";
 import { formatClock } from "@/lib/format";
-import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
+import { clearPortalSession, portalFetch, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
@@ -71,6 +73,10 @@ type DepartmentData = {
 };
 
 export default function DoctorPortalPage() {
+  return <PortalGuard access="staff"><Workspace /></PortalGuard>;
+}
+
+function Workspace() {
   const router = useRouter();
   const { t } = useI18n();
   // Localized department label: known department codes come from the shared
@@ -78,7 +84,6 @@ export default function DoctorPortalPage() {
   const deptLabel = (code: string | null | undefined, fallback: string) =>
     code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
   const session = usePortalSession();
-  const hydrated = useHydrated();
   const [selectedDept, setSelectedDept] = useState("cardiology");
   const [departments, setDepartments] = useState<DepartmentData[]>([]);
   const [doctors, setDoctors] = useState<DoctorData[]>([]);
@@ -181,11 +186,6 @@ export default function DoctorPortalPage() {
       const res = await portalFetch(`/doctors/${assignedDoctor.id}/toggle-availability`, {
         method: "PUT",
       });
-      if (res.status === 401 || res.status === 403) {
-        clearPortalSession();
-        router.replace("/login/staff");
-        return false;
-      }
       if (res.ok) {
         const updated = await res.json().catch(() => null);
         if (!updated || typeof updated.is_available !== "boolean") {
@@ -251,11 +251,6 @@ export default function DoctorPortalPage() {
       const response = await portalFetch(`/patients?department=${selectedDept}&today=true`, {
         signal: controller.signal,
       });
-      if (response.status === 401 || response.status === 403) {
-        clearPortalSession();
-        router.replace("/login/staff");
-        return false;
-      }
       if (!response.ok) {
         throw new Error(`Error ${response.status}`);
       }
@@ -288,15 +283,10 @@ export default function DoctorPortalPage() {
       inFlight.current = false;
       setLoading(false);
     }
-  }, [selectedDept, router, t]);
+  }, [selectedDept, t]);
 
   // Staff console is gated: employees sign in with their code + PIN.
   useEffect(() => {
-    if (!hydrated) return;
-    if (!session || (session.role !== "staff" && session.role !== "admin")) {
-      router.replace("/login/staff");
-      return;
-    }
 
     fetchDepartmentPatients();
 
@@ -336,7 +326,7 @@ export default function DoctorPortalPage() {
       // and the console shows stale data until the next poll.
       inFlight.current = false;
     };
-  }, [fetchDepartmentPatients, hydrated, session, router]);
+  }, [fetchDepartmentPatients]);
 
   // Action feedback moves focus to the banner (success and error) so the outcome
   // is announced and focus is not lost when the trigger unmounts; repeated
@@ -411,11 +401,6 @@ export default function DoctorPortalPage() {
       const res = await portalFetch(`/patients/call-next?department=${selectedDept}`, {
         method: "PUT",
       });
-      if (res.status === 401 || res.status === 403) {
-        clearPortalSession();
-        router.replace("/login/staff");
-        return false;
-      }
       const data = await res.json().catch(() => null);
 
       if (!res.ok) {
@@ -468,11 +453,6 @@ export default function DoctorPortalPage() {
       const res = await portalFetch(`/patients/${patientId}/${action}`, {
         method: "PUT",
       });
-      if (res.status === 401 || res.status === 403) {
-        clearPortalSession();
-        router.replace("/login/staff");
-        return false;
-      }
       const updated = await res.json().catch(() => null);
 
       if (!res.ok) {
@@ -644,6 +624,7 @@ export default function DoctorPortalPage() {
           </div>
         </div>
       </header>
+      <PortalNavigation />
 
       {/* MAIN CONSOLE BODY */}
       <div className="mx-auto max-w-7xl px-6 py-8">

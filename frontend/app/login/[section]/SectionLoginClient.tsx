@@ -236,7 +236,7 @@ export default function SectionLoginClient() {
                 {patientSession && (
                   <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-emerald-900">
                     <p className="text-sm font-bold">
-                      {t("login.patientSignedIn", { phone: patientSession.phone })}
+                      {t("login.patientSignedIn", { phone: `•••• ${patientSession.phone.slice(-4)}` })}
                     </p>
                     <button
                       type="button"

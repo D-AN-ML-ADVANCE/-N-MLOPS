@@ -186,7 +186,7 @@ function RegistrationForm() {
         if (response.status === 401) {
           // The OTP session expired — verify again, then come back.
           clearPatientSession();
-          sessionStorage.setItem("pendingVerifyPhone", verifiedPhone);
+          try { sessionStorage.setItem("pendingVerifyPhone", verifiedPhone); } catch { /* Enter it again. */ }
           router.replace(`/verify?department=${department}`);
           return;
         }
@@ -200,8 +200,6 @@ function RegistrationForm() {
           typeof detail === "object" &&
           typeof detail.patient_id === "number"
         ) {
-          sessionStorage.setItem("phoneVerified", "true");
-          sessionStorage.setItem("verifiedPhone", verifiedPhone);
           router.push(`/queue/${detail.patient_id}`);
           return;
         }

@@ -2,7 +2,9 @@
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ChartColumn, Hospital, MapPin, Stethoscope, UserRound, type LucideIcon } from "lucide-react";
+import RegionPicker from "@/components/RegionPicker";
+import MyVisit, { useMapVisit } from "./clinic-2d/MyVisit";
+import { Clock3, Ticket, Search, ChartColumn, Hospital, MapPin, Stethoscope, UserRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -95,6 +97,7 @@ export default function HomePage() {
   const hydrated = useHydrated();
   const portalSession = usePortalSession();
   const patientSession = usePatientSession();
+  const visit = useMapVisit();
 
   const [busy, setBusy] = useState(false);
 
@@ -124,7 +127,7 @@ export default function HomePage() {
               aria-current={pathname === "/" ? "page" : undefined}
               className="flex min-h-11 min-w-0 items-center gap-2 transition motion-reduce:transition-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:gap-3"
             >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-sm">
                 Q
               </div>
               <div>
@@ -141,8 +144,11 @@ export default function HomePage() {
           </nav>
         </header>
 
-        <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6 sm:py-10">
-          <section className="mx-auto max-w-2xl text-center">
+        <div className="mx-auto max-w-5xl px-4 pb-8 sm:px-6">
+          <RegionPicker />
+          <MyVisit visit={visit} onLocate={id => router.push(`/clinic-2d?room=${encodeURIComponent(id)}`)} />
+          <section className="mt-2 grid items-center gap-5 rounded-3xl border border-border bg-surface p-4 shadow-sm sm:p-6 md:grid-cols-[1fr_42%] lg:gap-8 lg:p-8">
+            <div>
             <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
               {t("landing.kicker")}
             </p>
@@ -153,17 +159,20 @@ export default function HomePage() {
               {t("landing.subtitle")}
             </p>
 
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:gap-3 [&>a]:min-h-16 [&>a]:flex-col [&>a]:text-center [&>a]:leading-snug md:[&>a]:min-h-20">
               <Link
-                href="/verify"
+                href={visit ? `/queue/${visit.id}` : "/verify"}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold bg-primary text-white hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                {t("landing.primaryCta")}
+                <Ticket size={22} aria-hidden />
+                {visit ? t("sections.patientContinue") : t("landing.primaryCta")}
               </Link>
               <Link
                 href="/check-token"
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold border border-border bg-surface text-ink hover:border-border-strong focus-visible:ring-2 focus-visible:ring-blue-500"
               >
+                <Search size={21} aria-hidden />
                 {t("nav.checkToken")}
               </Link>
               <Link
@@ -172,12 +181,13 @@ export default function HomePage() {
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold border border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100 sm:px-4 focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 <MapPin size={18} aria-hidden="true" className="shrink-0" />
-                {t("clinic.mapLink")}
+                <span>{t("clinic.mapLink")} · 3D</span>
               </Link>
               <Link
                 href="/opds"
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold border border-border bg-surface text-ink hover:border-border-strong focus-visible:ring-2 focus-visible:ring-blue-500"
               >
+                <Clock3 size={21} aria-hidden />
                 {t("landing.liveBoardLink")}
               </Link>
             </div>
@@ -186,12 +196,12 @@ export default function HomePage() {
           <section aria-labelledby="portals-heading" className="mt-6 sm:mt-8">
             <h2
               id="portals-heading"
-              className="text-center text-sm font-bold uppercase tracking-widest text-ink-subtle"
+              className="text-base font-extrabold tracking-tight text-ink"
             >
               {t("portals.title")}
             </h2>
 
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:mt-4 lg:grid-cols-4">
+            <div className="mt-3 grid min-[380px]:grid-cols-2 gap-3 sm:mt-4 lg:grid-cols-4">
               {PORTALS.map((portal) => {
                 const isPortalCard = portal.key !== "patient";
                 const role = isPortalCard ? (portal.key as PortalRole) : null;
@@ -215,7 +225,7 @@ export default function HomePage() {
                       </h3>
                     </div>
 
-                    <p className="mt-2 text-xs leading-5 text-ink-muted">
+                    <p className="mt-2 text-sm leading-5 text-ink-muted">
                       {t(portal.oneLineKey)}
                     </p>
 
@@ -223,7 +233,7 @@ export default function HomePage() {
                       <p className="mt-2 truncate rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-success">
                         {signedInPortal
                           ? t("sections.signedInAs", { name: activePortal?.name || role || "" })
-                          : t("sections.patientSignedIn", { phone: activePatient?.phone || "" })}
+                          : t("sections.patientSignedIn", { phone: `•••• ${activePatient?.phone.slice(-4) ?? ""}` })}
                       </p>
                     )}
 
@@ -260,7 +270,7 @@ export default function HomePage() {
                         <>
                           <Link
                             href={ROLE_ROUTES[role]}
-                            className="flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-1 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            className="flex min-h-11 items-center justify-center rounded-lg border border-border-strong bg-surface-muted px-1 py-2 text-center text-sm font-bold text-ink transition motion-reduce:transition-none hover:border-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                           >
                             {t("sections.continue")}
                           </Link>
@@ -276,7 +286,7 @@ export default function HomePage() {
                       ) : (
                         <Link
                           href={portal.href}
-                          className="flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-1 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          className="flex min-h-11 items-center justify-center rounded-lg border border-border-strong bg-surface-muted px-1 py-2 text-center text-sm font-bold text-ink transition motion-reduce:transition-none hover:border-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
                           {t(portal.ctaKey)}
                         </Link>
@@ -296,7 +306,7 @@ export default function HomePage() {
             </div>
           </section>
 
-          <section aria-labelledby="how-heading" className="mt-8 sm:mt-12">
+          <section aria-labelledby="how-heading" className="mt-6 sm:mt-8">
             <h2
               id="how-heading"
               className="text-center text-xl font-black tracking-tight text-ink sm:text-2xl"

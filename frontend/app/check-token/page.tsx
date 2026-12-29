@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import PhoneField, { usePhoneCountry } from "@/components/PhoneField";
+import { patientPhone } from "@/lib/phone";
 import { useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
@@ -17,16 +19,20 @@ import {
 export default function CheckTokenPage() {
   const router = useRouter();
   const { t } = useI18n();
+  const { country, setCountry } = usePhoneCountry();
 
-  const [phone, setPhone] = useState("");
+  const [draft, setDraft] = useState("");
+  const phone = patientPhone(draft, country);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [failure, setFailure] = useState<FailureState | null>(null);
   const [notFound, setNotFound] = useState(false);
 
   function rememberPhone() {
-    if (/^[0-9]{10}$/.test(phone)) sessionStorage.setItem("pendingVerifyPhone", phone);
-    else sessionStorage.removeItem("pendingVerifyPhone");
+    try {
+      if (phone) sessionStorage.setItem("pendingVerifyPhone", phone);
+      else sessionStorage.removeItem("pendingVerifyPhone");
+    } catch { /* Verification can continue without a prefilled number. */ }
   }
 
   const runLookup = async (cleanPhone: string) => {
@@ -53,22 +59,17 @@ export default function CheckTokenPage() {
       const active = getPatientSession();
       const verifiedForThisPhone = Boolean(active && active.phone === cleanPhone);
 
-      // Only an already OTP-verified session for this exact number may be
-      // remembered. Setting phoneVerified for an unverified lookup would
-      // open /register, whose gate trusts that flag alone (register/page.tsx)
-      // for any typed number, bypassing OTP entirely.
-      if (verifiedForThisPhone) {
-        sessionStorage.setItem("phoneVerified", "true");
-        sessionStorage.setItem("verifiedPhone", cleanPhone);
+      if (!Number.isSafeInteger(patient?.id) || patient.id <= 0 || (patient.phone && patient.phone !== cleanPhone)) {
+        setNotFound(true);
+        return;
       }
-
-      if (verifiedForThisPhone || !patient.requires_verification) {
+      if (verifiedForThisPhone && !patient.requires_verification) {
         router.push(`/queue/${patient.id}`);
         return;
       }
 
       // A record exists, but this browser has not proven the number yet.
-      sessionStorage.setItem("pendingVerifyPhone", cleanPhone);
+      rememberPhone();
       router.push(`/verify?next=/queue/${patient.id}`);
     } catch (err) {
       const mapped = classifyFailure(err, "verify.errorUnreachable");
@@ -145,39 +146,19 @@ export default function CheckTokenPage() {
               >
                 {t("check.phoneLabel")}
               </label>
-              <div className="relative mt-2">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-sm font-bold text-slate-700">
-                  +91
-                </div>
-                <input
-                  id="phone"
-                  name="phone"
-                  type="tel"
-                  readOnly={loading}
-                  autoComplete="tel-national"
-                  inputMode="numeric"
-                  maxLength={10}
-                  value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value.replace(/\D/g, ""));
-                    setError("");
-                    setFailure(null);
-                    setNotFound(false);
-                  }}
-                  onKeyDown={(e) => {
-                    // Belt-and-suspenders: some browsers/embedded views skip
-                    // implicit form submission on Enter.
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      e.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                  placeholder="9876543210"
-                  className="w-full rounded-xl border border-border bg-surface py-3.5 pl-14 pr-4 text-sm font-semibold text-ink placeholder:text-ink-subtle focus:border-blue-600 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-blue-100"
-                  disabled={loading}
-                  autoFocus
-                />
-              </div>
+              <PhoneField
+                country={country}
+                setCountry={setCountry}
+                autoFocus
+                disabled={loading}
+                value={draft}
+                onChange={(value) => {
+                  setDraft(value);
+                  setError("");
+                  setFailure(null);
+                  setNotFound(false);
+                }}
+              />
             </div>
 
             {notFound && (
@@ -230,7 +211,7 @@ export default function CheckTokenPage() {
 
             <button
               type="submit"
-              disabled={loading || phone.length < 10}
+              disabled={loading || country !== "IN" || !draft.trim()}
               aria-live="polite"
               className="w-full rounded-xl bg-blue-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >

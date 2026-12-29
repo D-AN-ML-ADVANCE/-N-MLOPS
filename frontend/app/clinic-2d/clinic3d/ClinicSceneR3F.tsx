@@ -499,7 +499,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
         data-testid="clinic3d-canvas-host"
         className="absolute inset-0 h-full w-full"
         role="img"
-        aria-label={CANVAS_ARIA_LABEL[props.locale === "en" ? "en" : "vi"]}
+        aria-label={CANVAS_ARIA_LABEL[props.locale === "vi" ? "vi" : "en"]}
       >
         <SceneBoundary onError={reportErrorOnce}>
           <Canvas

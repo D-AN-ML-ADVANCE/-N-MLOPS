@@ -191,7 +191,7 @@ export default function SectionsPage() {
                     )}
                     {signedInPatient && (
                       <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
-                        {t("sections.patientSignedIn", { phone: activePatient?.phone || "" })}
+                        {t("sections.patientSignedIn", { phone: `•••• ${activePatient?.phone.slice(-4) ?? ""}` })}
                       </span>
                     )}
                   </div>

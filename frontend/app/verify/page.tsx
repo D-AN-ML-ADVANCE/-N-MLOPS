@@ -3,6 +3,8 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import PhoneField, { usePhoneCountry } from "@/components/PhoneField";
+import { patientPhone } from "@/lib/phone";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
 import {
   classifyFailure,
@@ -48,22 +50,30 @@ function VerifyFlow() {
   const { t } = useI18n();
 
   // Older links can still include a phone. New lookups pass it only within this tab.
-  const [phone, setPhone] = useState(() => {
+  const [draft, setDraft] = useState(() => {
     const preset = searchParams.get("phone") ?? "";
     return /^[0-9]{10}$/.test(preset) ? preset : "";
   });
-  const originalPhone = useRef(phone);
+  const { country, setCountry } = usePhoneCountry(draft ? "IN" : undefined);
+  const originalPhone = useRef(draft);
   useEffect(() => {
-    const pending = sessionStorage.getItem("pendingVerifyPhone");
-    sessionStorage.removeItem("pendingVerifyPhone");
+    let pending: string | null;
+    try {
+      pending = sessionStorage.getItem("pendingVerifyPhone");
+      sessionStorage.removeItem("pendingVerifyPhone");
+    } catch { return; }
     if (pending && /^[0-9]{10}$/.test(pending) && !searchParams.has("phone")) {
+      setCountry("IN");
       originalPhone.current = pending;
-      setPhone((current) => current || pending);
+      setDraft((current) => current || pending);
     }
-  }, [searchParams]);
+  }, [searchParams, setCountry]);
   const retrySend = useRef(false);
   const [otp, setOtp] = useState("");
-  const [otpSent, setOtpSent] = useState(false);
+  // Bind retries and verification to the exact destination of the initial send.
+  const [sentPhone, setSentPhone] = useState("");
+  const otpSent = Boolean(sentPhone);
+  const phone = sentPhone || patientPhone(draft, country);
   const [devCode, setDevCode] = useState("");
   const [resendIn, setResendIn] = useState(0);
   const [sending, setSending] = useState(false);
@@ -138,7 +148,7 @@ function VerifyFlow() {
         return;
       }
 
-      setOtpSent(true);
+      setSentPhone(phone);
       setOtp("");
       setDevCode(typeof data?.dev_code === "string" ? data.dev_code : "");
       setMessage(t("verify.sentNotice"));
@@ -158,7 +168,7 @@ function VerifyFlow() {
     setNetFailure(null);
     setMessage("");
 
-    if (!otp) {
+    if (!sentPhone || !otp) {
       setError(t("verify.errorEnterOtp"));
       return;
     }
@@ -188,8 +198,6 @@ function VerifyFlow() {
         return;
       }
 
-      sessionStorage.setItem("verifiedPhone", phone);
-      sessionStorage.setItem("phoneVerified", "true");
       setPatientSession(phone, data.patient_token);
 
       // `?next=` (from Check Token) opens that token; otherwise an existing
@@ -249,44 +257,27 @@ function VerifyFlow() {
                   {t("verify.mobileLabel")}
                 </label>
 
-                <div className="flex overflow-hidden rounded-xl border border-border bg-surface focus-within:border-blue-500 focus-within:ring-4 focus-within:ring-blue-100">
-                  <span className="flex items-center border-r border-border px-3 text-sm font-bold text-slate-700">
-                    +91
-                  </span>
-
-                  <input
-                    ref={phoneInputRef}
-                    id="phone"
-                    name="phone"
-                    type="tel"
-                    inputMode="numeric"
-                    autoComplete="tel-national"
-                    readOnly={sending}
-                    value={phone}
-                    onChange={(e) =>
-                      setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
-                    }
-                    onKeyDown={(e) => {
-                      // Belt-and-suspenders: some browsers/embedded views skip
-                      // implicit form submission on Enter.
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        e.currentTarget.form?.requestSubmit();
-                      }
-                    }}
-                    maxLength={10}
-                    placeholder="9876543210"
-                    className="w-full bg-transparent px-4 py-3 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none"
-                  />
-                </div>
-
-                <p className="mt-2 text-xs font-medium text-ink-muted">
-                  {t("verify.sendHint")}
-                </p>
+                <PhoneField
+                  country={country}
+                  setCountry={setCountry}
+                  inputRef={phoneInputRef}
+                  value={draft}
+                  disabled={sending}
+                  onChange={(value) => {
+                    setDraft(value);
+                    setError("");
+                    setNetFailure(null);
+                  }}
+                />
+                {country === "IN" && (
+                  <p className="mt-2 text-xs font-medium text-ink-muted">
+                    {t("verify.sendHint")}
+                  </p>
+                )}
 
                 <button
                   type="submit"
-                  disabled={sending}
+                  disabled={sending || country !== "IN"}
                   aria-live="polite"
                   className="mt-6 w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 >
@@ -379,7 +370,7 @@ function VerifyFlow() {
                   type="button"
                   disabled={sending || verifying}
                   onClick={() => {
-                    setOtpSent(false);
+                    setSentPhone("");
                     setOtp("");
                     setDevCode("");
                     setMessage("");

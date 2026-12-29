@@ -1,11 +1,13 @@
 "use client";
 
+import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
+
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { API_BASE_URL } from "@/lib/api";
 import { formatClock } from "@/lib/format";
-import { clearPortalSession, portalFetch, useHydrated, usePortalSession } from "@/lib/auth";
+import { clearPortalSession, portalFetch } from "@/lib/auth";
 import { classifyFailure } from "@/lib/fetch-state";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -201,14 +203,16 @@ function scheduleQualityLine(schedule: ScheduleQuality, t: SummaryTranslate): st
 }
 
 export default function AdminDashboardPage() {
+  return <PortalGuard access="admin"><Workspace /></PortalGuard>;
+}
+
+function Workspace() {
   const router = useRouter();
   const { t } = useI18n();
   // Localized department label: known department codes come from the shared
   // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
   const deptLabel = (code: string | null | undefined, fallback: string) =>
     code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
-  const session = usePortalSession();
-  const hydrated = useHydrated();
   const [overview, setOverview] = useState<OverviewData | null>(null);
   const [deptLoads, setDeptLoads] = useState<DepartmentLoad[]>([]);
   const [analytics, setAnalytics] = useState<AnalyticsData | null>(null);
@@ -257,11 +261,6 @@ export default function AdminDashboardPage() {
         portalFetch("/admin/analytics", { signal: controller.signal }),
       ]);
 
-      if ([ovRes, dlRes, anRes].some((r) => r.status === 401 || r.status === 403)) {
-        clearPortalSession();
-        router.replace("/login/admin");
-        return false;
-      }
 
       if (!ovRes.ok || !dlRes.ok || !anRes.ok) {
         throw new Error("Failed to load admin analytics");
@@ -297,18 +296,13 @@ export default function AdminDashboardPage() {
       setLoading(false);
       setIsRefreshing(false);
     }
-  }, [router, t]);
+  }, [t]);
 
   // The historical dataset changes only when the importer runs, so it is not
   // part of the 5-second live poll.
   const fetchDemoOverview = useCallback(async () => {
     try {
       const response = await portalFetch("/demo/overview");
-      if (response.status === 401 || response.status === 403) {
-        clearPortalSession();
-        router.replace("/login/admin");
-        return;
-      }
       if (!response.ok) return;
       const data: DemoOverview = await response.json();
       setDemoOverview(data);
@@ -316,15 +310,10 @@ export default function AdminDashboardPage() {
       if (err instanceof DOMException && err.name === "AbortError") return;
       console.error("Demo overview fetch error:", err);
     }
-  }, [router]);
+  }, []);
 
   // Admin console is gated: employees sign in with their code + PIN.
   useEffect(() => {
-    if (!hydrated) return;
-    if (!session || session.role !== "admin") {
-      router.replace("/login/admin");
-      return;
-    }
 
     fetchData();
     void fetchDemoOverview();
@@ -365,7 +354,7 @@ export default function AdminDashboardPage() {
       // first load instead of waiting for the next poll tick.
       inFlight.current = false;
     };
-  }, [fetchData, fetchDemoOverview, hydrated, session, router]);
+  }, [fetchData, fetchDemoOverview]);
 
   // Authenticated CSV download; shared by the toolbar button and the error banner's retry.
   const handleExport = useCallback(async function runHandleExport(): Promise<boolean> {
@@ -374,11 +363,6 @@ export default function AdminDashboardPage() {
     setExporting(true);
     try {
       const response = await portalFetch("/admin/export/today.csv");
-      if (response.status === 401 || response.status === 403) {
-        clearPortalSession();
-        router.replace("/login/admin");
-        return false;
-      }
       if (!response.ok) throw new Error(`Export failed (${response.status})`);
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
@@ -402,7 +386,7 @@ export default function AdminDashboardPage() {
       exportInFlight.current = false;
       setExporting(false);
     }
-  }, [router, t]);
+  }, [t]);
 
   // Single-flight retry: a double click while the first retry is pending must
   // not issue a second request. Focus returns to the page heading on success
@@ -521,12 +505,6 @@ export default function AdminDashboardPage() {
               {exporting ? t("common.loading") : t("admin.exportToday")}
             </button>
 
-            <Link
-              href="/doctor"
-              className="rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 transition"
-            >
-              {t("admin.doctorConsole")}
-            </Link>
 
             <button
               type="button"
@@ -548,6 +526,7 @@ export default function AdminDashboardPage() {
           </div>
         </div>
       </header>
+      <PortalNavigation />
 
       {/* DASHBOARD CONTAINER */}
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-8">

@@ -1,5 +1,7 @@
 "use client";
 
+import PortalGuard from "@/lib/PortalGuard";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -7,7 +9,7 @@ import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { PRIORITY_KEYS, useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
-import { clearPortalSession, useHydrated, usePortalSession } from "@/lib/auth";
+import { clearPortalSession } from "@/lib/auth";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
 import { classifyFailure, failureText } from "@/lib/fetch-state";
 import { formatClock } from "@/lib/format";
@@ -67,10 +69,12 @@ const ROOM_STATUS_KEYS: Record<string, TranslationKey> = {
 type Banner = { text: string; kind: "success" | "error" | "info" };
 
 export default function ReceptionPage() {
+  return <PortalGuard access="staff"><Workspace /></PortalGuard>;
+}
+
+function Workspace() {
   const router = useRouter();
   const { t } = useI18n();
-  const session = usePortalSession();
-  const hydrated = useHydrated();
 
   const [service, setService] = useState("general");
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
@@ -143,11 +147,6 @@ export default function ReceptionPage() {
   }, [service, t]);
 
   useEffect(() => {
-    if (!hydrated) return;
-    if (!session || (session.role !== "staff" && session.role !== "admin")) {
-      router.replace("/login/staff");
-      return;
-    }
     refreshSeq.current += 1;
     inFlight.current = null;
     void refresh();
@@ -162,7 +161,7 @@ export default function ReceptionPage() {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [hydrated, session, router, refresh]);
+  }, [refresh]);
 
   const selectedVisit =
     awaiting.find((v) => v.id === selectedVisitId) ??
