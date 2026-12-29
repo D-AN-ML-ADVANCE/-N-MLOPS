@@ -140,10 +140,25 @@ with sync_playwright() as pw:
     expect(desk.locator('li')).to_contain_text('09:30')
     expect(desk.locator('li')).to_contain_text('Demo')
     if shots: patient.screenshot(path=Path(shots)/'booking33.png',full_page=True)
-    patient.get_by_role('button',name='Hủy lịch',exact=True).click()
+    # Simulate a slot crossing its cutoff while the cancellation prompt is open.
+    cancel=patient.get_by_role('button',name='Hủy lịch',exact=True)
+    cancel.click()
+    pattern='**/aftercare/visits/*/slots'
+    def due(route):
+        route.fulfill(json=dict(date=follow_day,department='general',booked='09:30',slots=[],
+                               checked_in=False,status='due',mutable=False),
+                      headers={'Access-Control-Allow-Origin':base})
+    patient.route(pattern,due)
+    patient.evaluate("window.dispatchEvent(new Event('online'))")
+    expect(patient.get_by_text('Đến giờ khám · 09:30 IST')).to_be_visible()
+    expect(patient.get_by_role('button',name='Xác nhận hủy',exact=True)).to_have_count(0)
+    expect(picker).to_have_count(0)
+    patient.unroute(pattern,due)
+    patient.evaluate("window.dispatchEvent(new Event('online'))")
+    cancel.click()
     patient.get_by_role('button',name='Xác nhận hủy',exact=True).click()
     expect(patient.get_by_role('button',name='Đặt lịch',exact=True)).to_be_visible()
-    desk.get_by_role('button',name='Refresh').click()
+    staff.evaluate("window.dispatchEvent(new Event('focus'))")
     expect(desk.locator('li')).to_have_count(0)
     print('PASS booking, change time, private timed ICS, reception and cancellation')
     req=browser.new_context().request

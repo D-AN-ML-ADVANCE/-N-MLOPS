@@ -1,3 +1,13 @@
+# QueueLess — RSI 30/12/2026 (giờ Việt Nam)
+
+Nhánh tien-feature. Dùng git log và đối chiếu SHA trên Render/Pages để kiểm tra triển khai; mã triển khai ở mục 29/12 là mốc trước thay đổi. Phát hành API trước frontend (UI mới dùng status/mutable). Không cần migration.
+
+- Lịch theo giờ bệnh viện: khóa đổi/hủy từ đầu khung, trễ sau 30 phút, lỡ hẹn khi qua ngày nếu chưa tiếp nhận. Quầy lọc theo khoa và làm mới 30 giây, khi có mạng hoặc quay lại. Kiểm tra tài khoản và vai trò nhân viên trên yêu cầu mới, không tự ngắt stream đang mở.
+- 3D: la bàn theo điểm rẽ và quãng đường hành lang khi có tuyến, phân biệt với đường thẳng.
+- Trước phát hành: 319 pytest đạt, static export 28/28; Playwright intake-browser, coordination-browser (kể cả giả lập đến giờ khi đang hủy), walk-speed-browser đạt trên dữ liệu cô lập. Camera và loa được giả lập, chưa thử phần cứng bệnh viện.
+
+---
+
 # QueueLess — bàn giao tối 29/12/2026 (22:45 Việt Nam)
 
 **Đọc mục này trước.** Các ghi chú cũ phía dưới chỉ để tra lịch sử. Nhánh làm việc là **tien-feature** trên origin, không đổi main. Mã ứng dụng cuối: 1694f9dc. Commit bàn giao chỉ thêm tài liệu, không cần deploy lại. Không còn build hoặc migration chờ xử lý.

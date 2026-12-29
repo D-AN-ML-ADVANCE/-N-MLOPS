@@ -3,6 +3,8 @@ import { patientFetch } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
 type Availability = {
+  status: "available" | "full" | "unavailable" | "booked" | "due" | "late" | "missed" | "checked_in" | "expired";
+  mutable: boolean;
   slots: string[];
   booked: string | null;
   checked_in: boolean;
@@ -27,15 +29,63 @@ const copy = {
   zh: ["选择时间", "预约", "更改时间", "取消预约", "确认取消", "保留预约", "已预约", "已签到", "暂无可用时段。", "可用时段已变更，请重新查看。", "无法确认预约，请重试以查看状态。", "已取消预约。"],
 };
 
-export default function FollowUpBooking({ visit, day, department, calendar, children }: Props) {
+// Available, full, unavailable, expired, due, late, missed, reception guidance.
+const states = {
+  en: ["Times available", "All times booked", "Online booking unavailable", "Follow-up date has passed", "Appointment due now", "Running late", "Missed appointment", "Please contact reception."],
+  vi: ["Còn giờ trống", "Đã kín lịch", "Không thể đặt lịch trực tuyến", "Đã qua ngày tái khám", "Đến giờ khám", "Đã trễ giờ khám", "Đã lỡ lịch hẹn", "Vui lòng liên hệ quầy tiếp đón."],
+  hi: ["समय उपलब्ध हैं", "सभी समय बुक हैं", "ऑनलाइन बुकिंग उपलब्ध नहीं है", "फॉलो-अप की तारीख बीत गई है", "अभी अपॉइंटमेंट का समय है", "अपॉइंटमेंट में देर हो गई है", "अपॉइंटमेंट छूट गया", "कृपया रिसेप्शन से संपर्क करें।"],
+  es: ["Hay horas disponibles", "Todas las horas reservadas", "Reserva en línea no disponible", "La fecha de seguimiento ya pasó", "Es la hora de su cita", "Llega tarde", "Cita perdida", "Contacte con recepción."],
+  fr: ["Créneaux disponibles", "Tous les créneaux sont pris", "Réservation en ligne indisponible", "Date de suivi passée", "C’est l’heure de votre rendez-vous", "Vous êtes en retard", "Rendez-vous manqué", "Veuillez contacter l’accueil."],
+  zh: ["有可预约时段", "时段已约满", "暂不支持在线预约", "复诊日期已过", "已到预约时间", "已迟到", "已错过预约", "请联系接待处。"],
+};
+
+const clock = () => Date.now();
+
+function start(day: string, time: string) {
+  return Date.parse(`${day}T${time}:00+05:30`);
+}
+
+export default function FollowUpBooking(props: Props) {
+  return <Booking key={JSON.stringify([props.visit, props.day, props.department])} {...props} />;
+}
+
+function Booking({ visit, day, department, calendar, children }: Props) {
   const { locale, t } = useI18n();
   const [choose, book, change, cancel, confirm, keep, booked, arrived, empty, conflict, error, cancelled] = copy[locale];
+  const [availableLabel, full, unavailable, expired, due, late, missed, reception] = states[locale];
+  const labels = { available: availableLabel, full, unavailable, expired, due, late, missed, booked, checked_in: arrived };
+  const [now, setNow] = useState(0);
   const [data, setData] = useState<Availability>();
   const [selection, setSelection] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [status, setStatus] = useState<"loading" | "ready" | "saving" | "error">("loading");
   const [notice, setNotice] = useState<"conflict" | "cancelled" | null>(null);
   const path = `/aftercare/visits/${visit}/slots`;
+
+  useEffect(() => {
+    if (status === "saving") return;
+    function refresh() {
+      if (!document.hidden) setStatus("loading");
+    }
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("online", refresh);
+    return () => {
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("online", refresh);
+    };
+  }, [status]);
+
+  useEffect(() => {
+    if (!data || status !== "ready") return;
+    // Revalidate at slot boundaries, even if the regular poll is still pending.
+    const boundaries = [...data.slots, ...(data.booked ? [data.booked] : [])].map(time => start(day, time));
+    if (data.booked) boundaries.push(start(day, data.booked) + 30 * 60000);
+    boundaries.push(start(day, "00:00") + 86400000);
+    const next = Math.min(...boundaries.filter(time => time > now));
+    if (!Number.isFinite(next) || next - now > 86400000) return;
+    const timer = window.setTimeout(() => setStatus("loading"), Math.max(0, next - clock()));
+    return () => window.clearTimeout(timer);
+  }, [data, day, now, status]);
 
   useEffect(() => {
     if (status !== "loading" && status !== "ready") return;
@@ -48,11 +98,13 @@ export default function FollowUpBooking({ visit, day, department, calendar, chil
         const current: Availability = await res.json();
         if (signal.aborted) return;
         if (current.date !== day || current.department !== department) throw Error();
-        if (data && (current.booked !== data.booked || (selection && !current.slots.includes(selection)))) {
+        if (data && (current.booked !== data.booked || current.status !== data.status ||
+            current.mutable !== data.mutable || (selection && !current.slots.includes(selection)))) {
           setSelection("");
           setConfirming(false);
-          setNotice("conflict");
+          setNotice(current.mutable ? "conflict" : null);
         }
+        setNow(clock());
         setData(current);
         setStatus("ready");
       } catch {
@@ -63,8 +115,18 @@ export default function FollowUpBooking({ visit, day, department, calendar, chil
     return () => { controller.abort(); window.clearTimeout(timer); };
   }, [path, status, day, department, data, selection]);
 
+  const future = data?.booked ? start(day, data.booked) > now : start(day, "00:00") + 86400000 > now;
+  const editable = data?.mutable && future && !data.checked_in &&
+    (data.booked ? data.status === "booked" : data.status === "available");
+  const available = data?.slots.filter(time => time !== data.booked && start(day, time) > now) ?? [];
+
   async function save(time: string | null) {
-    if (!data || status !== "ready") return;
+    if (!data || !editable || status !== "ready" || document.hidden) return;
+    if (time === null ? !data.booked : !available.includes(time)) return;
+    if ((data.booked && start(day, data.booked) <= clock()) || (time && start(day, time) <= clock())) {
+      setStatus("loading");
+      return;
+    }
     setStatus("saving");
     setNotice(null);
     setConfirming(false);
@@ -82,6 +144,7 @@ export default function FollowUpBooking({ visit, day, department, calendar, chil
       if (!res.ok) throw Error();
       const updated: Availability = await res.json();
       if (updated.date !== day || updated.department !== department) throw Error();
+      setNow(clock());
       setData(updated);
       if (!time) setNotice("cancelled");
       setStatus("ready");
@@ -94,14 +157,15 @@ export default function FollowUpBooking({ visit, day, department, calendar, chil
   if (status === "error") return <p role="alert">{error} <button type="button" className={action + " text-blue-700 underline"}
     onClick={() => setStatus("loading")}>{t("common.retry")}</button></p>;
   if (!data || status === "loading") return <p role="status">{t("common.loading")}</p>;
-  const available = data.slots.filter(time => time !== data.booked);
+  const needsReception = ["due", "late", "missed"].includes(data.status);
   return <>
     <div role="status" className="mt-1">
       {notice && <p>{notice === "conflict" ? conflict : cancelled}</p>}
-      {data.booked && <strong className="tabular-nums">{data.checked_in ? arrived : booked} · {data.booked} IST</strong>}
+      <strong className="tabular-nums">{labels[data.status]}{data.booked && ` · ${data.booked} IST`}</strong>
+      {needsReception && <p>{reception}</p>}
       {status === "saving" && <p>{t("common.loading")}</p>}
     </div>
-    {!data.checked_in && <fieldset disabled={status === "saving"} className="my-2 flex min-w-0 flex-wrap items-center gap-2">
+    {editable && <fieldset disabled={status === "saving"} className="my-2 flex min-w-0 flex-wrap items-center gap-2">
       {confirming ? <>
         <button type="button" className={action + " bg-red-700 text-white hover:bg-red-800"} onClick={() => save(null)}>{confirm}</button>
         <button type="button" className={action + " hover:underline"} onClick={() => setConfirming(false)}>{keep}</button>
@@ -112,13 +176,13 @@ export default function FollowUpBooking({ visit, day, department, calendar, chil
             <option value="">{choose} (IST)</option>
             {available.map(time => <option key={time} value={time}>{time} IST</option>)}
           </select>
-          <button type="button" disabled={!selection} className={action + " bg-blue-700 text-white hover:bg-blue-800 disabled:bg-slate-600 disabled:cursor-not-allowed"}
+          <button type="button" disabled={!available.includes(selection)} className={action + " bg-blue-700 text-white hover:bg-blue-800 disabled:bg-slate-600 disabled:cursor-not-allowed"}
             onClick={() => save(selection)}>{data.booked ? change : book}</button>
         </> : <p className="text-ink-muted">{empty}</p>}
         {data.booked && <button type="button" className={action + " text-red-700 hover:underline"} onClick={() => setConfirming(true)}>{cancel}</button>}
       </>}
     </fieldset>}
-    {status === "ready" && <>
+    {status === "ready" && future && !data.checked_in && (data.booked ? data.status === "booked" : data.status === "available" || data.status === "full") && <>
       {!data.booked && children}
       {calendar(day, data.booked)}
     </>}

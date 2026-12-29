@@ -22,7 +22,7 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from models.user import User  # noqa: F401  (ensures the table is registered)
-from database import resolve_app_env  # noqa: E402
+from database import SessionLocal, resolve_app_env  # noqa: E402
 
 ALGORITHM = "HS256"
 PBKDF2_ITERATIONS = 260_000
@@ -182,6 +182,18 @@ def decode_token(token: str, expected_kind: str) -> dict:
 # --------------------------------------------------
 
 
+def _active_employee(claims: dict) -> bool:
+    """Recheck the current account without retaining a connection in streaming handlers."""
+    subject = claims.get('sub')
+    if not isinstance(subject, str) or not subject.isascii() or not subject.isdigit() or len(subject) > 10:
+        return False
+    employee_id = int(subject)
+    if not 0 < employee_id <= 2147483647:
+        return False
+    with SessionLocal() as session:
+        return session.query(User.id).filter_by(id=employee_id, role=claims.get('role'), is_active=True).first() is not None
+
+
 def require_role(*roles: str):
     """Staff-portal dependency: valid employee token whose role is allowed."""
 
@@ -195,6 +207,8 @@ def require_role(*roles: str):
                 headers={"WWW-Authenticate": "Bearer"},
             )
         claims = decode_token(credentials.credentials, "staff")
+        if not _active_employee(claims):
+            raise HTTPException(401, "Employee access has changed. Sign in again.")
         if claims.get("role") not in roles:
             raise HTTPException(
                 status_code=403,
@@ -236,6 +250,8 @@ def optional_access_token(
         return None
     if decoded.get("kind") == "patient" and not decoded.get("phone"):
         return None
+    if decoded.get("kind") == "staff" and not _active_employee(decoded):
+        return None
     return decoded
 
 
@@ -266,7 +282,7 @@ def require_patient_or_role(*roles: str):
             if not claims.get("phone") or not claims.get("sub"):
                 raise HTTPException(status_code=401, detail="Invalid session token.")
             return claims
-        if claims.get("kind") == "staff" and claims.get("role") in roles and claims.get("sub"):
+        if claims.get("kind") == "staff" and claims.get("role") in roles and _active_employee(claims):
             return claims
         if claims.get("kind") == "staff":
             raise HTTPException(status_code=401, detail="Invalid session token.")

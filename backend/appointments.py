@@ -96,10 +96,22 @@ def _visit(db, pid, phone, lock=False):
     return patient, plan
 
 
+def _status(row, instant):
+    if row.checked_at:
+        return 'checked_in'
+    if row.day < instant.date():
+        return 'missed'
+    start = datetime.combine(row.day, datetime.strptime(row.slot, '%H:%M').time(), HOSPITAL_TIMEZONE)
+    if instant < start:
+        return 'booked'
+    return 'due' if instant < start + timedelta(minutes=30) else 'late'
+
+
 def _options(db, patient, plan):
     when, code = plan.follow_up_date, plan.follow_up_department
     current = db.get(Appointment, patient.id)
     instant = now()
+    status = _status(current, instant) if current else ('expired' if when < instant.date() else 'unavailable')
     slots = []
     try:
         retention = int(os.getenv('PATIENT_RETENTION_DAYS', '90'))
@@ -110,15 +122,19 @@ def _options(db, patient, plan):
     # Never promise a slot on a date the visit could be purged.
     cutoff = (patient.created_at.replace(tzinfo=timezone.utc).astimezone(HOSPITAL_TIMEZONE).date()
               + timedelta(days=retention)) if retention > 0 else None
-    if when >= instant.date() and (not cutoff or when < cutoff) and not (current and current.checked_at):
+    if status in ('booked', 'unavailable') and (not cutoff or when < cutoff):
         schedule = db.query(OPDSchedule).join(Department).filter(
             Department.code == code, Department.is_active.is_(True), OPDSchedule.is_active.is_(True)
         ).order_by(OPDSchedule.id).first()
-        occupied = {row.slot for row in db.query(Appointment.slot).filter_by(department=code, day=when)}
-        slots = [slot for slot in hours(schedule.timing if schedule else '') if slot not in occupied
-                 and (when > instant.date() or slot > instant.strftime('%H:%M'))]
+        timetable = hours(schedule.timing if schedule else '')
+        if timetable:
+            occupied = {row.slot for row in db.query(Appointment.slot).filter_by(department=code, day=when)}
+            slots = [slot for slot in timetable if slot not in occupied
+                     and (when > instant.date() or slot > instant.strftime('%H:%M'))]
+            if not current:
+                status = 'available' if slots else 'full'
     return dict(date=when, department=code, slots=slots, booked=current.slot if current else None,
-                checked_in=bool(current and current.checked_at))
+                checked_in=status == 'checked_in', status=status, mutable=status in ('booked', 'available'))
 
 
 @router.get('/visits/{patient_id}/slots')
@@ -131,10 +147,8 @@ def reserve(patient_id: int, body: Reservation, claims: dict = owner, db: Sessio
     patient, plan = _visit(db, patient_id, claims['phone'], lock=True)
     db.query(Department).filter_by(code=plan.follow_up_department).with_for_update().first()
     state = _options(db, patient, plan)
-    instant = now()
-    if (state['booked'] != body.expected or state['checked_in'] or body.expected == body.time
-            or (body.time and body.time not in state['slots']) or state['date'] < instant.date()
-            or (body.expected and state['date'] == instant.date() and body.expected <= instant.strftime('%H:%M'))):
+    if (not state['mutable'] or state['booked'] != body.expected or body.expected == body.time
+            or (body.time and body.time not in state['slots'])):
         raise HTTPException(409, 'Appointment changed or unavailable.')
     if not body.expected:
         db.add(Appointment(patient_id=patient_id, day=state['date'], department=state['department'], slot=body.time))
@@ -156,7 +170,8 @@ def reserve(patient_id: int, body: Reservation, claims: dict = owner, db: Sessio
 def appointments(day: date, db: Session = Depends(get_db)):
     rows = db.query(Appointment, Patient).join(Patient, Patient.id == Appointment.patient_id).filter(
         Appointment.day == day, Patient.status == 'completed', _retained()).order_by(Appointment.slot, Appointment.department)
-    return [dict(patient_id=p.id, name=p.name, age=p.age, date=a.day, department=a.department,
+    instant = now()
+    return [dict(patient_id=p.id, name=p.name, age=p.age, date=a.day, department=a.department, status=_status(a, instant),
                  time=a.slot, checked_in=bool(a.checked_at)) for a, p in rows]
 
 

@@ -104,12 +104,49 @@ function yawToward(from: Center, to: Center): number {
   return ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
 }
 
-function WalkLocator({ marker, bearing, distance, roomId }: {
+const compassLabels: Record<string, string[]> = {
+  en: ["Direct", "Corridor"], vi: ["Thẳng", "Hành lang"], zh: ["直线", "走廊"],
+  es: ["Directo", "Pasillo"], fr: ["Direct", "Couloir"], hi: ["सीधा", "गलियारा"],
+};
+
+type PathPoints = readonly { x: number; y: number }[];
+
+function corridorGuide(points: PathPoints, x: number, y: number, previous: number) {
+  let best = Infinity, remaining = 0, segment = -1, tail = 0;
+  for (let i = points.length - 2; i >= 0; i--) {
+    const a = points[i], b = points[i + 1];
+    const dx = b.x - a.x, dy = b.y - a.y;
+    const length = Math.hypot(dx, dy);
+    if (!length) continue;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy)));
+    const offset = Math.hypot(x - a.x - t * dx, y - a.y - t * dy);
+    // Keep the current leg through small camera movements at crossings.
+    const score = offset * S - (i === previous ? 0.15 : 0);
+    if (score < best || (score === best && t < 1)) {
+      best = score;
+      segment = i;
+      remaining = (tail + (1 - t) * length) * S;
+    }
+    tail += length;
+  }
+  if (segment < 0) return null;
+  let target = points[segment + 1];
+  for (let j = segment + 2; j < points.length && Math.hypot(target.x - x, target.y - y) * S < 0.4; j++) {
+    target = points[j];
+  }
+  return { target, remaining, segment };
+}
+
+function WalkLocator({ marker, bearing, distance, roomId, points, locale }: {
+  points?: PathPoints;
+  locale?: string;
   marker: RefObject<SVGGElement | null>;
   bearing: RefObject<SVGSVGElement | null>;
   distance: RefObject<HTMLSpanElement | null>;
   roomId: string;
 }) {
+  const last = useRef<{ points?: PathPoints; segment: number }>({ segment: -1 });
+  const labels = compassLabels[locale ?? "vi"] ?? compassLabels.en;
   const door = roomById(roomId)?.door;
   const facing = useMemo(() => new THREE.Vector3(), []);
   // Follow the demand-rendered camera without scheduling a second frame loop.
@@ -120,13 +157,18 @@ function WalkLocator({ marker, bearing, distance, roomId }: {
     camera.getWorldDirection(facing);
     const angle = Math.atan2(facing.x, -facing.z) * 180 / Math.PI;
     if (door && bearing.current && distance.current) {
-      // Compass bearing, not a replacement for the corridor route on the minimap.
-      const dx = door.x - x, dy = door.y - y;
-      const metres = Math.round(Math.hypot(dx, dy) * S);
-      const label = metres <= 1 ? roomId.toUpperCase() : metres + " m";
+      const previous = last.current.points === points ? last.current.segment : -1;
+      const guide = points && corridorGuide(points, x, y, previous);
+      last.current.points = points;
+      last.current.segment = guide?.segment ?? -1;
+      const target = guide?.target ?? door;
+      const dx = target.x - x, dy = target.y - y;
+      const direct = Math.hypot(door.x - x, door.y - y) * S;
+      const metres = Math.ceil(guide?.remaining ?? direct);
+      const label = direct <= 1 ? roomId.toUpperCase() : labels[guide ? 1 : 0] + " " + metres + " m";
       if (distance.current.textContent !== label) distance.current.replaceChildren(label);
       bearing.current.style.setProperty("transform", "rotate(" + (Math.atan2(dx, -dy) * 180 / Math.PI - angle) + "deg)");
-      bearing.current.style.setProperty("display", metres <= 1 ? "none" : "block");
+      bearing.current.style.setProperty("display", direct <= 1 ? "none" : "block");
     }
     marker.current.setAttribute("transform", `translate(${x} ${y}) rotate(${angle})`);
   });
@@ -586,7 +628,8 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 locale={props.locale}
               />
               <ClinicFurniture calls={props.calls} onStation={props.mode === "walk" ? props.onStation : undefined} />
-              {props.mode === "walk" && <WalkLocator marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId} />}
+              {props.mode === "walk" && <WalkLocator marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
+                locale={props.locale} points={props.showRoute && !props.preview ? props.route?.points : undefined} />}
               {SPARK_ENABLED ? (
                 <SparkLayer
                   enabled
@@ -612,7 +655,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             <svg ref={bearing} width="16" height="16" viewBox="0 0 20 20" fill="#5eead4">
               <path d="M10 1 18 18 10 14 2 18Z" />
             </svg>
-            <span ref={distance} />
+            <span className="whitespace-nowrap" ref={distance} />
           </div>
         )}
         {props.mode === "walk" && (
