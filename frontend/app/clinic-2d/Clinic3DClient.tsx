@@ -14,7 +14,7 @@ import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
   ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
-  Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
+  ChevronsUp, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
 } from "lucide-react";
 import {
   CLINIC_ROOMS, isForecourt,
@@ -209,7 +209,10 @@ export default function Clinic3DClient() {
       localStorage.setItem("queueless.clinic.layout", floating ? "dock" : "float");
     } catch { /* Keep the in-memory preference when storage is blocked. */ }
   }
-  const [running, setRunning] = useState(false);
+  const [gear, setGear] = useState<1 | 3 | 5>(1);
+  const [boost, setBoost] = useState(false);
+  const [shift, setShift] = useState(false);
+  const speed = shift || boost ? 5 : gear;
   const [mode, setMode] = useState<ClinicMode>("overview");
   const [journeyWalkActive, setJourneyWalkActive] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -235,6 +238,35 @@ export default function Clinic3DClient() {
   const [joy, setJoy] = useState({ x: 0, y: 0 });
   const sceneRef = useRef<ClinicSceneHandle | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const stick = useRef<number | null>(null);
+  const releaseStick = useCallback(() => {
+    stick.current = null;
+    setJoy({ x: 0, y: 0 });
+    setBoost(false);
+    sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 });
+  }, []);
+  useEffect(() => {
+    if (mode !== "walk") return;
+    const held = new Set<string>();
+    function release() { held.clear(); setShift(false); releaseStick(); }
+    function key(event: KeyboardEvent) {
+      if (event.key !== "Shift") return;
+      if (event.type === "keyup") held.delete(event.code);
+      else if (document.activeElement === document.body || wrapperRef.current?.contains(document.activeElement)) held.add(event.code);
+      setShift(held.size > 0);
+    }
+    window.addEventListener("keydown", key);
+    window.addEventListener("keyup", key);
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", release);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("keyup", key);
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", release);
+      release();
+    };
+  }, [mode, releaseStick]);
   const roomSelectRef = useRef<HTMLSelectElement | null>(null);
 
   const mapSectionRef = useRef<HTMLElement>(null);
@@ -646,7 +678,7 @@ export default function Clinic3DClient() {
   }, [journeyWalkActive, standardJourney, queueGuardedScrollRestore]);
 
   const handleModeChange = useCallback((next: ClinicMode, reason?: ModeRequestReason) => {
-    if (next === "overview") { setRunning(false); setJourneyWalkActive(false); }
+    if (next === "overview") { setGear(1); setJourneyWalkActive(false); }
     setPreview(undefined);
     setMode(next);
     // Vào walk bằng nút/phím 2: CHỈ respawn khi đã ở walk (tránh đệ quy
@@ -723,7 +755,7 @@ export default function Clinic3DClient() {
   function goHome() {
     setPreview(undefined);
     setJourneyWalkActive(false);
-    setRunning(false);
+    setGear(1);
     setMode("overview");
     sceneRef.current?.goHomeOverview();
   }
@@ -1166,13 +1198,14 @@ export default function Clinic3DClient() {
                 <Footprints className="hidden h-4 w-4 shrink-0 sm:inline" aria-hidden="true" /> {t("clinic.modeWalk")}
               </button>
               {mode === "walk" && (
-                <button type="button" aria-pressed={running} aria-label={t("clinic.run")} title={t("clinic.runHint")}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-border-strong bg-white px-2 text-xs font-extrabold text-slate-800 focus-visible:ring-2 focus-visible:ring-emerald-600 aria-pressed:border-slate-900 aria-pressed:bg-slate-900 aria-pressed:text-white sm:px-3 sm:text-sm"
+                <button type="button" data-speed={speed} aria-label={t("clinic.run") + " " + speed + "×. " + t("clinic.runHint")} title={t("clinic.runHint")}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-border-strong bg-surface px-2 text-xs font-extrabold text-ink focus-visible:ring-2 focus-visible:ring-emerald-600 data-[speed=3]:border-blue-800 data-[speed=3]:bg-blue-800 data-[speed=3]:text-white data-[speed=5]:border-amber-400 data-[speed=5]:bg-amber-400 data-[speed=5]:text-slate-950 sm:px-3 sm:text-sm"
                   onClick={() => {
-                    setRunning(value => !value);
+                    setGear(value => value === 1 ? 3 : value === 3 ? 5 : 1);
                     wrapperRef.current?.focus({ preventScroll: true });
                   }}>
-                  {t("clinic.run")} <span aria-hidden="true" className="tabular-nums">{running ? "3×" : "1×"}</span>
+                  <Gauge size={16} aria-hidden="true" /><span className="hidden sm:inline">{t("clinic.run")}</span>
+                  <span aria-hidden="true" className="tabular-nums">{speed}×</span>
                 </button>
               )}
             </div>
@@ -1225,7 +1258,7 @@ export default function Clinic3DClient() {
                   route={activeRoute}
                   showRoute={showRoute}
                   mode={mode}
-                  running={running}
+                  speed={speed}
                   reducedMotion={reducedMotion}
                   initialRoomId={initialRoomId}
                   longWaitLabel={t("clinic.longWait")}
@@ -1268,25 +1301,32 @@ export default function Clinic3DClient() {
                 <div className="clinic-pad grid w-full select-none grid-cols-[92px_minmax(92px,1fr)_56px] gap-1 sm:max-w-[272px]">
                   <div
                     aria-hidden="true"
-                    className="row-span-2 flex h-[92px] w-[92px] touch-none items-center justify-center rounded-full border border-border-strong bg-surface-muted shadow-inner"
-                    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); }}
+                    data-joystick="" data-boost={boost} title={t("clinic.runHint")}
+                    className="relative row-span-2 flex h-[92px] w-[92px] touch-none items-center justify-center rounded-full border border-white/70 bg-slate-950/75 text-white shadow-inner data-[boost=true]:ring-2 data-[boost=true]:ring-amber-400"
+                    onPointerDown={(e) => {
+                      if (stick.current !== null) return;
+                      stick.current = e.pointerId;
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    }}
                     onPointerMove={(e) => {
-                      if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                      if (stick.current !== e.pointerId || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
                       const r = e.currentTarget.getBoundingClientRect();
                       const dx = ((e.clientX - (r.left + r.width / 2)) / (r.width / 2));
                       const dy = ((e.clientY - (r.top + r.height / 2)) / (r.height / 2));
                       const len = Math.hypot(dx, dy);
-                      const cl = len > 1 ? 1 / len : 1;
-                      const nx = Math.abs(dx * cl) < 0.15 ? 0 : dx * cl;
-                      const ny = Math.abs(dy * cl) < 0.15 ? 0 : dy * cl;
+                      const scale = len <= .12 ? 0 : Math.min(1, (len - .12) / .88) / len;
+                      const nx = dx * scale, ny = dy * scale;
+                      setBoost(previous => -dy >= (previous ? 1.05 : 1.25));
                       setJoy({ x: nx, y: ny });
                       sceneRef.current?.setTouchMove({ forward: -ny, strafe: nx });
                     }}
-                    onPointerUp={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
-                    onPointerCancel={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
-                    onLostPointerCapture={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
+                    onPointerUp={(e) => { if (stick.current === e.pointerId) releaseStick(); }}
+                    onPointerCancel={(e) => { if (stick.current === e.pointerId) releaseStick(); }}
+                    onLostPointerCapture={(e) => { if (stick.current === e.pointerId) releaseStick(); }}
                   >
-                    <div className="pointer-events-none h-10 w-10 rounded-full bg-primary shadow-sm"
+                    <ChevronsUp size={18} className="pointer-events-none absolute top-1 text-amber-300" />
+                    <div className="pointer-events-none absolute inset-3 rounded-full border border-dashed border-white/40" />
+                    <div data-boost={boost} className="pointer-events-none h-10 w-10 rounded-full border-2 border-white bg-emerald-600 shadow-md data-[boost=true]:bg-amber-400"
                       style={{ transform: `translate(${joy.x * 25}px, ${joy.y * 25}px)` }} />
                   </div>
                   <div className="row-span-2 flex flex-col items-center justify-center gap-1">

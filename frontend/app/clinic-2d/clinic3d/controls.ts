@@ -135,7 +135,7 @@ export interface ClinicControls {
   orbitStep(deltaDeg: number): void;
   dollyBy(factor: number): void;
   setTouchMove(v: { forward: number; strafe: number }): void;
-  setRunning(enabled: boolean): void;
+  setSpeed(multiplier: 1 | 3 | 5): void;
   setTouchTurn(v: -1 | 0 | 1): void;
   /** Để root tự lái RAF: gọi mỗi frame, tự trả true nếu cần render tiếp. */
   step(dtMs: number): boolean;
@@ -150,7 +150,7 @@ export interface ClinicControls {
 
 export const EYE_HEIGHT_M = 1.6;
 export const WALK_SPEED_MPS = 1.4;
-export const WALK_SPRINT_MULT = 3;
+export const WALK_SPRINT_MULT = 5;
 const MAX_COLLISION_STEP_M = 0.08;
 export const TURN_RATE_DEG_S = 90; // Q/E + pad xoay giữ
 export const WALK_PITCH_CLAMP_DEG = 35;
@@ -239,7 +239,23 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   // Walk pose (mutable ref nội bộ — UX §2.2: React state chỉ giữ mode).
   const walk = { pos: { x: 0, z: 0 } as Vec2M, yawDeg: 0, pitchDeg: 0 };
   // Input hợp nhất: phím + touch joystick/pad cùng ghi vào đây, đọc mỗi frame.
-  let running = false;
+  let gear: 1 | 3 | 5 = 1;
+  let pace = 0, stride = 0, bob = 0;
+  let walkFov = initialFov;
+
+  // Animate from actual displacement, not key presses: no footsteps against a wall.
+  function gait(distance: number, dt: number) {
+    const velocity = distance / dt;
+    const effort = Math.min(1, velocity / (WALK_SPEED_MPS * WALK_SPRINT_MULT));
+    stride += Math.min(distance * 8, dt * 19);
+    bob = !reducedMotion && distance > 0 ? Math.sin(stride) * (0.008 + effort * 0.012) * Math.min(1, velocity) : 0;
+    const target = walkFov + (reducedMotion ? 0 : Math.max(0, effort - 0.2) * 5);
+    if (camera.fov !== target) {
+      camera.fov = reducedMotion || Math.abs(target - camera.fov) < 0.04 ? target
+        : target + (camera.fov - target) * Math.exp(-14 * dt);
+      camera.updateProjectionMatrix();
+    }
+  }
   const keys = new Set<string>();
   const touch = { forward: 0, strafe: 0, turn: 0 as -1 | 0 | 1 };
   // PERF (vòng improve): scratch dùng lại mỗi frame — loại allocation trong
@@ -390,7 +406,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
   /** Áp walk pose -> camera first-person. yaw 0 = hướng -z (bắc). */
   function applyWalkPose() {
-    camera.position.set(walk.pos.x, EYE_HEIGHT_M, walk.pos.z);
+    camera.position.set(walk.pos.x, EYE_HEIGHT_M + bob, walk.pos.z);
     const yaw = deg(-walk.yawDeg);
     const pitch = deg(walk.pitchDeg);
     const dir = _walkDir.set(
@@ -432,11 +448,23 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     if (turn !== 0) walk.yawDeg = ((walk.yawDeg + TURN_RATE_DEG_S * turn * dt) % 360 + 360) % 360;
 
     const len = Math.hypot(forward, strafe);
-    if (len < 1e-6) { if (turn !== 0) { applyWalkPose(); requestRender(); } return; }
+    if (len < 1e-6) {
+      pace = 0;
+      if (turn || bob || camera.fov !== walkFov) {
+        gait(0, dt);
+        applyWalkPose();
+        requestRender();
+      }
+      return;
+    }
     const nf = forward / Math.max(1, len); // diagonal normalised (UX §2.2.1)
     const ns = strafe / Math.max(1, len);
-    const sprint = running || hurt("ShiftLeft") || hurt("ShiftRight") ? WALK_SPRINT_MULT : 1;
-    const speed = WALK_SPEED_MPS * sprint;
+    const sprint = hurt("ShiftLeft") || hurt("ShiftRight") ? WALK_SPRINT_MULT : gear;
+    const target = WALK_SPEED_MPS * sprint;
+    // Immediate first step and braking. Smooth acceleration independent of refresh rate.
+    pace = pace ? target + (pace - target) * Math.exp(-(pace > target ? 24 : 12) * dt) : WALK_SPEED_MPS;
+    const speed = pace;
+    const oldX = walk.pos.x, oldZ = walk.pos.z;
 
     const yaw = deg(walk.yawDeg);
     // Forward trên mặt đất (yaw 0 -> -z/bắc; yaw tăng = quay phải, 90 -> +x/đông).
@@ -457,6 +485,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       walk.pos.x = clamp(walk.pos.x + dx, -FLOOR_HALF_X_M - WORLD_MARGIN_M, FLOOR_HALF_X_M + WORLD_MARGIN_M);
       walk.pos.z = clamp(walk.pos.z + dz, -FLOOR_HALF_Z_M - WORLD_MARGIN_M, FLOOR_HALF_Z_M + WORLD_MARGIN_M);
     }
+    gait(Math.hypot(walk.pos.x - oldX, walk.pos.z - oldZ), dt);
     applyWalkPose();
     requestRender();
   }
@@ -479,6 +508,13 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
   function clearTransientInput() {
     keys.clear();
+    pace = stride = bob = 0;
+    if (mode === "walk") {
+      camera.fov = walkFov;
+      camera.updateProjectionMatrix();
+      applyWalkPose();
+      requestRender();
+    }
     touch.forward = 0; touch.strafe = 0; touch.turn = 0;
     drag.active = false;
     touchPointers.clear();
@@ -597,9 +633,10 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       drag.lastX = e.clientX; drag.lastY = e.clientY;
     }
     drag.movedPx += Math.hypot(dx, dy);
-    walk.yawDeg = ((walk.yawDeg + dx * DRAG_YAW_DEG_PER_PX) % 360 + 360) % 360;
+    const sensitivity = e.pointerType === "touch" ? 2 : 1;
+    walk.yawDeg = ((walk.yawDeg + dx * DRAG_YAW_DEG_PER_PX * sensitivity) % 360 + 360) % 360;
     // Kéo lên (dy<0) -> nhìn lên: pitch cộng theo -dy.
-    walk.pitchDeg = clamp(walk.pitchDeg - dy * DRAG_PITCH_DEG_PER_PX, -WALK_PITCH_CLAMP_DEG, WALK_PITCH_CLAMP_DEG);
+    walk.pitchDeg = clamp(walk.pitchDeg - dy * DRAG_PITCH_DEG_PER_PX * sensitivity, -WALK_PITCH_CLAMP_DEG, WALK_PITCH_CLAMP_DEG);
     applyWalkPose();
     requestRender();
   }
@@ -718,7 +755,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   function isParkable() {
     if (fly) return false;
     if (mode !== "walk") return !dampingActive;
-    return keys.size === Number(hurt("ShiftLeft")) + Number(hurt("ShiftRight")) && touch.forward === 0 && touch.strafe === 0 && touch.turn === 0;
+    return camera.fov === walkFov && !bob && keys.size === Number(hurt("ShiftLeft")) + Number(hurt("ShiftRight")) && touch.forward === 0 && touch.strafe === 0 && touch.turn === 0;
   }
 
   function ensureLoop() {
@@ -846,7 +883,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       if (next === mode && next === "overview") return;
       cancelFly();
       clearTransientInput(); // UX §2: xoá key set khi đổi mode
-      camera.fov = setOpts?.spawn?.fov ?? initialFov;
+      walkFov = setOpts?.spawn?.fov ?? initialFov;
+      camera.fov = walkFov;
       camera.updateProjectionMatrix();
       if (next === "walk") {
         if (mode === "overview" && orbit) savedOrbit = currentOrbitPose();
@@ -898,6 +936,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
     respawn(spawn) {
       if (mode !== "walk") return;
+      clearTransientInput();
       walk.pos = { ...spawn.pos };
       walk.yawDeg = ((spawn.yawDeg % 360) + 360) % 360;
       walk.pitchDeg = spawn.pitchDeg ?? -12;
@@ -914,7 +953,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       if (touch.forward !== 0 || touch.strafe !== 0) ensureLoop();
       requestRender();
     },
-    setRunning(enabled) { running = enabled; },
+    setSpeed(multiplier) { gear = multiplier; },
     setTouchTurn(v) {
       touch.turn = v;
       if (v !== 0) ensureLoop();

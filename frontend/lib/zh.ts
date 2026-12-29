@@ -328,7 +328,7 @@ export const zh = {
   "clinic.fullscreenEnter": "全屏显示地图",
   "clinic.hintOverview": "拖动旋转 · 滚动缩放 · 按 1/2 切换模式 · 按 Home 查看全图",
   "clinic.run": "奔跑",
-  "clinic.runHint": "切换三倍速，或移动时按住 Shift",
+  "clinic.runHint": "切换 1×、3×、5×。按住 Shift 或向前推摇杆超出圆圈即为 5×。",
   "clinic.mapCode": "地图上的房间",
   "clinic.hintWalk": "按 W A S D 移动 · Shift 奔跑 · Q/E 转向 · Esc 返回总览 · Home 查看全图",
   "clinic.hint2d": "点按房间查看详情 · 双指开合或滚动缩放 · 地图获得焦点后，用方向键移动，按 Enter 选择房间",

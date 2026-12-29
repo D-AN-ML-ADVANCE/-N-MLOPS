@@ -63,7 +63,7 @@ export interface CameraRigProps {
   /** Điểm spawn vào walk + yaw khởi tạo do shell tính (entrance/ER...). */
   walkSpawn: WalkSpawn;
   previewSpawn?: WalkSpawn;
-  running: boolean;
+  speed: 1 | 3 | 5;
   /** Shell giữ ref này để gọi dollyBy/orbitStep/setTouchMove/respawn... từ DOM ngoài Canvas. */
   controlsRef: { current: ClinicControls | null };
   onModeRequest: (mode: ClinicMode, reason: CameraModeRequestReason) => void;
@@ -175,8 +175,8 @@ export function CameraRig(props: CameraRigProps) {
 
   // Keep speed changes separate from setMode: toggling Run must not respawn.
   useEffect(() => {
-    controlsRef.current?.setRunning(props.running && props.mode === "walk");
-  }, [controlsRef, props.running, props.mode, camera, gl]);
+    controlsRef.current?.setSpeed(props.mode === "walk" ? props.speed : 1);
+  }, [controlsRef, props.speed, props.mode, camera, gl]);
 
   // --- Đồng bộ mode do shell giữ -------------------------------------------
   useEffect(() => {

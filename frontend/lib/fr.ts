@@ -328,7 +328,7 @@ export const fr = {
   "clinic.fullscreenEnter": "Afficher en plein écran",
   "clinic.hintOverview": "Faites glisser pour pivoter · Molette pour zoomer · 1/2 pour changer de mode · Début pour la vue complète",
   "clinic.run": "Courir",
-  "clinic.runHint": "Activez la vitesse ×3 ou maintenez Maj en vous déplaçant",
+  "clinic.runHint": "Vitesses 1×, 3× et 5×. Maintenez Maj ou poussez le joystick au-delà du cercle pour 5×.",
   "clinic.mapCode": "Salle sur le plan",
   "clinic.hintWalk": "W A S D pour avancer ou reculer et se déplacer latéralement · Maj pour courir · Q/E pour tourner · Échap pour la vue d’ensemble · Début pour la vue complète",
   "clinic.hint2d": "Touchez une salle pour la voir · Pincez ou utilisez la molette pour zoomer · Lorsque le plan est actif, utilisez les flèches pour vous déplacer et Entrée pour sélectionner une salle",

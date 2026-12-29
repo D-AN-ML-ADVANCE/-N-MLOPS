@@ -104,7 +104,13 @@ function yawToward(from: Center, to: Center): number {
   return ((Math.atan2(dx, -dz) * 180) / Math.PI + 360) % 360;
 }
 
-function WalkLocator({ marker }: { marker: RefObject<SVGGElement | null> }) {
+function WalkLocator({ marker, bearing, distance, roomId }: {
+  marker: RefObject<SVGGElement | null>;
+  bearing: RefObject<SVGSVGElement | null>;
+  distance: RefObject<HTMLSpanElement | null>;
+  roomId: string;
+}) {
+  const door = roomById(roomId)?.door;
   const facing = useMemo(() => new THREE.Vector3(), []);
   // Follow the demand-rendered camera without scheduling a second frame loop.
   useFrame(({ camera }) => {
@@ -113,6 +119,15 @@ function WalkLocator({ marker }: { marker: RefObject<SVGGElement | null> }) {
     const y = camera.position.z / S + FLOOR_H / 2;
     camera.getWorldDirection(facing);
     const angle = Math.atan2(facing.x, -facing.z) * 180 / Math.PI;
+    if (door && bearing.current && distance.current) {
+      // Compass bearing, not a replacement for the corridor route on the minimap.
+      const dx = door.x - x, dy = door.y - y;
+      const metres = Math.round(Math.hypot(dx, dy) * S);
+      const label = metres <= 1 ? roomId.toUpperCase() : metres + " m";
+      if (distance.current.textContent !== label) distance.current.replaceChildren(label);
+      bearing.current.style.setProperty("transform", "rotate(" + (Math.atan2(dx, -dy) * 180 / Math.PI - angle) + "deg)");
+      bearing.current.style.setProperty("display", metres <= 1 ? "none" : "block");
+    }
     marker.current.setAttribute("transform", `translate(${x} ${y}) rotate(${angle})`);
   });
   return null;
@@ -249,6 +264,8 @@ export function applyWebglContextRestored(
 const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
   function ClinicSceneR3F(props, ref) {
     const locator = useRef<SVGGElement>(null);
+    const bearing = useRef<SVGSVGElement>(null);
+    const distance = useRef<HTMLSpanElement>(null);
     const propsRef = useRef(props);
     useEffect(() => { propsRef.current = props; });
 
@@ -537,7 +554,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               <CameraRig
                 previewSpawn={previewSpawn}
                 mode={props.mode}
-                running={props.running}
+                speed={props.speed}
                 reducedMotion={props.reducedMotion}
                 selectedCenter={selectedCenter}
                 journeyWalkActive={props.journeyWalkActive}
@@ -569,7 +586,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 locale={props.locale}
               />
               <ClinicFurniture calls={props.calls} onStation={props.mode === "walk" ? props.onStation : undefined} />
-              {props.mode === "walk" && <WalkLocator marker={locator} />}
+              {props.mode === "walk" && <WalkLocator marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId} />}
               {SPARK_ENABLED ? (
                 <SparkLayer
                   enabled
@@ -590,6 +607,14 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             </SceneBoundary>
           </Canvas>
         </SceneBoundary>
+        {props.mode === "walk" && !props.preview && (
+          <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-2 z-10 flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/60 bg-slate-950/90 px-3 text-xs font-bold tabular-nums text-white">
+            <svg ref={bearing} width="16" height="16" viewBox="0 0 20 20" fill="#5eead4">
+              <path d="M10 1 18 18 10 14 2 18Z" />
+            </svg>
+            <span ref={distance} />
+          </div>
+        )}
         {props.mode === "walk" && (
           <svg aria-hidden="true" viewBox={`-80 -50 1400 ${FLOOR_H + 150}`} className={`clinic-minimap pointer-events-none absolute left-3 z-10 rounded-lg border border-white/80 bg-slate-900/90 shadow ${props.preview ? "bottom-3 w-[17%] sm:w-24" : "top-3 w-[min(23%,136px)]"}`}>
             {CLINIC_ROOMS.map(({ id, rect }) => (

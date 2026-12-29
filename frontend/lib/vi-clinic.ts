@@ -41,7 +41,7 @@ export const viClinic = {
   "clinic.fullscreenEnter": "Mở bản đồ toàn màn hình",
   "clinic.hintOverview": "Kéo để xoay · Cuộn để phóng to hoặc thu nhỏ · Nhấn 1/2 để đổi chế độ · Nhấn Home để xem toàn cảnh",
   "clinic.run": "Chạy",
-  "clinic.runHint": "Bật hoặc tắt tốc độ gấp 3 lần, hoặc giữ Shift khi di chuyển",
+  "clinic.runHint": "Đổi tốc độ 1×, 3×, 5×. Giữ Shift hoặc đẩy cần vượt vòng tròn để chạy 5×.",
   "clinic.mapCode": "Phòng trên bản đồ",
   "clinic.hintWalk": "W A S D để di chuyển · Shift để chạy · Q/E để quay · Esc để về chế độ tổng quan · Home để xem toàn cảnh",
   "clinic.hint2d": "Chạm vào phòng để xem · Chụm hoặc tách hai ngón tay hay cuộn để thu phóng · Khi đang chọn bản đồ, dùng phím mũi tên để di chuyển và Enter để chọn phòng",
