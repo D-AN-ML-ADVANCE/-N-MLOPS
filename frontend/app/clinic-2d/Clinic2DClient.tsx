@@ -10,7 +10,7 @@ import {
   Scan, Search, Shrink, Stethoscope, TriangleAlert, Users, X,
 } from "lucide-react";
 import {
-  CLINIC_ROOMS, ENTRANCE_POINT, FLOOR_H, FLOOR_W,
+  CLINIC_ROOMS, isForecourt, ENTRANCE_POINT, FLOOR_H, FLOOR_W,
   buildRoute, roomById, routeOriginLabel, searchRooms, ROOM_FURNITURE,
   getNearestRooms, getRelatedRooms, getRoomJourney,
   type ClinicFurniture,
@@ -906,11 +906,85 @@ const RoomFurniture = memo(function RoomFurniture({ room }: { room: (typeof CLIN
   })();
   return <g aria-hidden="true" pointerEvents="none">{body}{extra}</g>;
 });
+function OpenHall({ room, name, status }: {
+  room: (typeof CLINIC_ROOMS)[number]; name: string; status: string;
+}) {
+  const { x, y, w, h } = room.rect;
+  const entrance = room.id === "p404";
+  return (
+    <g aria-hidden="true">
+      <rect x={x} y={y} width={w} height={h} rx={8} fill="#e0f2fe" />
+      <rect x={x} y={963} width={w} height={36} fill="white" />
+      {room.id === "p303" ? [300, 430].map((cx, bank) => (
+        <g key={cx}>
+          <rect x={cx - 35} y={821} width={70} height={19} rx={4} fill="#164e63" />
+          <text x={cx} y={835} textAnchor="middle" fontSize={13} fontWeight={800} fill="#99f6e4">A0{42 + 2 * bank} / {43 + 2 * bank}</text>
+          {[856, 895, 934].map(cy => (
+            <g key={cy}>
+              <path d={`M${cx - 36} ${cy}h72`} stroke="#475569" strokeWidth={5} />
+              {[-30, -18, -6, 6, 18, 30].map(dx => (
+                <g key={dx} transform={`translate(${cx + dx} ${cy})`}>
+                  <rect x={-5.5} y={-6} width={11} height={12} rx={2} fill="#0369a1" />
+                  <rect x={-5} y={-6} width={10} height={9} rx={2} fill={dx === -30 ? "#fb923c" : "#7dd3fc"} />
+                </g>
+              ))}
+            </g>
+          ))}
+        </g>
+      )) : entrance ? (
+        <>
+          <rect x={607} y={820} width={56} height={210} fill="white" />
+          {[558, 712].map(cx => (
+            <g key={cx}>
+              {furnPlant(cx, 864)}
+              {furnPlant(cx, 928)}
+              <rect x={cx - 12} y={1004} width={24} height={24} rx={6} fill="#075985" />
+              <path d={`M${cx - 8} 1016h16m-8 -8v16`} stroke="white" strokeWidth={4} />
+            </g>
+          ))}
+        </>
+      ) : (
+        <>
+          <rect x={854} y={850} width={168} height={22} rx={6} fill="#0e7490" />
+          {[881, 919, 957, 995].map((cx, i) => (
+            <g key={cx}>
+              <circle cx={cx} cy={837} r={11} fill="#0284c7" />
+              <circle cx={cx} cy={835} r={7} fill="#fed7aa" />
+              <text x={cx} y={866} textAnchor="middle" fontSize={14} fontWeight={800} fill="white">{i + 1}</text>
+            </g>
+          ))}
+          {[862, 900, 938, 976, 1014].map(cx => (
+            <g key={cx}>
+              <path d={`M${cx} 886v64`} stroke="#0369a1" strokeWidth={3} />
+              {[886, 918, 950].map(cy => <circle key={cy} cx={cx} cy={cy} r={4} fill="#334155" />)}
+            </g>
+          ))}
+          {[798, 831].map(cx => (
+            <g key={cx} transform={`translate(${cx} 884)`}>
+              <rect x={-15} y={-29} width={30} height={58} rx={5} fill="#164e63" />
+              <rect x={-11} y={-25} width={22} height={22} fill="white" />
+              <path d="M-9 -23h7v7h-7zM2 -23h7v7H2zM-9 -12h7v7h-7zM1 -13h4v4H1zM5 -9h4v4H5z" />
+              <text y={11} textAnchor="middle" fontSize={13} fontWeight={800} fill="white">QR</text>
+              <rect x={-9} y={16} width={18} height={3} fill="#020617" />
+              <rect x={-6} y={18} width={12} height={8} fill="white" />
+            </g>
+          ))}
+        </>
+      )}
+      <g transform={entrance ? "translate(663 870)" : `translate(${x + 4} 1002)`}>
+        <rect width={entrance ? 88 : w - 8} height={entrance ? 44 : 26} rx={6} fill="#0c4a6e" />
+        <text x={entrance ? 44 : 28} y={17} textAnchor="middle" fontSize={14} fontWeight={800} fill="white">{room.code}</text>
+        <text x={entrance ? 44 : 122} y={entrance ? 35 : 17} textAnchor="middle" fontSize={14} fontWeight={700} fill="white"
+          textLength={entrance ? 78 : 134} lengthAdjust="spacingAndGlyphs">{name}</text>
+      </g>
+      <text x={entrance ? 565 : x + 224} y={entrance ? 900 : 1019} textAnchor="middle" fontSize={12} fontWeight={800} fill={entrance ? "#14532d" : "#bbf7d0"}
+        textLength={entrance ? 74 : 50} lengthAdjust="spacingAndGlyphs">{status}</text>
+    </g>
+  );
+}
+
 const PROP_LIGHTS = [
-  // SE light moved south-east of the east-exit lane (was 1120,792 whose glow
-  // sat on the egress path); head now at x1196..1206 y826..842, clear of the
-  // "Loi thoat hiem Dong" label (anchor end x1170, baseline 838, top ~826).
-  { x: 245, y: 792 }, { x: 460, y: 792 }, { x: 880, y: 792 }, { x: 1190, y: 840 },
+  { x: 1075, y: 940 }, { x: 1160, y: 940 }, { x: 180, y: 1060 },
 ] as const;
 
 // Static floor-plan backdrop (ground, corridors, zone labels, entrance, ER bay,
@@ -929,7 +1003,7 @@ function mapBackdropFor(copy: MapCopy) {
   return (
   <>
             {/* ground */}
-            <rect x={-300} y={-200} width={1800} height={1260} fill="#cbd8e4" />
+            <rect x={-300} y={-200} width={1800} height={FLOOR_H + 400} fill="#cbd8e4" />
             <rect x={10} y={40} width={1180} height={756} rx={14} fill="#f4f7fb" stroke="#475569" strokeWidth={5} />
             {/* zone tints */}
             <rect x={10} y={40} width={215} height={756} fill="#fef9c3" opacity={0.45} />
@@ -949,12 +1023,24 @@ function mapBackdropFor(copy: MapCopy) {
             <text x={632} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">{copy.zoneMain}</text>
             <text x={1040} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#7f1d1d" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">{copy.zoneEast}</text>
 
-            {/* entrance steps + road */}
-            <rect x={560} y={796} width={275} height={40} fill="#94a3b8" />
-            <rect x={560} y={796} width={275} height={40} fill="none" stroke="#64748b" strokeWidth={2} />
-            {[0, 1].map((i) => (<rect key={i} x={648 - i * 14} y={836 + i * 6} width={100 + i * 28} height={5} fill="#e2e8f0" stroke="#94a3b8" strokeWidth={1} />))}
-            <text x={697} y={810} textAnchor="middle" fontSize={15} fontWeight={800} fill="#0f172a" stroke="#f8fafc" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">{copy.gate}</text>
-            <text x={697} y={834} textAnchor="middle" fontSize={15} fontWeight={700} fill="#1e293b" stroke="#f8fafc" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{copy.parking}</text>
+
+            <rect x={215} y={790} width={840} height={250} rx={12} fill="#f8fafc" />
+            <path d="M635 790V1120" stroke="white" strokeWidth={56} />
+            {[[515,186],[515,312],[640,438]].map(([x,y]) => (
+              <g key={y} transform={`translate(${x} ${y})`} aria-hidden="true">
+                <rect width={114} height={92} rx={12} fill="#dcfce7" stroke="#86ba93" />
+                <path d="M5 69Q55 80 60 48T109 22" stroke="#fff7df" strokeWidth={10} fill="none" />
+                {[[26,29],[46,46],[86,63]].map(([cx,cy]) => (
+                  <g key={cx} transform={`translate(${cx} ${cy})`}>
+                    <circle r={17} fill="#15803d" />
+                    <circle cx={-3} cy={-4} r={14} fill="#4ade80" />
+                    <circle cx={-7} cy={-8} r={6} fill="#bbf7d0" />
+                  </g>
+                ))}
+              </g>
+            ))}
+            <text x={729} y={1080} textAnchor="middle" fontSize={15} fontWeight={800} fill="#0f172a" stroke="#f8fafc" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">{copy.gate}</text>
+            <text x={110} y={852} textAnchor="middle" fontSize={15} fontWeight={700} fill="#1e293b" stroke="#f8fafc" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{copy.parking}</text>
             {/* ER bay: the label lives in the 34-unit gap between P604
                 (y438-530) and P605 (y564-656). At y458-532 the room cell
                 painted over it and its text collided with P604's "Cấp cứu
@@ -989,19 +1075,7 @@ function mapBackdropFor(copy: MapCopy) {
             {/* outdoor props v3: detailed parking, trees, lamps, benches, planters, signage */}
             <g aria-hidden="true" pointerEvents="none">
               <rect x={18} y={48} width={1164} height={740} rx={10} fill="none" stroke="#94a3b8" strokeWidth={1.5} strokeDasharray="12 6" opacity={0.55} />
-              <g>
-                <rect x={548} y={788} width={298} height={9} rx={4} fill="#334155" opacity={0.92} />
-                {[0, 1, 2, 3, 4, 5].map((i) => (
-                  <circle key={i} cx={562 + i * 56} cy={800} r={3.2} fill="#475569" />
-                ))}
-                <rect x={566} y={797} width={262} height={4} fill="#f8fafc" opacity={0.85} />
-              </g>
-              <g>
-                {[0, 1, 2, 3, 4].map((i) => (
-                  <rect key={i} x={640 + i * 24} y={842} width={13} height={12} rx={1} fill="#ffffff" opacity={0.9} />
-                ))}
-              </g>
-              <g>
+              <g transform="translate(-213 278) scale(.78)">
                 <rect x={290} y={804} width={240} height={36} rx={6} fill="#94a3b8" opacity={0.85} />
                 {[0, 1, 2, 3, 4, 5].map((i) => (
                   <rect key={i} x={338 + i * 37} y={808} width={2} height={28} fill="#f1f5f9" opacity={0.8} />
@@ -1017,7 +1091,7 @@ function mapBackdropFor(copy: MapCopy) {
                 ))}
                 <text x={410} y={800} textAnchor="middle" fontSize={15} fontWeight={700} fill="#334155">{copy.motorbikeParking}</text>
               </g>
-              <g>
+              <g transform="translate(-810 175)">
                 <rect x={852} y={812} width={136} height={32} rx={6} fill="#cbd5e1" opacity={0.9} />
                 {[0, 1].map((i) => (
                   <rect key={i} x={898 + i * 44} y={816} width={2} height={24} fill="#f8fafc" opacity={0.85} />
@@ -1035,7 +1109,7 @@ function mapBackdropFor(copy: MapCopy) {
                 ))}
                 <text x={920} y={808} textAnchor="middle" fontSize={15} fontWeight={700} fill="#1e293b" stroke="#cbd5e1" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round">{copy.carParking}</text>
               </g>
-              {[{ x: 250, y: 822 }, { x: 838, y: 798 }].map((t, i) => (
+              {[{ x: 44, y: 1060 }, { x: 1120, y: 910 }].map((t, i) => (
                 <g key={i} transform={`translate(${t.x} ${t.y})`}>
                   <rect x={-14} y={-2} width={28} height={18} rx={3} fill="#dcfce7" stroke="#16a34a" strokeWidth={1.2} opacity={0.85} />
                   <rect x={-2} y={2} width={4} height={9} fill="#92400e" />
@@ -1053,7 +1127,7 @@ function mapBackdropFor(copy: MapCopy) {
                   <circle cx={11} cy={-10} r={8} fill="#fde047" opacity={0.25} />
                 </g>
               ))}
-              {[{ x: 375, y: 848 }, { x: 1142, y: 804 }].map((b, i) => (
+              {[{ x: 130, y: 1060 }, { x: 1120, y: 990 }].map((b, i) => (
                 <g key={i} transform={`translate(${b.x} ${b.y})`}>
                   <rect x={-18} y={-7} width={36} height={3} rx={1.5} fill="#b45309" />
                   <rect x={-18} y={-2} width={36} height={3} rx={1.5} fill="#92400e" />
@@ -1064,31 +1138,6 @@ function mapBackdropFor(copy: MapCopy) {
                   <rect x={21} y={-8} width={12} height={3} rx={1.5} fill="#3f6212" />
                 </g>
               ))}
-              <g transform="translate(460 812)">
-                <rect x={0} y={0} width={96} height={18} rx={3} fill="#94a3b8" opacity={0.85} />
-                {[0, 1, 2].map((i) => (
-                  <path key={i} d={`M ${10 + i * 28} 16 A 9 9 0 0 1 ${28 + i * 28} 16`} fill="none" stroke="#334155" strokeWidth={2.2} />
-                ))}
-                {[0, 1].map((i) => (
-                  <circle key={i} cx={30 + i * 34} cy={23} r={6} fill="none" stroke="#334155" strokeWidth={1.8} />
-                ))}
-              </g>
-              <g>
-                <rect x={36} y={842} width={210} height={12} rx={6} fill="#86efac" stroke="#16a34a" strokeWidth={1.4} />
-                {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-                  <circle key={i} cx={50 + i * 26} cy={848} r={2.2} fill={i % 3 === 0 ? "#f472b6" : i % 3 === 1 ? "#fde047" : "#ffffff"} stroke="#15803d" strokeWidth={0.6} />
-                ))}
-                <rect x={852} y={848} width={136} height={8} rx={4} fill="#86efac" stroke="#16a34a" strokeWidth={1.2} />
-                {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-                  <circle key={i} cx={866 + i * 16} cy={852} r={2.2} fill={i % 3 === 0 ? "#ffffff" : i % 3 === 1 ? "#f472b6" : "#fde047"} stroke="#15803d" strokeWidth={0.6} />
-                ))}
-              </g>
-              <g transform="translate(862 814)">
-                <rect x={-1.5} y={-16} width={3} height={26} fill="#475569" />
-                <polygon points="0,-17 27,-13 0,-9" fill="#0284c7" stroke="#075985" strokeWidth={1} />
-                <polygon points="0,-7 -25,-3 0,1" fill="#059669" stroke="#064e3b" strokeWidth={1} />
-                <circle cy={-18} r={2.6} fill="#334155" />
-              </g>
               <g>
                 {[{ x: 1050, y: 552 }, { x: 1100, y: 556 }, { x: 1150, y: 552 }].map((cn, i) => (
                   <g key={i} transform={`translate(${cn.x} ${cn.y})`}>
@@ -1099,19 +1148,6 @@ function mapBackdropFor(copy: MapCopy) {
                 ))}
                 <rect x={1096} y={470} width={10} height={36} fill="#ef4444" opacity={0.85} />
                 <rect x={1088} y={483} width={26} height={10} fill="#ef4444" opacity={0.85} />
-              </g>
-              <g transform="translate(238 810)">
-                <rect x={-22} y={4} width={4} height={12} fill="#57534e" />
-                <rect x={18} y={4} width={4} height={12} fill="#57534e" />
-                <rect x={-27} y={-20} width={54} height={26} rx={3} fill="#059669" stroke="#065f46" strokeWidth={1.2} />
-                <rect x={-31} y={-25} width={62} height={5} rx={2.5} fill="#334155" />
-                <rect x={-21} y={-15} width={16} height={16} fill="#ffffff" opacity={0.92} />
-                <rect x={-18} y={-11} width={10} height={2} fill="#64748b" />
-                <rect x={-18} y={-7} width={10} height={2} fill="#94a3b8" />
-                <rect x={-18} y={-3} width={7} height={2} fill="#94a3b8" />
-                <rect x={0} y={-15} width={20} height={3} fill="#bfdbfe" />
-                <rect x={0} y={-10} width={20} height={3} fill="#bfdbfe" opacity={0.75} />
-                <rect x={0} y={-5} width={14} height={3} fill="#bfdbfe" opacity={0.55} />
               </g>
               <g transform="translate(1178 800)">
                 <rect x={-1.5} y={-12} width={3} height={12} fill="#475569" />
@@ -1143,8 +1179,6 @@ function mapBackdropFor(copy: MapCopy) {
                 <rect x={1022} y={625} width={156} height={4} fill="#ffffff" opacity={0.85} />
                 <path d="M 1026 627 L 1036 627 L 1032 624 L 1032 630 Z" fill="#ffffff" opacity={0.9} />
                 <path d="M 1164 627 L 1174 627 L 1170 624 L 1170 630 Z" fill="#ffffff" opacity={0.9} />
-                <rect x={600} y={856} width={90} height={6} rx={3} fill="#059669" opacity={0.9} />
-                <polygon points="690,856 700,859 690,862" fill="#059669" />
               </g>
               <g>
                 {[1032, 1070, 1108, 1146].map((bx, i) => (
@@ -1154,11 +1188,6 @@ function mapBackdropFor(copy: MapCopy) {
                     <rect x={-4} y={-14.5} width={8} height={2} fill={i % 2 === 0 ? "#334155" : "#facc15"} />
                   </g>
                 ))}
-                <g transform="translate(545 822)">
-                  <rect x={-1.5} y={-13} width={3} height={13} fill="#475569" />
-                  <rect x={-11} y={-27} width={22} height={15} rx={2} fill="#059669" stroke="#065f46" strokeWidth={1} />
-                  <text textAnchor="middle" dy={1} fontSize={11} fontWeight={800} fill="#ffffff">P</text>
-                </g>
                 <g transform="translate(1180 250)">
                   <rect x={-1.5} y={-14} width={3} height={14} fill="#475569" />
                   <rect x={-1.5} y={-20} width={20} height={6} fill="#dc2626" />
@@ -1179,45 +1208,9 @@ function mapBackdropFor(copy: MapCopy) {
                   <rect x={1144} y={700} width={12} height={16} rx={2} fill="#eab308" />
                   <rect x={1141} y={696} width={18} height={5} rx={1.5} fill="#713f12" />
                 </g>
-                <g transform="translate(572 806)">
-                  <path d="M 0 0 L 18 0 L 24 10 L 6 10 Z" fill="#94a3b8" />
-                  <path d="M 18 0 L 24 10 L 30 0" fill="none" stroke="#64748b" strokeWidth={1.4} />
-                  <rect x={-2} y={9} width={3} height={4} fill="#64748b" />
-                  <rect x={21} y={9} width={3} height={4} fill="#64748b" />
-                </g>
               </g>
             </g>
-
                         <g aria-hidden="true" pointerEvents="none">
-              <g>
-                <rect x={548} y={806} width={18} height={10} rx={2} fill="#475569" />
-                <rect x={552} y={802} width={10} height={5} rx={1} fill="#f1f5f9" stroke="#64748b" strokeWidth={0.8} />
-                <rect x={828} y={806} width={18} height={10} rx={2} fill="#475569" />
-                <rect x={832} y={802} width={10} height={5} rx={1} fill="#f1f5f9" stroke="#64748b" strokeWidth={0.8} />
-              </g>
-              <g>
-                <ellipse cx={250} cy={806} rx={22} ry={6} fill="#14532d" opacity={0.18} />
-                <ellipse cx={838} cy={782} rx={22} ry={6} fill="#14532d" opacity={0.18} />
-              </g>
-              <g transform="translate(312 812)">
-                <path d="M -8 -3 A 8 7 0 0 1 8 -3 L 6 3 L -6 3 Z" fill="#f8fafc" stroke="#334155" strokeWidth={1} />
-                <rect x={-8} y={-1} width={16} height={2} fill="#0284c7" />
-                <rect x={-2} y={2} width={4} height={2.4} rx={1} fill="#334155" />
-              </g>
-              <g transform="translate(976 828)">
-                <rect x={-12} y={-6} width={24} height={9} rx={1.5} fill="#f8fafc" stroke="#334155" strokeWidth={1} />
-                <circle cx={-7} cy={0} r={1.6} fill="#0f172a" />
-                <circle cx={-1} cy={0} r={1.6} fill="#0f172a" />
-                <circle cx={5} cy={0} r={1.6} fill="#0f172a" />
-                <circle cx={10} cy={0} r={1.6} fill="#0f172a" />
-                <path d="M -12 -2 L -16 -5" stroke="#334155" strokeWidth={1.2} />
-              </g>
-              <g transform="translate(700 806)">
-                <rect x={-1} y={-4} width={2} height={20} fill="#64748b" />
-                <rect x={-1} y={-9} width={8} height={5} rx={1} fill="#ffffff" stroke="#64748b" strokeWidth={0.8} />
-                <circle cx={10} cy={-6} r={1.6} fill="#f87171" />
-                <path d="M 2 -7 L 9 -7" stroke="#dc2626" strokeWidth={1.2} />
-              </g>
               <g>
                 <rect x={14} y={700} width={220} height={20} rx={3} fill="none" stroke="#94a3b8" strokeWidth={3} opacity={0.6} />
                 <rect x={14} y={700} width={16} height={20} fill="#64748b" opacity={0.8} />
@@ -1226,40 +1219,11 @@ function mapBackdropFor(copy: MapCopy) {
             </g>
 
 <g aria-hidden="true" pointerEvents="none">
-              <g transform="translate(697 856)">
-                {[0, 1, 2, 3].map((i) => (
-                  <rect key={i} x={-36 + i * 18} y={-3} width={11} height={6} rx={1} fill="#f8fafc" opacity={0.92} />
-                ))}
-                <rect x={-44} y={-9} width={88} height={2} rx={1} fill="#475569" opacity={0.7} />
-              </g>
-              <g transform="translate(390 836)">
-                <rect x={-1} y={-11} width={2} height={11} fill="#475569" />
-                <rect x={-9} y={-18} width={18} height={8} rx={2} fill="#f8fafc" stroke="#64748b" strokeWidth={0.9} />
-              </g>
-              <g transform="translate(760 856)">
-                <rect x={-16} y={-8} width={32} height={12} rx={3} fill="#0284c7" stroke="#075985" strokeWidth={1.1} />
-                <circle cx={-11} cy={4} r={3} fill="#0f172a" />
-                <circle cx={11} cy={4} r={3} fill="#0f172a" />
-                <circle cx={-11} cy={4} r={1.2} fill="#e2e8f0" />
-                <circle cx={11} cy={4} r={1.2} fill="#e2e8f0" />
-                <circle cx={13} cy={-10} r={2.4} fill="#facc15" stroke="#a16207" strokeWidth={0.8} />
-              </g>
-              <g transform="translate(560 850)">
-                <rect x={-84} y={-2} width={168} height={5} rx={2} fill="#64748b" opacity={0.75} />
-                {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-                  <rect key={i} x={-80 + i * 20} y={1} width={10} height={3} fill="#94a3b8" opacity={0.9} />
-                ))}
-              </g>
               <g transform="translate(1010 640)">
                 <rect x={-1.5} y={-19} width={3} height={15} fill="#475569" />
                 <rect x={0} y={-23} width={16} height={5} fill="#dc2626" />
                 <rect x={0} y={-18} width={16} height={5} fill="#f8fafc" stroke="#94a3b8" strokeWidth={0.6} />
                 <rect x={0} y={-13} width={16} height={5} fill="#dc2626" />
-              </g>
-              <g transform="translate(410 806)">
-                <rect x={-34} y={-7} width={68} height={14} rx={3} fill="#e2e8f0" stroke="#94a3b8" strokeWidth={1} />
-                <path d="M -30 -4 L 30 -4 M -30 0 L 30 0 M -30 4 L 30 4" stroke="#cbd5e1" strokeWidth={1.4} />
-                <rect x={-34} y={5} width={68} height={3} fill="#94a3b8" opacity={0.8} />
               </g>
               <g transform="translate(216 726)">
                 <rect x={-22} y={-2} width={44} height={5} rx={2.5} fill="#334155" />
@@ -2143,7 +2107,7 @@ export default function Clinic2DClient() {
           <svg
             ref={svgRef}
             viewBox={mapViewBox}
-            className={`block aspect-[1216/812] max-h-[62vh] min-h-[240px] w-full cursor-grab touch-none select-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:cursor-grabbing lg:aspect-auto lg:h-[calc(100vh-240px)] lg:max-h-none lg:min-h-0 ${isFullscreen ? "!h-full !max-h-none !min-h-0 !aspect-auto" : ""}`}
+            className={`block aspect-[1216/1136] max-h-[72vh] min-h-[268px] w-full cursor-grab touch-none select-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:cursor-grabbing lg:aspect-auto lg:h-[calc(100vh-240px)] lg:max-h-none lg:min-h-0 ${isFullscreen ? "!h-full !max-h-none !min-h-0 !aspect-auto" : ""}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -2214,6 +2178,10 @@ export default function Clinic2DClient() {
                     <rect x={room.rect.x - 6} y={room.rect.y - 6} width={room.rect.w + 12} height={room.rect.h + 12} rx={10}
                       fill="none" stroke="#059669" strokeWidth={3} strokeDasharray="8 5" opacity={0.9} />
                   )}
+                  {isForecourt(room.id) ? (
+                    <OpenHall room={room} name={rName} status={room.open && room.queueNow > 0
+                      ? `~${room.queueNow} ${t("clinic.2dWaitShort")}` : statusLabel} />
+                  ) : <>
                   <rect x={room.rect.x} y={room.rect.y} width={room.rect.w} height={room.rect.h} rx={8}
                     fill={st.fill} stroke={isSel ? "#059669" : st.stroke} strokeWidth={isSel ? 3.5 : 2} />
                   <RoomFurniture room={room} />
@@ -2273,20 +2241,9 @@ export default function Clinic2DClient() {
                     const fullFs = Math.min(11, (room.rect.w - 8) / (fullText.length * 0.70 + 0.5));
                     const compact = (isOverview && room.rect.w < 140) || fullFs < 8.5;
                     const statusText = compact ? compactText : fullText;
-                    // Floor was 7.5: a 26-char status in a 114px room needs
-                    // ~6.4px, so the floor alone overflowed by ~17px. Drop
-                    // the floor (cap at 11 only) and pin textLength to the
-                    // inner width so rendered text never spills past border.
-                    const stFs = Math.min(11, (room.rect.w - 8) / (statusText.length * 0.70 + 0.5)); // 0.70 glyph avg + halo reserve: 0.66 overflowed west (180px) 1.2-1.4u measured w/ stroke bbox
-                    const estW = stFs * (statusText.length * 0.70 + 0.5) + stFs * 0.25;
-                    // Batch21: estW is identically w-2 whenever stFs is
-                    // uncapped, and it ignores the halo stroke
-                    // (strokeWidth = stFs*0.25, ~1.3px per side here) plus
-                    // first/last glyph bearings that the mobile Edge bbox
-                    // showed (~2.4px left / ~2px right past the border on
-                    // the w=180 west rooms despite textLength=w-4). Reserve
-                    // w-10 (5px per side) only when estW+halo is near the
-                    // w-4 limit; short/capped strings are untouched.
+                    // Keep status text legible; constrain long translations to the room width.
+                    const stFs = 11;
+                    const estW = stFs * (statusText.length * 0.70 + 0.75);
                     const stTargetW = room.rect.w - 10;
                     return (
                       <text x={room.rect.x + room.rect.w / 2} y={room.rect.y + room.rect.h - 6} textAnchor="middle" fontSize={stFs} fontWeight={700} fill="#1e293b" stroke="#ffffff" strokeWidth={stFs * 0.25} paintOrder="stroke" strokeLinejoin="round" {...(estW + stFs * 0.25 > room.rect.w - 4 ? { textLength: stTargetW, lengthAdjust: "spacingAndGlyphs" as const } : {})}>
@@ -2294,6 +2251,7 @@ export default function Clinic2DClient() {
                       </text>
                     );
                   })()}
+                  </>}
                   {/* Invisible hit padding: at 320px overview a 93-unit room
                       renders ~22px tall, under the 24px WCAG 2.5.8 floor.
                       6 units top/bottom raise the interactive bbox to ~25px
@@ -2371,7 +2329,7 @@ export default function Clinic2DClient() {
                     {roomStatusText(selected, { simulationNote: true, t })}
                   </span>
                   {selected.open && waitTone(selected.waitMins, selected.queueNow) === "busy" ? <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-900 ring-1 ring-amber-300"><TriangleAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{t("clinic.waitBusyBadge", { mins: selected.waitMins })}</span> : null}
-                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{zoneLabelFor(selected.zone, locale)}</span>
+                  <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-success">{isForecourt(selected.id) ? t("clinic.forecourt") : zoneLabelFor(selected.zone, locale)}</span>
                 </div>
                 <h2 id="clinic-room-title" ref={detailTitleRef} tabIndex={-1} className="mt-1.5 text-2xl font-extrabold leading-snug focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600">{roomNameFor(selected, locale)}</h2>
                 <p className="text-sm text-ink-muted"><span lang={isEnLocale(locale) ? "vi" : "en"}>{roomNameAltFor(selected, locale)}</span> · {categoryLabelFor(selected.category, locale)}</p>
@@ -2395,7 +2353,7 @@ export default function Clinic2DClient() {
               </div>
               <div className="rounded-xl bg-canvas px-3 py-2.5">
                 <dt className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink-muted"><MapPin className="h-3.5 w-3.5" aria-hidden="true" /> <span className="min-w-0 break-words">{t("clinic.detailLocation")}</span></dt>
-                <dd className="mt-0.5 font-bold text-slate-800">{zoneLabelFor(selected.zone, locale)} · {floorLabelFor(locale)}</dd>
+                <dd className="mt-0.5 font-bold text-slate-800">{isForecourt(selected.id) ? t("clinic.forecourt") : zoneLabelFor(selected.zone, locale)} · {floorLabelFor(locale)}</dd>
               </div>
             </dl>
 
@@ -2574,8 +2532,8 @@ export default function Clinic2DClient() {
                           <span title={roomNameFor(room, locale)} className="min-w-0 truncate text-sm font-bold text-slate-800">{roomNameFor(room, locale)}</span>
                           {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
                         </span>
-                        <span title={`${zoneLabelFor(room.zone, locale)} · ${textFor(room.hours, locale)}`} className="block truncate text-xs text-ink-muted">
-                          {zoneLabelFor(room.zone, locale)} · {textFor(room.hours, locale)}
+                        <span title={`${isForecourt(room.id) ? t("clinic.forecourt") : zoneLabelFor(room.zone, locale)} · ${textFor(room.hours, locale)}`} className="block truncate text-xs text-ink-muted">
+                          {isForecourt(room.id) ? t("clinic.forecourt") : zoneLabelFor(room.zone, locale)} · {textFor(room.hours, locale)}
                         </span>
                         <span className={`block truncate text-xs font-semibold ${!room.open ? "text-ink-subtle" : tone === "busy" ? "text-red-700" : tone === "warn" ? "text-warning" : "text-ink-muted"}`}>
                           {!room.open

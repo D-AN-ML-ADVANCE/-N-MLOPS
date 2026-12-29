@@ -40,7 +40,7 @@ import {
 } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
-import { CLINIC_ROOMS, ENTRANCE_POINT, ER_ENTRANCE_POINT } from "@/lib/clinic2d-data";
+import { FLOOR_H, METRES_PER_UNIT, CLINIC_ROOMS, ENTRANCE_POINT, ER_ENTRANCE_POINT } from "@/lib/clinic2d-data";
 import {
   createClinicControls,
   type ClinicControls,
@@ -57,11 +57,12 @@ export interface CameraRigProps {
   mode: ClinicMode;
   reducedMotion: boolean;
   /** Tâm phòng đã chọn (mét, world). flyToRoom ở overview; aim ở journey-walk. */
-  selectedCenter: { x: number; z: number } | null;
+  selectedCenter: { x: number; z: number; span?: number } | null;
   /** true khi đang đi bộ theo hành trình (stepper) — walk thường thì false. */
   journeyWalkActive: boolean;
   /** Điểm spawn vào walk + yaw khởi tạo do shell tính (entrance/ER...). */
   walkSpawn: WalkSpawn;
+  previewSpawn?: WalkSpawn;
   /**
    * Điểm world (mét) để re-aim ở journey-walk: thường là toWorld(route.points[1])
    * của leg hiện tại. Không cấp (undefined/null) -> aim về selectedCenter.
@@ -156,7 +157,7 @@ export function CameraRig(props: CameraRigProps) {
         // Clamp biên sàn giống ClinicScene.tsx bản imperative hiện tại.
         return {
           x: Math.min(40, Math.max(-34, moved.x)),
-          z: Math.min(26, Math.max(-25, moved.z)),
+          z: THREE.MathUtils.clamp(moved.z, -FLOOR_H * METRES_PER_UNIT / 2, FLOOR_H * METRES_PER_UNIT / 2),
         };
       },
       get reducedMotion() { return propsRef.current.reducedMotion; },
@@ -182,13 +183,13 @@ export function CameraRig(props: CameraRigProps) {
     const controls = controlsRef.current;
     if (!controls) return;
     if (props.mode === "walk") {
-      controls.setMode("walk", { spawn: propsRef.current.walkSpawn });
+      controls.setMode("walk", { spawn: props.previewSpawn ?? propsRef.current.walkSpawn });
     } else {
       controls.setMode("overview");
     }
     // walkSpawn đọc qua propsRef tại thời điểm đổi mode: shell muốn respawn
     // giữa chừng thì gọi trực tiếp controlsRef.current.respawn(spawn).
-  }, [props.mode, controlsRef]);
+  }, [props.mode, props.previewSpawn, controlsRef]);
 
   // --- Fly-to / aim khi shell tăng flyNonce ---------------------------------
   const prevFlyNonceRef = useRef(flyNonce);
@@ -198,7 +199,8 @@ export function CameraRig(props: CameraRigProps) {
     const controls = controlsRef.current;
     if (!controls) return;
 
-    const { mode, selectedCenter, journeyWalkActive, legAimPoint } = propsRef.current;
+    const { mode, selectedCenter, journeyWalkActive, legAimPoint, previewSpawn } = propsRef.current;
+    if (mode === "walk" && previewSpawn) return;
     if (mode === "overview") {
       if (selectedCenter) controls.flyToRoom({ ...selectedCenter });
     } else if (journeyWalkActive) {

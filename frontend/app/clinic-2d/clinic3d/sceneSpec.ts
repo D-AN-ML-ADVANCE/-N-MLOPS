@@ -40,13 +40,13 @@
  */
 
 import {
-  FLOOR_W, FLOOR_H, ENTRANCE_POINT, ER_ENTRANCE_POINT, ROOM_FURNITURE,
+  FLOOR_W, FLOOR_H, isForecourt, METRES_PER_UNIT, ENTRANCE_POINT, ER_ENTRANCE_POINT, ROOM_FURNITURE,
   type ClinicRoom, type ClinicCategory, type ClinicFurniture,
 } from "@/lib/clinic2d-data";
 import { roomLabelLinesFor } from "@/lib/clinic2d-i18n";
 
 // ---------------------------------------------------------------- constants
-export const S = 0.05; // metres per SVG px in 3D
+export const S = METRES_PER_UNIT; // metres per SVG px in 3D
 export const WALL_H = 3.2;
 export const WALL_T = 0.12; // wall thickness, m
 export const DOOR_W_PX = 18; // doorway width in SVG px (furnDoor leaf)
@@ -75,7 +75,7 @@ export function toWorld(px: number, py: number, y = 0): Pt3 {
 }
 
 /** World centre+size of a px rect. Safe for rects partly outside the floor
- *  (e.g. the ER yard pushed east of x=1180, entrance road south of y=856). */
+ *  (e.g. the ER yard pushed east of x=1180, entrance apron). */
 export function rectToWorld(r: PxRect): WorldRect {
   const c = toWorld(r.x + r.w / 2, r.y + r.h / 2);
   return { cx: c.x, cz: c.z, w: r.w * S, d: r.h * S };
@@ -124,13 +124,18 @@ export function doorwayForRoom(room: ClinicRoom): Doorway {
     center: toWorld(x + w / 2, y + h), inward: { x: 0, y: -1 }, routeDoorPx: room.door };
 }
 
-// -------------------------------------------------------------------- walls
+const finishes = new Map([
+  ["p303", "#e6cfad"], ["p404", "#eeeae0"], ["p203", "#bddbd7"],
+]);
+export const roomFinish = (room: ClinicRoom) => finishes.get(room.id) ?? CAT_COLORS[room.category];
+
 /**
  * Wall boxes around one room rect, with the doorway hole cut into the door
  * wall (two segments + lintel above DOOR_H_M). 5 boxes/room typical
  * (door wall = 3), 4 when doorway computation is skipped.
  */
 export function wallBoxesForRoom(room: ClinicRoom): BoxSpec[] {
+  if (isForecourt(room.id)) return [];
   const { x, y, w, h } = room.rect;
   const t = WALL_T;
   const dw = doorwayForRoom(room);
@@ -207,12 +212,9 @@ export function corridorRects(): { lanes: PxRect[]; spines: PxRect[] } {
   return { lanes, spines };
 }
 
-/** Main entrance road south of the floor (SVG: x560 w275, y796..836 + steps to 847). */
+/** Continuous stone apron under the open halls and approach. */
 export function entranceRects(): PxRect[] {
-  return [
-    { x: 560, y: 796, w: 275, h: 104 }, // road + forecourt, extends past FLOOR_H (outside apron)
-    { x: 648, y: 836, w: 100, h: 12 }, // steps
-  ];
+  return [{ x: 210, y: 816, w: 845, h: 228 }, { x: 555, y: 1044, w: 160, h: FLOOR_H - 1044 }];
 }
 
 /** ER ambulance yard. GEOMETRY.md §5.5: the SVG rect (1012,458,178x74) overlaps
@@ -229,7 +231,7 @@ export interface FloorSets {
   outdoor: BoxSpec[];
 }
 
-/** Flat floor boxes (h=0.04) — room floors tinted by category, corridor white,
+/** Flat floor boxes (h=0.045) — room floors tinted by category, corridor white,
  *  outdoor apron + entrance/ER aprons. Root merges each list. */
 export function buildFloors(rooms: ClinicRoom[]): FloorSets {
   const byCategory: Record<ClinicCategory, BoxSpec[]> = {
@@ -237,7 +239,7 @@ export function buildFloors(rooms: ClinicRoom[]): FloorSets {
   };
   for (const r of rooms) {
     const w = rectToWorld(r.rect);
-    byCategory[r.category].push(box(w.cx, w.cz, w.w, w.d, 0.04, CAT_COLORS[r.category], `floor:${r.id}`));
+    byCategory[r.category].push(box(w.cx, w.cz, w.w, w.d, 0.045, roomFinish(r), `floor:${r.id}`));
   }
   const { lanes, spines } = corridorRects();
   const corridor = [...lanes, ...spines].map((r, i) => {
@@ -245,7 +247,7 @@ export function buildFloors(rooms: ClinicRoom[]): FloorSets {
     return box(w.cx, w.cz, w.w, w.d, 0.05, CORRIDOR_COLOR, `corridor:${i}`);
   });
   const outdoor: BoxSpec[] = [];
-  const apron = rectToWorld({ x: -300, y: -200, w: 1800, h: 1260 });
+  const apron = rectToWorld({ x: -300, y: -200, w: 1800, h: FLOOR_H + 300 });
   outdoor.push(box(apron.cx, apron.cz, apron.w, apron.d, 0.02, OUTDOOR_COLOR, "outdoor:apron"));
   const slab = rectToWorld({ x: 10, y: 40, w: 1180, h: 756 });
   outdoor.push(box(slab.cx, slab.cz, slab.w, slab.d, 0.03, FLOOR_COLOR, "outdoor:slab"));
@@ -259,7 +261,7 @@ export function buildFloors(rooms: ClinicRoom[]): FloorSets {
   landscape(-32, 40, 42, 756, 0.035, paving);
   landscape(1190, 40, 42, 756, 0.035, paving);
   landscape(-32, 796, 1264, 42, 0.035, paving);
-  landscape(648, 900, 100, 160, 0.035, paving);
+
   for (const x of [-74, 1240]) {
     for (const y of [12, 212, 566, 766]) {
       landscape(x, y, 34, 144, 0.18, paving);
@@ -267,14 +269,42 @@ export function buildFloors(rooms: ClinicRoom[]): FloorSets {
     }
   }
   for (const x of [10, 204, 398, 842, 1036]) {
-    for (const y of [-48, 852]) {
-      landscape(x, y, 150, 32, 0.18, paving);
-      landscape(x + 4, y + 4, 142, 24, 0.38, "#54876a");
+    landscape(x, -48, 150, 32, 0.18, paving);
+    landscape(x + 4, -44, 142, 24, 0.38, "#54876a");
+  }
+  // Garden courts are visual only, never part of the collision map.
+  for (const [x, y] of [[515, 186], [515, 312], [640, 438]]) {
+    landscape(x, y, 114, 92, 0.04, paving);
+    landscape(x + 5, y + 5, 104, 82, 0.05, "#91b987");
+    for (const dx of [10, 72]) {
+      landscape(x + dx, y + 14, 32, 50, 0.22, "#487e62");
+      landscape(x + dx + 5, y + 20, 22, 25, 0.56, "#699e69");
+    }
+    for (const dy of [12, 31, 50, 69]) landscape(x + 47, y + dy, 20, 14, 0.065, paving);
+  }
+  // Stone crosswalk and brass inlays stay below the 0.06 m ribbon.
+  landscape(235, 963, 800, 36, 0.052, "#f3f1e9");
+  landscape(615, 816, 40, FLOOR_H - 816, 0.054, "#f3f1e9");
+  for (const y of [961, 999]) landscape(235, y, 800, 2, 0.051, "#b08753");
+  for (const x of [613, 655]) {
+    landscape(x, 816, 2, 145, 0.051, "#b08753");
+    landscape(x, 1001, 2, FLOOR_H - 1001, 0.051, "#b08753");
+  }
+  // Narrow slatted eaves along the back of the side halls only.
+  for (const room of rooms) {
+    if (!isForecourt(room.id)) continue;
+    const { x, y, w } = room.rect;
+    for (let dx = 20; dx < w; dx += 20) landscape(x + dx, y, 0.6, 140, 0.048, "#acb8b5");
+    if (room.id === "p404") continue;
+    for (const px of [x + 3, x + w - 9]) landscape(px, y + 3, 6, 6, 3.1, "#37636a");
+    for (const dy of [1, 6, 11]) {
+      const beam = rectToWorld({ x, y: y + dy, w, h: 3 });
+      outdoor.push(box(beam.cx, beam.cz, beam.w, beam.d, 0.14, "#b78757", "outdoor:eave", 3.1));
     }
   }
   for (const r of entranceRects()) {
     const w = rectToWorld(r);
-    outdoor.push(box(w.cx, w.cz, w.w, w.d, 0.05, FLOOR_COLOR, "outdoor:entrance"));
+    outdoor.push(box(w.cx, w.cz, w.w, w.d, 0.04, "#a7b6b5", "outdoor:entrance"));
   }
   const er = rectToWorld(erYardRect());
   outdoor.push(box(er.cx, er.cz, er.w, er.d, 0.05, ER_YARD_COLOR, "outdoor:er-yard"));
@@ -386,6 +416,7 @@ export interface FurnitureInstance { kind: ClinicFurniture; roomId: string; boxe
 
 /** World boxes for one room's minimal furniture (pieces relative to rect). */
 export function furnitureBoxesForRoom(room: ClinicRoom): BoxSpec[] {
+  if (isForecourt(room.id)) return [];
   const kind = furnitureKindFor(room);
   const { x, y, w, h } = room.rect;
   return furniturePieces(kind).map((p, i) => {
@@ -400,6 +431,7 @@ export function buildFurnitureByKind(rooms: ClinicRoom[]): Record<string, Furnit
   const out: Record<string, FurnitureInstance[]> = {};
   for (const r of rooms) {
     const kind = furnitureKindFor(r);
+    if (isForecourt(r.id)) continue;
     (out[kind] ??= []).push({ kind, roomId: r.id, boxes: furnitureBoxesForRoom(r) });
   }
   return out;
@@ -436,14 +468,14 @@ export interface LabelSpec {
  *  authored English map labels instead of the Vietnamese ones. */
 export function labelSpecForRoom(room: ClinicRoom, locale = "vi"): LabelSpec {
   const dw = doorwayForRoom(room);
-  const insetPx = 26;
+  const insetPx = room.id === "p404" ? 70 : isForecourt(room.id) ? room.rect.h - 42 : 26;
   const px = dw.cxPx + dw.inward.x * insetPx;
   const py = dw.cyPx + dw.inward.y * insetPx;
   const lines = roomLabelLinesFor(room, locale).slice(0, 2);
   const worldW = Math.min(2.6, room.rect.w * S * 0.8);
   return {
     roomId: room.id, code: room.code, lines,
-    position: toWorld(px, py, 2.25),
+    position: toWorld(px, py, isForecourt(room.id) ? 3.2 : 2.25),
     canvasW: 256, canvasH: lines.length > 1 ? 160 : 128,
     worldW, worldH: worldW * (lines.length > 1 ? 0.625 : 0.5),
     bg: CAT_COLORS[room.category], fg: "#0f172a",
@@ -560,7 +592,7 @@ export function buildSceneSpec(input: BuildSceneInput): SceneSpec {
     wallsByCategory: buildWallsByCategory(rooms),
     floors: buildFloors(rooms),
     furnitureByKind: buildFurnitureByKind(rooms),
-    doorLeaves: rooms.map(doorLeafForRoom),
+    doorLeaves: rooms.filter((room) => !isForecourt(room.id)).map(doorLeafForRoom),
     labels: rooms.map((r) => labelSpecForRoom(r, input.locale)),
     colliders: buildColliders(rooms),
     route, markers,
@@ -568,6 +600,6 @@ export function buildSceneSpec(input: BuildSceneInput): SceneSpec {
       main: toWorld(ENTRANCE_POINT.x, ENTRANCE_POINT.y, EYE_H),
       er: toWorld(ER_ENTRANCE_POINT.x, ER_ENTRANCE_POINT.y, EYE_H),
     },
-    doorwayCount: rooms.length,
+    doorwayCount: rooms.filter(room => !isForecourt(room.id)).length,
   };
 }

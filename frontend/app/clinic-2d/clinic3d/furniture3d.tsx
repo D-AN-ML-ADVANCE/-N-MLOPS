@@ -341,7 +341,98 @@ const monitor: Part[] = [
   [.14, .8, .22, .33, .015, .02, "#44efad"],
   [.37, .87, .22, .09, .035, .02, "#ffbd53"],
 ];
+// Lobby drawings use metres. Normalize once for the shared box batch.
+function metric(kind: FurnitureKind, pieces: Part[]): Part[] {
+  const { w, d, h, y0 } = FURNITURE_KINDS[kind];
+  return pieces.map(([x, y, z, width, height, depth, tint]) =>
+    [x / w, y / (h - y0), z / d, width / w, height / (h - y0), depth / d, tint]);
+}
+
+const oak = "#cf9962";
+const ink = "#113348";
+const skin = "#d99973";
+const checkin: Part[] = [
+  // Low writing surface with open knee space and a raised transaction shelf.
+  [0, .74, .36, 1.9, .05, .83, enamel],
+  [0, .69, .74, 1.9, .05, .06, oak],
+  [0, .05, .03, 1.87, .64, .08, teal],
+  [-.55, .79, .56, .78, .21, .08, oak],
+  [-.55, 1, .6, .8, .045, .35, enamel],
+  [-.55, 1.045, .66, .5, .25, .06, ink],
+  // Monitor, keyboard, printer with paper, card terminal and document tray.
+  [-.36, .79, .25, .28, .025, .18, rubber],
+  [-.36, .815, .25, .055, .25, .05, steel],
+  [-.36, .96, .25, .55, .34, .05, rubber],
+  [-.36, .98, .221, .51, .3, .01, "#6dd4da"],
+  [-.16, .79, .04, .38, .024, .14, rubber],
+  [.68, .79, .19, .34, .22, .33, steel],
+  [.68, .98, .19, .36, .06, .34, enamel],
+  [.68, .9, -.01, .23, .01, .14, enamel],
+  [.35, .79, .58, .15, .08, .21, rubber],
+  [.35, .87, .55, .12, .01, .1, "#40dbc0"],
+  [.7, .79, .56, .28, .03, .32, teal], [.7, .82, .56, .23, .014, .29, enamel],
+  // Operator and task chair.
+  [0, 0, -.44, .55, .095, .53, rubber], [0, .095, -.44, .09, .36, .09, steel],
+  [0, .44, -.44, .52, .09, .5, rubber], [0, .5, -.73, .48, .55, .09, rubber],
+  [0, .53, -.45, .4, .55, .28, "#2988af"], [.1, .94, -.304, .1, .07, .015, enamel],
+  [0, 1.08, -.43, .12, .08, .12, skin], [0, 1.16, -.41, .22, .24, .22, skin],
+  [0, 1.36, -.41, .24, .09, .24, "#382f33"], [0, 1.19, -.298, .225, .087, .02, enamel],
+];
+for (const side of [-1, 1]) {
+  checkin.push(
+    [side * .92, 0, .36, .06, .74, .8, oak],
+    [side * .23, .82, -.37, .1, .25, .19, "#2988af"],
+    [side * .21, .81, -.17, .1, .09, .3, skin],
+    [side * .05, 1.3, -.296, .026, .018, .01, ink],
+    [side * .12, .46, -.24, .15, .16, .42, rubber],
+    [side * .12, .07, -.11, .13, .4, .14, rubber],
+  );
+}
+const rail: Part[] = [[0, .83, 0, .028, .095, 2.88, "#1673ba"]];
+for (const z of [-1.44, 0, 1.44]) {
+  rail.push([0, 0, z, .32, .038, .32, rubber], [0, .038, z, .064, .84, .064, steel],
+    [0, .81, z, .098, .17, .098, ink], [0, .951, z, .1, .018, .1, "#ffc15a"]);
+}
+
+const seats: Part[] = [[0, .31, 0, 3.6, .09, .12, rubber]];
+for (const x of [-1.42, 0, 1.42]) {
+  seats.push([x, 0, 0, .13, .05, .6, rubber], [x, .05, 0, .085, .26, .1, steel]);
+}
+for (let i = 0; i < 6; i++) {
+  const x = (i - 2.5) * .59;
+  const fabric = i === 0 ? "#ce772e" : "#267e98";
+  // Seats face north toward the call boards.
+  seats.push([x, .4, -.035, .54, .07, .5, fabric], [x, .38, .2, .5, .46, .065, steel],
+    [x, .47, .15, .52, .4, .09, fabric], [x + .29, .32, 0, .035, .29, .045, steel],
+    [x + .29, .61, 0, .055, .04, .35, rubber]);
+}
+seats.push([-1.765, .32, 0, .035, .29, .045, steel], [-1.765, .61, 0, .055, .04, .35, rubber]);
+
 const parts: Partial<Record<FurnitureKind, Part[]>> = {
+  seat_bank: metric("seat_bank", seats),
+  calls: metric("calls", [
+    [0, 0, 0, 1.35, .06, .48, rubber], [0, .06, 0, .25, 1.32, .13, steel],
+    [0, 1.35, 0, 2.2, 1.1, .16, ink], [0, 1.35, .08, 2.2, .035, .012, teal],
+  ]),
+  gate_post: metric("gate_post", [
+    [0, 0, 0, .6, .28, .8, rubber], [0, .28, 0, .54, 3.02, .74, enamel],
+    [0, .28, .37, .42, 3.02, .04, teal], [0, .28, -.37, .42, 3.02, .04, teal],
+    [0, .4, .395, .045, 2.76, .01, "#fff4ba"], [0, 3.14, 0, .6, .16, .8, oak],
+  ]),
+  gate_beam: metric("gate_beam", [
+    [0, 0, 0, 8.3, .34, .75, ink], [0, .34, 0, 8.3, .06, .8, enamel],
+    [0, .04, .38, 8.3, .05, .02, teal], [0, .04, -.38, 8.3, .05, .02, teal],
+    [0, .08, .39, .07, .23, .02, enamel], [0, .16, .39, .23, .07, .02, enamel],
+  ]),
+  checkin: metric("checkin", checkin),
+  queue: metric("queue", rail),
+  ticket: metric("ticket", [
+    [0, 0, 0, .76, .06, .56, rubber], [0, .06, -.03, .54, .9, .38, enamel],
+    [0, .1, .168, .42, .58, .02, teal], [0, .77, .17, .32, .07, .06, ink],
+    [0, .8, .225, .16, .012, .1, enamel], [0, .96, 0, .74, .9, .36, teal],
+    [0, 1, .19, .68, .82, .04, ink], [0, .9, .2, .54, .06, .16, rubber],
+    [0, .91, .27, .23, .025, .02, "#69ffcb"],
+  ]),
   bed: [
     [-.35, 0, 0, .06, .47, .77, steel], [.35, 0, 0, .06, .47, .77, steel],
     [0, .47, 0, 1, .15, 1, steel], [0, .62, 0, .96, .32, .91],
@@ -488,22 +579,103 @@ function FurnitureInstances({
   );
 }
 
+// One atlas and one draw for all south-facing signs, including the kiosks.
+function HallSigns({ items }: { items: FurnitureObject[] }) {
+  const signs = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1024;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.fillStyle = ink;
+    ctx.fillRect(0, 0, 1024, 1024);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    function label(text: string, x: number, y: number, size: number, color = "white") {
+      if (!ctx) return;
+      ctx.fillStyle = color;
+      ctx.font = `bold ${size}px Arial, sans-serif`;
+      ctx.fillText(text, x, y);
+    }
+    label("LẤY SỐ", 200, 58, 75);
+    label("QUÉT QR", 200, 451, 55, "#73f0de");
+    ctx.fillStyle = "white";
+    ctx.fillRect(52, 102, 296, 296);
+    // Decorative 13×13 motif, not an encoded ticket or a scan target.
+    ctx.fillStyle = ink;
+    for (let row = 0; row < 13; row++) {
+      for (let col = 0; col < 13; col++) {
+        const corner = (row < 6 && col !== 6) || (row > 6 && col < 6);
+        const r = Math.max(Math.abs(Math.min(row, 12 - row) - 2), Math.abs(Math.min(col, 12 - col) - 2));
+        if (corner ? r === 2 || r === 0 : (row * 7 + col * 3 + row * col) % 11 < 5) {
+          ctx.fillRect(70 + col * 20, 120 + row * 20, 20, 20);
+        }
+      }
+    }
+    for (let i = 0; i < 4; i++) {
+      label(`0${i + 1}`, 712, 64 + i * 128, 112, "#ffdc91");
+      const y = 512 + Math.floor(i / 2) * 256;
+      const x = 256 + (i % 2) * 512;
+      label(`QUẦY 0${i + 1}`, x, y + 60, 70);
+      label(`A0${42 + i}`, x, y + 180, 136, "#73f0de");
+    }
+    label("← P303  SẢNH CHỜ", 497, 41, 15, "#a4f5e6");
+    label("P203  QR • TIẾP ĐÓN →", 497, 122, 13, "#ffdc91");
+    const planes: THREE.PlaneGeometry[] = [];
+    for (const item of items) {
+      const index = (item.station ?? 1) - 1;
+      function panel(x: number, y: number, z: number, w: number, h: number,
+        left: number, top: number, width: number, height: number) {
+        const plane = new THREE.PlaneGeometry(w, h);
+        plane.translate(item.cx + x, y, item.cz + z);
+        const uv = plane.getAttribute("uv");
+        for (let i = 0; i < uv.count; i++) {
+          uv.setXY(i, (left + width * uv.getX(i)) / 1024, 1 - (top + height * (1 - uv.getY(i))) / 1024);
+        }
+        planes.push(plane);
+      }
+      if (item.kind === "gate_beam") {
+        panel(-2.1, 3.48, .405, 3.8, .39, 415, 31, 164, 20);
+        panel(2.1, 3.48, .405, 3.8, .39, 415, 112, 164, 20);
+      }
+      if (item.kind === "ticket") panel(0, 1.41, .213, .64, .8, 0, 0, 400, 500);
+      if (item.kind === "checkin") panel(-.55, 1.17, .693, .46, .23, 584, index * 128, 256, 128);
+      if (item.kind === "calls") panel(0, 1.9, .085, 2.1, 1, 0, 512 + index * 256, 1024, 256);
+    }
+    if (!planes.length) return null;
+    const geometry = mergeGeometries(planes);
+    for (const plane of planes) plane.dispose();
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    return { geometry, map };
+  }, [items]);
+  useEffect(() => () => {
+    signs?.geometry.dispose();
+    signs?.map.dispose();
+  }, [signs]);
+  if (!signs) return null;
+  return (
+    <mesh geometry={signs.geometry} raycast={() => null}>
+      <meshBasicMaterial map={signs.map} toneMapped={false} />
+    </mesh>
+  );
+}
+
 export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProps) {
   // PERF v93: one flat list (item + catalogue colour) for the single
   // instanced mesh; tree asset kinds stay on the GLB path below.
+  const base = useMemo(() => objects ?? buildAllFurniture(CLINIC_ROOMS), [objects]);
   const boxItems = useMemo(() => {
     const list: BoxInstance[] = [];
-    const base = objects ?? buildAllFurniture(CLINIC_ROOMS);
     for (const item of [...base, ...deriveVisualExtras(base)]) {
       if (ASSET_MODELS[item.kind]) continue;
       for (const part of parts[item.kind] ?? solid) list.push({ item, part });
     }
     return list;
-  }, [objects]);
+  }, [base]);
 
   const groupedByAssetKind = useMemo(() => {
     const groups = new Map<FurnitureKind, FurnitureObject[]>();
-    const base = objects ?? buildAllFurniture(CLINIC_ROOMS);
     for (const item of [...base, ...deriveVisualExtras(base)]) {
       if (!ASSET_MODELS[item.kind]) continue;
       const bucket = groups.get(item.kind);
@@ -511,7 +683,7 @@ export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProp
       else groups.set(item.kind, [item]);
     }
     return groups;
-  }, [objects]);
+  }, [base]);
 
   // IMPROVE vòng57: ONE unit box for every colour group (was one per group).
   // Owner of the shared geometry: disposed exactly once on unmount; children
@@ -537,6 +709,7 @@ export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProp
 
   return (
     <group name="clinic-furniture">
+      <HallSigns items={base} />
       {boxItems.length > 0 ? <FurnitureInstances items={boxItems} geometry={unitBox} /> : null}
       {[...groupedByAssetKind.entries()].map(([kind, items]) => (
         <Suspense key={kind} fallback={null}>

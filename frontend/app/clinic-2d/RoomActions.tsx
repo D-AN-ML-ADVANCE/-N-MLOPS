@@ -45,7 +45,7 @@ export default function RoomActions({ room, view, showRoute, copied, onToggleRou
         </>
       ) : (
         <div id="clinic-no-register-note" className="rounded-xl bg-canvas px-3 py-2">
-          <p>{t("clinic.staffHelp")}</p>
+          <p>{t(room.id === "p404" ? "clinic.gateHelp" : room.id === "p203" ? "clinic.deskHelp" : room.id === "p303" ? "clinic.waitHelp" : "clinic.staffHelp")}</p>
           {!emergency && room.id !== "p203" && (
             <button type="button" className="min-h-11 font-bold text-blue-700 underline" onClick={onReception}>
               {t("clinic.2dReceptionNote")}

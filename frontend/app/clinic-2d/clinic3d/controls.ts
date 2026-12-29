@@ -64,11 +64,7 @@
  *     (xem handler Escape bên dưới — khớp UX §2.2.1).
  *
  * Toạ độ: metres, gốc tại TÂM sàn. Theo S=0.05 của sceneSpec:
- * wx = (px - FLOOR_W/2) * 0.05 = px*0.05 - 30 (FLOOR_HALF_X_M=30),
- * wz = (py - FLOOR_H/2) * 0.05 = py*0.05 - 21.4 (FLOOR_HALF_Z_M=21.4);
- * bắc = -z. Camera three đặt ở y tính từ mặt sàn.
- * PX_TO_M=0.18 trong clinic2d-data.ts chỉ dùng cho text mét/phút đi bộ,
- * không dùng dựng cảnh 3D.
+ * World units use the same scale as map distances.
  * Góc dùng DEG ở API ngoài, đổi sang rad tại biên vào three.
  *
  * StrictMode: attach() idempotent (attach 2 lần = no-op lần 2), detach()
@@ -76,6 +72,7 @@
  * chính nó xin. Toàn bộ khởi tạo nằm trong attach, không ở module scope.
  */
 import * as THREE from "three";
+import { FLOOR_W, FLOOR_H, METRES_PER_UNIT } from "@/lib/clinic2d-data";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 // ---------------------------------------------------------------------------
@@ -86,7 +83,7 @@ export type ClinicMode = "overview" | "walk";
 
 export interface Vec2M { x: number; z: number } // metres, gốc tại tâm sàn
 
-export interface WalkSpawn { pos: Vec2M; yawDeg: number }
+export interface WalkSpawn { pos: Vec2M; yawDeg: number; pitchDeg?: number }
 
 export interface ControlsCallbacks {
   /** Phím/bàn phím xin đổi mode (1/2/Esc/Home/0). Root quyết định + setState. */
@@ -131,7 +128,7 @@ export interface ClinicControls {
   attach(): void;
   detach(): void;
   setMode(mode: ClinicMode, opts?: { spawn?: WalkSpawn }): void;
-  flyToRoom(center: Vec2M, opts?: { distanceM?: number; instant?: boolean }): void;
+  flyToRoom(center: Vec2M & { span?: number }, opts?: { distanceM?: number; instant?: boolean }): void;
   flyHome(opts?: { instant?: boolean }): void;
   aimWalk(yawDeg: number): void;
   respawn(spawn: WalkSpawn): void;
@@ -169,8 +166,8 @@ export const ORBIT_STEP_DEG = 15; // nút Xoay trái/phải overview (§2.3)
 const PAN_STEP_FRACTION = 0.15; // 15% distance (bàn phím overview §2.1.2)
 const ZOOM_IN = 0.75;
 const ZOOM_OUT = 1.33;
-const FLOOR_HALF_X_M = 30; // 1200px * 0.05m/px / 2 (sceneSpec S)
-const FLOOR_HALF_Z_M = 21.4; // 856px * 0.05m/px / 2
+const FLOOR_HALF_X_M = FLOOR_W * METRES_PER_UNIT / 2;
+const FLOOR_HALF_Z_M = FLOOR_H * METRES_PER_UNIT / 2;
 const WORLD_MARGIN_M = 3;
 // Orbit target clamp: the look-at point never leaves the building footprint
 // (floor half extents minus a small inset), so keyboard pan / fly cannot drift
@@ -849,7 +846,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
         if (setOpts?.spawn) {
           walk.pos = { ...setOpts.spawn.pos };
           walk.yawDeg = ((setOpts.spawn.yawDeg % 360) + 360) % 360;
-          walk.pitchDeg = -12;
+          walk.pitchDeg = setOpts.spawn.pitchDeg ?? -12;
         }
         applyWalkPose();
       } else {
@@ -870,7 +867,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
           azimuthDeg: from.azimuthDeg,
           polarDeg: from.polarDeg,
           // Keep side entrances and their signs inside portrait viewports.
-          distance: flyOpts?.distanceM ?? Math.max(FLY_DISTANCE_M, 10 / Math.max(0.5, camera.aspect)),
+          distance: flyOpts?.distanceM ?? (center.span
+            ? Math.max(16, center.span * 1.42 / Math.max(0.48, camera.aspect))
+            : Math.max(FLY_DISTANCE_M, 10 / Math.max(0.5, camera.aspect))),
         },
         flyOpts?.instant ?? false,
       );
@@ -892,7 +891,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       if (mode !== "walk") return;
       walk.pos = { ...spawn.pos };
       walk.yawDeg = ((spawn.yawDeg % 360) + 360) % 360;
-      walk.pitchDeg = -12;
+      walk.pitchDeg = spawn.pitchDeg ?? -12;
       applyWalkPose();
       requestRender();
     },

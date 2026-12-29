@@ -31,7 +31,7 @@ import {
 import * as THREE from "three";
 import { Canvas, useFrame } from "@react-three/fiber";
 import {
-  CLINIC_ROOMS, FLOOR_W, FLOOR_H,
+  CLINIC_ROOMS, FLOOR_W, FLOOR_H, isForecourt,
   ENTRANCE_POINT,
   ER_ENTRANCE_POINT,
   roomById,
@@ -82,14 +82,14 @@ const CANVAS_ARIA_LABEL: Record<"vi" | "en", string> = {
   en: "Hospital 3D map: floor plan of 48 rooms in 6 functional categories across 3 zones (main, west, east) with connecting corridors, the main entrance and the ambulance bay",
 };
 
-type Center = { x: number; z: number };
+type Center = { x: number; z: number; span?: number };
 
 /** Tâm hình học rect phòng theo mét world — selectedCenter cho CameraRig (không phải door). */
 function roomCenter(roomId: string): Center | null {
   const room = roomById(roomId);
   if (!room) return null;
   const w = rectToWorld(room.rect);
-  return { x: w.cx, z: w.cz };
+  return { x: w.cx, z: w.cz, span: isForecourt(room.id) ? w.w : undefined };
 }
 
 /** yawDeg quy ước controls.ts: 0 = hướng -z (bắc), tăng về +x. Port ClinicScene.tsx `yawToward` (369-373). */
@@ -143,6 +143,7 @@ function computeWalkSpawn(props: ClinicSceneProps): WalkSpawn {
   }
   return {
     pos: { x: origin.x, z: origin.z },
+    pitchDeg: originPx.y === ENTRANCE_POINT.y ? -4 : undefined,
     yawDeg: yawToward({ x: origin.x, z: origin.z }, { x: aim.x, z: aim.z }),
   };
 }
@@ -374,6 +375,17 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
       [props.selectedId, props.route],
     );
+    const previewSpawn = useMemo<WalkSpawn | undefined>(() => {
+      if (!props.preview) return;
+      // Frame a single machine or call board on narrow screens, clear of touch controls.
+      const { narrow } = props.preview;
+      const [x, y] = {
+        kiosk: [narrow ? 798 : 814.5, 948],
+        counter: [919, 902],
+        waiting: narrow ? [300, 914] : [365, 1006],
+      }[props.preview.station];
+      return { pos: toWorld(x, y), yawDeg: 0, pitchDeg: props.preview.station === "waiting" ? 0 : -8 };
+    }, [props.preview]);
     const walkSpawnRef = useRef(walkSpawn);
     useEffect(() => { walkSpawnRef.current = walkSpawn; });
 
@@ -518,6 +530,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             <fog attach="fog" args={["#e8f1fa", 85, 220]} />
             <SceneBoundary onError={reportErrorOnce}>
               <CameraRig
+                previewSpawn={previewSpawn}
                 mode={props.mode}
                 reducedMotion={props.reducedMotion}
                 selectedCenter={selectedCenter}
@@ -536,7 +549,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 matchIds={props.matchIds}
                 filtering={props.filtering}
                 route={props.route}
-                showRoute={props.showRoute}
+                showRoute={props.showRoute && !props.preview}
                 onSelectRoom={(id, source) => propsRef.current.onSelectRoom(id, source)}
                 onZoomRoom={handleZoomRoom}
                 wallHeightScale={props.mode === "walk" ? 1 : WALL_GROUP_OVERVIEW_SCALE_Y}
@@ -567,7 +580,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
           </Canvas>
         </SceneBoundary>
         {props.mode === "walk" && (
-          <svg aria-hidden="true" viewBox="-80 -50 1400 1030" className="pointer-events-none absolute left-3 top-16 z-10 w-[min(29%,174px)] rounded-lg border border-white/80 bg-slate-900/90 shadow">
+          <svg aria-hidden="true" viewBox={`-80 -50 1400 ${FLOOR_H + 150}`} className={`pointer-events-none absolute left-3 z-10 rounded-lg border border-white/80 bg-slate-900/90 shadow ${props.preview ? "top-16 w-[17%] sm:top-auto sm:bottom-3 sm:w-28" : "top-16 w-[min(29%,174px)]"}`}>
             {CLINIC_ROOMS.map(({ id, rect }) => (
               <rect key={id} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx="10" fill={id === props.selectedId ? "#fbbf24" : "#64748b"} />
             ))}

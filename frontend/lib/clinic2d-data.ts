@@ -2,7 +2,7 @@
  * Data + routing for the interactive 2D clinic map (/clinic-2d).
  * Pure module (no React): room catalog, floor-plan geometry and a
  * corridor-graph shortest path from the main entrance to any room.
- * Coordinates are SVG units (viewBox 0 0 1200 856). Scale: 1px = 0.18m.
+ * Coordinates are SVG units (viewBox 0 0 1200 1120). Scale matches the Walk camera.
  */
 
 export type ClinicCategory =
@@ -80,14 +80,28 @@ export const CATEGORY_LABELS: Record<ClinicCategory, string> = {
 
 // --- Floor plan geometry ---------------------------------------------------
 export const FLOOR_W = 1200;
-export const FLOOR_H = 856;
-const COL_X = [265, 390, 515, 640, 765, 890];
-const ROOM_W = 114;
+export const FLOOR_H = 1120;
+export const METRES_PER_UNIT = 0.05;
+export const ENTRANCE_POINT = { x: 635, y: 1090 };
+
+// Open pavilions south of the clinic. Door points mark the public aisle.
+export const FORECOURT = {
+  p303: { x: 235, y: 820, w: 260, h: 210 },
+  p404: { x: 515, y: 820, w: 240, h: 210 },
+  p203: { x: 775, y: 820, w: 260, h: 210 },
+} as const;
+export function isForecourt(id: string): id is keyof typeof FORECOURT {
+  return Object.hasOwn(FORECOURT, id);
+}
+
+// Keep door centres fixed and leave at least 1 m between neighbouring rooms.
+const COL_X = [270, 395, 520, 645, 770, 895];
+const ROOM_W = 104;
 const ROW_Y = [60, 186, 312, 438, 564, 690];
 const ROOM_H = 92;
 /** Horizontal corridor lanes (just below each row of rooms). */
 export const LANE_Y = ROW_Y.map((y) => y + ROOM_H + 12);
-const GAP_X = [272, 385, 510, 635, 760, 885, 1002];
+const GAP_X = [250, 385, 510, 635, 760, 885, 1009];
 
 function mainRect(col: number, row: number) {
   return { x: COL_X[col], y: ROW_Y[row], w: ROOM_W, h: ROOM_H };
@@ -99,13 +113,13 @@ function westRect(row: number) {
   return { x: 20, y: ROW_Y[row], w: 180, h: ROOM_H };
 }
 function westDoor(row: number) {
-  return { x: 206, y: ROW_Y[row] + ROOM_H / 2 };
+  return { x: 210, y: ROW_Y[row] + ROOM_H / 2 };
 }
 function eastRect(row: number) {
   return { x: 1025, y: ROW_Y[row], w: 155, h: ROOM_H };
 }
 function eastDoor(row: number) {
-  return { x: 1019, y: ROW_Y[row] + ROOM_H / 2 };
+  return { x: 1016, y: ROW_Y[row] + ROOM_H / 2 };
 }
 
 type Raw = [
@@ -125,7 +139,7 @@ const RAW_MAIN: Raw[] = [
   // Row 2
   ["p201", "P201", "Nhi khoa", "Pediatrics", ["Nhi khoa"], "main", "kham", "BS. Vũ Ngọc Linh", "07:00–16:30", ["Khám trẻ em", "Tiêm chủng mở rộng", "Theo dõi tăng trưởng"], true, 8, 24],
   ["p202", "P202", "Xét nghiệm (Lab)", "Laboratory", ["Xét nghiệm", "(Lab)"], "main", "canlam", "KTV. Bùi Văn Đức", "06:30–17:00", ["Xét nghiệm máu", "Xét nghiệm nước tiểu", "Sinh hóa, miễn dịch"], true, 7, 14],
-  ["p203", "P203", "Tiếp đón & Đăng ký", "Reception & Registration", ["Tiếp đón", "& Đăng ký"], "main", "hanhchinh", "—", "24/7", ["Đăng ký khám bệnh", "Phát số thứ tự", "Hướng dẫn thủ tục"], true, 3, 5],
+  ["p203", "P203", "Tiếp đón & Đăng ký", "Reception & Registration", ["Tiếp đón", "& Đăng ký"], "main", "hanhchinh", "—", "24/7", ["Bàn lễ tân", "Máy QR nhận vé", "Sảnh xếp hàng lấy số", "Đăng ký khám bệnh", "Phát số thứ tự"], true, 3, 5],
   ["p204", "P204", "Bảo hiểm y tế (BHYT)", "Health Insurance (BHYT)", ["Bảo hiểm", "y tế (BHYT)"], "main", "hanhchinh", "—", "07:00–17:00", ["Tiếp nhận thẻ BHYT", "Tra cứu quyền lợi", "Thanh toán viện phí"], true, 4, 10],
   ["p205", "P205", "Chẩn đoán hình ảnh", "Diagnostic Imaging", ["Chẩn đoán", "hình ảnh"], "main", "canlam", "BS. Ngô Thanh Phong", "07:00–17:00", ["X-quang", "CT Scanner", "MRI"], true, 5, 14],
   ["p206", "P206", "Ngoại tổng quát", "General Surgery Clinic", ["Ngoại tổng", "quát"], "main", "kham", "BS. Hoàng Đức Anh", "07:00–16:30", ["Khám ngoại khoa", "Thay băng, cắt chỉ", "Tư vấn phẫu thuật"], true, 3, 9],
@@ -187,6 +201,8 @@ export function normalizeVi(s: string): string {
 function toRoom(raw: Raw, rect: ClinicRoom["rect"], door: ClinicRoom["door"]): ClinicRoom {
   const [id, code, nameVi, nameEn, labelLines, zone, category, doctor, hours, services, open, queueNow, waitMins] = raw;
   const keywords = [normalizeVi(nameVi), normalizeVi(nameEn), code.toLowerCase(), normalizeVi(doctor), ...services.map(normalizeVi)];
+  if (id === "p203") keywords.push("qr ticket kiosk", "ticket queue", "reception desk", "check in", "lay ve");
+  if (isForecourt(id)) keywords.push("forecourt outdoor", "sanh ngoai");
   const searchNameVi = keywords[0];
   return {
     id, code, nameVi, nameEn, labelLines, zone, category, doctor, hours, services,
@@ -200,7 +216,15 @@ function toRoom(raw: Raw, rect: ClinicRoom["rect"], door: ClinicRoom["door"]): C
 }
 
 export const CLINIC_ROOMS: ClinicRoom[] = [
-  ...RAW_MAIN.map((raw, i) => toRoom(raw, mainRect(i % 6, Math.floor(i / 6)), mainDoor(i % 6, Math.floor(i / 6)))),
+  ...RAW_MAIN.map((raw, i) => {
+    const id = raw[0];
+    if (isForecourt(id)) {
+      const rect = FORECOURT[id];
+      return toRoom(raw, rect, { x: rect.x + rect.w / 2, y: 980 });
+    }
+    const row = Math.floor(i / 6);
+    return toRoom(raw, mainRect(i % 6, row), mainDoor(i % 6, row));
+  }),
   ...RAW_WEST.map((raw, i) => toRoom(raw, westRect(i), westDoor(i))),
   ...RAW_EAST.map((raw, i) => toRoom(raw, eastRect(i), eastDoor(i))),
 ];
@@ -258,9 +282,8 @@ export function searchRooms(query: string, zone: ClinicZone | "all", category: C
 }
 
 // --- Corridor routing (Dijkstra over lane / spine / door nodes) ------------
-export const ENTRANCE_POINT = { x: 697, y: 818 };
 export const ER_ENTRANCE_POINT = { x: 1188, y: 484 };
-const PX_TO_M = 0.18;
+
 const WALK_M_PER_MIN = 80;
 
 interface Pt { x: number; y: number }
@@ -304,6 +327,7 @@ function buildGraph() {
   for (const room of CLINIC_ROOMS) {
     const doorId = `door-${room.id}`;
     addNode(doorId, room.door.x, room.door.y);
+    if (isForecourt(room.id)) continue;
     if (room.zone === "main") {
       const row = Math.floor(CLUSTER_INDEX(room.id));
       const sorted = GAP_X.map((x, gi) => ({ gi, d: Math.abs(x - room.door.x) })).sort((a, b) => a.d - b.d);
@@ -317,7 +341,10 @@ function buildGraph() {
   }
   // Entrances
   addNode("entrance", ENTRANCE_POINT.x, ENTRANCE_POINT.y);
-  addEdge("entrance", "g5-3");
+  addEdge("entrance", "door-p404");
+  addEdge("door-p404", "door-p303");
+  addEdge("door-p404", "door-p203");
+  addEdge("door-p404", "g5-3");
   addNode("erOutside", ER_ENTRANCE_POINT.x, ER_ENTRANCE_POINT.y);
   addNode("erCorner", ER_ENTRANCE_POINT.x, LANE_Y[3]);
   addEdge("erOutside", "erCorner");
@@ -407,7 +434,7 @@ function simplifyPoints(rawPoints: Pt[]): Pt[] {
 function buildSteps(points: Pt[], room: ClinicRoom, originLabel: string): string[] {
   const steps: string[] = [];
   if (points.length < 2) return [`Đến ${room.nameVi} (${room.code}).`];
-  const segLen = (i: number) => Math.round(dist(points[i], points[i + 1]) * PX_TO_M);
+  const segLen = (i: number) => Math.round(dist(points[i], points[i + 1]) * METRES_PER_UNIT);
   const d0x = points[1].x - points[0].x;
   const d0y = points[1].y - points[0].y;
   steps.push(
@@ -425,6 +452,7 @@ function buildSteps(points: Pt[], room: ClinicRoom, originLabel: string): string
     if (segLen(i) === 0) continue; // sub-metre hop into the door (east/west rooms)
     steps.push(`${turn} tại nút giao, đi tiếp khoảng ${segLen(i)} m.`);
   }
+  if (isForecourt(room.id)) return [...steps, `Đến ${room.nameVi} (${room.code}).`];
   steps.push(`Đến nơi — ${room.nameVi} (${room.code}). Cửa phòng ngay tại điểm dừng trên sơ đồ.`);
   return steps;
 }
@@ -437,7 +465,7 @@ export function buildRoute(roomId: string): RouteResult | null {
   const found = dijkstraPath(start, `door-${room.id}`);
   if (!found) return null;
   const points = simplifyPoints(found.rawPoints);
-  const meters = Math.round(found.pxTotal * PX_TO_M);
+  const meters = Math.round(found.pxTotal * METRES_PER_UNIT);
   return {
     points,
     steps: buildSteps(points, room, routeOriginLabel(room)),
@@ -467,7 +495,7 @@ export function routeBetweenRooms(fromId: string, toId: string): RouteResult | n
   const found = dijkstraPath(`door-${from.id}`, `door-${to.id}`);
   if (!found) return null;
   const points = simplifyPoints(found.rawPoints);
-  const meters = Math.round(found.pxTotal * PX_TO_M);
+  const meters = Math.round(found.pxTotal * METRES_PER_UNIT);
   return {
     points,
     steps: buildSteps(points, to, originLabel),
@@ -783,7 +811,7 @@ export function routeThroughRooms(roomIds: string[]): RouteThroughRoomsResult | 
   for (let i = 0; i < roomIds.length - 1; i++) {
     const found = dijkstraPath(`door-${roomIds[i]}`, `door-${roomIds[i + 1]}`);
     if (!found) return null;
-    const meters = Math.round(found.pxTotal * PX_TO_M);
+    const meters = Math.round(found.pxTotal * METRES_PER_UNIT);
     legs.push({
       fromRoomId: roomIds[i],
       toRoomId: roomIds[i + 1],

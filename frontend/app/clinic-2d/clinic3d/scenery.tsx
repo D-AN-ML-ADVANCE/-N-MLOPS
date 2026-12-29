@@ -10,7 +10,7 @@
  * Geometry source of truth: ./sceneSpec `buildSceneSpec({ rooms: CLINIC_ROOMS })`
  * (wallsByCategory / floors / doorLeaves / labels), `routeRibbon`, `routeMarkers`,
  * `doorwayForRoom`, `rectToWorld`. Colours: walls = WALL_COLOR (off-white with
- * baked vertical AO vertex shading) so the category-tinted floors (CAT_COLORS)
+ * baked vertical AO vertex shading) so the category-tinted floors (roomFinish)
  * carry the colour coding. The key directional light casts soft shadows (root
  * Canvas shadows="soft"); floors/slab/walls receive, walls/doors/furniture cast.
  */
@@ -19,11 +19,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
-import { CLINIC_ROOMS, roomById, type ClinicCategory, type RouteResult } from "@/lib/clinic2d-data";
+import { CLINIC_ROOMS, isForecourt, roomById, type ClinicCategory, type RouteResult } from "@/lib/clinic2d-data";
 import {
   buildSceneSpec, routeRibbon, routeMarkers, doorwayForRoom, rectToWorld, toWorld,
   erYardRect,
-  WALL_COLOR, WALL_H, WALL_T, DOOR_H_M, DOOR_W_PX, S, CAT_COLORS, FLOOR_COLOR,
+  WALL_COLOR, WALL_H, WALL_T, DOOR_H_M, DOOR_W_PX, S, roomFinish, FLOOR_COLOR,
   MAIN_ORIGIN_PX, ER_ORIGIN_PX,
   type BoxSpec, type LabelSpec,
 } from "./sceneSpec";
@@ -258,7 +258,7 @@ function ContactShadow() {
     t.colorSpace = THREE.SRGBColorSpace;
     return t;
   }, []);
-  const geometry = useMemo(() => new THREE.PlaneGeometry(78, 58), []);
+  const geometry = useMemo(() => new THREE.PlaneGeometry(78, 70), []);
   useEffect(() => () => {
     disposeOnce(texture);
     disposeOnce(geometry);
@@ -660,19 +660,20 @@ export function ClinicScenery(props: ClinicSceneryProps) {
 
 // Ground and scaled doorway trim share one draw call.
   const groundGeometry = useMemo(() => {
-    const thresholds: BoxSpec[] = CLINIC_ROOMS.map((room) => {
+    const enclosed = CLINIC_ROOMS.filter((room) => !isForecourt(room.id));
+    const thresholds: BoxSpec[] = enclosed.map((room) => {
       const dw = doorwayForRoom(room);
       const alongX = dw.side === "bottom";
       return {
         cx: dw.center.x, cz: dw.center.z,
         w: alongX ? dw.widthPx * S : WALL_T,
         d: alongX ? WALL_T : dw.widthPx * S,
-        y0: 0.005, h: 0.07,
+        y0: 0.005, h: 0.05,
         color: "#dbe3ec", tag: `threshold:${room.id}`,
       };
     });
     const frames: BoxSpec[] = [];
-    for (const room of CLINIC_ROOMS) {
+    for (const room of enclosed) {
       const dw = doorwayForRoom(room);
       const alongX = dw.side === "bottom";
       const width = dw.widthPx * S;
@@ -779,12 +780,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   }, []);
 
   // P2-A (PERF-OPT): 48 room floors -> 1 InstancedMesh over a unit box.
-  // Instance index = CLINIC_ROOMS index; matrix centre y=0.045, scale
-  // w x 0.05 x d from rectToWorld — identical volumes to the old per-room
-  // boxes. Colour per instance via setColorAt from CAT_COLORS (material opaque
-  // white); dimming is a colour fade toward FLOOR_COLOR in the layout
-  // effect below. Selected room (and all rooms when not filtering) keep
-  // CAT_COLORS. Raycast off: picking is owned by the P2-B pick proxies.
+  // Keep room indices aligned with picking. Floor tops stay below the route.
   const floorMeshRef = useRef<THREE.InstancedMesh | null>(null);
   const floorGeometry = unitBoxGeometry;
   const floorMaterial = useMemo(
@@ -808,8 +804,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const scale = new THREE.Vector3();
     CLINIC_ROOMS.forEach((room, i) => {
       const w = rectToWorld(room.rect);
-      position.set(w.cx, 0.045, w.cz);
-      scale.set(w.w, 0.05, w.d);
+      position.set(w.cx, 0.0225, w.cz);
+      scale.set(w.w, 0.045, w.d);
       matrix.compose(position, quaternion, scale);
       mesh.setMatrixAt(i, matrix);
     });
@@ -829,7 +825,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const longWaitTint = new THREE.Color(QUEUE_LONG_WAIT_TINT);
     const closedTint = new THREE.Color(QUEUE_CLOSED_TINT);
     CLINIC_ROOMS.forEach((room, i) => {
-      base.set(CAT_COLORS[room.category]);
+      base.set(roomFinish(room));
       // Queue state, same rules the 2D map uses for its badge and status dot:
       // a closed room recedes toward the neutral grey, an open room with a long
       // wait warms toward the badge amber. Long wait wins because an open busy
@@ -854,14 +850,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     }, longWaitLabel);
   }, [spec, longWaitLabel]);
 
-  // Lane25 HANDOFF 4.4 / audit 35: exactly 5 NEW area sprites (<=5), no colliders,
-  // no change to room labels. Positions from 2D SVG text (Clinic2DClient):
-  // north titles y=58 (outside/above top room row y>=60, so no room-label overlap
-  // in overview), main gate (697,814), ER yard uses 3D erYardRect centre
-  // (2D text 1101,478 sits inside east rooms in 3D; yard rect x1180..1350 is clear).
-  // HIDDEN26-QA-FIX (overview 01): north titles + ER yard were 4.2m wide at
-  // y<=2.6 — illegible at default overview zoom. Scale those 4 up x~1.5-1.67
-  // and raise them; gate label, room labels and sprite count unchanged.
+  // P404 uses its own room label rather than a second gate billboard.
   const areaLabels = useMemo(() => {
     const er = erYardRect();
     const mk = (key: string, text: string, bg: string, fg: string, px: number, py: number, y: number, w = 4.2) => {
@@ -876,12 +865,10 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     // legible at the default overview without overlapping the top room row
     // (west 22..212 px, main 537..727, east 945..1135 in SVG space; room
     // columns start at x=225 and the next wing pair is >300 px away).
-    // Gate and ER yard signs keep their footprint but grow with the font fit.
     return [
       mk("area-west", en ? "WEST WING" : "CÁNH TÂY", "#fde68a", "#713f12", 117, 58, 3.9, 9.5),
       mk("area-main", en ? "MAIN BUILDING" : "TÒA CHÍNH", "#dbe4ee", "#0f172a", 632, 58, 3.9, 9.5),
       mk("area-east-er", en ? "EMERGENCY · EAST" : "CẤP CỨU · ĐÔNG", "#fecaca", "#7f1d1d", 1040, 58, 3.9, 9.5),
-      mk("gate-main", en ? "★ MAIN GATE · P404" : "★ CỔNG CHÍNH — P404", "#f8fafc", "#0f172a", 697, 814, 2.2),
       mk("er-yard", en ? "AMBULANCE BAY" : "BÃI XE CỨU THƯƠNG", "#fee2e2", "#991b1b", er.x + er.w / 2, er.y + er.h / 2, 2.8, 6.2),
     ];
   }, [sceneLocale]);
@@ -927,19 +914,20 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // PERF v94: A/B markers — 2 sprite texture -> 1 atlas 256x128 (2 cell 128x128)
   // billboard instanced; 2 base + 2 pole mesh -> 2 InstancedMesh (instanceColor).
   // Route bat: 6 draw call -> 3; route tat (chi A): 3 -> 3 (khong hoi quy).
+  const lowMarker = labelCulling && isForecourt(selectedId);
   const markerAtlas = useMemo<LabelAtlas | null>(
     () =>
       buildBillboardAtlas(
         markers.map((m) => ({
-          position: [m.position.x, 2.25, m.position.z] as [number, number, number],
-          scale: [1.35, 1.35] as [number, number],
+          position: [m.position.x, lowMarker ? 0.85 : 2.25, m.position.z] as [number, number, number],
+          scale: lowMarker ? [0.72, 0.72] as [number, number] : [1.35, 1.35] as [number, number],
           paint: (ctx, ox, oy) => drawLetterCell(ctx, m.label, m.color, ox, oy),
         })),
         markers.length,
         128,
         128,
       ),
-    [markers],
+    [markers, lowMarker],
   );
   const markerBaseGeometry = useMemo(() => new THREE.CylinderGeometry(0.55, 0.55, 0.07, 24), []);
   const markerPoleGeometry = useMemo(() => new THREE.CylinderGeometry(0.045, 0.045, 2.0, 8), []);
@@ -973,7 +961,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     }
     if (pole) {
       markers.forEach((m, i) => {
-        matrix.makeTranslation(m.position.x, 1.0, m.position.z);
+        const height = lowMarker ? 0.35 : 1;
+        matrix.makeScale(1, height, 1).setPosition(m.position.x, height, m.position.z);
         pole.setMatrixAt(i, matrix);
         pole.setColorAt(i, color.set(m.color));
       });
@@ -984,7 +973,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       pole.castShadow = false;
       pole.receiveShadow = false;
     }
-  }, [markers]);
+  }, [markers, lowMarker]);
 
   // Route ribbon merged (PERF-RIBBON.md): N segment boxes + N joint cylinders
   // baked into ONE geometry (route bật 2N+4 -> 5 draw calls). Geometry
@@ -1303,7 +1292,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         const dz = label.position.z - camPos.z;
         const d2 = dx * dx + dz * dz;
         let v = 1;
-        if (dimmed) {
+        if (dimmed || (cull && isForecourt(label.roomId) && d2 < 64)) {
           v = 0;
         } else if (cull && label.roomId !== sel) {
           // 12 m outer (imperative parity), 0.5 m inner (don't paste a sign on
@@ -1422,8 +1411,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         shadow-normalBias={0.03}
         shadow-camera-left={-38}
         shadow-camera-right={38}
-        shadow-camera-top={32}
-        shadow-camera-bottom={-32}
+        shadow-camera-top={38}
+        shadow-camera-bottom={-38}
         shadow-camera-near={1}
         shadow-camera-far={160}
       />
@@ -1451,8 +1440,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         </mesh>
       )}
 
-      {/* Room floors: P2-A one InstancedMesh (unit box scaled w x 0.05 x d,
-          instanceColor from CAT_COLORS, dimming as colour fade — matrices and
+      {/* Room floors: P2-A one InstancedMesh (unit box scaled w x 0.045 x d,
+          instanceColor from roomFinish, dimming as colour fade — matrices and
           colours set in layout effects above). Raycast off: picking owned
           by the P2-B pick proxies below. */}
       {CLINIC_ROOMS.length > 0 && (
@@ -1503,7 +1492,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         />
       )}
 
-      {/* Lane25: 5 area/entry signs (west/main/east + gate + ER yard) — PERF v94
+      {/* Lane25: 4 area signs (west/main/east + ER yard) — PERF v94
           one instanced atlas billboard (1 draw call, was 5 sprites). renderOrder
           19 < room labels 20; depthTest like room labels; raycast off. */}
       {areaAtlas && (
@@ -1585,7 +1574,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
             <boxGeometry args={[selectedWorld.w + 0.06, 0.02, selectedWorld.d + 0.06]} />
             <meshBasicMaterial color="#10b981" transparent opacity={0.3} depthWrite={false} />
           </mesh>
-          <mesh position={[selectedWorld.cx, 2.15, selectedWorld.cz]} renderOrder={18} raycast={() => null}>
+          <mesh visible={!labelCulling || !isForecourt(selectedId)} position={[selectedWorld.cx, 2.15, selectedWorld.cz]} renderOrder={18} raycast={() => null}>
             <cylinderGeometry args={[0.12, 0.12, 4.1, 12, 1, true]} />
             <meshBasicMaterial color="#10b981" transparent opacity={0.32} depthWrite={false} side={THREE.DoubleSide} />
           </mesh>

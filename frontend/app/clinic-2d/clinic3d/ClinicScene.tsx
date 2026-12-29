@@ -27,6 +27,7 @@ export interface ClinicSceneProps {
   route: RouteResult | null;
   showRoute: boolean;
   mode: ClinicMode;
+  preview?: { narrow: boolean; station: "kiosk" | "counter" | "waiting" };
   reducedMotion: boolean;
   initialRoomId: string | null;
   journeyWalkActive: boolean;
