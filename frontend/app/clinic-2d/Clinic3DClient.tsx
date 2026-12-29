@@ -13,7 +13,7 @@ import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
   ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
-  Undo2, Scan, Search, Shrink, Stethoscope, X,
+  Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
 } from "lucide-react";
 import {
   CLINIC_ROOMS, isForecourt,
@@ -200,6 +200,13 @@ export default function Clinic3DClient() {
   const board = useRoomBoard();
   const [doorOpen, setDoorOpen] = useState(false);
   const [preview, setPreview] = useState<ClinicSceneProps["preview"]>();
+  const [floating, setFloating] = useState(true);
+  function toggleLayout() {
+    setFloating(!floating);
+    try {
+      localStorage.setItem("queueless.clinic.layout", floating ? "dock" : "float");
+    } catch { /* Keep the in-memory preference when storage is blocked. */ }
+  }
   const [running, setRunning] = useState(false);
   const [mode, setMode] = useState<ClinicMode>("overview");
   const [journeyWalkActive, setJourneyWalkActive] = useState(false);
@@ -409,6 +416,9 @@ export default function Clinic3DClient() {
     const onRm = () => setReducedMotion(rm.matches);
     onRm();
     rm.addEventListener("change", onRm);
+    try {
+      if (localStorage.getItem("queueless.clinic.layout") === "dock") setFloating(false);
+    } catch { /* Storage is optional. */ }
     const coarseMq = window.matchMedia("(pointer: coarse)");
     const onCoarse = () => setIsCoarse(coarseMq.matches);
     onCoarse();
@@ -838,6 +848,50 @@ export default function Clinic3DClient() {
           :fullscreen .clinic-mode-bar, :fullscreen .clinic-picker-bar { padding-block: 3px; }
           .clinic-full-view { display: grid; grid-template-columns: minmax(0, 1fr) 292px; }
         }
+        .clinic-stage[data-floating="true"] {
+          .clinic-mode-bar { background: #bdd5eb; border: 0; }
+          .clinic-mode-bar button { border-radius: 999px; box-shadow: 0 1px 4px #0f172a29; }
+          .clinic-full-view { display: flex; }
+          .clinic-controls {
+            position: absolute; inset: 0; z-index: 15; pointer-events: none;
+            padding: 0; background: transparent; border: none;
+          }
+          .clinic-controls button, .clinic-pad > [aria-hidden] {
+            pointer-events: auto; box-shadow: 0 2px 6px #0f172a40;
+          }
+          .clinic-pad { display: contents; }
+          .clinic-pad > [aria-hidden] { position: absolute; left: 8px; bottom: 8px; opacity: .9; }
+          .clinic-pad > div:not([aria-hidden]) { position: absolute; right: 8px; bottom: 108px; }
+          .clinic-pad span { display: none; }
+          .clinic-pad > button { position: absolute; right: 8px; bottom: 56px; width: 48px; }
+          .clinic-pad > button:last-child { bottom: 8px; }
+          .clinic-tools { position: absolute; top: 8px; right: 8px; flex-direction: column; }
+          .clinic-controls [role="img"] {
+            position: absolute; bottom: 8px; right: 8px; min-width: 0;
+            max-width: calc(100% - 16px); padding-right: 10px; gap: 0;
+            background: #0f172ae6; color: white; border-radius: 10px;
+            font-size: 12px; box-shadow: 0 2px 6px #0f172a26;
+          }
+          .clinic-pad + [role="img"] { right: 64px; max-width: calc(100% - 172px); }
+          .clinic-minimap { top: 8px; left: 8px; bottom: auto; max-width: 26%; }
+        }
+        @media (max-height: 400px) {
+          :fullscreen .clinic-stage[data-floating="true"] {
+            .clinic-pad > div:not([aria-hidden]) { right: 60px; bottom: 56px; }
+            .clinic-tools { flex-direction: row; }
+            .clinic-minimap { left: 108px; max-width: 54px; }
+          }
+        }
+        @media (max-width: 359px) {
+          .clinic-stage[data-floating="true"] .clinic-pad + [role="img"] {
+            font-size: 11px; padding-right: 6px;
+          }
+          .clinic-stage[data-floating="true"] .clinic-pad + [role="img"] span:first-child {
+            font-size: 12px; padding-inline: 5px;
+          }
+          .clinic-mode-bar { padding-inline: 3px; gap: 2px; }
+          .clinic-mode-bar [role="group"] button { padding-inline: 5px; }
+        }
         #clinic-room-title, #clinic-room-list { scroll-margin-top: 1rem; }
       `}</style>
 
@@ -1076,6 +1130,7 @@ export default function Clinic3DClient() {
             wrapperRef.current?.focus({ preventScroll: true });
             wrapperRef.current?.scrollIntoView({ block: "center", behavior: reducedMotion ? "instant" : "smooth" });
           }} />
+          <div className="clinic-stage relative flex flex-auto flex-col" data-floating={floating && !webglError && !graphicsInterrupted}>
           <div className="clinic-mode-bar sticky top-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-border bg-surface-muted p-1.5 sm:p-2">
             <div className="flex flex-wrap gap-1 sm:gap-2" role="group" aria-label={t("clinic.modeGroup")}>
               <button
@@ -1107,6 +1162,12 @@ export default function Clinic3DClient() {
                 </button>
               )}
             </div>
+            <button type="button" onClick={toggleLayout}
+              aria-label={t(floating ? "clinic.dockControls" : "clinic.floatControls")}
+              title={t(floating ? "clinic.dockControls" : "clinic.floatControls")}
+              className="clinic-layout-toggle ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border-strong bg-surface text-ink shadow-sm hover:bg-canvas focus-visible:ring-2 focus-visible:ring-emerald-500">
+              {floating ? <PanelBottom size={20} aria-hidden="true" /> : <Gamepad2 size={20} aria-hidden="true" />}
+            </button>
             {isFullscreen && (
               <button
                 type="button" onClick={toggleFullscreen}
@@ -1119,7 +1180,7 @@ export default function Clinic3DClient() {
             )}
           </div>
 
-          <div className={isFullscreen ? "clinic-full-view" : ""}>
+          <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
               tabIndex={0}
@@ -1188,9 +1249,9 @@ export default function Clinic3DClient() {
             <div id="clinic3d-live" role="status" aria-live="polite" className="sr-only">
               {announcement}
             </div>
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-2 py-1.5">
+            <div className="clinic-controls flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-2 py-1.5">
               {touchWalk && (
-                <div className="grid w-full select-none grid-cols-[92px_minmax(92px,1fr)_56px] gap-1 sm:max-w-[272px]">
+                <div className="clinic-pad grid w-full select-none grid-cols-[92px_minmax(92px,1fr)_56px] gap-1 sm:max-w-[272px]">
                   <div
                     aria-hidden="true"
                     className="row-span-2 flex h-[92px] w-[92px] touch-none items-center justify-center rounded-full border border-border-strong bg-surface-muted shadow-inner"
@@ -1254,9 +1315,9 @@ export default function Clinic3DClient() {
               )}
               <div role="img" title={`A: ${origin} · B: ${selected.code} · ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: origin, b: `${selected.code} · ${roomNameFor(selected, locale)}` })} className="flex min-w-[min(100%,166px)] flex-1 items-center gap-2 wrap-anywhere text-sm font-bold text-ink">
                 <span className="shrink-0 rounded-lg bg-slate-900 px-2 py-1 text-sm font-extrabold tracking-wide text-white">{selected.code}</span>
-                {roomNameFor(selected, locale)}
+                <span className="min-w-0 truncate">{roomNameFor(selected, locale)}</span>
               </div>
-              <div className="ml-auto flex select-none gap-1">
+              <div className="clinic-tools ml-auto flex select-none gap-1">
                 {!touchWalk && turnButtons}
                 {mode === "walk" ? (
                   <button
@@ -1273,6 +1334,7 @@ export default function Clinic3DClient() {
             </div>
           </div>
 
+          </div>
           <p id="clinic3d-kb-help" className="sr-only">
             {mode === "walk" ? t("clinic.kbHelpWalk") : t("clinic.kbHelpOverview")}
           </p>
