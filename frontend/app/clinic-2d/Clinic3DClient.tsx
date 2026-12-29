@@ -13,7 +13,7 @@ import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
   ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
-  Scan, Search, Shrink, Stethoscope, X,
+  Undo2, Scan, Search, Shrink, Stethoscope, X,
 } from "lucide-react";
 import {
   CLINIC_ROOMS, isForecourt,
@@ -222,6 +222,7 @@ export default function Clinic3DClient() {
   const [reducedMotion, setReducedMotion] = useState(false);
   const [initialRoomId, setInitialRoomId] = useState<string | null>(null);
   const [isCoarse, setIsCoarse] = useState(false);
+  const touchWalk = mode === "walk" && isCoarse;
   const [joy, setJoy] = useState({ x: 0, y: 0 });
   const sceneRef = useRef<ClinicSceneHandle | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
@@ -806,6 +807,12 @@ export default function Clinic3DClient() {
   const handleSceneReady = useCallback(() => setSceneReady(true), []);
   const handleSceneError = useCallback(() => setWebglError(true), []);
 
+  const turnButtons = (
+    <>
+      <TurnButton direction={-1} mode={mode} sceneRef={sceneRef} />
+      <TurnButton direction={1} mode={mode} sceneRef={sceneRef} />
+    </>
+  );
 
   return (
     <>
@@ -825,6 +832,11 @@ export default function Clinic3DClient() {
           -webkit-appearance: none;
           appearance: none;
           display: none;
+        }
+        .clinic-full-view { display: flex; flex-direction: column; flex: 1 0 auto; }
+        @media (min-width: 600px) and (max-height: 540px) {
+          :fullscreen .clinic-mode-bar, :fullscreen .clinic-picker-bar { padding-block: 3px; }
+          .clinic-full-view { display: grid; grid-template-columns: minmax(0, 1fr) 292px; }
         }
         #clinic-room-title, #clinic-room-list { scroll-margin-top: 1rem; }
       `}</style>
@@ -1055,7 +1067,7 @@ export default function Clinic3DClient() {
 
       <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-3 px-3 py-2 sm:gap-4 sm:px-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Map */}
-        <section ref={mapSectionRef} aria-label={t("clinic.map3dLabel")} className={`relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dbeafe] shadow-sm lg:self-start ${isFullscreen ? "flex h-full min-h-0 flex-col" : ""}`}>
+        <section ref={mapSectionRef} aria-label={t("clinic.map3dLabel")} className={`relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dbeafe] shadow-sm lg:self-start ${isFullscreen ? "flex h-full min-h-0 flex-col overflow-y-auto [&>*]:shrink-0" : ""}`}>
           <MyVisit visit={visit} hours={board.failed ? undefined : board.queues?.find(row => row.room === visit?.room?.toLowerCase())?.timing} onLocate={(id) => {
             clearFilters();
             handleModeChange("overview");
@@ -1064,231 +1076,201 @@ export default function Clinic3DClient() {
             wrapperRef.current?.focus({ preventScroll: true });
             wrapperRef.current?.scrollIntoView({ block: "center", behavior: reducedMotion ? "instant" : "smooth" });
           }} />
-          {isFullscreen && (
-            <button
-              type="button" onClick={toggleFullscreen}
-              className="absolute right-3 top-3 z-30 flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-              aria-label={t("clinic.fullscreenExit")}
-              title={t("clinic.fullscreenExitTitle")}
-            >
-              <Shrink className="h-5 w-5" aria-hidden="true" />
-            </button>
-          )}
-
-          <div className={`relative ${isFullscreen ? "flex min-h-0 flex-1 flex-col" : ""}`}>
-          <div className="absolute left-2 top-3 z-30 flex gap-1 sm:left-3 sm:gap-1.5" role="group" aria-label={t("clinic.modeGroup")}>
-            <button
-              type="button"
-              onClick={() => handleModeChange("overview", "button")}
-              aria-pressed={mode === "overview"}
-              aria-keyshortcuts="1"
-              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-2 py-2 text-xs font-extrabold shadow sm:px-3.5 sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${mode === "overview" ? "bg-primary text-white" : "border border-border-strong bg-white/95 text-slate-800 hover:bg-canvas active:bg-surface-muted"}`}
-            >
-              <Eye className="hidden h-4 w-4 shrink-0 sm:inline" aria-hidden="true" /> {t("clinic.modeOverview")}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleModeChange("walk", mode === "walk" ? "key2" : "button")}
-              aria-pressed={mode === "walk"}
-              aria-keyshortcuts="2"
-              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-2 py-2 text-xs font-extrabold shadow sm:px-3.5 sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${mode === "walk" ? "bg-primary text-white" : "border border-border-strong bg-white/95 text-slate-800 hover:bg-canvas active:bg-surface-muted"}`}
-            >
-              <Footprints className="hidden h-4 w-4 shrink-0 sm:inline" aria-hidden="true" /> {t("clinic.modeWalk")}
-            </button>
-            {mode === "walk" && (
-              <button type="button" aria-pressed={running} aria-label={t("clinic.run")} title={t("clinic.runHint")}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-full border border-border-strong bg-white px-2 text-xs font-extrabold text-slate-800 shadow focus-visible:ring-2 focus-visible:ring-emerald-600 aria-pressed:border-slate-900 aria-pressed:bg-slate-900 aria-pressed:text-white sm:px-3 sm:text-sm"
-                onClick={() => {
-                  setRunning(value => !value);
-                  wrapperRef.current?.focus({ preventScroll: true });
-                }}>
-                {t("clinic.run")} <span aria-hidden="true" className="tabular-nums">{running ? "3×" : "1×"}</span>
+          <div className="clinic-mode-bar sticky top-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-border bg-surface-muted p-1.5 sm:p-2">
+            <div className="flex flex-wrap gap-1 sm:gap-2" role="group" aria-label={t("clinic.modeGroup")}>
+              <button
+                type="button"
+                onClick={() => handleModeChange("overview", "button")}
+                aria-pressed={mode === "overview"}
+                aria-keyshortcuts="1"
+                className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-extrabold sm:px-3.5 sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${mode === "overview" ? "bg-primary text-white" : "border border-border-strong bg-surface text-slate-800 hover:bg-canvas active:bg-surface-muted"}`}
+              >
+                <Eye className="hidden h-4 w-4 shrink-0 sm:inline" aria-hidden="true" /> {t("clinic.modeOverview")}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeChange("walk", mode === "walk" ? "key2" : "button")}
+                aria-pressed={mode === "walk"}
+                aria-keyshortcuts="2"
+                className={`inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-extrabold sm:px-3.5 sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 ${mode === "walk" ? "bg-primary text-white" : "border border-border-strong bg-surface text-slate-800 hover:bg-canvas active:bg-surface-muted"}`}
+              >
+                <Footprints className="hidden h-4 w-4 shrink-0 sm:inline" aria-hidden="true" /> {t("clinic.modeWalk")}
+              </button>
+              {mode === "walk" && (
+                <button type="button" aria-pressed={running} aria-label={t("clinic.run")} title={t("clinic.runHint")}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-border-strong bg-white px-2 text-xs font-extrabold text-slate-800 focus-visible:ring-2 focus-visible:ring-emerald-600 aria-pressed:border-slate-900 aria-pressed:bg-slate-900 aria-pressed:text-white sm:px-3 sm:text-sm"
+                  onClick={() => {
+                    setRunning(value => !value);
+                    wrapperRef.current?.focus({ preventScroll: true });
+                  }}>
+                  {t("clinic.run")} <span aria-hidden="true" className="tabular-nums">{running ? "3×" : "1×"}</span>
+                </button>
+              )}
+            </div>
+            {isFullscreen && (
+              <button
+                type="button" onClick={toggleFullscreen}
+                className="shrink-0 flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-surface shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                aria-label={t("clinic.fullscreenExit")}
+                title={t("clinic.fullscreenExitTitle")}
+              >
+                <Shrink className="h-5 w-5" aria-hidden="true" />
               </button>
             )}
           </div>
 
-          <div className="absolute right-3 top-16 z-30 flex flex-col gap-1.5">
-            <button
-              type="button"
-              onClick={() => { if (mode === "overview") sceneRef.current?.orbitStep(-15); }}
-              onPointerDown={(e) => { if (mode === "walk") { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchTurn(-1); } }}
-              onPointerUp={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
-              onPointerCancel={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
-              onLostPointerCapture={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
-              onPointerLeave={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
-              onKeyDown={(e) => { if (mode === "walk" && (e.key === " " || e.key === "Enter")) { e.preventDefault(); sceneRef.current?.setTouchTurn(-1); } }}
-              onKeyUp={(e) => { if (mode === "walk" && (e.key === " " || e.key === "Enter")) { e.preventDefault(); sceneRef.current?.setTouchTurn(0); } }}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-white/95 shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-              aria-label={mode === "walk" ? t("clinic.turnLeftHold") : t("clinic.orbitLeft")}
-              title={mode === "walk" ? t("clinic.turnLeftHoldTitle") : t("clinic.turnLeftTitle")}
+          <div className={isFullscreen ? "clinic-full-view" : ""}>
+            <div
+              ref={wrapperRef}
+              tabIndex={0}
+              role="group"
+              aria-label={`${t("clinic.viewportAria")} ${mode === "walk" ? t("clinic.modeAriaWalk") : t("clinic.modeAriaOverview")}`}
+              aria-describedby="clinic3d-kb-help clinic3d-scene-desc"
+              className={`relative w-full touch-none select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset ${isFullscreen ? "min-h-[144px] flex-1" : "min-h-[clamp(320px,46dvh,440px)] max-h-[62vh] aspect-[1216/812] lg:aspect-auto lg:h-[clamp(420px,100dvh_-_350px,850px)] lg:max-h-none lg:min-h-[420px]"}`}
             >
-              <RotateCcw className="h-5 w-5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              onClick={() => { if (mode === "overview") sceneRef.current?.orbitStep(15); }}
-              onPointerDown={(e) => { if (mode === "walk") { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchTurn(1); } }}
-              onPointerUp={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
-              onPointerCancel={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
-              onLostPointerCapture={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
-              onPointerLeave={() => { if (mode === "walk") sceneRef.current?.setTouchTurn(0); }}
-              onKeyDown={(e) => { if (mode === "walk" && (e.key === " " || e.key === "Enter")) { e.preventDefault(); sceneRef.current?.setTouchTurn(1); } }}
-              onKeyUp={(e) => { if (mode === "walk" && (e.key === " " || e.key === "Enter")) { e.preventDefault(); sceneRef.current?.setTouchTurn(0); } }}
-              className="flex h-11 w-11 items-center justify-center rounded-lg border border-border-strong bg-white/95 shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-              aria-label={mode === "walk" ? t("clinic.turnRightHold") : t("clinic.orbitRight")}
-              title={mode === "walk" ? t("clinic.turnRightHoldTitle") : t("clinic.turnRightTitle")}
-            >
-              <RotateCw className="h-5 w-5" aria-hidden="true" />
-            </button>
-            {mode === "walk" ? (
-              <button
-                type="button"
-                onClick={() => { setPreview(undefined); sceneRef.current?.respawnAtOrigin(); }}
-                className="flex h-11 w-11 items-center justify-center gap-1 rounded-lg border border-border-strong bg-white/95 px-2 text-[11px] font-extrabold text-slate-800 shadow hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                aria-label={t("clinic.resetRouteLabel")}
-                title={t("clinic.resetRouteLabel")}
-              >
-                <Footprints className="h-4 w-4 shrink-0" aria-hidden="true" />
-              </button>
-            ) : null}
-          </div>
-
-          <div
-            ref={wrapperRef}
-            tabIndex={0}
-            role="group"
-            aria-label={`${t("clinic.viewportAria")} ${mode === "walk" ? t("clinic.modeAriaWalk") : t("clinic.modeAriaOverview")}`}
-            aria-describedby="clinic3d-kb-help clinic3d-scene-desc"
-            className={`relative w-full touch-none select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset ${isFullscreen ? "min-h-0 flex-1" : "min-h-[clamp(320px,46dvh,440px)] max-h-[62vh] aspect-[1216/812] lg:aspect-auto lg:h-[clamp(420px,100dvh_-_270px,850px)] lg:max-h-none lg:min-h-[420px]"}`}
-          >
-            <p id="clinic3d-scene-desc" className="sr-only">
-              {t("clinic.sceneDesc3d", { n: CLINIC_ROOMS.length })}
-            </p>
-            <SceneBoundary onError={handleSceneError}>
-              <ClinicScene
-                busyRooms={board.busyRooms}
-                calls={board.calls}
-                onStation={(station) => {
-                  if (station === "kiosk") router.push(bookingPath);
-                  else if (station === "waiting") router.push("/opds");
-                  else visitStation(station);
-                }}
-                onDoor={visitDoor}
-                doorOpen={doorOpen}
-                preview={preview}
-                ref={sceneRef}
-                selectedId={selected.id}
-                matchIds={matchIds}
-                filtering={filtering}
-                route={activeRoute}
-                showRoute={showRoute}
-                mode={mode}
-                running={running}
-                reducedMotion={reducedMotion}
-                initialRoomId={initialRoomId}
-                longWaitLabel={t("clinic.longWait")}
-                locale={locale}
-                journeyWalkActive={journeyWalkActive}
-                wrapperRef={wrapperRef}
-                onSelectRoom={handleSceneSelect}
-                onModeChange={handleModeChange}
-                onZoomLimitChange={handleZoomLimits}
-                announce={announce}
-                onReady={handleSceneReady}
-                onError={handleSceneError}
-                onContextLost={handleContextLost}
-                onContextRestored={handleContextRestored}
-              />
-            </SceneBoundary>
-            {webglError ? (
-              <div role="alert" className="absolute inset-x-3 flex flex-col items-start gap-2 top-[68px] z-40 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-900 shadow">
-                {t("clinic.webglError")}
-                <ClassicMapLink selectedId={selected.id} />
-              </div>
-            ) : graphicsInterrupted ? (
-              <div role="status" aria-live="polite" className="absolute inset-x-3 flex flex-col items-start gap-2 top-[68px] z-40 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 shadow">
-                {t("clinic.webglRecovering")}
-                <ClassicMapLink selectedId={selected.id} />
-              </div>
-            ) : !sceneReady ? (
-              <div className="absolute inset-0 z-20 flex flex-col gap-3 items-center justify-center bg-[#dbeafe]" role="status">
-                <p className="rounded-full bg-white/90 px-4 py-2 text-sm font-bold text-slate-700 shadow">{t("clinic.loading3d")}</p>
-                <ClassicMapLink selectedId={selected.id} />
-              </div>
-            ) : null}
-          <div role="img" title={`A: ${origin} · B: ${selected.code} · ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: origin, b: `${selected.code} · ${roomNameFor(selected, locale)}` })} className="absolute bottom-3 right-3 z-20 max-w-[calc(100%-1.5rem)] wrap-anywhere rounded-xl sm:max-w-[75%] bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
-            B: {selected.code} · {roomNameFor(selected, locale)}
-          </div>
-          <div id="clinic3d-live" role="status" aria-live="polite" className="sr-only">
-            {announcement}
-          </div>
-          {mode === "walk" && isCoarse ? (
-            <>
-              <button
-                type="button"
-                aria-label={t("clinic.holdForward")}
-                title={t("clinic.holdForward")}
-                className="absolute bottom-16 right-3 z-30 flex h-14 w-14 items-center justify-center rounded-full border border-border-strong bg-white/95 text-xl font-black text-slate-800 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: 1, strafe: joy.x }); }}
-                onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
-                onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
-                onLostPointerCapture={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
-                onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 1, strafe: joy.x }); } }}
-                onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x }); } }}
-                onBlur={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
-                onContextMenu={(e) => e.preventDefault()}
-              >
-                ↑
-              </button>
-              <button
-                type="button"
-                aria-label={t("clinic.holdBack")}
-                title={t("clinic.holdBack")}
-                className="absolute bottom-16 right-[76px] z-30 flex h-14 w-14 items-center justify-center rounded-full border border-border-strong bg-white/95 text-xl font-black text-slate-800 shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: -1, strafe: joy.x }); }}
-                onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
-                onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
-                onLostPointerCapture={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
-                onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: -1, strafe: joy.x }); } }}
-                onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x }); } }}
-                onBlur={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
-                onContextMenu={(e) => e.preventDefault()}
-              >
-                ↓
-              </button>
-              <div className="absolute bottom-16 left-3 z-30 flex flex-col items-center gap-1" aria-hidden="true">
-                <div className="flex h-28 w-28 items-center justify-center rounded-full border border-border-strong bg-white/70 shadow backdrop-blur-sm">
-                  <div
-                    className="h-12 w-12 rounded-full bg-emerald-700/85 shadow"
-                    style={{ transform: `translate(${joy.x * 34}px, ${joy.y * 34}px)` }}
-                  />
+              <p id="clinic3d-scene-desc" className="sr-only">
+                {t("clinic.sceneDesc3d", { n: CLINIC_ROOMS.length })}
+              </p>
+              <SceneBoundary onError={handleSceneError}>
+                <ClinicScene
+                  busyRooms={board.busyRooms}
+                  calls={board.calls}
+                  onStation={(station) => {
+                    if (station === "kiosk") router.push(bookingPath);
+                    else if (station === "waiting") router.push("/opds");
+                    else visitStation(station);
+                  }}
+                  onDoor={visitDoor}
+                  doorOpen={doorOpen}
+                  preview={preview}
+                  ref={sceneRef}
+                  selectedId={selected.id}
+                  matchIds={matchIds}
+                  filtering={filtering}
+                  route={activeRoute}
+                  showRoute={showRoute}
+                  mode={mode}
+                  running={running}
+                  reducedMotion={reducedMotion}
+                  initialRoomId={initialRoomId}
+                  longWaitLabel={t("clinic.longWait")}
+                  locale={locale}
+                  journeyWalkActive={journeyWalkActive}
+                  wrapperRef={wrapperRef}
+                  onSelectRoom={handleSceneSelect}
+                  onModeChange={handleModeChange}
+                  onZoomLimitChange={handleZoomLimits}
+                  announce={announce}
+                  onReady={handleSceneReady}
+                  onError={handleSceneError}
+                  onContextLost={handleContextLost}
+                  onContextRestored={handleContextRestored}
+                />
+              </SceneBoundary>
+              {webglError ? (
+                <div role="alert" className="absolute inset-x-3 flex flex-col items-start gap-2 top-3 z-40 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-900 shadow">
+                  {t("clinic.webglError")}
+                  <ClassicMapLink selectedId={selected.id} />
                 </div>
-                <span className="rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-bold text-slate-700">{t("clinic.dragToWalk")}</span>
+              ) : graphicsInterrupted ? (
+                <div role="status" aria-live="polite" className="absolute inset-x-3 flex flex-col items-start gap-2 top-3 z-40 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900 shadow">
+                  {t("clinic.webglRecovering")}
+                  <ClassicMapLink selectedId={selected.id} />
+                </div>
+              ) : !sceneReady ? (
+                <div className="absolute inset-0 z-20 flex flex-col gap-3 items-center justify-center bg-[#dbeafe]" role="status">
+                  <p className="rounded-full bg-white/90 px-4 py-2 text-sm font-bold text-slate-700 shadow">{t("clinic.loading3d")}</p>
+                  <ClassicMapLink selectedId={selected.id} />
+                </div>
+              ) : null}
+            </div>
+
+            <div id="clinic3d-live" role="status" aria-live="polite" className="sr-only">
+              {announcement}
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-2 py-1.5">
+              {touchWalk && (
+                <div className="grid w-full select-none grid-cols-[92px_minmax(92px,1fr)_56px] gap-1 sm:max-w-[272px]">
+                  <div
+                    aria-hidden="true"
+                    className="row-span-2 flex h-[92px] w-[92px] touch-none items-center justify-center rounded-full border border-border-strong bg-surface-muted shadow-inner"
+                    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); }}
+                    onPointerMove={(e) => {
+                      if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                      const r = e.currentTarget.getBoundingClientRect();
+                      const dx = ((e.clientX - (r.left + r.width / 2)) / (r.width / 2));
+                      const dy = ((e.clientY - (r.top + r.height / 2)) / (r.height / 2));
+                      const len = Math.hypot(dx, dy);
+                      const cl = len > 1 ? 1 / len : 1;
+                      const nx = Math.abs(dx * cl) < 0.15 ? 0 : dx * cl;
+                      const ny = Math.abs(dy * cl) < 0.15 ? 0 : dy * cl;
+                      setJoy({ x: nx, y: ny });
+                      sceneRef.current?.setTouchMove({ forward: -ny, strafe: nx });
+                    }}
+                    onPointerUp={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
+                    onPointerCancel={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
+                    onLostPointerCapture={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
+                  >
+                    <div className="pointer-events-none h-10 w-10 rounded-full bg-primary shadow-sm"
+                      style={{ transform: `translate(${joy.x * 25}px, ${joy.y * 25}px)` }} />
+                  </div>
+                  <div className="row-span-2 flex flex-col items-center justify-center gap-1">
+                    <span className="text-center text-xs font-bold text-ink-muted">{t("clinic.dragToWalk")}</span>
+                    <div className="flex gap-1">{turnButtons}</div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label={t("clinic.holdForward")}
+                    title={t("clinic.holdForward")}
+                    className="flex h-11 min-w-11 touch-none items-center justify-center rounded-xl border border-border-strong bg-surface text-xl font-black text-ink active:bg-success-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: 1, strafe: joy.x }); }}
+                    onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                    onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                    onLostPointerCapture={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                    onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 1, strafe: joy.x }); } }}
+                    onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x }); } }}
+                    onBlur={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                    onContextMenu={(e) => e.preventDefault()}
+                  >
+                    ↑
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t("clinic.holdBack")}
+                    title={t("clinic.holdBack")}
+                    className="flex h-11 min-w-11 touch-none items-center justify-center rounded-xl border border-border-strong bg-surface text-xl font-black text-ink active:bg-success-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                    onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); sceneRef.current?.setTouchMove({ forward: -1, strafe: joy.x }); }}
+                    onPointerUp={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                    onPointerCancel={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                    onLostPointerCapture={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                    onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: -1, strafe: joy.x }); } }}
+                    onKeyUp={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x }); } }}
+                    onBlur={() => sceneRef.current?.setTouchMove({ forward: 0, strafe: joy.x })}
+                    onContextMenu={(e) => e.preventDefault()}
+                  >
+                    ↓
+                  </button>
+                </div>
+              )}
+              <div role="img" title={`A: ${origin} · B: ${selected.code} · ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: origin, b: `${selected.code} · ${roomNameFor(selected, locale)}` })} className="flex min-w-[min(100%,166px)] flex-1 items-center gap-2 wrap-anywhere text-sm font-bold text-ink">
+                <span className="shrink-0 rounded-lg bg-slate-900 px-2 py-1 text-sm font-extrabold tracking-wide text-white">{selected.code}</span>
+                {roomNameFor(selected, locale)}
               </div>
-              <div
-                aria-hidden="true"
-                className="absolute bottom-16 left-3 z-40 h-28 w-28 touch-none rounded-full"
-                onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); }}
-                onPointerMove={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect();
-                  const dx = ((e.clientX - (r.left + r.width / 2)) / (r.width / 2));
-                  const dy = ((e.clientY - (r.top + r.height / 2)) / (r.height / 2));
-                  const len = Math.hypot(dx, dy);
-                  const cl = len > 1 ? 1 / len : 1;
-                  const nx = Math.abs(dx * cl) < 0.15 ? 0 : dx * cl;
-                  const ny = Math.abs(dy * cl) < 0.15 ? 0 : dy * cl;
-                  setJoy({ x: nx, y: ny });
-                  sceneRef.current?.setTouchMove({ forward: -ny, strafe: nx });
-                }}
-                onPointerUp={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
-                onPointerCancel={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
-                onLostPointerCapture={() => { setJoy({ x: 0, y: 0 }); sceneRef.current?.setTouchMove({ forward: 0, strafe: 0 }); }}
-              />
-            </>
-          ) : null}
-          </div>
-
-
+              <div className="ml-auto flex select-none gap-1">
+                {!touchWalk && turnButtons}
+                {mode === "walk" ? (
+                  <button
+                    type="button"
+                    onClick={() => { setPreview(undefined); sceneRef.current?.respawnAtOrigin(); }}
+                    className="flex h-11 min-w-11 touch-none items-center justify-center gap-1 rounded-xl border border-border-strong bg-surface px-2 text-[11px] font-extrabold text-slate-800 hover:bg-canvas active:bg-success-surface focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                    aria-label={t("clinic.resetRouteLabel")}
+                    title={t("clinic.resetRouteLabel")}
+                  >
+                    <Undo2 className="h-5 w-5" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            </div>
           </div>
 
           <p id="clinic3d-kb-help" className="sr-only">
@@ -1340,7 +1322,7 @@ export default function Clinic3DClient() {
             </div>
           )}
           <div
-            className={stopIndex >= 0 ? "hidden" : "flex items-center gap-1 border-t border-border bg-white px-2 py-2"}
+            className={stopIndex >= 0 ? "hidden" : "clinic-picker-bar flex items-center gap-1 border-t border-border bg-white px-2 py-2"}
             role="group"
             aria-label={t("clinic.pickerGroup")}
             aria-describedby="clinic-room-picker-hint"
@@ -1604,5 +1586,49 @@ export default function Clinic3DClient() {
       </footer>
       </main>
     </>
+  );
+}
+
+function TurnButton({ direction, mode, sceneRef }: {
+  direction: -1 | 1;
+  mode: ClinicMode;
+  sceneRef: RefObject<ClinicSceneHandle | null>;
+}) {
+  const { t } = useI18n();
+  function stopTurning() {
+    if (mode === "walk") sceneRef.current?.setTouchTurn(0);
+  }
+
+  const left = direction < 0;
+  const Icon = left ? RotateCcw : RotateCw;
+  const walk = mode === "walk";
+  return (
+    <button
+      type="button"
+      aria-label={walk ? t(left ? "clinic.turnLeftHold" : "clinic.turnRightHold") : t(left ? "clinic.orbitLeft" : "clinic.orbitRight")}
+      title={walk ? t(left ? "clinic.turnLeftHoldTitle" : "clinic.turnRightHoldTitle") : t(left ? "clinic.turnLeftTitle" : "clinic.turnRightTitle")}
+      className="flex h-11 w-11 touch-none items-center justify-center rounded-xl border border-border-strong bg-surface hover:bg-canvas active:bg-success-surface focus-visible:ring-2 focus-visible:ring-emerald-500"
+      onClick={() => { if (!walk) sceneRef.current?.orbitStep(direction * 15); }}
+      onPointerDown={e => {
+        if (!walk) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        sceneRef.current?.setTouchTurn(direction);
+      }}
+      onPointerUp={stopTurning}
+      onPointerCancel={stopTurning}
+      onLostPointerCapture={stopTurning}
+      onPointerLeave={stopTurning}
+      onBlur={stopTurning}
+      onContextMenu={e => e.preventDefault()}
+      onKeyDown={e => {
+        if (walk && (e.key === " " || e.key === "Enter")) {
+          e.preventDefault();
+          sceneRef.current?.setTouchTurn(direction);
+        }
+      }}
+      onKeyUp={e => { if (e.key === " " || e.key === "Enter") stopTurning(); }}
+    >
+      <Icon className="h-5 w-5" aria-hidden="true" />
+    </button>
   );
 }

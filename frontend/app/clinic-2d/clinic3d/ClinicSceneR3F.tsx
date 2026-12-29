@@ -587,7 +587,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
           </Canvas>
         </SceneBoundary>
         {props.mode === "walk" && (
-          <svg aria-hidden="true" viewBox={`-80 -50 1400 ${FLOOR_H + 150}`} className={`pointer-events-none absolute left-3 z-10 rounded-lg border border-white/80 bg-slate-900/90 shadow ${props.preview ? "top-16 w-[17%] sm:top-auto sm:bottom-3 sm:w-28" : "top-16 w-[min(29%,174px)]"}`}>
+          <svg aria-hidden="true" viewBox={`-80 -50 1400 ${FLOOR_H + 150}`} className={`pointer-events-none absolute left-3 z-10 rounded-lg border border-white/80 bg-slate-900/90 shadow ${props.preview ? "bottom-3 w-[17%] sm:w-24" : "top-3 w-[min(23%,136px)]"}`}>
             {CLINIC_ROOMS.map(({ id, rect }) => (
               <rect key={id} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx="10" fill={id === props.selectedId ? "#fbbf24" : "#64748b"} />
             ))}
