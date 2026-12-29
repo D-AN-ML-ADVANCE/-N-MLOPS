@@ -146,7 +146,7 @@ export default function HomePage() {
 
         <div className="mx-auto max-w-5xl px-4 pb-8 sm:px-6">
           <RegionPicker />
-          <MyVisit visit={visit} onLocate={id => router.push(`/clinic-2d?room=${encodeURIComponent(id)}`)} />
+          <MyVisit model={visit} onLocate={id => router.push(`/clinic-2d?room=${encodeURIComponent(id)}`)} />
           <section className="mt-2 grid items-center gap-5 rounded-3xl border border-border bg-surface p-4 shadow-sm sm:p-6 md:grid-cols-[1fr_42%] lg:gap-8 lg:p-8">
             <div>
             <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
@@ -162,11 +162,11 @@ export default function HomePage() {
             </div>
             <div className="grid grid-cols-2 gap-2 sm:gap-3 [&>a]:min-h-16 [&>a]:flex-col [&>a]:text-center [&>a]:leading-snug md:[&>a]:min-h-20">
               <Link
-                href={visit ? `/queue/${visit.id}` : "/verify"}
+                href={visit?.selected ? `/queue/${visit.selected.id}` : visit?.choices.length ? "/register?visits=1" : "/verify"}
                 className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold bg-primary text-white hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 <Ticket size={22} aria-hidden />
-                {visit ? t("sections.patientContinue") : t("landing.primaryCta")}
+                {visit?.choices.length ? t("sections.patientContinue") : t("landing.primaryCta")}
               </Link>
               <Link
                 href="/check-token"

@@ -25,6 +25,9 @@ import {
   type TranslationKey,
 } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { Printer } from "lucide-react";
+import TicketQR from "@/components/TicketQR";
+import { FamilyVisits, familyCopy } from "@/components/FamilyVisits";
 import EmailVerification from "@/components/EmailVerification";
 import SkipLink from "@/components/SkipLink";
 
@@ -44,6 +47,7 @@ type Patient = {
 };
 
 type QueueStatus = {
+  care_target?: string;
   your_token: number;
   current_token: number | null;
   queue_position: number | null;
@@ -144,8 +148,8 @@ function AssignedRoom({ patient }: { patient: Patient }) {
 
   if (!owner || owner.phone !== patient.phone || !destination) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 px-6 py-2 font-bold text-emerald-950">
-      {destination && <Link prefetch={false} className="inline-flex min-h-11 items-center text-blue-700 underline" href={`/clinic-2d?room=${destination.id}`}>{destination.code} · {t("clinic.mapLink")}</Link>}
+    <div className="flex flex-wrap items-center justify-between gap-2 bg-success-surface px-6 py-2 font-bold text-ink">
+      {destination && <Link prefetch={false} className="inline-flex min-h-11 items-center text-blue-700 underline" href={`/clinic-2d?room=${destination.id}&visit=${patient.id}`}>{destination.code} · {t("clinic.mapLink")}</Link>}
     </div>
   );
 }
@@ -316,6 +320,7 @@ export default function QueueClient() {
         setNotFound(true);
         return;
       }
+      try { sessionStorage.setItem("queueless.selectedVisit", String(patientData.id)); } catch { /* private browsing */ }
       setPatient(patientData);
       terminalRef.current = terminalStatuses.has(patientData.status);
       hasLoadedRef.current = true;
@@ -623,10 +628,15 @@ export default function QueueClient() {
   const priority = priorityKey ? t(priorityKey) : patient.priority;
 
   const statusKey = VISIT_STATUS_KEYS[patient.status];
-  const statusLabel = statusKey ? t(statusKey) : patient.status;
+  const family = familyCopy[locale];
+  const testing = patient.visit_step === "care_pending" && patient.status === "awaiting_assignment";
+  const room = testing && queueStatus?.care_target && roomById(queueStatus.care_target);
+  const statusLabel = testing ? t("journey.title") : statusKey ? t(statusKey) : patient.status;
+  const movement = patient.status === "waiting" && (patient.visit_step === "returned" || patient.visit_step === "referred")
+    ? (patient.visit_step === "returned" ? family[6] : family[7]) + " · " + department : "";
 
   const isTerminal = terminalStatuses.has(patient.status);
-  const awaitingRoom = patient.status === "awaiting_assignment";
+  const awaitingRoom = !testing && patient.status === "awaiting_assignment";
   const receptionVisit = awaitingRoom || patient.intake_key != null || patient.visit_step != null;
 
   const canLeaveQueue =
@@ -635,7 +645,7 @@ export default function QueueClient() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
+      <main id="main" className="min-h-screen bg-canvas px-4 py-4 sm:px-6 sm:py-8">
       {/* Printable token slip: only rendered when printing */}
       <div className="hidden print:block text-ink">
         <p className="text-xs font-bold uppercase tracking-[0.3em]">
@@ -678,7 +688,7 @@ export default function QueueClient() {
       </div>
 
       <div className="mx-auto max-w-5xl print:hidden">
-        <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <button
             onClick={() => router.push("/")}
             className="inline-flex min-h-6 items-center text-left text-sm font-semibold text-ink-subtle transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -697,25 +707,23 @@ export default function QueueClient() {
           </div>
         </div>
 
-        <div className="mb-8">
-          <p className="text-sm font-bold uppercase tracking-widest text-blue-600">
-            QUEUELESS
-          </p>
+        <FamilyVisits key={patient.id} current={patient.id} />
+        <div className="mb-4">
 
-          <h1 className="mt-2 text-4xl font-extrabold tracking-tight text-slate-950">
-            {t("queue.title")}
+          <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-ink sm:text-3xl">
+            {t("queue.title")} · <span className="break-words">{patient.name}</span>
           </h1>
 
           {!stale && activeToday(patient) && patient.status === "waiting" && <p className="mt-3 text-ink-subtle">{t("queue.subtitle")}</p>}
         </div>
 
-        <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-xl shadow-slate-200/50">
-          <div className="bg-blue-600 px-6 py-10 text-center text-white sm:px-10">
+        <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-sm">
+          <div className="bg-blue-600 px-6 py-4 text-center text-white sm:px-10">
             <p className="text-sm font-semibold uppercase tracking-widest text-blue-100">
               {t("queue.yourToken")}
             </p>
 
-            <h2 className="mt-3 text-7xl font-black tracking-tight">
+            <h2 className="mt-2 text-5xl sm:text-7xl font-black tracking-tight">
               #{patient.token_number}
             </h2>
 
@@ -723,16 +731,24 @@ export default function QueueClient() {
               {t("queue.departmentSuffix", { department })}
             </p>
           </div>
-          {!stale && !isTerminal && (
+          {!stale && activeToday(patient) && !isTerminal && <TicketQR id={patient.id} />}
+          {!stale && activeToday(patient) && testing && (
+            <div role="status" className="grid gap-2 bg-success-surface px-5 py-4 text-ink">
+              {room ? <><strong>{family[4]} {room.code}</strong><p>{family[5]}</p>
+                <Link href={`/clinic-2d?room=${room.id}&visit=${patient.id}`} className="inline-flex min-h-11 items-center font-bold underline">{t("clinic.mapLink")} · {room.code}</Link></> : t("journey.title")}
+            </div>
+          )}
+          {!stale && !isTerminal && !testing && (
             <p role={activeToday(patient) && patient.status === "called" ? "alert" : "status"}
-              className="bg-blue-50 px-6 py-4 font-semibold text-blue-950">
+              className="bg-info-surface px-6 py-4 font-semibold text-ink">
+              {movement && activeToday(patient) && <strong className="block">{movement}</strong>}
               {visitGuidance(locale, patient)}
             </p>
           )}
-          {!stale && activeToday(patient) && !awaitingRoom && (
+          {!stale && activeToday(patient) && !testing && !awaitingRoom && (
             <AssignedRoom key={patient.id + ":" + patient.status} patient={patient} />
           )}
-          {receptionVisit && (
+          {(
             <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-border px-6 py-2 text-sm">
               <span>{t("journey.visitIdLabel")}: <strong>{patient.id}</strong></span>
               <Link href={`/journey?visit=${patient.id}`} className="inline-flex min-h-11 items-center font-semibold text-blue-700 underline">
@@ -742,20 +758,20 @@ export default function QueueClient() {
           )}
 
           {stale && lastUpdated && (
-            <div role="status" className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 px-6 py-3 text-sm text-amber-950">
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 px-6 py-3 text-sm text-ink">
               <p>{t("state.staleBody", { time: formatClock(lastUpdated) })}</p>
               <button type="button" className="min-h-11 font-bold underline" onClick={() => void fetchQueueData()}>
                 {t("state.retryRefresh")}
               </button>
             </div>
           )}
-          <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/60 px-6 py-4 sm:flex-row sm:justify-end">
+          <div className="flex flex-col gap-3 border-b border-slate-100 bg-canvas px-6 py-4 sm:flex-row sm:justify-end">
             <button
               type="button"
               onClick={() => window.print()}
               className="rounded-xl border border-border bg-surface px-4 py-2.5 text-sm font-bold text-slate-700 shadow-sm transition hover:border-blue-200 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
-              {t("common.print")}
+              <Printer className="mr-2 inline" size={17} aria-hidden />{t("common.print").replace(/^🖨️?\s*/u, "")}
             </button>
 
             {!stale && activeToday(patient) && patient.status === "waiting" && queueStatus && queueStatus.estimated_wait_minutes != null && (
@@ -803,7 +819,7 @@ export default function QueueClient() {
                 className="flex min-w-0 flex-wrap items-center justify-end gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2"
               >
                 <span className="text-xs font-semibold text-rose-700">
-                  {t("queue.cancelQuestion")}
+                  {patient.name} · {department} #{patient.token_number} · {t("queue.cancelQuestion")}
                 </span>
 
                 <button

@@ -14,6 +14,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 
 import { PriorityReview, reviewCopy } from "./PriorityReview";
+import { CareSend, CareWorklist, useCareLabels, type Visit } from "./Care";
 
 type Patient = {
   id: number;
@@ -512,6 +513,48 @@ function Workspace() {
     );
   };
 
+  const care = useCareLabels();
+  const [careRevision, setCareRevision] = useState(0);
+  function refreshCare() {
+    setCareRevision(n => n + 1);
+    abortRef.current?.abort();
+    inFlight.current = false;
+    return fetchDepartmentPatients();
+  }
+
+  async function submitCare(visit: Visit, target: string, step?: number) {
+    if (session?.role !== "staff" || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
+    setActionLoading(true);
+    setMessage(null);
+    setConfirmTarget(null);
+    try {
+      const response = step === undefined
+        ? await portalFetch(`/care/${visit.id}/send`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ target, expected_department: visit.department, expected_token: visit.token_number }),
+          })
+        : await portalFetch(`/care/steps/${step}/return`, { method: "POST" });
+      if (!response.ok) throw new Error();
+      let destination = care.label(visit.department);
+      if (step === undefined) {
+        const result = await response.json();
+        if (result.id !== visit.id) throw new Error();
+        destination = care.label(target);
+        if (result.department === target) destination += ` #${result.token_number}`;
+      }
+      setMessage({ type: "success", text: `${care.saved}: ${visit.name} → ${destination}` });
+    } catch {
+      setMessage({ type: "error", text: care.stale });
+    } finally {
+      setRetryAction(() => refreshCare);
+      await refreshCare();
+      actionInFlightRef.current = false;
+      setActionLoading(false);
+    }
+  }
+
   async function confirmPriority(patient: Patient, priority: string) {
     if (actionInFlightRef.current || patient.status !== "waiting") return;
     actionInFlightRef.current = true;
@@ -798,6 +841,10 @@ function Workspace() {
           </div>
         </div>
 
+        {session?.role === "staff" && <CareWorklist
+          revision={careRevision} busy={actionLoading} submit={submitCare} refresh={refreshCare}
+        />}
+
         {/* GRID: LEFT ACTIVE SERVING CARD, RIGHT QUEUE LIST */}
         <div className="grid gap-8 lg:grid-cols-12">
           {/* LEFT: ACTIVE PATIENT CONSOLE (5 COLS) */}
@@ -880,6 +927,11 @@ function Workspace() {
                       </button>
                     )}
 
+                    {session?.role === "staff" && activePatient.status === "consulting" &&
+                      activePatient.department === selectedDept && !confirmTarget && <CareSend
+                        key={`${activePatient.id}:${activePatient.department}:${activePatient.token_number}`}
+                        visit={activePatient} departments={departments} busy={actionLoading} submit={submitCare}
+                      />}
                     {activePatient.status === "consulting" && (
                       <button type="button"
                         onClick={(e) => {

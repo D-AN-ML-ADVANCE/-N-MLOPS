@@ -15,7 +15,7 @@ import {
 } from "@/lib/fetch-state";
 import { DEPARTMENT_KEYS, useI18n, type TranslationKey } from "@/lib/i18n";
 import SkipLink from "@/components/SkipLink";
-import { patientLandingRoute, setPatientSession } from "@/lib/auth";
+import { familyDestination, patientLandingRoute, setPatientSession } from "@/lib/auth";
 
 import type { PhoneConfig } from "@/lib/firebase-phone";
 import { channelCopy } from "@/lib/channel-copy";
@@ -298,7 +298,8 @@ function VerifyFlow() {
       // visit reopens and a first-time patient continues to registration.
       const next = searchParams.get("next");
       if (next && (!originalPhone.current || originalPhone.current === phone) && /^\/queue\/\d+$/.test(next)) {
-        router.replace(next);
+        const destination = await familyDestination(phone, next);
+        if (!controller.signal.aborted) router.replace(destination);
       } else {
         const code = searchParams.get("department");
         const destination = code && Object.hasOwn(DEPARTMENT_KEYS, code)

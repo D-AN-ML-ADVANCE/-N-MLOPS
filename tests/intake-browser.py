@@ -1,4 +1,5 @@
 """Run with Playwright Python, a local static export and a disposable FastAPI database."""
+import base64
 import os
 import sys
 from pathlib import Path
@@ -87,4 +88,94 @@ with sync_playwright() as pw:
     staff.fill('#reception-name','Next')
     expect(staff.locator('#confirm-intake-priority')).not_to_be_checked()
     print('PASS reception reset confirmation on edit')
+    # Two people, one authenticated phone. Prevent unconsented submission.
+    patient.locator('a[href="/register?member=1"]').click()
+    patient.fill('#name', 'Child Demo')
+    patient.fill('#age', '7')
+    expect(submit).to_be_disabled()
+    patient.locator('#register-form input[type=checkbox]').check()
+    with patient.expect_response(lambda r: r.url.endswith('/patients') and r.request.method == 'POST') as additional:
+        submit.click()
+    assert additional.value.status == 201
+    child = additional.value.json()
+    assert child['id'] != visit['id'] and child['token_number'] != visit['token_number']
+    patient.wait_for_url('**/queue/' + str(child['id']))
+    patient.goto(base + '/register')
+    expect(patient.locator('a[href^="/queue/"]')).to_have_count(2)
+    patient.locator(f'a[href="/queue/{child["id"]}"]').click()
+    expect(patient.locator('h1')).to_contain_text('Child Demo')
+    patient.get_by_role('button', name='Hiện mã QR lượt khám').click()
+    image = patient.locator('svg[width="240"]').screenshot()
+    if shots:
+        patient.screenshot(path=Path(shots)/'family-qr.png')
+    with staff.expect_response(lambda r: r.url.endswith('/qr/verify') and r.request.method == 'POST') as verification:
+        staff.locator('input[type=file]').set_input_files({'name':'ticket.png','mimeType':'image/png','buffer':image})
+    assert verification.value.json()['visit_id'] == child['id'] and verification.value.json()['valid']
+    expect(staff.get_by_text('Child Demo',exact=True).first).to_be_visible()
+    print('PASS two family tickets, owner selector, SVG -> PNG -> reception QR verification')
+    # Synthetic camera input: stream a real rendered ticket, exercise the
+    # same browser video decoder as a webcam without a physical device.
+    staff.evaluate("""async src => {
+        const img = new Image(); img.src = src; await img.decode();
+        const c = document.createElement('canvas'); c.width = c.height = 480;
+        navigator.mediaDevices.getUserMedia = async () => {
+            const stream = c.captureStream(6);
+            window.testTrack = stream.getVideoTracks()[0];
+            c.getContext('2d').drawImage(img, 0, 0, 480, 480);
+            return stream;
+        };
+    }""", 'data:image/png;base64,' + base64.b64encode(image).decode())
+    with staff.expect_response(lambda r: r.url.endswith('/qr/verify') and r.request.method == 'POST') as scan:
+        staff.get_by_role('button', name='Scan visit QR').click()
+    assert scan.value.json()['visit_id'] == child['id']
+    staff.wait_for_function("window.testTrack.readyState === 'ended'")
+    print('PASS camera stream decode and stream release (synthetic input)')
+    patient.locator(f'a[href="/queue/{visit["id"]}"]').click()
+    expect(patient.locator('h1')).to_contain_text('Demo')
+    expect(patient.locator('svg[width="240"]')).to_have_count(0)
+    staff.goto(base + '/doctor')
+    staff.get_by_role('button', name='General Medicine', exact=False).first.click()
+
+    def transfer(code):
+        staff.get_by_role('button', name='Call Next Patient').click()
+        staff.get_by_role('button', name='Start Consultation').click()
+        staff.get_by_label('Send patient to').select_option(code)
+        with staff.expect_response(lambda r: r.url.endswith('/send') and r.request.method == 'POST') as sent_to:
+            staff.get_by_role('button', name='Confirm transfer').click()
+        assert sent_to.value.status == 200 and sent_to.value.json()['id'] == visit['id']
+
+    transfer('p202')
+    patient.reload()
+    expect(patient.locator('a[href*="room=p202"]').first).to_be_visible()
+    expect(patient.locator('a[aria-current=page]')).to_contain_text('Demo')
+    if shots:
+        patient.screenshot(path=Path(shots)/'family-lab.png')
+    patient.locator('a[href^="/journey?"]').first.click()
+    expect(patient.locator('a[href*="room=p202"]').first).to_be_visible()
+    staff.get_by_text('Pending tests', exact=True).click()
+    staff.get_by_text('Review return', exact=True).click()
+    staff.get_by_label('I verified the patient’s identity',exact=False).check()
+    with staff.expect_response(lambda r: r.url.endswith('/return') and r.request.method == 'POST') as returned:
+        staff.get_by_role('button', name='Return to General Medicine').click()
+    assert returned.value.status == 200 and returned.value.json()['token_number'] == visit['token_number']
+    patient.goto(base + '/queue/' + str(visit['id']))
+    expect(patient.get_by_text('Quay lại khoa · Nội tổng hợp')).to_be_visible()
+    transfer('cardiology')
+    patient.reload()
+    expect(patient.get_by_text('Đã chuyển đến · Tim mạch')).to_be_visible()
+    assert patient.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    print('PASS staff consultation -> lab -> map link and journey -> return original number -> specialty referral')
+    patient.locator(f'a[href="/queue/{child["id"]}"]').click()
+    patient.get_by_role('button', name='Hủy số thứ tự', exact=True).click()
+    expect(patient.get_by_role('group').filter(has_text='Hủy số thứ tự này?')).to_contain_text('Child Demo')
+    patient.get_by_role('button', name='Có, hủy số').click()
+    expect(patient.get_by_text('Đã hủy số thứ tự', exact=True).first).to_be_visible()
+    patient.goto(base + '/register')
+    patient.wait_for_url('**/queue/' + str(visit['id']))
+    expect(patient.get_by_text('Đã chuyển đến · Tim mạch')).to_be_visible()
+    staff.goto(base + '/reception')
+    with staff.expect_response(lambda r: r.url.endswith('/qr/verify') and r.request.method == 'POST') as revoked:
+        staff.locator('input[type=file]').set_input_files({'name':'old.png','mimeType':'image/png','buffer':image})
+    assert revoked.value.json()['valid'] is False
+    print('PASS child cancellation invalidates QR and preserves adult ticket')
     browser.close()

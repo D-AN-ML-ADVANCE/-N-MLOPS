@@ -7,7 +7,7 @@ import PhoneField, { FieldError, PhoneShell, ReceptionLink, primaryAction, usePh
 import { patientPhone } from "@/lib/phone";
 import { useI18n } from "@/lib/i18n";
 import SkipLink from "@/components/SkipLink";
-import { getPatientSession, patientFetch } from "@/lib/auth";
+import { familyDestination, getPatientSession, patientFetch } from "@/lib/auth";
 import {
   classifyFailure,
   failureFromStatus,
@@ -71,7 +71,8 @@ export default function CheckTokenPage() {
         return;
       }
       if (verifiedForThisPhone && !patient.requires_verification) {
-        router.push(`/queue/${patient.id}`);
+        const destination = await familyDestination(cleanPhone, `/queue/${patient.id}`);
+        if (!controller.signal.aborted && active === getPatientSession()) router.push(destination);
         return;
       }
 

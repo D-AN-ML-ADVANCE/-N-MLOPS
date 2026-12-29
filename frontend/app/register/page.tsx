@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { FamilyVisits, familyCopy } from "@/components/FamilyVisits";
 import { displayPhone } from "@/lib/phone";
 import { BadgeCheck, HeartPulse, ClipboardCheck } from "lucide-react";
 import { guide, outpatient } from "./intake";
@@ -44,6 +45,9 @@ function RegistrationForm() {
   const router = useRouter();
   const { t, locale } = useI18n();
   const copy = guide[locale];
+  const family = familyCopy[locale];
+  const [mode,setMode] = useState<"single"|"member"|"visits">("single");
+  const [consent,setConsent] = useState(false);
 
   const hydrated = useHydrated();
   const patient = usePatientSession();
@@ -100,9 +104,20 @@ function RegistrationForm() {
       return;
     }
 
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("visits") === "1" || params.get("member") === "1") {
+      setMode(params.has("visits") ? "visits" : "member");
+      setCheckedPatient(patient);
+      return;
+    }
     let cancelled = false;
     void patientLandingRoute(patient.phone).then((route) => {
       if (cancelled || getPatientSession() !== patient) return;
+      if (route === "/register?visits=1") {
+        setMode("visits");
+        setCheckedPatient(patient);
+        return;
+      }
       if (route !== "/register") {
         router.replace(route);
         return;
@@ -168,7 +183,7 @@ function RegistrationForm() {
   ) => {
     e.preventDefault();
 
-    if (!ready || submitting.current || !verifiedPhone || getPatientSession() !== patient) return;
+    if ((mode === "member" && !consent) || !ready || submitting.current || !verifiedPhone || getPatientSession() !== patient) return;
 
     const isValid = validateForm();
 
@@ -193,6 +208,7 @@ function RegistrationForm() {
           name: name.trim(),
           age: Number(age),
           phone: verifiedPhone,
+          additional_member: mode === "member" && consent,
           department: resolved,
           symptoms: symptoms.replace(/\s+/g, " ").trim() || null,
         }),
@@ -230,6 +246,10 @@ function RegistrationForm() {
           return;
         }
 
+        if (response.status === 409) {
+          setServerError(family[3]);
+          return;
+        }
         throw new Error(t(registerErrorKey(response.status)));
       }
 
@@ -266,6 +286,7 @@ function RegistrationForm() {
   // PAGE
   // --------------------------------------------------
 
+  if (mode === "visits" && verifiedPhone) return <main id="main" className="mx-auto min-h-screen max-w-2xl px-4 py-6"><FamilyVisits /></main>;
   if (!verifiedPhone) return (
     <main id="main" className="p-6">
       <h1 className="text-xl font-bold">{t("register.title")}</h1>
@@ -279,9 +300,10 @@ function RegistrationForm() {
       <main id="main" className="min-h-screen bg-canvas px-3 py-4 text-ink sm:px-6 sm:py-7">
       <div className="mx-auto max-w-2xl">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{t("register.title")}</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{mode === "member" ? family[1] : t("register.title")}</h1>
           <LanguageSwitcher />
         </div>
+        {mode === "member" && <a className="mb-3 inline-flex min-h-11 items-center font-semibold text-blue-700 underline" href="/register?visits=1">← {family[0]}</a>}
         <p className="mb-4 flex gap-3 text-sm leading-6"><HeartPulse aria-hidden className="mt-0.5 shrink-0 text-danger" size={21} />{copy.urgent}</p>
         <div className="rounded-2xl border border-border bg-surface">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-4 text-sm sm:px-6">
@@ -300,6 +322,9 @@ function RegistrationForm() {
             className="space-y-5 p-4 sm:p-6"
           >
 
+            {mode === "member" && <label className="flex items-start gap-3 rounded-xl bg-canvas p-3 text-sm leading-6">
+              <input required type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} className="mt-1 size-5 shrink-0" />{family[2]}
+            </label>}
             <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
 
             <div>
@@ -500,7 +525,7 @@ function RegistrationForm() {
             )}
 
             <p className="flex gap-2 border-t border-border pt-4 text-sm leading-6 text-ink-muted"><ClipboardCheck size={19} aria-hidden className="mt-0.5 shrink-0" />{copy.policy}</p>
-            <button type="submit" disabled={isSubmitting || !verifiedPhone || !ready} className={primaryAction + " disabled:opacity-60"}>
+            <button type="submit" disabled={isSubmitting || !verifiedPhone || !ready || (mode === "member" && !consent)} className={primaryAction + " disabled:opacity-60"}>
               {isSubmitting ? t("register.submitting") : t("register.submit")}
               {!isSubmitting && active?.includes(resolved) && <span>· {t(DEPARTMENT_KEYS[resolved])}</span>}
             </button>

@@ -1,6 +1,7 @@
 "use client";
 
 import PhoneField, { usePhoneCountry } from "@/components/PhoneField";
+import TicketScanner from "@/components/TicketScanner";
 import { patientPhone } from "@/lib/phone";
 import PortalGuard from "@/lib/PortalGuard";
 
@@ -75,6 +76,15 @@ export default function ReceptionPage() {
   return <PortalGuard access="staff"><Workspace /></PortalGuard>;
 }
 
+const familyConsent = {
+  en: "Add another family member. I confirmed consent to share visit details with anyone who can verify this phone number.",
+  vi: "Thêm thành viên gia đình. Tôi đã xác nhận sự đồng ý chia sẻ thông tin lượt khám với bất kỳ ai có thể xác minh số điện thoại này.",
+  hi: "परिवार का एक और सदस्य जोड़ें। मैंने पुष्टि की है कि इस नंबर को सत्यापित करने वाले किसी भी व्यक्ति के साथ विज़िट की जानकारी साझा करने की सहमति मिली है।",
+  fr: "Ajouter un autre membre de la famille. J’ai confirmé son accord pour partager les détails de la visite avec toute personne pouvant vérifier ce numéro.",
+  es: "Añadir a otro familiar. Confirmé su consentimiento para compartir los datos de la visita con cualquiera que pueda verificar este número.",
+  zh: "添加另一位家庭成员。我已确认获得同意，允许任何能验证此手机号的人查看就诊详情。",
+};
+
 function Workspace() {
   const router = useRouter();
   const { t, locale } = useI18n();
@@ -105,6 +115,7 @@ function Workspace() {
   const [age, setAge] = useState("40");
   const { country, setCountry } = usePhoneCountry();
   const [phone, setPhone] = useState("");
+  const [additionalMember, setAdditionalMember] = useState(false);
   const [priority, setPriority] = useState("regular");
   const [confirmed, setConfirmed] = useState(false);
   const needsReview = priority !== "regular" && (!confirmed || !clinical);
@@ -195,6 +206,7 @@ function Workspace() {
         name: name.trim(),
         age: ageNumber,
         phone: canonicalPhone,
+        ...(additionalMember ? { additional_member: true } : {}),
         service,
         priority,
       });
@@ -206,11 +218,13 @@ function Workspace() {
       if (isKnownService(created.service)) setService(created.service);
       setName("");
       setPhone("");
+      setAdditionalMember(false);
       setAge("");
       setPriority("regular");
       setConfirmed(false);
       await refresh(true);
     } catch (err) {
+      setSelectedVisitId(null);
       setBanner({
         text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorIssue")),
         kind: "error",
@@ -381,6 +395,7 @@ function Workspace() {
       </header>
 
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-8" aria-busy={busy || loading}>
+        {clinical && <TicketScanner />}
         {banner && (
           <div
             ref={bannerRef}
@@ -508,11 +523,28 @@ function Workspace() {
               </div>
               <PhoneField
                 country={country}
-                setCountry={setCountry}
+                setCountry={(code) => {
+                  setCountry(code);
+                  setAdditionalMember(false);
+                }}
                 value={phone}
-                onChange={setPhone}
+                onChange={(value) => {
+                  setPhone(value);
+                  setAdditionalMember(false);
+                }}
                 disabled={busy}
               />
+              <label className="flex min-h-11 items-start gap-2 text-sm text-ink">
+                <input
+                  type="checkbox"
+                  name="additional_member"
+                  className="mt-0.5 size-4 shrink-0 accent-blue-700"
+                  checked={additionalMember}
+                  disabled={busy}
+                  onChange={(event) => setAdditionalMember(event.target.checked)}
+                />
+                {familyConsent[locale]}
+              </label>
               <div>
                 <label htmlFor="reception-service" className="text-xs font-bold text-slate-700">
                   {t("admin.colService")}

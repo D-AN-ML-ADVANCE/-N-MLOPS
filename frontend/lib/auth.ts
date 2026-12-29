@@ -335,6 +335,17 @@ export function isTodayVisit(created: unknown): boolean {
  * A terminal visit (completed, cancelled, skipped) must never trap the
  * patient on an old token page — they came back for a new token.
  */
+export async function familyDestination(phone: string, fallback: string): Promise<string> {
+  const owner = getPatientSession();
+  if (!owner || owner.phone !== phone) return fallback;
+  try {
+    const res = await patientFetch("/patients/mine/active", { cache: "no-store" });
+    const visits = res.ok && await res.json();
+    if (owner === getPatientSession() && Array.isArray(visits) && visits.length > 1) return "/register?visits=1";
+  } catch { /* The individual ticket still checks ownership. */ }
+  return fallback;
+}
+
 export async function patientLandingRoute(phone: string): Promise<string> {
   try {
     const response = await patientFetch(`/patients/by-phone/${encodeURIComponent(phone)}`);
@@ -349,7 +360,7 @@ export async function patientLandingRoute(phone: string): Promise<string> {
       ) {
         const status = String(record.status ?? "").toLowerCase();
         if (["awaiting_assignment", "waiting", "called", "consulting"].includes(status)) {
-          return `/queue/${record.id}`;
+          return familyDestination(phone, `/queue/${record.id}`);
         }
       }
     }

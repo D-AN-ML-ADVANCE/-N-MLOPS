@@ -142,6 +142,8 @@ export type JourneyEvent = {
 };
 
 export type VisitJourney = {
+  care_target?: string | null;
+  handoffs?: {source:string; target:string; at:string; returned:boolean}[];
   visit: ReceptionVisit;
   current_room_code: string | null;
   assignments: JourneyAssignment[];
@@ -350,6 +352,7 @@ export async function createVisit(payload: {
   name: string;
   age: number;
   phone: string;
+  additional_member?: boolean;
   service: string;
   priority?: string;
   symptoms?: string | null;

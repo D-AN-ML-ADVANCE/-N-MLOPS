@@ -13,7 +13,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
-import { VISIT_STATUS_KEYS, useI18n } from "@/lib/i18n";
+import { familyCopy } from "@/components/FamilyVisits";
+import { DEPARTMENT_KEYS, VISIT_STATUS_KEYS, useI18n } from "@/lib/i18n";
 import { useHydrated, usePatientSession, usePortalSession } from "@/lib/auth";
 import {
   classifyFailure,
@@ -167,13 +168,17 @@ export default function JourneyPage() {
       ? { href: "/reception/twin", label: t("rooms.navTwin") }
       : { href: "/check-token", label: t("nav.checkToken") };
   const visitStatusKey = journey ? VISIT_STATUS_KEYS[journey.visit.status] : undefined;
-  const visitStatusLabel = journey
+  const copy = familyCopy[locale];
+  const label = (code: string) => DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : code.toUpperCase();
+  const target = journey?.care_target;
+  const latest = journey?.handoffs?.at(-1);
+  const visitStatusLabel = target ? label(target) : journey
     ? visitStatusKey
       ? t(visitStatusKey)
       : journey.visit.status
     : "";
   const visitIsTerminal = journey && ["completed", "cancelled", "absent", "skipped"].includes(journey.visit.status);
-  const roomCue = !journey || failure || !activeToday(journey.visit) ? null
+  const roomCue = !journey || target || failure || !activeToday(journey.visit) ? null
     : journey.visit.status !== "awaiting_assignment" && journey.current_room_code
       ? t("journey.atRoom", { code: journey.current_room_code })
       : journey.visit.status === "awaiting_assignment" ? t("journey.noRoom") : null;
@@ -319,8 +324,11 @@ export default function JourneyPage() {
                 </span>
               </div>
               {!failure && (
-                <p className="mt-4 min-w-0 rounded-2xl bg-blue-50/80 p-4 text-sm font-semibold text-blue-900 [overflow-wrap:anywhere]" aria-live="polite">
-                  <span className="sr-only">{visitStatusLabel}. </span>{visitGuidance(locale, journey.visit)}
+                <p className="mt-4 min-w-0 rounded-2xl bg-info-surface p-4 text-sm font-semibold text-ink [overflow-wrap:anywhere]" aria-live="polite">
+                  <span className="sr-only">{visitStatusLabel}. </span>{target && activeToday(journey.visit) ? <>
+                    {copy[4]} {label(target)}. {copy[5]}
+                    <Link className="mt-2 flex min-h-11 items-center font-bold underline" href={`/clinic-2d?room=${target}&visit=${journey.visit.id}`}>{t("clinic.mapLink")} · {label(target)}</Link>
+                  </> : <>{latest && journey.visit.status === "waiting" && activeToday(journey.visit) && <strong className="block">{latest.returned ? copy[6] : copy[7]} · {label(latest.returned ? latest.source : latest.target)}</strong>}{visitGuidance(locale, journey.visit)}</>}
                 </p>
               )}
             </section>
@@ -328,8 +336,14 @@ export default function JourneyPage() {
             <div className="grid gap-6 md:grid-cols-2">
               <section className="min-w-0 rounded-3xl border border-border bg-surface p-6 shadow-sm">
                 <h3 className="text-sm font-black text-slate-950">{t("journey.roomHistory")}</h3>
+                {!!journey.handoffs?.length && <ol className="divide-y divide-border">
+                  {journey.handoffs.map(step => <li key={step.at} className="flex flex-wrap items-center gap-2 py-3 text-sm">
+                    <time className="text-ink-subtle" dateTime={step.at}>{formatClock(step.at)}</time>
+                    <strong>{label(step.source)} → {label(step.target)}{step.returned && " → " + label(step.source)}</strong>
+                  </li>)}
+                </ol>}
                 {journey.assignments.length === 0 ? (
-                  visitIsTerminal ? null : (
+                  visitIsTerminal || journey.handoffs?.length ? null : (
                   <p className="mt-3 text-xs text-ink-subtle">{t("journey.roomHistoryEmpty")}</p>
                   )
                 ) : (
