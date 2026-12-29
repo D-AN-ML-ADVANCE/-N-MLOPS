@@ -30,6 +30,7 @@ import re
 import secrets
 import time
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from threading import Lock
 
@@ -54,6 +55,7 @@ from models import (
     StaffShift,
     User,
 )
+import verify_sdk
 from phone_numbers import PatientPhone
 from sms_delivery import send_sms, sms_prefixes
 from schemas.patient import PatientCreate
@@ -929,44 +931,49 @@ if OTP_DEBUG:
     logger.warning("OTP_DEBUG is enabled (dev-only, NOT for production): OTP dev_code will be exposed in API responses.")
 
 
+@dataclass(repr=False)
+class OtpChallenge:
+    issued_at: datetime
+    expires_at: datetime
+    code: str | None
+    sid: str | None = None
+    accepted: bool = False
+    checking: bool = False
+    attempts: int = 0
+
+
 class OtpStore:
     """In-memory one-time-password store with expiry, resend and attempt limits."""
 
     def __init__(self) -> None:
-        self._entries: dict[str, dict] = {}
+        self._entries: dict[str, OtpChallenge] = {}
         self._lock = Lock()
 
-    def issue(self, phone: str) -> tuple[str | None, int]:
-        """Return (code, retry_after_seconds). Code is None while rate limited."""
+    def issue(self, phone: str, managed: bool) -> tuple[OtpChallenge | None, int]:
+        """Reserve a generation before contacting a provider, without holding the lock over I/O."""
         now = datetime.now(timezone.utc)
         with self._lock:
             # Opportunistic prune (no background thread): drop expired
             # entries so _entries cannot grow without bound.
-            expired = [p for p, e in self._entries.items() if now > e["expires_at"]]
+            expired = [p for p, e in self._entries.items() if now > e.expires_at]
             for p in expired:
                 self._entries.pop(p, None)
             entry = self._entries.get(phone)
-            if entry and (now - entry["issued_at"]).total_seconds() < OTP_RESEND_SECONDS:
-                retry_after = OTP_RESEND_SECONDS - int((now - entry["issued_at"]).total_seconds())
+            if entry and (now - entry.issued_at).total_seconds() < OTP_RESEND_SECONDS:
+                retry_after = OTP_RESEND_SECONDS - int((now - entry.issued_at).total_seconds())
                 return None, max(retry_after, 1)
 
-            code = f"{secrets.randbelow(900000) + 100000}"
-            # Reserve the destination before I/O; never hold the lock over HTTPS.
-            self._entries[phone] = {
-                "code": code,
-                "accepted": False,
-                "issued_at": now,
-                "expires_at": now + timedelta(minutes=OTP_TTL_MINUTES),
-                "attempts": 0,
-            }
-            return code, 0
+            challenge = OtpChallenge(now, now + timedelta(minutes=OTP_TTL_MINUTES),
+                                     None if managed else f"{secrets.randbelow(900000) + 100000}")
+            self._entries[phone] = challenge
+            return challenge, 0
 
-    def accept(self, phone: str, code: str) -> bool:
+    def accept(self, phone: str, challenge: OtpChallenge, sid: str | None) -> bool:
         with self._lock:
-            entry = self._entries.get(phone)
-            if not entry or entry["code"] != code:
+            if self._entries.get(phone) is not challenge or (challenge.code is None) != (sid is not None):
                 return False
-            entry["accepted"] = True
+            challenge.sid = sid
+            challenge.accepted = True
             return True
 
     def verify(self, phone: str, code: str) -> None:
@@ -974,25 +981,38 @@ class OtpStore:
         now = datetime.now(timezone.utc)
         with self._lock:
             entry = self._entries.get(phone)
-            if not entry or not entry["accepted"]:
+            if not entry or not entry.accepted:
                 raise HTTPException(status_code=400, detail="Request an OTP before verifying.")
-            if now > entry["expires_at"]:
+            if now > entry.expires_at:
                 self._entries.pop(phone, None)
                 raise HTTPException(status_code=400, detail="This OTP has expired. Request a new one.")
-            if entry["attempts"] >= OTP_MAX_ATTEMPTS:
+            if entry.checking:
+                raise HTTPException(status_code=429, detail="Verification already in progress")
+            if entry.attempts >= OTP_MAX_ATTEMPTS:
                 self._entries.pop(phone, None)
                 raise HTTPException(
                     status_code=429,
                     detail="Too many incorrect attempts. Request a new OTP.",
                 )
-            if not hmac.compare_digest(str(entry["code"]), str(code)):
-                entry["attempts"] += 1
-                remaining = OTP_MAX_ATTEMPTS - entry["attempts"]
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Incorrect OTP. {remaining} attempt(s) remaining.",
-                )
-            self._entries.pop(phone, None)
+            entry.attempts += 1
+            if entry.sid is None:
+                if not entry.code or not hmac.compare_digest(entry.code, code):
+                    remaining = OTP_MAX_ATTEMPTS - entry.attempts
+                    raise HTTPException(400, f"Incorrect OTP. {remaining} attempt(s) remaining.")
+                self._entries.pop(phone, None)
+                return
+            entry.checking = True
+
+        # A resend may replace this challenge while the SDK is waiting for a response.
+        try:
+            verify_sdk.check(phone, entry.sid, code)
+            with self._lock:
+                if self._entries.get(phone) is not entry or datetime.now(timezone.utc) > entry.expires_at:
+                    raise HTTPException(400, "Verification expired or replaced")
+                self._entries.pop(phone, None)
+        finally:
+            with self._lock:
+                entry.checking = False
 
 
 OTP_STORE = OtpStore()
@@ -1174,30 +1194,37 @@ def ready(db: Session = Depends(get_db)):
 @app.get("/auth/otp-options")
 def otp_options():
     # Health/capability probe needs neither a patient identifier nor a paid SMS.
-    return JSONResponse({"debug": OTP_DEBUG, "prefixes": sms_prefixes() if not OTP_DEBUG else []},
+    prefixes = verify_sdk.prefixes() if verify_sdk.enabled() else sms_prefixes()
+    return JSONResponse({"debug": OTP_DEBUG, "prefixes": [] if OTP_DEBUG else prefixes},
                         headers={"Cache-Control": "no-store"})
 
 
 @app.post("/auth/request-otp")
 def request_otp(payload: OtpRequest, request: Request):
     _enforce_ip_rate(request, "otp-request", OTP_REQUEST_IP_LIMIT)
-    code, retry_after = OTP_STORE.issue(payload.phone)
+    managed = not OTP_DEBUG and verify_sdk.enabled()
+    if not OTP_DEBUG:
+        verify_sdk.mobile_destination(payload.phone)
+    challenge, retry_after = OTP_STORE.issue(payload.phone, managed)
 
-    if code is None:
+    if challenge is None:
         raise HTTPException(
             status_code=429,
             detail=f"Please wait {retry_after}s before requesting another OTP.",
             headers={"Retry-After": str(retry_after)},
         )
 
-    if (not OTP_DEBUG and not send_sms(payload.phone, code)) or not OTP_STORE.accept(payload.phone, code):
+    sid = verify_sdk.start(payload.phone) if managed else None
+    if not managed and not OTP_DEBUG and (not challenge.code or not send_sms(payload.phone, challenge.code)):
+        raise HTTPException(status_code=503, detail="SMS unavailable", headers={"Retry-After": str(OTP_RESEND_SECONDS)})
+    if not OTP_STORE.accept(payload.phone, challenge, sid):
         raise HTTPException(status_code=503, detail="SMS unavailable", headers={"Retry-After": str(OTP_RESEND_SECONDS)})
 
     return {
         "delivery": "debug" if OTP_DEBUG else "sms",
         "message": "OTP issued locally." if OTP_DEBUG else "SMS accepted for delivery.",
         "expires_in_seconds": OTP_TTL_MINUTES * 60,
-        "dev_code": code if OTP_DEBUG else None,
+        "dev_code": challenge.code if OTP_DEBUG else None,
     }
 
 

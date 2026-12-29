@@ -18,8 +18,10 @@ def _credentials() -> tuple[str, str, str]:
 
 
 def sms_prefixes() -> list[str]:
-    if not all(_credentials()):
-        return []
+    return allowed_prefixes() if all(_credentials()) else []
+
+
+def allowed_prefixes() -> list[str]:
     return sorted({p.strip() for p in os.getenv("OTP_SMS_PREFIXES", "").split(",")
                    if re.fullmatch(r"[+][1-9][0-9]{0,2}", p.strip())})
 

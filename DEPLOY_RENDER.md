@@ -14,6 +14,10 @@ The repository includes a Render Blueprint at `render.yaml`. It defines a FastAP
 
 If you change either service's public Render URL in its settings, update `NEXT_PUBLIC_API_URL` and `FRONTEND_ORIGINS` in `render.yaml` to match, then redeploy.
 
+## Patient verification
+
+Install backend/requirements.txt, including the Twilio SDK and phonenumberslite. Configure the backend only (not Pages) using [the verification runbook](docs/verify-flow.md). Check GET /auth/otp-options before testing an authorized number. A listed prefix indicates server configuration, not carrier delivery. Keep OTP_DEBUG=false in production.
+
 ## Notes
 
 - The free PostgreSQL database is temporary and may expire after Render's free database period. Use a paid database plan and configure backups for persistent data.

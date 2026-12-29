@@ -17,6 +17,10 @@ sys.path.insert(0, str(BACKEND_DIR))
 _TEMP_DIR = tempfile.mkdtemp(prefix="queueless-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TEMP_DIR) / 'test.db'}"
 os.environ["OTP_DEBUG"] = "true"
+# Do not inherit any paid SMS route from a developer's shell or backend/.env.
+for _key in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID",
+             "TWILIO_MESSAGING_SERVICE_SID", "OTP_SMS_PREFIXES"):
+    os.environ[_key] = ""
 # The suite shares one client IP; raise the per-IP OTP ceilings so only the
 # dedicated throttle test exercises the limiter.
 os.environ["OTP_REQUEST_IP_LIMIT"] = "10000"
