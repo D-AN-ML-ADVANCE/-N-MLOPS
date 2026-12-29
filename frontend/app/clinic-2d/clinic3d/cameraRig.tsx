@@ -56,19 +56,13 @@ export type ZoomLimits = { atMin: boolean; atMax: boolean };
 export interface CameraRigProps {
   mode: ClinicMode;
   reducedMotion: boolean;
-  /** Tâm phòng đã chọn (mét, world). flyToRoom ở overview; aim ở journey-walk. */
+  /** Tâm phòng đã chọn (mét, world). Bay tới phòng ở overview, xoay về phòng khi đi tự do. */
   selectedCenter: { x: number; z: number; span?: number } | null;
   /** true khi đang đi bộ theo hành trình (stepper) — walk thường thì false. */
   journeyWalkActive: boolean;
   /** Điểm spawn vào walk + yaw khởi tạo do shell tính (entrance/ER...). */
   walkSpawn: WalkSpawn;
   previewSpawn?: WalkSpawn;
-  /**
-   * Điểm world (mét) để re-aim ở journey-walk: thường là toWorld(route.points[1])
-   * của leg hiện tại. Không cấp (undefined/null) -> aim về selectedCenter.
-   * Chỉ aim tại chỗ, KHÔNG respawn/teleport.
-   */
-  legAimPoint?: { x: number; z: number } | null;
   /** Shell giữ ref này để gọi dollyBy/orbitStep/setTouchMove/respawn... từ DOM ngoài Canvas. */
   controlsRef: { current: ClinicControls | null };
   onModeRequest: (mode: ClinicMode, reason: CameraModeRequestReason) => void;
@@ -199,14 +193,13 @@ export function CameraRig(props: CameraRigProps) {
     const controls = controlsRef.current;
     if (!controls) return;
 
-    const { mode, selectedCenter, journeyWalkActive, legAimPoint, previewSpawn } = propsRef.current;
+    const { mode, selectedCenter, journeyWalkActive, walkSpawn, previewSpawn } = propsRef.current;
     if (mode === "walk" && previewSpawn) return;
     if (mode === "overview") {
       if (selectedCenter) controls.flyToRoom({ ...selectedCenter });
     } else if (journeyWalkActive) {
-      // Aim-only từ vị trí đi bộ hiện tại (bản imperative cũ) — KHÔNG respawn về đầu leg.
-      const target = legAimPoint ?? selectedCenter;
-      if (target) controls.aimWalk(yawDegToward(controls.getWalkPose().pos, target));
+      // Each tour leg begins at the previous door, even when a stop was skipped.
+      controls.respawn(walkSpawn);
     } else if (selectedCenter) {
       // Walk thường + chọn phòng từ list/picker/panel: chỉ re-aim về phía phòng
       // (không teleport/respawn) để người đi bộ thấy được phòng vừa chọn ở đâu.

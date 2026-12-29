@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
+import { MapPin } from "lucide-react";
+import { roomById } from "@/lib/clinic2d-data";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
 import {
   classifyFailure,
@@ -35,6 +37,9 @@ function onBreak({ status_code, status }: OpdData) {
 function OpdCard({ opd, stale }: { opd: OpdData; stale: boolean }) {
   const { t } = useI18n();
   const { department, doctor, room, waiting, wait_minutes, current_token, timing } = opd;
+  // Legacy labels like "Room 204" do not necessarily correspond to P204.
+  const roomLabel = typeof room === "string" ? room.trim() : "";
+  const mapRoom = /^p\d+$/i.test(roomLabel) ? roomById(roomLabel.toLowerCase()) : undefined;
   const code = opd.code?.trim().toLowerCase();
   const canRegister = code && Object.hasOwn(DEPARTMENT_KEYS, code);
   const isClosed = onBreak(opd);
@@ -74,7 +79,20 @@ function OpdCard({ opd, stale }: { opd: OpdData; stale: boolean }) {
       </div>
       <div className="text-sm leading-6 text-ink-muted [overflow-wrap:anywhere]">
         <p className="font-semibold text-ink">{doctor}</p>
-        <p>{room} · {timing}</p>
+        <p className="flex flex-wrap items-center gap-x-2">
+          {roomLabel && <span>{roomLabel}</span>}
+          {mapRoom && (
+            <Link
+              href={`/clinic-2d?room=${mapRoom.id}`}
+              prefetch={false}
+              className="inline-flex min-h-11 max-w-full items-center gap-1 rounded font-semibold text-ink underline underline-offset-4"
+            >
+              <MapPin className="size-4 shrink-0" aria-hidden="true" />
+              <span>{t("clinic.mapLink")}<span className="sr-only"> {mapRoom.code}</span></span>
+            </Link>
+          )}
+          <span>{roomLabel && "· "}{timing}</span>
+        </p>
       </div>
       <dl className="mt-auto grid grid-cols-2 gap-3 border-t border-border pt-3 text-sm text-ink-muted">
         <div>

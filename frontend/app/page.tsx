@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { ChartColumn, Hospital, MapPin, Stethoscope, UserRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -19,7 +20,7 @@ import {
 
 type PortalCard = {
   key: "patient" | PortalRole;
-  badge: string;
+  icon: LucideIcon;
   titleKey: TranslationKey;
   oneLineKey: TranslationKey;
   ctaKey: TranslationKey;
@@ -30,7 +31,7 @@ type PortalCard = {
 const PORTALS: PortalCard[] = [
   {
     key: "patient",
-    badge: "🧑‍🦽",
+    icon: UserRound,
     titleKey: "sections.patient.title",
     oneLineKey: "portals.patient.oneLine",
     ctaKey: "sections.patient.cta",
@@ -42,7 +43,7 @@ const PORTALS: PortalCard[] = [
   },
   {
     key: "staff",
-    badge: "🩺",
+    icon: Stethoscope,
     titleKey: "sections.staff.title",
     oneLineKey: "portals.staff.oneLine",
     ctaKey: "sections.staff.cta",
@@ -54,7 +55,7 @@ const PORTALS: PortalCard[] = [
   },
   {
     key: "hospital",
-    badge: "🏥",
+    icon: Hospital,
     titleKey: "sections.hospital.title",
     oneLineKey: "portals.hospital.oneLine",
     ctaKey: "sections.hospital.cta",
@@ -66,7 +67,7 @@ const PORTALS: PortalCard[] = [
   },
   {
     key: "admin",
-    badge: "📊",
+    icon: ChartColumn,
     titleKey: "sections.admin.title",
     oneLineKey: "portals.admin.oneLine",
     ctaKey: "sections.admin.cta",
@@ -121,7 +122,7 @@ export default function HomePage() {
             <Link
               href="/"
               aria-current={pathname === "/" ? "page" : undefined}
-              className="flex min-w-0 items-center gap-2 transition motion-reduce:transition-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:gap-3"
+              className="flex min-h-11 min-w-0 items-center gap-2 transition motion-reduce:transition-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:gap-3"
             >
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
                 Q
@@ -135,24 +136,12 @@ export default function HomePage() {
             </Link>
 
             <div className="flex min-w-0 items-center gap-2 sm:gap-4">
-              <Link
-                href="/opds"
-                className="hidden py-1 text-xs font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:inline"
-              >
-                {t("nav.liveOpds")}
-              </Link>
-              <Link
-                href="/check-token"
-                className="hidden py-1 text-xs font-semibold text-blue-600 transition motion-reduce:transition-none hover:text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:inline"
-              >
-                {t("nav.checkToken")}
-              </Link>
               <LanguageSwitcher />
             </div>
           </nav>
         </header>
 
-        <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
+        <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6 sm:py-10">
           <section className="mx-auto max-w-2xl text-center">
             <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
               {t("landing.kicker")}
@@ -164,24 +153,33 @@ export default function HomePage() {
               {t("landing.subtitle")}
             </p>
 
-            <div className="mt-4 flex flex-col justify-center gap-2 sm:mt-6 sm:flex-row sm:gap-3">
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               <Link
                 href="/verify"
-                className="rounded-xl bg-primary px-5 py-2.5 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 sm:px-6"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold bg-primary text-white hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("landing.primaryCta")}
               </Link>
               <Link
-                href="/sections"
-                className="rounded-xl border border-border bg-surface px-5 py-2.5 text-center text-sm font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:px-6"
+                href="/check-token"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold border border-border bg-surface text-ink hover:border-border-strong focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                {t("landing.secondaryCta")}
+                {t("nav.checkToken")}
               </Link>
-            </div>
-
-            <div className="mt-3 flex flex-wrap gap-x-5 text-sm font-semibold text-blue-700 underline">
-              <Link href="/opds" className="inline-flex min-h-11 items-center">{t("landing.liveBoardLink")}</Link>
-              <Link href="/clinic-2d" prefetch={false} className="inline-flex min-h-11 items-center">{t("clinic.mapLink")}</Link>
+              <Link
+                href="/clinic-2d"
+                prefetch={false}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold border border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100 sm:px-4 focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <MapPin size={18} aria-hidden="true" className="shrink-0" />
+                {t("clinic.mapLink")}
+              </Link>
+              <Link
+                href="/opds"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold border border-border bg-surface text-ink hover:border-border-strong focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                {t("landing.liveBoardLink")}
+              </Link>
             </div>
           </section>
 
@@ -208,11 +206,11 @@ export default function HomePage() {
                     <div className="flex items-center gap-2">
                       <div
                         aria-hidden="true"
-                        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-base ${portal.accent.badge}`}
+                        className={`flex h-8 w-8 shrink-0 max-[359px]:hidden items-center justify-center rounded-xl text-base ${portal.accent.badge}`}
                       >
-                        {portal.badge}
+                        <portal.icon size={20} />
                       </div>
-                      <h3 className="min-w-0 break-words text-base font-extrabold leading-tight tracking-tight text-ink">
+                      <h3 className="min-w-0 [overflow-wrap:anywhere] text-base font-extrabold leading-tight tracking-tight text-ink">
                         {t(portal.titleKey)}
                       </h3>
                     </div>
@@ -229,7 +227,7 @@ export default function HomePage() {
                       </p>
                     )}
 
-                    <div className="mt-3 flex flex-col gap-2">
+                    <div className="mt-auto flex flex-col gap-2 pt-3">
                       {portal.key === "patient" ? (
                         activePatient ? (
                           <>
@@ -237,7 +235,7 @@ export default function HomePage() {
                               type="button"
                               onClick={openPatientQueue}
                               disabled={busy}
-                              className="rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                              className="flex min-h-11 items-center justify-center rounded-lg bg-primary px-3 py-2 text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                             >
                               {busy ? t("common.loading") : t("sections.patientContinue")}
                             </button>
@@ -245,7 +243,7 @@ export default function HomePage() {
                               type="button"
                               onClick={clearPatientSession}
                               aria-label={`${t("login.signOut")}: ${t("sections.patient.title")}`}
-                              className="rounded-lg border border-border px-3 py-2 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              className="flex min-h-11 items-center justify-center rounded-lg border border-border px-3 py-2 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {t("login.signOut")}
                             </button>
@@ -253,7 +251,7 @@ export default function HomePage() {
                         ) : (
                           <Link
                             href="/login/patient"
-                            className="rounded-lg bg-primary px-3 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                            className="flex min-h-11 items-center justify-center rounded-lg bg-primary px-1 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                           >
                             {t("sections.patient.cta")}
                           </Link>
@@ -262,7 +260,7 @@ export default function HomePage() {
                         <>
                           <Link
                             href={ROLE_ROUTES[role]}
-                            className="rounded-lg bg-blue-600 px-3 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            className="flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-1 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                           >
                             {t("sections.continue")}
                           </Link>
@@ -270,7 +268,7 @@ export default function HomePage() {
                             type="button"
                             onClick={clearPortalSession}
                             aria-label={`${t("login.signOut")}: ${t(portal.titleKey)}`}
-                            className="rounded-lg border border-border px-3 py-2 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            className="flex min-h-11 items-center justify-center rounded-lg border border-border px-3 py-2 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                           >
                             {t("login.signOut")}
                           </button>
@@ -278,7 +276,7 @@ export default function HomePage() {
                       ) : (
                         <Link
                           href={portal.href}
-                          className="rounded-lg bg-blue-600 px-3 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          className="flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-1 py-2 text-center text-xs font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
                           {t(portal.ctaKey)}
                         </Link>
@@ -287,6 +285,14 @@ export default function HomePage() {
                   </section>
                 );
               })}
+            </div>
+            <div className="mt-2 text-center">
+              <Link
+                href="/sections"
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold text-blue-700 underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                {t("landing.secondaryCta")}
+              </Link>
             </div>
           </section>
 
@@ -322,7 +328,7 @@ export default function HomePage() {
           <p className="mt-3 text-center text-xs">
             <Link
               href="/privacy"
-              className="inline-block py-1 font-semibold text-ink-subtle underline transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-flex min-h-11 items-center py-1 font-semibold text-ink-subtle underline transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("features.privacy.title")}
             </Link>

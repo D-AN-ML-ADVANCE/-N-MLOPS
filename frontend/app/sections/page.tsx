@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { ChartColumn, Hospital, MapPin, Stethoscope, UserRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -20,7 +21,7 @@ import {
 
 type SectionCard = {
   key: "patient" | PortalRole;
-  badge: string;
+  icon: LucideIcon;
   titleKey: TranslationKey;
   descriptionKey: TranslationKey;
   criteriaKeys: readonly [TranslationKey, TranslationKey];
@@ -30,7 +31,7 @@ type SectionCard = {
 const SECTIONS: SectionCard[] = [
   {
     key: "patient",
-    badge: "🧑‍🦽",
+    icon: UserRound,
     titleKey: "sections.patient.title",
     descriptionKey: "sections.patient.description",
     criteriaKeys: ["sections.patient.criterion1", "sections.patient.criterion2"],
@@ -41,7 +42,7 @@ const SECTIONS: SectionCard[] = [
   },
   {
     key: "staff",
-    badge: "🩺",
+    icon: Stethoscope,
     titleKey: "sections.staff.title",
     descriptionKey: "sections.staff.description",
     criteriaKeys: ["sections.staff.criterion1", "sections.staff.criterion2"],
@@ -52,7 +53,7 @@ const SECTIONS: SectionCard[] = [
   },
   {
     key: "hospital",
-    badge: "🏥",
+    icon: Hospital,
     titleKey: "sections.hospital.title",
     descriptionKey: "sections.hospital.description",
     criteriaKeys: ["sections.hospital.criterion1", "sections.hospital.criterion2"],
@@ -63,7 +64,7 @@ const SECTIONS: SectionCard[] = [
   },
   {
     key: "admin",
-    badge: "📊",
+    icon: ChartColumn,
     titleKey: "sections.admin.title",
     descriptionKey: "sections.admin.description",
     criteriaKeys: ["sections.admin.criterion1", "sections.admin.criterion2"],
@@ -113,7 +114,7 @@ export default function SectionsPage() {
       <main id="main" className="min-h-screen bg-background text-ink">
         <header className="border-b border-border bg-surface/90 backdrop-blur-xl">
           <nav className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-4 sm:px-6">
-            <Link href="/" aria-current={pathname === "/" ? "page" : undefined} className="flex min-w-0 items-center gap-2 transition motion-reduce:transition-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:gap-3">
+            <Link href="/" aria-current={pathname === "/" ? "page" : undefined} className="flex min-h-11 min-w-0 items-center gap-2 transition motion-reduce:transition-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
                 Q
               </div>
@@ -133,17 +134,11 @@ export default function SectionsPage() {
                 {t("sections.title")}
               </span>
               <LanguageSwitcher />
-              <Link
-                href="/"
-                className="hidden py-1 text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 sm:inline"
-              >
-                {t("common.backHome")}
-              </Link>
             </div>
           </nav>
         </header>
 
-        <div className="mx-auto max-w-5xl px-6 py-10 sm:py-12">
+        <div className="mx-auto max-w-5xl px-4 py-5 sm:px-6 sm:py-8">
           <div className="mx-auto max-w-2xl text-center">
             <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
               {t("sections.kicker")}
@@ -154,9 +149,19 @@ export default function SectionsPage() {
             <p className="mt-3 text-body text-ink-muted">
               {t("sections.subtitle")}
             </p>
+            <div className="mt-4 text-center">
+              <Link
+                href="/clinic-2d"
+                prefetch={false}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-2 py-2 text-sm font-bold border border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100 sm:px-4 focus-visible:ring-2 focus-visible:ring-blue-500"
+              >
+                <MapPin size={18} aria-hidden="true" className="shrink-0" />
+                {t("clinic.mapLink")}
+              </Link>
+            </div>
           </div>
 
-          <div className="mt-10 grid gap-5 sm:grid-cols-2">
+          <div className="mt-5 grid gap-5 sm:grid-cols-2">
             {SECTIONS.map((section) => {
               const isPortalCard = section.key !== "patient";
               const role = isPortalCard ? (section.key as PortalRole) : null;
@@ -166,16 +171,19 @@ export default function SectionsPage() {
               return (
                 <section
                   key={section.key}
-                  className="panel flex flex-col p-6"
+                  className="panel flex min-w-0 flex-col p-4 [overflow-wrap:anywhere] sm:p-6"
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
                     <div
                       aria-hidden="true"
                       className={`flex h-11 w-11 items-center justify-center rounded-2xl text-xl ${section.accent.badge}`}
                     >
-                      {section.badge}
+                      <section.icon size={20} />
                     </div>
 
+                    <h2 className="text-xl font-extrabold leading-snug tracking-tight text-ink">
+                      {t(section.titleKey)}
+                    </h2>
                     {signedInPortal && (
                       <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-success">
                         {t("sections.signedInAs", { name: activePortal?.name || role || "" })}
@@ -188,9 +196,6 @@ export default function SectionsPage() {
                     )}
                   </div>
 
-                  <h2 className="mt-4 text-xl font-extrabold leading-snug tracking-tight text-ink">
-                    {t(section.titleKey)}
-                  </h2>
                   <p className="mt-2 text-sm leading-6 text-ink-muted">
                     {t(section.descriptionKey)}
                   </p>
@@ -206,7 +211,7 @@ export default function SectionsPage() {
                     ))}
                   </ul>
 
-                  <div className="mt-5 flex flex-col gap-2">
+                  <div className="mt-auto flex flex-col gap-2 pt-5">
                     {section.key === "patient" ? (
                       activePatient ? (
                         <>
@@ -214,7 +219,7 @@ export default function SectionsPage() {
                             type="button"
                             onClick={openPatientQueue}
                             disabled={busy}
-                            className="rounded-xl bg-primary px-5 py-3 text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                            className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 py-3 text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                           >
                             {busy ? t("common.loading") : t("sections.patientContinue")}
                           </button>
@@ -222,7 +227,7 @@ export default function SectionsPage() {
                             type="button"
                             onClick={signOutPatient}
                             aria-label={`${t("login.signOut")}: ${t("sections.patient.title")}`}
-                            className="rounded-xl border border-border px-5 py-2.5 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                            className="flex min-h-11 items-center justify-center rounded-xl border border-border px-5 py-2.5 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                           >
                             {t("login.signOut")}
                           </button>
@@ -231,13 +236,13 @@ export default function SectionsPage() {
                         <>
                           <Link
                             href="/login/patient"
-                            className="rounded-xl bg-primary px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                            className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                           >
                             {t("sections.patient.cta")}
                           </Link>
                           <Link
                             href="/check-token"
-                            className="rounded-xl border border-border px-5 py-2.5 text-center text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-emerald-300 hover:text-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                            className="flex min-h-11 items-center justify-center rounded-xl border border-border px-5 py-2.5 text-center text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-emerald-300 hover:text-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                           >
                             {t("sections.patient.secondary")}
                           </Link>
@@ -247,7 +252,7 @@ export default function SectionsPage() {
                       <>
                         <Link
                           href={ROLE_ROUTES[role]}
-                          className="rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          className="flex min-h-11 items-center justify-center rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
                           {t("sections.continue")}
                         </Link>
@@ -255,7 +260,7 @@ export default function SectionsPage() {
                           type="button"
                           onClick={signOutPortal}
                           aria-label={`${t("login.signOut")}: ${t(section.titleKey)}`}
-                          className="rounded-xl border border-border px-5 py-2.5 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          className="flex min-h-11 items-center justify-center rounded-xl border border-border px-5 py-2.5 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
                           {t("login.signOut")}
                         </button>
@@ -263,7 +268,7 @@ export default function SectionsPage() {
                     ) : (
                       <Link
                         href={role ? LOGIN_ROUTES[role] : "/login/patient"}
-                        className="rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="flex min-h-11 items-center justify-center rounded-xl bg-blue-600 px-5 py-3 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t(
                           section.key === "staff"
@@ -287,7 +292,7 @@ export default function SectionsPage() {
           <p className="mt-3 text-center text-xs">
             <Link
               href="/"
-              className="inline-block py-1 font-semibold text-ink-subtle underline transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-flex min-h-11 items-center py-1 font-semibold text-ink-subtle underline transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("common.backHome")}
             </Link>

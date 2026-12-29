@@ -119,7 +119,7 @@ export function deriveVisualExtras(objects: FurnitureObject[]): FurnitureObject[
 // được chuẩn hoá bằng bounding box thật: trục dài nhất của mẫu khớp trục
 // dài nhất của hộp spec, tâm bbox khớp tâm instance, đáy bbox khớp y0.
 const ASSET_MODELS: Partial<Record<FurnitureKind, string>> = {
-  tree_outdoor: "/clinic3d/models/kenney-nature/tree_default.glb",
+  tree_outdoor: "/clinic3d/models/kenney-nature/tree_detailed.glb",
 };
 
 function AssetInstances({ kind, items }: { kind: FurnitureKind; items: FurnitureObject[] }) {
@@ -133,7 +133,7 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
   const gl = useThree((s) => s.gl);
   const invalidate = useThree((s) => s.invalidate);
   const shadowMapRef = useRef<{ needsUpdate: boolean } | null>(null);
-  // PERF v94: GLB tinh (vd tree_default: 2 primitive) truoc day clone scene
+  // PERF v94: GLB tinh (vd tree_detailed: 2 primitive) truoc day clone scene
   // cho tung item -> moi cay 2 draw call main + 2 shadow (8 cay = 32 call ca
   // hai pass). Nay gom thanh 1 InstancedMesh / primitive: 2 call main + 2
   // shadow cho toan bo cay. Geometry/vat lieu lay nguyen tu gltf cache (KHONG
@@ -235,12 +235,13 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
         const boxH = o.y0 > 0 ? Math.max(o.h - o.y0, 0.1) : o.h;
         const specLong = Math.max(o.w, boxH, o.d);
         const uniform = specLong / nativeLong;
+        const radial = Math.min(o.w / base.size.x, o.d / base.size.z);
         euler.set(0, THREE.MathUtils.degToRad(o.rotDeg), 0);
         quat.setFromEuler(euler);
         pos.set(o.cx, o.y0, o.cz);
-        offset.set(-base.center.x * uniform, -base.minY * uniform, -base.center.z * uniform);
+        offset.set(-base.center.x * radial, -base.minY * uniform, -base.center.z * radial);
         itemGroup.compose(pos, quat, one);
-        itemChild.compose(offset, new THREE.Quaternion(), uniformScale.set(uniform, uniform, uniform));
+        itemChild.compose(offset, new THREE.Quaternion(), uniformScale.set(radial, uniform, radial));
         inst.multiplyMatrices(itemGroup, itemChild);
         if (partMatrix) inst.multiply(partMatrix);
         mesh.setMatrixAt(i, inst);
@@ -408,7 +409,66 @@ for (let i = 0; i < 6; i++) {
 }
 seats.push([-1.765, .32, 0, .035, .29, .045, steel], [-1.765, .61, 0, .055, .04, .35, rubber]);
 
+const glass = "#416680";
+const rescue = "#e44536";
+const headlight = "#fff4bc";
+const sedans = ["#4686b8", "#d96548", "#e5ecef", "#288e88"].map(body => metric("car", [
+  [0, .24, 0, 4.2, .16, 1.58, rubber], [0, .4, 0, 4.12, .46, 1.68, body],
+  [-.16, .86, 0, 2.68, .24, 1.55, glass], [-.16, 1.1, 0, 2.22, .25, 1.48, glass],
+  [-.16, 1.35, 0, 2.06, .1, 1.49, body], [-.24, .86, 0, .11, .49, 1.57, body],
+  [2.07, .43, 0, .06, .21, .78, ink],
+  ...[-1, 1].flatMap((side): Part[] => [
+    [2.06, .63, side * .58, .08, .16, .4, headlight],
+    [-2.06, .59, side * .57, .08, .2, .44, rescue],
+    [.92, .88, side * .82, .21, .12, .16, body],
+  ]),
+]));
+
+// Tires and hubs share a single cylinder batch, axle along local Z.
+function wheels(axle: number, track: number, diameter: number, depth: number): Part[] {
+  const pieces: Part[] = [];
+  for (const x of [-axle, axle]) for (const z of track ? [-track, track] : [0]) {
+    pieces.push([x, 0, z, diameter, diameter, depth, "#232f39"],
+      [x, diameter * .2, z, diameter * .6, diameter * .6, depth + .02, steel]);
+  }
+  return pieces;
+}
+const wheelParts: Partial<Record<FurnitureKind, Part[]>> = {
+  car: metric("car", wheels(1.36, .77, .66, .22)),
+  ambulance: metric("ambulance", wheels(1.73, .86, .76, .24)),
+  motorcycle: metric("motorcycle", wheels(.7, 0, .6, .15)),
+};
+
 const parts: Partial<Record<FurnitureKind, Part[]>> = {
+  ambulance: metric("ambulance", [
+    [0, .27, 0, 5.2, .18, 1.78, rubber], [0, .45, 0, 5.1, .56, 1.87, enamel],
+    [-.78, 1.01, 0, 3.54, 1.13, 1.92, enamel], [1.64, 1.01, 0, 1.3, .72, 1.76, glass],
+    [1.58, 1.73, 0, 1.23, .13, 1.81, enamel], [1.6, 1.86, 0, .27, .15, 1.32, rescue],
+    [1.6, 1.86, -.33, .28, .16, .64, "#278cff"], [2.56, .48, 0, .08, .29, .88, ink],
+    [-.8, 2.14, 0, 1.2, .06, .36, rescue], [-.8, 2.14, 0, .36, .06, 1.2, rescue],
+    ...[-1, 1].flatMap((side): Part[] => [
+      [0, .78, side * .94, 5.1, .16, .04, rescue], [2.56, .8, side * .68, .08, .16, .36, headlight],
+      [-.8, 1.13, side * .96, .23, .83, .04, rescue], [-.8, 1.43, side * .96, .83, .23, .04, rescue],
+    ]),
+  ]),
+  motorcycle: metric("motorcycle", [
+    [-.28, .28, 0, .94, .11, .22, steel], [-.07, .32, 0, .61, .32, .35, rubber],
+    [-.46, .57, 0, .88, .14, .34, teal], [-.39, .71, 0, .83, .1, .37, ink],
+    [.24, .51, 0, .48, .37, .4, teal], [.57, .72, 0, .29, .21, .31, headlight],
+    [.48, .91, 0, .08, .11, .08, steel], [.48, 1, 0, .1, .1, .6, rubber],
+    [.65, .27, .11, .1, .47, .06, steel], [.65, .27, -.11, .1, .47, .06, steel],
+  ]),
+  bench_stone: metric("bench_stone", [
+    [-.64, 0, 0, .22, .34, .42, steel], [.64, 0, 0, .22, .34, .42, steel],
+    [0, .28, 0, 1.72, .08, .44, rubber],
+    ...[-.17, 0, .17].map((z): Part => [0, .36, z, 1.8, .09, .16, "#d8cabe"]),
+  ]),
+  street_light: [
+    [0, 0, 0, 1, .04, 1, ink], [0, .04, 0, .72, .12, .72, steel],
+    [0, .16, 0, .38, .7, .38, rubber], [0, .86, 0, .94, .02, .94, ink],
+    [0, .88, 0, .86, .09, .86, headlight], [0, .97, 0, 1, .02, 1, ink],
+    [0, .99, 0, .54, .01, .54, steel],
+  ],
   seat_bank: metric("seat_bank", seats),
   calls: metric("calls", [
     [0, 0, 0, 1.35, .06, .48, rubber], [0, .06, 0, .25, 1.32, .13, steel],
@@ -665,13 +725,17 @@ export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProp
   // PERF v93: one flat list (item + catalogue colour) for the single
   // instanced mesh; tree asset kinds stay on the GLB path below.
   const base = useMemo(() => objects ?? buildAllFurniture(CLINIC_ROOMS), [objects]);
-  const boxItems = useMemo(() => {
-    const list: BoxInstance[] = [];
+  const { boxItems, wheelItems } = useMemo(() => {
+    const boxItems: BoxInstance[] = [];
+    const wheelItems: BoxInstance[] = [];
+    let carIndex = 0;
     for (const item of [...base, ...deriveVisualExtras(base)]) {
       if (ASSET_MODELS[item.kind]) continue;
-      for (const part of parts[item.kind] ?? solid) list.push({ item, part });
+      const body = item.kind === "car" ? sedans[carIndex++ % sedans.length] : parts[item.kind];
+      for (const part of body ?? solid) boxItems.push({ item, part });
+      for (const part of wheelParts[item.kind] ?? []) wheelItems.push({ item, part });
     }
-    return list;
+    return { boxItems, wheelItems };
   }, [base]);
 
   const groupedByAssetKind = useMemo(() => {
@@ -705,12 +769,21 @@ export function ClinicFurniture({ visible = true, objects }: ClinicFurnitureProp
   }, []);
   useEffect(() => () => disposeOnce(unitBox), [unitBox]);
 
+  const wheel = useMemo(() => {
+    const g = new THREE.CylinderGeometry(.5, .5, 1, 12).rotateX(Math.PI / 2);
+    const count = g.getAttribute("position").count;
+    g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(count * 3).fill(1), 3));
+    return g;
+  }, []);
+  useEffect(() => () => disposeOnce(wheel), [wheel]);
+
   if (!visible) return null;
 
   return (
     <group name="clinic-furniture">
       <HallSigns items={base} />
       {boxItems.length > 0 ? <FurnitureInstances items={boxItems} geometry={unitBox} /> : null}
+      {wheelItems.length > 0 ? <FurnitureInstances items={wheelItems} geometry={wheel} /> : null}
       {[...groupedByAssetKind.entries()].map(([kind, items]) => (
         <Suspense key={kind} fallback={null}>
           <AssetInstances kind={kind} items={items} />

@@ -35,6 +35,8 @@ export default function AdminRoomsPage() {
         aria-busy={!authorized || undefined}
       >
       {!authorized ? (
+        <>
+        <h1 className="sr-only">{t("rooms.title")}</h1>
         <p
           role="status"
           aria-live="polite"
@@ -42,6 +44,7 @@ export default function AdminRoomsPage() {
         >
           {t("rooms.loadingRooms")}
         </p>
+        </>
       ) : (
         <>
         <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">

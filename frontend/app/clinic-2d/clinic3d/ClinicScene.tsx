@@ -27,11 +27,10 @@ export interface ClinicSceneProps {
   route: RouteResult | null;
   showRoute: boolean;
   mode: ClinicMode;
-  preview?: { narrow: boolean; station: "kiosk" | "counter" | "waiting" };
+  preview?: { narrow: boolean; station: "kiosk" | "counter" | "waiting" } | { station: "inside"; roomId: string };
   reducedMotion: boolean;
   initialRoomId: string | null;
   journeyWalkActive: boolean;
-  routeFromRoomId: string | null;
   /** Localized "long wait" label drawn on the 3D room label atlas. */
   longWaitLabel: string;
   /** Active UI locale: room sprite lines and the 5 area signs follow it (v125). */

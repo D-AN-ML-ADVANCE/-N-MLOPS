@@ -1939,7 +1939,7 @@ export default function Clinic2DClient() {
           <Link href="/" className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full border border-border bg-surface px-3.5 py-2 text-sm font-semibold text-slate-700 hover:bg-canvas active:bg-surface-muted focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">
             <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" /> {t("clinic.home")}
           </Link>
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             {/* v113: v108 fixed this only on the 3D page. Below sm the 40px decorative
                 badge forced the H1 onto its own line (title block 40px + row gap); the
                 badge is aria-hidden decoration, so hiding it here costs no information.
@@ -1957,7 +1957,8 @@ export default function Clinic2DClient() {
               </p>
             </div>
           </div>
-          <div className="relative ml-auto w-full shrink-0 sm:w-72 lg:w-80">
+          <Link prefetch={false} href={`/clinic-2d?room=${selected.id}`} aria-label={t("clinic.map3dLabel")} title={t("clinic.map3dLabel")} className="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 px-2 text-sm font-bold text-emerald-800 hover:bg-emerald-100">3D</Link>
+          <div className="relative w-full shrink-0 sm:w-72 lg:w-80">
             <label htmlFor="clinic-room-search" className="sr-only">{t("clinic.searchLabel")}</label>
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
             <input

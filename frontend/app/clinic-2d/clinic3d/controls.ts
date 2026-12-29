@@ -157,7 +157,7 @@ export const DRAG_PITCH_DEG_PER_PX = 0.12;
 export const OVERVIEW_POLAR_MIN_DEG = 15; // đo từ phương ngang mặt sàn (UX §2.1)
 export const OVERVIEW_POLAR_MAX_DEG = 80;
 export const OVERVIEW_DIST_MIN_M = 2.2;
-export const OVERVIEW_DIST_MAX_M = 140;
+export const OVERVIEW_DIST_MAX_M = 240;
 // Initial orbit angle used by both the home pose and the floor fit.
 export const OVERVIEW_HOME_POLAR_DEG = 33;
 export const FLY_DISTANCE_M = 7.5;
@@ -333,7 +333,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   // frame. The old width/depth formula ignored near-edge foreshortening, so on
   // narrow (mobile) canvases the east/west wings fell outside the viewport.
   function homeFitDistance(aspect: number): number {
-    const a = Math.max(0.5, aspect);
+    const a = Math.max(0.32, aspect);
     const vHalf = Math.tan((camera.fov * Math.PI) / 360);
     const e = ((90 - OVERVIEW_HOME_POLAR_DEG) * Math.PI) / 180; // elevation above floor
     const sinE = Math.sin(e);
@@ -362,7 +362,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       return true;
     };
     let lo = OVERVIEW_DIST_MIN_M;
-    let hi = 140;
+    let hi = OVERVIEW_DIST_MAX_M;
     if (!fits(hi)) return hi;
     for (let i = 0; i < 40; i++) {
       const mid = (lo + hi) / 2;

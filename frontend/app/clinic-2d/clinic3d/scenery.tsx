@@ -293,19 +293,11 @@ function ContactShadow() {
  *  nhan co badge moi dich cac dong ten len de tranh de len badge. */
 interface LabelRoomStatus { open: boolean; longWait: boolean }
 
-/**
- * HIDDEN28-LABELATLAS: 48 per-room CanvasTextures + 48 <sprite> (48 draw
- * calls) -> 1 atlas CanvasTexture (8x6 cells of 256x160 = 2048x960, handled
- * by disp cell painter below drawing EXACTLY like the old
- * roomLabelTexture) + 1 InstancedBufferGeometry billboard mesh (1 draw
- * call). Cell height is 160 for every room; 1-line labels (canvasH=128)
- * only use the top 128px of their cell and their UV rect height is scaled
- * by canvasH/160, so world aspect/text stay identical to the old sprites.
- * UV rects are inset 2px to stop mipmap bleed from neighbouring cells.
- */
+// One texture holds the full card and its compact overview code in each cell.
 const ATLAS_COLS = 8;
 const ATLAS_CELL_W = 256;
-const ATLAS_CELL_H = 160;
+const CODE_HEIGHT = 96;
+const ATLAS_CELL_H = 160 + CODE_HEIGHT;
 
 function drawLabelCell(
   ctx: CanvasRenderingContext2D, spec: LabelSpec, status: LabelRoomStatus, ox: number, oy: number,
@@ -354,6 +346,7 @@ interface LabelAtlas {
   texture: THREE.CanvasTexture;
   /** Base world sizes per instance (iScale is rewritten in walk, see useFrame). */
   baseScale: Float32Array;
+  fullUv?: Float32Array;
 }
 
 /** Shared billboard material for instanced label atlases (room labels + area
@@ -489,7 +482,16 @@ function buildLabelAtlas(labels: LabelSpec[], statusOf: (roomId: string) => Labe
     const row = Math.floor(i / ATLAS_COLS);
     const ox = col * ATLAS_CELL_W;
     const oy = row * ATLAS_CELL_H;
-    drawLabelCell(ctx, label, statusOf(label.roomId), ox, oy, longWaitLabel);
+    const status = statusOf(label.roomId);
+    drawLabelCell(ctx, label, status, ox, oy, longWaitLabel);
+    const codeY = oy + ATLAS_CELL_H - CODE_HEIGHT;
+    ctx.fillStyle = !status.open ? "#475569" : status.longWait ? "#92400e" : "#10243c";
+    ctx.fillRect(ox, codeY, ATLAS_CELL_W, CODE_HEIGHT);
+    ctx.fillStyle = "white";
+    ctx.font = "bold 78px Arial, sans-serif";
+    ctx.fillText(label.code, ox + 112, codeY + 51, 200);
+    ctx.fillStyle = !status.open ? "#cbd5e1" : status.longWait ? "#fcd34d" : "#4ade80";
+    ctx.fillRect(ox + 220, codeY + 12, 23, 72);
     positions.set([label.position.x, label.position.y, label.position.z], i * 3);
     scales.set([label.worldW, label.worldH], i * 2);
     // UV rect (flipY=true): v1 = top of the drawn rect, v0 = its bottom.
@@ -517,7 +519,7 @@ function buildLabelAtlas(labels: LabelSpec[], statusOf: (roomId: string) => Labe
   geometry.instanceCount = labels.length;
 
   const material = createBillboardAtlasMaterial(texture);
-  return { geometry, material, texture, baseScale: scales.slice() };
+  return { geometry, material, texture, baseScale: scales.slice(), fullUv: uvRects.slice() };
 }
 
 /** Circular A/B marker painted into an atlas cell — ported from
@@ -581,6 +583,65 @@ function drawAreaLabelCell(
   ctx.fillText(text, ox + 256, oy + 52, usableW);
 }
 
+const doorInk: Record<ClinicCategory, string> = {
+  kham: "#116451", canlam: "#205589", capcuu: "#a52839",
+  dichvu: "#89511c", hanhchinh: "#36485e", daotao: "#60468d",
+};
+
+function buildDoorCodes() {
+  const rooms = CLINIC_ROOMS.filter(room => !isForecourt(room.id));
+  const canvas = document.createElement("canvas");
+  const columns = 8;
+  const rows = Math.ceil(rooms.length / columns);
+  canvas.width = columns * 256;
+  canvas.height = rows * 96;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.font = "bold 72px Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const planes = rooms.map((room, i) => {
+    const col = i % columns;
+    const row = Math.floor(i / columns);
+    ctx.fillStyle = doorInk[room.category];
+    ctx.fillRect(col * 256, row * 96, 256, 96);
+    ctx.fillStyle = "white";
+    ctx.fillText(room.code, col * 256 + 128, row * 96 + 51, 226);
+
+    const door = doorwayForRoom(room);
+    const plane = new THREE.PlaneGeometry(door.widthPx * S + 0.16, 0.4);
+    const uv = plane.getAttribute("uv");
+    for (let j = 0; j < uv.count; j++) {
+      uv.setXY(j, (col + 0.02 + uv.getX(j) * 0.96) / columns,
+        1 - (row + 0.96 - uv.getY(j) * 0.92) / rows);
+    }
+    plane.translate(0, 0, WALL_T / 2 + 0.012);
+    plane.rotateY(door.side === "bottom" ? 0 : door.side === "left" ? -Math.PI / 2 : Math.PI / 2);
+    plane.translate(door.center.x, DOOR_H_M + 0.4, door.center.z);
+    return plane;
+  });
+  const geometry = mergeGeometries(planes, false);
+  planes.forEach(plane => plane.dispose());
+  if (!geometry) return null;
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { geometry, map };
+}
+
+function DoorCodes() {
+  const atlas = useMemo(() => buildDoorCodes(), []);
+  useEffect(() => () => {
+    if (!atlas) return;
+    disposeOnce(atlas.geometry);
+    disposeOnce(atlas.map);
+  }, [atlas]);
+  return atlas && (
+    <mesh geometry={atlas.geometry} raycast={() => null}>
+      <meshBasicMaterial map={atlas.map} toneMapped={false} />
+    </mesh>
+  );
+}
+
 export function ClinicScenery(props: ClinicSceneryProps) {
   const { selectedId, matchIds, filtering, route, showRoute, onSelectRoom, onZoomRoom } = props;
   const wallHeightScale = props.wallHeightScale ?? 1;
@@ -637,7 +698,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       const geos = boxes.map((b) => boxGeometry(b, wallHeightScale));
       const merged = mergeGeometries(geos, false);
       geos.forEach((g) => g.dispose());
-      if (merged) inShaded.push(addVerticalShade(merged, 0.65, 1.0));
+      if (merged) inShaded.push(addVerticalShade(merged, 0.48, 1.0));
     }
     if (!inShaded.length) return null;
     const all = mergeGeometries(inShaded, false);
@@ -678,7 +739,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       const alongX = dw.side === "bottom";
       const width = dw.widthPx * S;
       const height = DOOR_H_M * wallHeightScale;
-      const color = room.category === "capcuu" ? "#ae4148" : "#315f70";
+      const color = doorInk[room.category];
       const trim = (offset: number, span: number, y0: number, h: number) => {
         frames.push({
           cx: dw.center.x + (alongX ? offset : 0), cz: dw.center.z + (alongX ? 0 : offset),
@@ -689,6 +750,23 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       trim(-(width + 0.09) / 2, 0.09, 0, height);
       trim((width + 0.09) / 2, 0.09, 0, height);
       trim(0, width + 0.18, height, 0.14 * wallHeightScale);
+    }
+    // Follow the split wall spans so neither skirting nor crash rails cross a door.
+    for (const category of Object.keys(spec.wallsByCategory) as ClinicCategory[]) {
+      for (const wall of spec.wallsByCategory[category]) {
+        const horizontal = wall.w > wall.d;
+        const section = (y: number, height: number, color: string) => {
+          frames.push({
+            ...wall, color, y0: y * wallHeightScale, h: height * wallHeightScale,
+            w: horizontal ? wall.w : WALL_T + 0.032,
+            d: horizontal ? WALL_T + 0.032 : wall.d,
+          });
+        };
+        section(WALL_H - 0.1, 0.105, "#849bad");
+        if (wall.y0 > 0) continue;
+        section(0, 0.22, "#536977");
+        section(0.88, 0.115, doorInk[category]);
+      }
     }
     return mergeColoredBoxes([...spec.floors.outdoor, ...spec.floors.corridor, ...thresholds, ...frames]);
   }, [spec, wallHeightScale]);
@@ -826,6 +904,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const closedTint = new THREE.Color(QUEUE_CLOSED_TINT);
     CLINIC_ROOMS.forEach((room, i) => {
       base.set(roomFinish(room));
+      if (!isForecourt(room.id)) base.offsetHSL(0, 0.08, -0.055);
       // Queue state, same rules the 2D map uses for its badge and status dot:
       // a closed room recedes toward the neutral grey, an open room with a long
       // wait warms toward the badge amber. Long wait wins because an open busy
@@ -1271,7 +1350,11 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const labelCoeff = Math.max(0.30, (2 * 96) / vw);
     const areaCoeff = Math.max(0.52, (2 * 110) / vw);
     const markerCoeff = Math.max(0.30, (2 * 72) / vw);
-    if (labelAtlas) {
+    if (labelAtlas?.fullUv) {
+      const uv = labelAtlas.geometry.getAttribute("iUvRect") as THREE.InstancedBufferAttribute;
+      const full = labelAtlas.fullUv;
+      const textureHeight = labelAtlas.texture.image.height;
+      let uvChanged = false;
       // Desktop overview: aim for 64 CSS px per card, capped at 3.51 m
       // against the 6.25 m column pitch. Limit close-ups to 156 CSS px.
       const overviewWidth = !cull && vw >= 768 ? (2 * 64 * tanH) / vw : 0;
@@ -1300,6 +1383,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           v = d2 < 144 && d2 > 0.25 ? 1 : 0;
         }
         let f = 1;
+        let compact = false;
         if (cull) {
           const d = Math.sqrt(d2);
           f = Math.min(1, Math.max(0.05, (labelCoeff * d * tanH) / Math.max(label.worldW, 1e-3)));
@@ -1309,16 +1393,27 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           const maxWidth = Math.min(156, vw * 0.36);
           const cap = (2 * maxWidth * tanH * Math.max(0, depth)) / (vw * label.worldW);
           f = Math.min(cap, 1.35, Math.max(1, (overviewWidth * depth) / label.worldW));
+          const pixels = label.worldW * vw / (2 * tanH * Math.max(0.01, depth));
+          compact = pixels * f < 44;
+          if (compact) f = Math.min(1.85, 40 / pixels);
+        }
+        const k = i * 4;
+        const top = full[k + 3] - (compact ? (ATLAS_CELL_H - CODE_HEIGHT) / textureHeight : 0);
+        if (Math.abs(uv.getW(i) - top) > 1e-6) {
+          uv.setY(i, compact ? top - (CODE_HEIGHT - 4) / textureHeight : full[k + 1]);
+          uv.setW(i, top);
+          uvChanged = true;
         }
         if (arr[i] !== v) { arr[i] = v; dirty = true; }
         const sx = base[i * 2] * f;
-        const sy = base[i * 2 + 1] * f;
+        const sy = compact ? sx * CODE_HEIGHT / ATLAS_CELL_W : base[i * 2 + 1] * f;
         if (Math.abs(sc[i * 2] - sx) > 1e-4 || Math.abs(sc[i * 2 + 1] - sy) > 1e-4) {
           sc[i * 2] = sx;
           sc[i * 2 + 1] = sy;
           dirtyScale = true;
         }
       }
+      if (uvChanged) uv.needsUpdate = true;
       if (dirty) attr.needsUpdate = true;
       if (dirtyScale) scaleAttr.needsUpdate = true;
     }
@@ -1456,6 +1551,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         />
       )}
 
+      {labelCulling && <DoorCodes />}
+
       {/* Walls: ONE merged mesh over all categories (PERF v94) */}
       {wallGeometry && (
         <mesh geometry={wallGeometry} material={structureMaterial} castShadow receiveShadow />
@@ -1547,7 +1644,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           + a translucent vertical beacon so the chosen room is easy to find
           from the full-floor overview. Static: demand frameloop idle cost 0. */}
       {selectedWorld && selectionFrameGeometry && (
-        <group name="clinic3d-selection">
+        <group name="clinic3d-selection" visible={!labelCulling}>
           <lineSegments
             geometry={selectionFrameGeometry}
             position={[selectedWorld.cx, 0, selectedWorld.cz]}
@@ -1574,7 +1671,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
             <boxGeometry args={[selectedWorld.w + 0.06, 0.02, selectedWorld.d + 0.06]} />
             <meshBasicMaterial color="#10b981" transparent opacity={0.3} depthWrite={false} />
           </mesh>
-          <mesh visible={!labelCulling || !isForecourt(selectedId)} position={[selectedWorld.cx, 2.15, selectedWorld.cz]} renderOrder={18} raycast={() => null}>
+          <mesh position={[selectedWorld.cx, 2.15, selectedWorld.cz]} renderOrder={18} raycast={() => null}>
             <cylinderGeometry args={[0.12, 0.12, 4.1, 12, 1, true]} />
             <meshBasicMaterial color="#10b981" transparent opacity={0.32} depthWrite={false} side={THREE.DoubleSide} />
           </mesh>

@@ -410,6 +410,12 @@ export function buildFurnitureForRoom(room: ClinicRoom): FurnitureObject[] {
     const wp = effW / S, dp = effD / S; // px footprint
     const margin = def.wallMount ? 2 : 4; // px inset from rect walls
     let chosen: PxBox | null = null;
+    let rotDeg = item.rotDeg;
+    const fits = (box: PxBox) =>
+      box.x0 >= x + margin && box.y0 >= y + margin &&
+      box.x1 <= x + rw - margin && box.y1 <= y + rh - margin &&
+      !overlaps(box, doorZone, 2) && !overlaps(box, labelZone, 2) &&
+      !placed.some(p => overlaps(box, p, 3));
 
     for (let attempt = 0; attempt < 48 && !chosen; attempt++) {
       let fx: number, fy: number;
@@ -422,14 +428,27 @@ export function buildFurnitureForRoom(room: ClinicRoom): FurnitureObject[] {
       }
       const cxPx = x + fx * rw, cyPx = y + fy * rh;
       const boxPx: PxBox = { x0: cxPx - wp / 2, y0: cyPx - dp / 2, x1: cxPx + wp / 2, y1: cyPx + dp / 2 };
-      // inside rect (inset margin), clear of door + label + other objects
-      if (boxPx.x0 < x + margin || boxPx.y0 < y + margin || boxPx.x1 > x + rw - margin || boxPx.y1 > y + rh - margin) continue;
-      if (overlaps(boxPx, doorZone, 2)) continue;
-      if (overlaps(boxPx, labelZone, 2)) continue;
-      if (placed.some((p) => overlaps(boxPx, p, 3))) continue;
-      chosen = boxPx;
+      if (fits(boxPx)) chosen = boxPx;
     }
-    if (!chosen) continue; // optional item dropped; core items come first
+    // A narrow room can miss all sampled positions. Try flush against free
+    // wall edges, turning desks and cabinets to follow the wall if needed.
+    const canTurn = item.kind === "desk" || item.kind === "records_cabinet";
+    for (let turn = 0; !chosen && turn <= Number(canTurn); turn++) {
+      const w = turn ? dp : wp, h = turn ? wp : dp;
+      const xs = [x + margin, x + rw - margin - w, ...placed.flatMap(p => [p.x1 + 3, p.x0 - 3 - w])];
+      const ys = [y + margin, y + rh - margin - h, ...placed.flatMap(p => [p.y1 + 3, p.y0 - 3 - h])];
+      for (const x0 of xs) {
+        for (const y0 of ys) {
+          const box = { x0, y0, x1: x0 + w, y1: y0 + h };
+          if (!fits(box)) continue;
+          chosen = box;
+          if (turn) rotDeg = item.rotDeg === 90 ? 0 : 90;
+          break;
+        }
+        if (chosen) break;
+      }
+    }
+    if (!chosen) continue;
 
     placed.push(chosen);
     const centrePx = { x: (chosen.x0 + chosen.x1) / 2, y: (chosen.y0 + chosen.y1) / 2 };
@@ -439,7 +458,7 @@ export function buildFurnitureForRoom(room: ClinicRoom): FurnitureObject[] {
       roomId: room.id,
       cx: c.x, cz: c.z,
       w: def.w, d: def.d, h: def.h, y0: def.y0,
-      rotDeg: item.rotDeg,
+      rotDeg,
       colorTag: def.color,
       collider: def.collider,
       wallMount: def.wallMount,

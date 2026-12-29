@@ -40,7 +40,7 @@ import { CameraRig } from "./cameraRig";
 import { SparkLayer } from "./sparkLayer";
 import { ClinicScenery } from "./scenery";
 import { ClinicFurniture } from "./furniture3d";
-import { rectToWorld, toWorld, S } from "./sceneSpec";
+import { doorwayForRoom, rectToWorld, toWorld, S } from "./sceneSpec";
 import type { ClinicControls, ClinicMode, WalkSpawn } from "./controls";
 import { SceneBoundary } from "./ClinicScene";
 import type {
@@ -377,6 +377,13 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
     );
     const previewSpawn = useMemo<WalkSpawn | undefined>(() => {
       if (!props.preview) return;
+      if (props.preview.station === "inside") {
+        const room = roomById(props.preview.roomId);
+        if (!room || isForecourt(room.id)) return;
+        const { cxPx, cyPx, inward } = doorwayForRoom(room);
+        const pos = toWorld(cxPx + 8 * inward.x, cyPx + 8 * inward.y);
+        return { pos, yawDeg: Math.atan2(inward.x, -inward.y) * 180 / Math.PI, pitchDeg: -16 };
+      }
       // Frame a single machine or call board on narrow screens, clear of touch controls.
       const { narrow } = props.preview;
       const [x, y] = {
@@ -393,16 +400,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
     // công) thắng cho tới lần selectedId đổi kế tiếp.
     const selectedCenter: Center | null = overrideCenter ?? roomCenter(props.selectedId);
 
-    // Điểm aim đầu leg cho journey-walk: điểm thứ hai của route hiện tại
-    // (đúng bản cũ aim về route.points[1] từ vị trí đi bộ hiện tại).
-    const legAimPoint: Center | null = props.route?.points[1]
-      ? (() => { const p = toWorld(props.route!.points[1].x, props.route!.points[1].y); return { x: p.x, z: p.z }; })()
-      : null;
-
-    // Chọn phòng mới -> tăng flyNonce (CameraRig fly ở overview / aim-only
-    // ở journey-walk theo legAimPoint). Lần đầu (prev null) không tăng: deep-link do ReadyGate
-    // xử lý instant. Chọn lại cùng phòng: không tăng (giữ hành vi cũ S:616;
-    // nonce của CameraRig tự phản ứng kể cả cùng phòng nếu nơi khác tăng).
+    // ReadyGate handles the initial deep link. Later selections notify CameraRig.
     useEffect(() => {
       const prev = prevSelectedRef.current;
       prevSelectedRef.current = props.selectedId;
@@ -535,7 +533,6 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 reducedMotion={props.reducedMotion}
                 selectedCenter={selectedCenter}
                 journeyWalkActive={props.journeyWalkActive}
-                legAimPoint={legAimPoint}
                 walkSpawn={walkSpawn}
                 controlsRef={controlsRef}
                 onModeRequest={(mode, reason) => propsRef.current.onModeChange(mode, reason)}
@@ -584,7 +581,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             {CLINIC_ROOMS.map(({ id, rect }) => (
               <rect key={id} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx="10" fill={id === props.selectedId ? "#fbbf24" : "#64748b"} />
             ))}
-            {props.showRoute && props.route && (
+            {!props.preview && props.showRoute && props.route && (
               <polyline points={props.route.points.map(({ x, y }) => `${x},${y}`).join(" ")} fill="none" stroke="#5eead4" strokeWidth="23" strokeLinejoin="round" />
             )}
             <g ref={locator}>
