@@ -10,6 +10,7 @@ Day-scoping helpers intentionally mirror main.py (hospital day in IST) and
 are kept local to avoid a circular import.
 """
 
+import care
 import asyncio
 import base64
 import hashlib
@@ -276,7 +277,7 @@ def _conditional_transition(db: Session, patient_id, allowed, new_status, **valu
     vals.setdefault("visit_step", new_status)
     result = db.execute(
         update(Patient)
-        .where(Patient.id == pid, Patient.status.in_(prior))
+        .where(Patient.id == pid, Patient.status.in_(prior), care.at_reception())
         .values(**vals)
     )
     return result.rowcount != 0
@@ -1127,14 +1128,14 @@ def list_awaiting(
     if limit is None:
         rows = (
             db.query(Patient)
-            .filter(Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
+            .filter(care.at_reception(), Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
             .order_by(Patient.created_at.asc(), Patient.token_number.asc())
             .all()
         )
         return [_visit_out(p) for p in rows]
     q = (
         db.query(Patient)
-        .filter(Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
+        .filter(care.at_reception(), Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
         .order_by(Patient.created_at.asc(), Patient.token_number.asc(), Patient.id.asc())
     )
     total = q.count()
@@ -1177,6 +1178,7 @@ def room_queue(room_id: int, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 class VisitCreate(BaseModel):
+    additional_member: bool = Field(default=False, strict=True)
     name: str = Field(..., min_length=1, max_length=120)
     age: int
     phone: PatientPhone
@@ -1196,15 +1198,27 @@ def create_reception_visit(payload: VisitCreate, db: Session = Depends(get_db), 
     # + token allocation + insert per phone (PG advisory xact lock +
     # process lock; see database.phone_intake_lock). Without it, two
     # diff-key intakes for one phone both pass the active check (TOCTOU).
-    with _phone_intake_lock(db, payload.phone):
-        return _create_reception_visit_locked(payload, db)
+    for attempt in range(12):
+        with _phone_intake_lock(db, payload.phone):
+            result = _create_reception_visit_locked(payload, db)
+            if result is not None:
+                return result
+        time.sleep(0.02 * (attempt + 1))
+    raise HTTPException(status_code=409, detail="Token allocation is contended; please retry.")
 
 
 def _create_reception_visit_locked(payload: VisitCreate, db: Session = Depends(get_db)):
+    from schemas.patient import check_family_intake, member_name
+
+    def replay(row):
+        if row.phone != payload.phone or member_name(row.name) != member_name(payload.name) or row.age != payload.age:
+            raise HTTPException(409, "Intake key already used for another patient.")
+        return _visit_out(row)
+
     key = payload.idempotency_key.strip()
     existing = db.query(Patient).filter(Patient.intake_key == key).first()
     if existing:
-        return _visit_out(existing)
+        return replay(existing)
 
     name = payload.name.strip()
     if not name:
@@ -1224,68 +1238,43 @@ def _create_reception_visit_locked(payload: VisitCreate, db: Session = Depends(g
     today_start = _today_start_utc()
     created_now = _utcnow()
     token_day = _ist_day_of_created(created_now)
-    patient = None
-    for _attempt in range(12):
-        # Re-check active visit each attempt (a retry after a token clash
-        # must see the winner's row for this phone and 409, not mint).
-        active_visit = (
-            db.query(Patient)
-            .filter(
-                Patient.phone == payload.phone,
-                Patient.status.in_(ACTIVE_STATUSES + (AWAITING,)),
-                Patient.created_at >= today_start,
-            )
-            .order_by(Patient.id.desc())
-            .first()
-        )
-        if active_visit:
-            if getattr(active_visit, "intake_key", None) == key:
-                return _visit_out(active_visit)
-            raise HTTPException(
-                status_code=409,
-                detail={
-                    "message": (
-                        f"This phone already has token #{active_visit.token_number} "
-                        f"({active_visit.department}, {active_visit.status})."
-                    ),
-                    "patient_id": active_visit.id,
-                },
-            )
-        last = (
-            db.query(Patient)
-            .filter(Patient.department == service, Patient.created_at >= today_start)
-            .order_by(Patient.token_number.desc())
-            .first()
-        )
-        patient = Patient(
-            name=name,
-            age=payload.age,
-            phone=payload.phone,
-            department=service,
-            token_number=(last.token_number + 1 if last else 1),
-            token_day=token_day,
-            status=AWAITING,
-            symptoms=(payload.symptoms or "").strip() or None,
-            priority=priority,
-            created_at=created_now,
-            intake_key=key, visit_step="awaiting_assignment",
-        )
-        db.add(patient)
-        try:
-            db.commit()
-            break
-        except IntegrityError as _exc:
-            db.rollback()
-            existing2 = db.query(Patient).filter(Patient.intake_key == key).first()
-            if existing2:
-                return _visit_out(existing2)
-            if _is_token_violation(_exc):
-                patient = None
-                time.sleep(0.02 * (_attempt + 1))
-                continue
-            raise
-    if patient is None:
-        raise HTTPException(status_code=409, detail="Token allocation is contended; please retry.")
+    visits = db.query(Patient).filter(
+        Patient.phone == payload.phone,
+        Patient.status.in_(ACTIVE_STATUSES + (AWAITING,)),
+        Patient.created_at >= today_start,
+        Patient.created_at < today_start + timedelta(days=1),
+    ).all()
+    check_family_intake(visits, name, payload.age, payload.additional_member)
+    last = (
+        db.query(Patient)
+        .filter(Patient.department == service, Patient.created_at >= today_start)
+        .order_by(Patient.token_number.desc())
+        .first()
+    )
+    patient = Patient(
+        name=name,
+        age=payload.age,
+        phone=payload.phone,
+        department=service,
+        token_number=care.next_number(db, service, today_start, last.token_number if last else 0),
+        token_day=token_day,
+        status=AWAITING,
+        symptoms=(payload.symptoms or "").strip() or None,
+        priority=priority,
+        created_at=created_now,
+        intake_key=key, visit_step="awaiting_assignment",
+    )
+    db.add(patient)
+    try:
+        db.commit()
+    except IntegrityError as _exc:
+        db.rollback()
+        existing2 = db.query(Patient).filter(Patient.intake_key == key).first()
+        if existing2:
+            return replay(existing2)
+        if _is_token_violation(_exc):
+            return None
+        raise
     db.refresh(patient)
     return _visit_out(patient)
 
@@ -1313,7 +1302,7 @@ def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
         return _assignment_out(existing, db, _get_patient_or_404(db, existing.patient_id))
 
     patient = _get_patient_or_404(db, payload.patient_id)
-    if patient.status != AWAITING:
+    if patient.status != AWAITING or patient.visit_step == care.HOLD:
         raise HTTPException(
             status_code=409,
             detail=(
@@ -1357,7 +1346,7 @@ def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
     try:
         cas = db.execute(
             update(Patient)
-            .where(Patient.id == patient.id, Patient.status == AWAITING)
+            .where(Patient.id == patient.id, Patient.status == AWAITING, care.at_reception())
             .values(status="waiting")
         )
     except IntegrityError:
@@ -1938,7 +1927,14 @@ def get_journey(
     # as "not provided" (HTTP path always arrives already validated).
     if not isinstance(events_limit, int) or isinstance(events_limit, bool):
         events_limit = None
-    patient = _get_patient_or_404(db, patient_id)
+    if not 0 < patient_id <= 2147483647:
+        raise HTTPException(404, 'Patient not found')
+    history = db.query(Patient, care.Handoff).outerjoin(care.Handoff, (
+        (care.Handoff.patient_id == Patient.id) & (care.Handoff.created_at >= Patient.created_at)
+    )).filter(Patient.id == patient_id).order_by(care.Handoff.id).all()
+    if not history:
+        raise HTTPException(404, 'Patient not found')
+    patient = history[0][0]
     if not claims_may_access(claims, patient):
         raise HTTPException(status_code=403, detail="This record belongs to a different patient.")
 
@@ -2011,7 +2007,11 @@ def get_journey(
         active_room = db.query(Room).filter(Room.id == active.room_id).first()
     current_room_code = active_room.code if active_room else None
 
-    if patient.status == AWAITING:
+    care_data = care.journey_steps(patient, [h for _, h in history if h is not None])
+    if care_data.get('care_target'):
+        current_room_code = care_data['care_target'].upper()
+        next_step = f'Go to {current_room_code}. Return to the referring department when results are ready.'
+    elif patient.status == AWAITING:
         next_step = "Your visit is waiting for a room assignment at reception."
     elif patient.status == "waiting":
         next_step = f"Please go to {current_room_code}." if current_room_code else "Please wait."
@@ -2030,6 +2030,7 @@ def get_journey(
         "assignments": assignment_rows,
         "events": event_rows,
         "next_step": next_step,
+        **care_data,
     }
     if events_total is not None:
         payload["events_total"] = events_total
@@ -2175,6 +2176,38 @@ def visit_qr(patient_id: int, db: Session = Depends(get_db)):
     payload,signature=_qr_encode(patient)
     return {"visit_id":patient.id,"patient_id":patient.id,"payload":payload,"signature":signature,"token_number":patient.token_number,"phone":patient.phone,"service":patient.department}
 
+from auth import require_patient_token
+from fastapi.responses import JSONResponse
+
+_TICKET_SECONDS = 120
+
+
+def _ticket_live(patient):
+    return (patient is not None and patient.status in ACTIVE_STATUSES + (AWAITING,)
+            and patient.created_at is not None
+            and _today_start_utc() <= _to_naive_utc(patient.created_at)
+            <= datetime.now(timezone.utc).replace(tzinfo=None))
+
+
+def _ticket_signature(payload, patient):
+    # Keep ownership and row identity in the MAC input only, never in the QR.
+    binding = json.dumps([payload, patient.phone, patient.created_at.isoformat()])
+    key = hmac.digest(_qr_secret().encode(), b'patient-ticket-v1', 'sha256')
+    return hmac.digest(key, binding.encode(), 'sha256').hex()
+
+
+@router.get('/visits/{patient_id}/ticket')
+def visit_ticket(patient_id: int, claims: dict = Depends(require_patient_token),
+                 db: Session = Depends(get_db)):
+    patient = db.get(Patient, patient_id) if 0 < patient_id <= 2147483647 else None
+    if not claims_may_access(claims, patient) or not _ticket_live(patient):
+        raise HTTPException(404, 'Ticket unavailable', headers={'Cache-Control': 'no-store'})
+    expiry = int(time.time()) + _TICKET_SECONDS
+    payload = f't1.{patient_id}.{expiry}.{secrets.token_hex(12)}'
+    return JSONResponse({'payload': payload, 'signature': _ticket_signature(payload, patient),
+                         'expires_in': _TICKET_SECONDS}, headers={'Cache-Control': 'no-store'})
+
+
 class QrVerifyIn(BaseModel):
     payload: str | None = Field(default=None, max_length=MAX_QR_PAYLOAD_LEN)
     signature: str | None = Field(default=None, max_length=MAX_QR_SIGNATURE_LEN)
@@ -2186,6 +2219,21 @@ def verify_qr(payload_in: QrVerifyIn, db: Session = Depends(get_db)):
     signature=payload_in.signature or ""
     if not payload or not signature:
         raise HTTPException(status_code=400, detail="payload and signature required")
+    if payload.startswith('t1.'):
+        invalid = {'valid': False, 'verified': False, 'visit_id': None, 'payload': None}
+        parts = payload.split('.')
+        if (len(parts) != 4 or not payload.isascii() or not signature.isascii()
+                or not all(s.isdecimal() and len(s) <= 10 for s in parts[1:3])):
+            return invalid
+        visit_id, expiry = map(int, parts[1:3])
+        if (not 0 < visit_id <= 2147483647 or payload_in.visit_id not in (None, visit_id)
+                or not 0 < expiry - time.time() <= _TICKET_SECONDS):
+            return invalid
+        patient = db.get(Patient, visit_id)
+        if not _ticket_live(patient) or not hmac.compare_digest(
+                _ticket_signature(payload, patient), signature):
+            return invalid
+        return {'valid': True, 'verified': True, 'visit_id': visit_id, 'payload': {'visit_id': visit_id}}
     expected=_qr_sign(payload)
     try:
         valid=hmac.compare_digest(expected,signature)
@@ -2227,6 +2275,8 @@ def _clinical_out(s):
 @router.post("/visits/{patient_id}/clinical/orders", status_code=201, dependencies=[Depends(require_role(*STAFF))])
 def create_clinical_order(patient_id: int, payload: ClinicalOrderIn, db: Session = Depends(get_db)):
     patient=_get_patient_or_404(db,patient_id)
+    if patient.visit_step == care.HOLD:
+        raise HTTPException(409, 'Functional step in progress.')
     if patient.status in ("completed", "cancelled", "absent", "skipped"):
         raise HTTPException(status_code=409, detail=f"Cannot add a clinical step to a {patient.status} visit.")
     assignment=_active_assignment(db,patient.id)

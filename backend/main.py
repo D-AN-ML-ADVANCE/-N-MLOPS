@@ -61,6 +61,7 @@ import verify_sdk
 import whatsapp_cloud
 from pydantic import EmailStr
 from typing import Literal
+import care
 from phone_numbers import PatientPhone
 from sms_delivery import send_sms, sms_prefixes
 from schemas.patient import PatientCreate, PriorityUpdate
@@ -388,6 +389,8 @@ def purge_expired_visits() -> int:
                 db.query(RoomEvent).filter(RoomEvent.patient_id.in_(expired_ids)).delete(
                     synchronize_session=False
                 )
+            if "care_handoffs" in existing_tables:
+                db.query(care.Handoff).filter(care.Handoff.patient_id.in_(expired_ids)).delete(synchronize_session=False)
             if "clinical_steps" in existing_tables:
                 db.query(ClinicalStep).filter(ClinicalStep.patient_id.in_(expired_ids)).delete(
                     synchronize_session=False
@@ -771,6 +774,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 from rooms_api import router as rooms_router  # noqa: E402
 
 app.include_router(rooms_router)
+app.include_router(care.router)
 
 
 # --------------------------------------------------
@@ -1470,30 +1474,8 @@ def _create_patient_locked(patient, claims, db):
     if not 1 <= patient.age <= 120:
         raise HTTPException(status_code=422, detail="Age must be between 1 and 120.")
 
-    # A patient may only hold one live token at a time. Visits from previous
-    # hospital days are historical — they must never block today's registration.
-    active_visit = (
-        db.query(Patient)
-        .filter(
-            Patient.phone == patient.phone,
-            Patient.status.in_(LIVE_STATUSES),
-            Patient.created_at >= today_start_utc(),
-        )
-        .order_by(Patient.id.desc())
-        .first()
-    )
-
-    if active_visit:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "message": (
-                    f"You already have token #{active_visit.token_number} for "
-                    f"{active_visit.department} ({active_visit.status})."
-                ),
-                "patient_id": active_visit.id,
-            },
-        )
+    from database import phone_intake_lock
+    from schemas.patient import check_family_intake
 
     # Token allocation + insert retry on the unique backstop
     # (uq_patients_dept_day_token): two concurrent intakes may read the
@@ -1505,52 +1487,55 @@ def _create_patient_locked(patient, claims, db):
     _token_day = _ist_day_of_created(_created)
     new_patient = None
     for _attempt in range(40):  # Loop2: widened from 12 for the locked-retry path below; token-race exhaustion still ends in a clean 409
-        last_patient = (
-            db.query(Patient)
-            .filter(
-                Patient.department == dept_code,
-                Patient.created_at >= today_start_utc()
+        # Rollback releases PostgreSQL's transaction lock, so lock and check anew.
+        with phone_intake_lock(db, patient.phone):
+            check_family_intake(_family_visits(db, patient.phone), name, patient.age, patient.additional_member)
+            last_patient = (
+                db.query(Patient)
+                .filter(
+                    Patient.department == dept_code,
+                    Patient.created_at >= today_start_utc()
+                )
+                .order_by(Patient.token_number.desc())
+                .first()
             )
-            .order_by(Patient.token_number.desc())
-            .first()
-        )
-        next_token = last_patient.token_number + 1 if last_patient else 1
-        new_patient = Patient(
-            name=name,
-            age=patient.age,
-            phone=patient.phone,
-            department=dept_code,
-            token_number=next_token,
-            token_day=_token_day,
-            status="waiting",
-            symptoms=(patient.symptoms or "").strip() or None,
-            priority="regular",
-            created_at=_created,
-        )
-        db.add(new_patient)
-        try:
-            db.commit()
-            break
-        except _IntegrityError as _exc:
-            db.rollback()
-            if not _is_token_violation(_exc):
-                raise
-            new_patient = None
-            time.sleep(0.02 * (_attempt + 1))
-            continue
-        except _OperationalError as _exc:
-            # Loop2 storm regression: under a 200-intake/20-thread burst the
-            # SQLite writer lock can outlast busy_timeout (5s) and surface as
-            # OperationalError("database is locked") at COMMIT -- previously
-            # uncaught here, so it escaped as a 500. Same contention class as
-            # the token-unique race above: rollback and retry the max+1
-            # allocation; exhaustion stays a clean 409, never a 500.
-            db.rollback()
-            if "locked" not in str(_exc).lower() and "busy" not in str(_exc).lower():
-                raise
-            new_patient = None
-            time.sleep(min(0.05 * (_attempt + 1), 0.5))
-            continue
+            next_token = care.next_number(db, dept_code, today_start_utc(), last_patient.token_number if last_patient else 0)
+            new_patient = Patient(
+                name=name,
+                age=patient.age,
+                phone=patient.phone,
+                department=dept_code,
+                token_number=next_token,
+                token_day=_token_day,
+                status="waiting",
+                symptoms=(patient.symptoms or "").strip() or None,
+                priority="regular",
+                created_at=_created,
+            )
+            db.add(new_patient)
+            try:
+                db.commit()
+                break
+            except _IntegrityError as _exc:
+                db.rollback()
+                if not _is_token_violation(_exc):
+                    raise
+                new_patient = None
+                time.sleep(0.02 * (_attempt + 1))
+                continue
+            except _OperationalError as _exc:
+                # Loop2 storm regression: under a 200-intake/20-thread burst the
+                # SQLite writer lock can outlast busy_timeout (5s) and surface as
+                # OperationalError("database is locked") at COMMIT -- previously
+                # uncaught here, so it escaped as a 500. Same contention class as
+                # the token-unique race above: rollback and retry the max+1
+                # allocation; exhaustion stays a clean 409, never a 500.
+                db.rollback()
+                if "locked" not in str(_exc).lower() and "busy" not in str(_exc).lower():
+                    raise
+                new_patient = None
+                time.sleep(min(0.05 * (_attempt + 1), 0.5))
+                continue
     if new_patient is None:
         raise HTTPException(status_code=409, detail="Token allocation is contended; please retry.")
     db.refresh(new_patient)
@@ -1758,6 +1743,27 @@ def get_patients(
 # FIND PATIENT BY PHONE
 # --------------------------------------------------
 
+def _family_visits(db, phone):
+    start = today_start_utc()
+    return (
+        db.query(Patient)
+        .filter(
+            Patient.phone == phone,
+            Patient.status.in_(LIVE_STATUSES),
+            Patient.created_at >= start,
+            Patient.created_at < start + timedelta(days=1),
+        )
+        .order_by(Patient.id.desc())
+        .all()
+    )
+
+
+@app.get("/patients/mine/active")
+def my_active_visits(claims: dict = Depends(require_patient_token), db: Session = Depends(get_db)):
+    fields = ("id", "name", "age", "department", "status", "token_number")
+    return [{field: getattr(row, field) for field in fields} for row in _family_visits(db, claims["phone"])]
+
+
 @app.get("/patients/by-phone/{phone}")
 def get_patient_by_phone(
     phone: PatientPhone,
@@ -1930,6 +1936,9 @@ def complete_patient(
 
     patient = get_patient_or_404(db, patient_id)
     require_today(patient, "complete")
+    from models.room_twin import ClinicalStep
+    if db.query(ClinicalStep).filter_by(patient_id=patient.id, status="pending").first():
+        raise HTTPException(409, "Pending clinical orders.")
     return transition_status(db, patient, ("called", "consulting"), "completed", "complete")
 
 
@@ -1979,8 +1988,12 @@ def requeue_patient(
 ):
     # Intake lock serialises the cross-day token re-allocation below
     # against concurrent registrations allocating the same token.
+    from database import phone_intake_lock
+
     with _patient_intake_lock:
-        return _requeue_patient_locked(patient_id, db)
+        phone = get_patient_or_404(db, patient_id).phone
+        with phone_intake_lock(db, phone):
+            return _requeue_patient_locked(patient_id, db)
 
 
 def _requeue_patient_locked(patient_id: int, db: Session):
@@ -2008,30 +2021,9 @@ def _requeue_patient_locked(patient_id: int, db: Session):
             ),
         )
 
-    # Loop21-A: resurrecting must not give the phone a second live
-    # visit today -- if it already holds one (legacy or rooms
-    # 'awaiting_assignment'), 409 with the row untouched (before any
-    # re-stamp mutation below).
-    _live_other = (
-        db.query(Patient)
-        .filter(
-            Patient.phone == patient.phone,
-            Patient.status.in_(LIVE_STATUSES),
-            Patient.created_at >= today_start_utc(),
-            Patient.id != patient.id,
-        )
-        .order_by(Patient.id.desc())
-        .first()
-    )
-    if _live_other is not None:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Cannot requeue token #{patient.token_number}: this phone "
-                f"already has live token #{_live_other.token_number} "
-                f"({ _live_other.department}, {_live_other.status})."
-            ),
-        )
+    from schemas.patient import check_family_intake
+
+    check_family_intake(_family_visits(db, patient.phone), patient.name, patient.age, additional_member=True)
 
     # Loop17-B: a visit skipped/cancelled on a PREVIOUS hospital day that
     # staff requeues today must rejoin TODAY's queue. Its created_at is
@@ -2052,11 +2044,10 @@ def _requeue_patient_locked(patient_id: int, db: Session):
             .order_by(Patient.token_number.desc())
             .first()
         )
-        patient.token_number = _last.token_number + 1 if _last else 1
+        patient.token_number = care.next_number(db, patient.department, today_start_utc(), _last.token_number if _last else 0)
         patient.created_at = _now
         patient.token_day = _ist_day_of_created(_now)
-        db.commit()
-        db.refresh(patient)
+        db.flush()  # Keep the phone lock through the status transition.
 
     room_owner = (
         db.query(Patient)
@@ -2167,6 +2158,13 @@ def get_queue_status(
 
     if not claims_may_access(claims, patient):
         raise HTTPException(status_code=403, detail="This record belongs to a different patient.")
+
+    if patient.visit_step == care.HOLD and patient.status == 'awaiting_assignment':
+        step = db.query(care.Handoff).filter_by(patient_id=patient.id, returned_at=None).order_by(care.Handoff.id.desc()).first()
+        return dict(patient_id=patient.id, your_token=patient.token_number, department=patient.department,
+                    status=patient.status, priority=patient.priority, current_token=None,
+                    care_target=step.target if step else None, queue_position=None,
+                    patients_ahead=None, estimated_wait_minutes=None, message='Functional service in progress.')
 
     # Find patient currently being served. Day-scoped so stale called/
     # consulting rows from previous hospital days don't bleed into today's

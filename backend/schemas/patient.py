@@ -1,5 +1,7 @@
+import unicodedata
 from typing import Literal
-from pydantic import BaseModel, Field
+from fastapi import HTTPException
+from pydantic import BaseModel, Field, StrictBool
 
 from enum import Enum
 
@@ -22,7 +24,26 @@ class Priority(str, Enum):
     follow_up = "follow_up"
     regular = "regular"
 
+def member_name(name: str) -> str:
+    return unicodedata.normalize("NFC", " ".join(name.split()).casefold())
+
+
+def check_family_intake(visits, name: str, age: int, additional_member: bool):
+    normalized = member_name(name)
+    for visit in visits:
+        if member_name(visit.name) == normalized:
+            detail = {"message": f"You already have token #{visit.token_number} for {visit.department} ({visit.status})."}
+            if visit.age == age and not additional_member:
+                detail["patient_id"] = visit.id
+            raise HTTPException(409, detail)
+    if len(visits) >= 5:
+        raise HTTPException(409, {"message": "This number already has five active visits today."})
+    if visits and not additional_member:
+        raise HTTPException(409, {"message": "Confirm registration of an additional family member."})
+
+
 class PatientCreate(BaseModel):
+    additional_member: StrictBool = False
     name: str = Field(..., min_length=1, max_length=120)
     age: int = Field(..., ge=1, le=120)
     phone: PatientPhone

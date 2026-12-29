@@ -1,0 +1,139 @@
+"""One visit, one active destination. Keep released department numbers reserved."""
+from datetime import datetime, timezone
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Index, func
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from auth import require_role
+from database import Base, get_db
+from models.department import Department
+from models.patient import Patient
+from models.room_twin import ClinicalStep
+from schemas.patient import Department as Outpatient
+
+router = APIRouter(prefix='/care', tags=['care'])
+FUNCTIONS = ('p202', 'p205', 'p304')
+HOLD = 'care_pending'
+
+
+class Handoff(Base):
+    __tablename__ = 'care_handoffs'
+    __table_args__ = (Index('ix_care_sequence', 'source', 'created_at', 'number'),)
+    id = Column(Integer, primary_key=True)
+    patient_id = Column(Integer, ForeignKey('patients.id', ondelete='CASCADE'), index=True, nullable=False)
+    source = Column(String, nullable=False)
+    number = Column(Integer, nullable=False)
+    target = Column(String, nullable=False)
+    created_at = Column(DateTime, nullable=False)
+    sent_by = Column(String, nullable=False)
+    returned_at = Column(DateTime)
+    returned_by = Column(String)
+
+
+def next_number(db, code, start, current):
+    released = db.query(func.max(Handoff.number)).filter(
+        Handoff.source == code, Handoff.created_at >= start).scalar()
+    return max(released or 0, current or 0) + 1
+
+
+def at_reception():
+    return Patient.visit_step.is_distinct_from(HOLD)
+
+
+def journey_steps(patient, rows):
+    if not rows:
+        return {}
+    last = rows[-1]
+    target = last.target if patient.visit_step == HOLD and last.returned_at is None else None
+    return {'care_target': target, 'handoffs': [dict(source=r.source, target=r.target,
+            returned=bool(r.returned_at), at=r.created_at.isoformat()+'Z') for r in rows]}
+
+
+class Send(BaseModel):
+    target: str = Field(max_length=32)
+    expected_department: str = Field(max_length=100)
+    expected_token: int = Field(gt=0, le=2147483647)
+
+
+def _save(db, p):
+    result = dict(id=p.id, department=p.department, status=p.status, token_number=p.token_number)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, 'Destination changed. Refresh and retry.')
+    return result
+
+
+@router.post('/{patient_id}/send')
+def send(patient_id: int, body: Send, claims: dict = Depends(require_role('staff')), db: Session = Depends(get_db)):
+    from rooms_api import _today_start_utc, _active_assignment, _reserve_room_version
+    start = _today_start_utc()
+    target = body.target
+    testing = target in FUNCTIONS
+    if target == body.expected_department or not (testing or target in {d.value for d in Outpatient}):
+        raise HTTPException(422, 'Invalid destination.')
+    if not testing and not db.query(Department).filter(Department.code == target, Department.is_active.is_(True)).with_for_update().first():
+        raise HTTPException(409, 'Department unavailable.')
+    if not 0 < patient_id <= 2147483647:
+        raise HTTPException(404, 'Visit not found.')
+    state = 'awaiting_assignment' if testing else 'waiting'
+    changed = db.query(Patient).filter(Patient.id == patient_id, Patient.status == 'consulting',
+        Patient.created_at >= start, Patient.department == body.expected_department,
+        Patient.token_number == body.expected_token).update({Patient.status: state,
+            Patient.visit_step: HOLD if testing else 'referred', Patient.called_at: None,
+            Patient.consulted_at: None}, synchronize_session=False)
+    if not changed or db.query(ClinicalStep).filter_by(patient_id=patient_id, status='pending').first():
+        db.rollback()
+        raise HTTPException(409, 'Consultation changed or unfinished orders remain.')
+    p = db.query(Patient).populate_existing().filter_by(id=patient_id).one()
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    previous = _active_assignment(db, p.id)
+    if previous:
+        _reserve_room_version(db, previous.room_id)
+        previous.status, previous.closed_at = 'closed', now
+    db.add(Handoff(patient_id=p.id, source=p.department, number=p.token_number,
+                   target=target, created_at=now, sent_by=str(claims['sub'])))
+    if not testing:
+        current = db.query(func.max(Patient.token_number)).filter(
+            Patient.department == target, Patient.created_at >= start).scalar()
+        p.token_number = next_number(db, target, start, current)
+        p.department = target
+    return _save(db, p)
+
+
+@router.get('/pending', dependencies=[Depends(require_role('staff'))])
+def pending(db: Session = Depends(get_db)):
+    from rooms_api import _today_start_utc
+    rows = db.query(Handoff, Patient).join(Patient, Patient.id == Handoff.patient_id).filter(
+        Patient.created_at >= _today_start_utc(), Patient.visit_step == HOLD,
+        Patient.status == 'awaiting_assignment', Handoff.target.in_(FUNCTIONS), Handoff.returned_at.is_(None)
+    ).order_by(Handoff.id).all()
+    return [dict(step_id=h.id, id=p.id, name=p.name, age=p.age, department=p.department,
+                 token_number=p.token_number, target=h.target) for h, p in rows]
+
+
+@router.post('/steps/{step_id}/return')
+def return_results(step_id: int, claims: dict = Depends(require_role('staff')), db: Session = Depends(get_db)):
+    from rooms_api import _today_start_utc
+    start = _today_start_utc()
+    if not 0 < step_id <= 2147483647:
+        raise HTTPException(404, 'Step not found.')
+    changed = db.query(Handoff).filter(Handoff.id == step_id, Handoff.target.in_(FUNCTIONS),
+        Handoff.returned_at.is_(None), Handoff.created_at >= start).update({
+            Handoff.returned_at: datetime.now(timezone.utc).replace(tzinfo=None),
+            Handoff.returned_by: str(claims['sub'])}, synchronize_session=False)
+    if not changed:
+        db.rollback()
+        raise HTTPException(409, 'Step not pending.')
+    step = db.get(Handoff, step_id)
+    changed = db.query(Patient).filter(Patient.id == step.patient_id, Patient.created_at >= start,
+        Patient.department == step.source, Patient.token_number == step.number,
+        Patient.status == 'awaiting_assignment', Patient.visit_step == HOLD).update({
+            Patient.status: 'waiting', Patient.visit_step: 'returned'}, synchronize_session=False)
+    if not changed:
+        db.rollback()
+        raise HTTPException(409, 'Visit changed.')
+    return _save(db, db.get(Patient, step.patient_id))
