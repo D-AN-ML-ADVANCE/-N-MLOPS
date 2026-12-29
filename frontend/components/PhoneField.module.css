@@ -1,0 +1,35 @@
+/* The global contrast fallback forces white controls. Scope theme-aware
+   controls to patient access, leaving reception and other forms intact. */
+.flow :is(input, select, option) {
+  background-color: var(--ui-surface) !important;
+  color: var(--ui-ink) !important;
+  caret-color: var(--ui-focus);
+  border-color: var(--ui-ink-subtle);
+  color-scheme: light dark;
+}
+
+.flow input::placeholder {
+  color: var(--ui-ink-muted) !important;
+}
+
+.flow header label svg {
+  color: var(--ui-ink-muted);
+}
+
+.flow input[aria-invalid="true"] {
+  border-color: var(--ui-danger);
+}
+
+.flow :is(button, a, input, select):focus-visible {
+  outline: 3px solid var(--ui-focus);
+  outline-offset: 3px;
+}
+
+.flow input::selection {
+  color: var(--ui-on-primary);
+  background: var(--ui-primary);
+}
+
+@media (max-width: 359px) {
+  .flow header a span { display: none; }
+}

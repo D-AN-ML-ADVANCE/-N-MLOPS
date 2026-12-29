@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import PhoneField, { PhoneShell, ReceptionLink, primaryAction, usePhoneCountry } from "@/components/PhoneField";
+import PhoneField, { FieldError, PhoneShell, ReceptionLink, primaryAction, usePhoneCountry } from "@/components/PhoneField";
 import { patientPhone } from "@/lib/phone";
 import { useI18n } from "@/lib/i18n";
 import SkipLink from "@/components/SkipLink";
@@ -24,6 +24,7 @@ export default function CheckTokenPage() {
   const phone = patientPhone(draft, country);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
   const [failure, setFailure] = useState<FailureState | null>(null);
@@ -93,6 +94,7 @@ export default function CheckTokenPage() {
 
     if (!cleanPhone) {
       setError(true);
+      input.current?.focus();
       return;
     }
 
@@ -104,11 +106,13 @@ export default function CheckTokenPage() {
       <SkipLink />
       <main id="main" className="min-h-screen bg-canvas">
         <PhoneShell title={t("check.title")}>
+          <p className="-mt-3 mb-5 text-sm leading-6 text-ink-muted">{t("check.subtitle")}</p>
           <form onSubmit={handleLookup} className="space-y-5" aria-busy={loading}>
             <div>
               <PhoneField
                 country={country}
                 setCountry={setCountry}
+                inputRef={input}
                 invalid={error}
                 disabled={loading}
                 value={draft}
@@ -119,53 +123,25 @@ export default function CheckTokenPage() {
                   setNotFound(false);
                 }}
               />
+              {error && <FieldError>{t("verify.errorPhone")}</FieldError>}
             </div>
 
             {notFound && (
-              <div aria-live="polite" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700">
+              <div role="status" className="text-sm leading-6 text-ink-muted">
                 <p>{t("check.notFound")}</p>
                 <Link
                   href="/verify" onNavigate={rememberPhone}
-                  className="mt-2 inline-block py-1 font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                  className="focus-ring inline-flex min-h-11 items-center font-bold text-info underline underline-offset-4"
                 >
                   {t("check.registerNow")}
                 </Link>
               </div>
             )}
 
-            {error && (
-              <div role="alert" aria-live="polite" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700">
-                <p>{t("verify.errorPhone")}</p>
-              </div>
-            )}
-
             {failure && (
-              <div
-                role="alert"
-                aria-live="polite"
-                className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-left"
-              >
-                <p className="text-xs font-bold text-rose-800">
-                  {failureText(failure, t).title}
-                </p>
-                <p className="mt-1 text-xs font-medium text-rose-700">
-                  {failureText(failure, t).body}
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="submit"
-                    disabled={loading}
-                    className="min-h-11 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {t("common.retry")}
-                  </button>
-                  <Link
-                    href="/"
-                    className="inline-flex min-h-11 items-center rounded-lg border border-rose-300 bg-surface px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                  >
-                    {t("common.backHome")}
-                  </Link>
-                </div>
+              <div role="alert" className="text-sm leading-6">
+                <p className="font-bold text-danger">{failureText(failure, t).title}</p>
+                <p className="text-ink-muted">{failureText(failure, t).body}</p>
               </div>
             )}
 
@@ -177,11 +153,11 @@ export default function CheckTokenPage() {
             >
               {loading ? (
                 <span className="flex items-center justify-center gap-2">
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  <span className="h-4 w-4 motion-safe:animate-spin rounded-full border-2 border-white border-t-transparent" />
                   {t("check.searching")}
                 </span>
               ) : (
-                t("check.submit")
+                t(failure ? "common.retry" : "check.submit")
               )}
             </button>
             <p role="status" aria-live="polite" className="sr-only">
@@ -190,11 +166,11 @@ export default function CheckTokenPage() {
           </form>
 
           {!notFound && <div className="mt-4 border-t border-border pt-3 text-center">
-            <p className="text-xs font-medium text-ink-muted">
+            <p className="text-sm font-medium text-ink-muted">
               {t("check.newHere")}{" "}
               <Link
                 href="/verify" onNavigate={rememberPhone}
-                className="inline-block py-1 font-bold text-blue-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
+                className="focus-ring inline-flex min-h-11 items-center text-info font-bold underline underline-offset-4"
               >
                 {t("check.getNew")}
               </Link>

@@ -146,6 +146,11 @@ const en = {
   "verify.security": "🔒 Your mobile number is securely handled by QueueLess.",
   "verify.errorPhone": "Please enter a valid mobile number for the selected country.",
   "verify.smsUnavailable": "SMS is unavailable for this number. Try again later or visit reception.",
+  "verify.smsConnection": "We can’t check SMS availability",
+  "verify.smsRecovery": "Try again or ask for help at reception.",
+  "verify.smsRegion": "SMS unavailable for {dial}",
+  "verify.smsAlternative": "Select another calling code if you have a different number, or visit reception.",
+  "verify.smsChecking": "Checking SMS availability…",
   "verify.errorVerify": "Verification failed. Please try again.",
   "verify.errorEnterOtp": "Please enter the OTP.",
   "verify.errorUnreachable":
@@ -202,7 +207,7 @@ const en = {
   "check.title": "Check Your Token",
   "check.kicker": "Patient Queue Lookup",
   "check.subtitle":
-    "Enter the 10-digit mobile number you used during OPD registration.",
+    "Use the number you registered with.",
   "check.phoneLabel": "Mobile Number",
   "check.submit": "Find My Queue Status →",
   "check.searching": "Searching Records...",
@@ -1086,6 +1091,11 @@ const hi: Record<TranslationKey, string> = {
   "verify.security": "🔒 आपका मोबाइल नंबर QueueLess द्वारा सुरक्षित रूप से संभाला जाता है।",
   "verify.errorPhone": "चुने हुए देश का सही मोबाइल नंबर दर्ज करें।",
   "verify.smsUnavailable": "इस नंबर पर SMS उपलब्ध नहीं है। बाद में कोशिश करें या स्वागत कक्ष जाएँ।",
+  "verify.smsConnection": "SMS सेवा की जाँच नहीं हो सकी",
+  "verify.smsRecovery": "फिर कोशिश करें या स्वागत कक्ष से मदद लें।",
+  "verify.smsRegion": "{dial} के लिए SMS उपलब्ध नहीं है",
+  "verify.smsAlternative": "दूसरा नंबर है तो उसका देश कोड चुनें या स्वागत कक्ष जाएँ।",
+  "verify.smsChecking": "SMS सेवा की जाँच हो रही है…",
   "verify.errorVerify": "सत्यापन विफल रहा। कृपया पुनः प्रयास करें।",
   "verify.errorEnterOtp": "कृपया OTP दर्ज करें।",
   "verify.errorUnreachable":
@@ -1142,7 +1152,7 @@ const hi: Record<TranslationKey, string> = {
   "check.title": "अपना टोकन देखें",
   "check.kicker": "मरीज़ कतार खोज",
   "check.subtitle":
-    "OPD पंजीकरण के समय उपयोग किया गया 10-अंकीय मोबाइल नंबर दर्ज करें।",
+    "पंजीकरण के समय दिया गया नंबर दर्ज करें।",
   "check.phoneLabel": "मोबाइल नंबर",
   "check.submit": "मेरी कतार स्थिति देखें →",
   "check.searching": "रिकॉर्ड खोजे जा रहे हैं...",

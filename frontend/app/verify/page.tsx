@@ -3,7 +3,8 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import PhoneField, { PhoneShell, ReceptionLink, primaryAction, usePhoneCountry } from "@/components/PhoneField";
+import { Globe2, LoaderCircle, RefreshCw, WifiOff } from "lucide-react";
+import PhoneField, { FieldError, PhoneShell, ReceptionLink, primaryAction, usePhoneCountry } from "@/components/PhoneField";
 import { displayPhone, patientPhone, phoneCountry } from "@/lib/phone";
 import { REGIONS } from "@/lib/region";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
@@ -57,6 +58,7 @@ function VerifyFlow() {
   const [options, setOptions] = useState<string[] | null>(null);
   const [probe, setProbe] = useState(0);
   const dial = REGIONS.find(region => region.code === country)?.dial;
+  const offline = options?.length === 0;
   const available = Boolean(dial && options?.includes(dial));
   useEffect(() => {
     const controller = new AbortController();
@@ -102,6 +104,14 @@ function VerifyFlow() {
   const waiting = phone === cooldown.phone && resendIn > 0;
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
   const otpInputRef = useRef<HTMLInputElement | null>(null);
+  const restoreAfterProbe = useRef(false);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (options && restoreAfterProbe.current) {
+      restoreAfterProbe.current = false;
+      (available ? phoneInputRef.current : retryRef.current)?.focus();
+    }
+  }, [options, available]);
   const prevOtpSent = useRef(false);
   // Synchronous guards: React state updates are async, so three rapid clicks in
   // one tick all saw sending=false/verifying=false and fired three requests.
@@ -123,7 +133,7 @@ function VerifyFlow() {
   // must correct once the error renders (role=alert announces the message).
   useEffect(() => {
     if (error && error !== prevErrorRef.current) {
-      if (otpSent) otpInputRef.current?.focus();
+      if (otpSent) otpInputRef.current?.select();
       else phoneInputRef.current?.focus();
     }
     prevErrorRef.current = error;
@@ -272,6 +282,7 @@ function VerifyFlow() {
   }
 
   const busy = sending || verifying;
+  const errorLine = error && <FieldError>{t(error === "verify.errorEnterOtp" ? "verify.otpPlaceholder" : error)}</FieldError>;
   return (
     <PhoneShell title={t(otpSent ? "verify.otpLabel" : "verify.title")}>
       {!otpSent ? (
@@ -286,41 +297,56 @@ function VerifyFlow() {
             }} />
           {available ? (
             <>
-              <p className="mb-4 mt-2 text-sm text-ink-muted">{t("verify.sendHint")}</p>
+              <div className="mb-4 mt-2 text-sm text-ink-muted">{errorLine || t("verify.sendHint")}</div>
               <button type="submit" disabled={sending || waiting} className={primaryAction}>
                 {waiting ? t("verify.resendIn", { seconds: resendIn }) : t(sending ? "verify.sending" : "verify.sendOtp")}
               </button>
             </>
           ) : (
-            <div className="mt-4 space-y-3">
-              <p role="status" className="rounded-xl bg-surface-muted p-3 text-sm leading-6">{t(options ? "verify.smsUnavailable" : "common.loading")}</p>
-              {options && <button type="button" className={primaryAction} onClick={() => {
+            <div className="mt-5 border-t border-border pt-5">
+              <div role="status" className="flex items-start gap-3 text-sm leading-6">
+                {!options ? (
+                  <><LoaderCircle size={20} aria-hidden className="mt-0.5 shrink-0 motion-safe:animate-spin text-info" />{t("verify.smsChecking")}</>
+                ) : (
+                  <>
+                    {offline ? <WifiOff size={21} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+                      : <Globe2 size={21} className="mt-0.5 shrink-0 text-info" aria-hidden />}
+                    <div>
+                      <p className="text-base font-bold">{offline ? t("verify.smsConnection") : t("verify.smsRegion", { dial: dial ?? "" })}</p>
+                      <p className="mt-1 text-ink-muted">{t(offline ? "verify.smsRecovery" : "verify.smsAlternative")}</p>
+                    </div>
+                  </>
+                )}
+              </div>
+              {options && <button ref={retryRef} type="button" className={primaryAction + " mt-5"} onClick={() => {
+                restoreAfterProbe.current = true;
                 setOptions(null);
                 setProbe(value => value + 1);
-              }}>{t("common.retry")}</button>}
+              }}><RefreshCw aria-hidden size={17} />{t("common.retry")}</button>}
             </div>
           )}
         </form>
       ) : (
         <form aria-busy={busy} onSubmit={event => { event.preventDefault(); void handleVerifyOtp(); }}>
-          <div role="status" className="mb-4 text-sm leading-6 text-ink-muted">
+          <div role="status" className="mb-4 text-sm leading-6 text-ink-muted tabular-nums">
             <p className="font-semibold text-ink">{t("verify.sentTo", { phone: displayPhone(sentPhone, true) })}</p>
             <p>{devCode ? t("verify.devOtp", { code: devCode }) : t("verify.checkMessages")}</p>
           </div>
           <label htmlFor="otp" className="sr-only">{t("verify.otpPlaceholder")}</label>
           <input ref={otpInputRef} id="otp" name="otp" type="text" inputMode="numeric" autoComplete="one-time-code"
-            readOnly={busy} value={otp} aria-invalid={error === "verify.errorVerify" || error === "verify.errorEnterOtp"}
+            aria-describedby={error ? "field-error" : undefined} readOnly={busy} value={otp} aria-invalid={error === "verify.errorVerify" || error === "verify.errorEnterOtp"}
             onChange={event => {
               setOtp(event.target.value.replace(/[\s-]/g, ""));
               setError("");
               setNetFailure(null);
             }}
-            placeholder="······" className="focus-ring mb-4 w-full rounded-xl border border-border-strong px-3 py-3 text-center text-xl font-bold tracking-[0.4em]" />
-          <button type="submit" disabled={busy} className={primaryAction}>
+            placeholder="······" className="focus-ring w-full rounded-xl tabular-nums border border-border-strong px-3 py-3 text-center text-xl font-bold tracking-[0.4em]" />
+          {errorLine}
+          <button type="submit" disabled={busy} className={primaryAction + " mt-4"}>
             {t(verifying ? "verify.verifying" : "verify.verify")}
           </button>
           <button type="button" onClick={requestOtp} disabled={busy || waiting}
-            className="focus-ring mt-2 min-h-11 w-full rounded-xl text-sm font-bold text-blue-600 disabled:text-ink-muted">
+            className="focus-ring mt-2 min-h-11 w-full rounded-xl text-sm font-bold text-info tabular-nums disabled:text-ink-muted">
             {waiting ? t("verify.resendIn", { seconds: resendIn }) : t(sending ? "verify.sending" : "verify.resend")}
           </button>
           <span role="status" className="sr-only">{!waiting && !busy ? t("verify.resend") : ""}</span>
@@ -335,7 +361,6 @@ function VerifyFlow() {
           </button>
         </form>
       )}
-      {error && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-semibold text-rose-700">{t(error)}</p>}
       {netFailure && (
         <div role="alert" className="mt-4 rounded-xl border border-border p-3 text-sm">
           <p className="font-bold">{failureText(netFailure, t).title}</p>
