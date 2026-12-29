@@ -64,7 +64,7 @@ from typing import Literal
 import care
 import aftercare
 from phone_numbers import PatientPhone
-from sms_delivery import send_sms, sms_prefixes
+from sms_delivery import send_sms, sms_prefixes, provider as sms_provider
 from schemas.patient import PatientCreate, PriorityUpdate
 from schemas.department import DepartmentCreate, DepartmentOut
 from schemas.doctor import DoctorCreate, DoctorOut
@@ -1227,7 +1227,7 @@ def ready(db: Session = Depends(get_db)):
 @app.get("/auth/otp-options")
 def otp_options():
     # Health/capability probe needs neither a patient identifier nor a paid SMS.
-    prefixes = verify_sdk.prefixes() if verify_sdk.enabled() else sms_prefixes()
+    prefixes = verify_sdk.prefixes() if sms_provider() == "twilio" and verify_sdk.enabled() else sms_prefixes()
     options = {"debug": OTP_DEBUG, "prefixes": [] if OTP_DEBUG else prefixes}
     if not OTP_DEBUG:
         if whatsapp := whatsapp_cloud.prefixes():
@@ -1253,7 +1253,7 @@ def firebase_web():
 def request_otp(payload: OtpRequest, request: Request):
     _enforce_ip_rate(request, "otp-request", OTP_REQUEST_IP_LIMIT)
     whatsapp = payload.channel == "whatsapp"
-    managed = not OTP_DEBUG and not whatsapp and verify_sdk.enabled()
+    managed = not OTP_DEBUG and not whatsapp and sms_provider() == "twilio" and verify_sdk.enabled()
     if whatsapp and OTP_DEBUG:
         raise HTTPException(503, "WhatsApp unavailable")
     if not OTP_DEBUG:

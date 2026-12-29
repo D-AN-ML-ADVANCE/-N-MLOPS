@@ -1,0 +1,128 @@
+"""Exercise Infobip OTP delivery through FastAPI without sending real SMS."""
+import json
+import re
+from datetime import datetime, timezone
+from unittest.mock import Mock
+
+import pytest
+
+import main
+import sms_delivery
+
+PHONE = "+84912345678"
+OTHER = "+84912345679"
+API_KEY = "test-infobip-key"
+
+
+@pytest.fixture
+def https(monkeypatch):
+    monkeypatch.setattr(main, "OTP_DEBUG", False)
+    monkeypatch.setattr(main, "OTP_STORE", main.OtpStore())
+    monkeypatch.setenv("OTP_SMS_PROVIDER", "infobip")
+    monkeypatch.setenv("INFOBIP_API_KEY", API_KEY)
+    monkeypatch.setenv("OTP_SMS_PREFIXES", "+84")
+    monkeypatch.setenv("INFOBIP_TRIAL_TO", PHONE)
+    monkeypatch.setenv("INFOBIP_TRIAL_UNTIL", "2099-01-01")
+    factory = Mock()
+    monkeypatch.setattr(sms_delivery.http.client, "HTTPSConnection", factory)
+    response = factory.return_value.getresponse.return_value
+    response.status = 200
+    response.read.return_value = receipt()
+    return factory
+
+
+def receipt(**changes):
+    item = {
+        "destination": PHONE[1:],
+        "messageId": "test-message-id",
+        "status": {"groupName": "PENDING", "name": "PENDING_ACCEPTED"},
+        **changes,
+    }
+    return json.dumps({"messages": [item]}).encode()
+
+
+def sent_code(https):
+    https.assert_called_once()
+    assert https.call_args.args[0] == "api.infobip.com"
+    conn = https.return_value
+    conn.request.assert_called_once()
+    method, path, body, headers = conn.request.call_args.args
+    assert (method, path) == ("POST", "/sms/3/messages")
+    assert headers["Authorization"] == f"App {API_KEY}"
+    assert headers["Content-Type"] == "application/json"
+    message, = json.loads(body)["messages"]
+    assert message["destinations"] == [{"to": PHONE[1:]}]
+    code, = re.findall(r"\b[0-9]{6}\b", message["content"]["text"])
+    return code
+
+
+def test_accepted_once_and_replay_blocked(client, https):
+    issued = client.post("/auth/request-otp", json={"phone": PHONE})
+    assert issued.status_code == 200
+    assert issued.json()["delivery"] == "sms"
+    assert issued.json()["dev_code"] is None
+    code = sent_code(https)
+    assert code not in issued.text
+    assert client.post("/auth/request-otp", json={"phone": PHONE}).status_code == 429
+    payload = {"phone": PHONE, "code": code}
+    verified = client.post("/auth/verify-otp", json=payload)
+    assert verified.status_code == 200
+    assert verified.json()["verified"] and verified.json()["phone"] == PHONE
+    assert verified.json()["patient_token"]
+    assert client.post("/auth/verify-otp", json=payload).status_code == 400
+    https.assert_called_once()
+    https.return_value.request.assert_called_once()
+
+
+@pytest.mark.parametrize("failure", ["rejected", "wrong_recipient", "missing_id", "timeout"])
+def test_failed_delivery_never_activates_code_or_resends(client, https, failure):
+    getresponse = https.return_value.getresponse
+    if failure == "timeout":
+        getresponse.side_effect = TimeoutError()
+    elif failure == "rejected":
+        getresponse.return_value.read.return_value = receipt(
+            status={"groupName": "REJECTED", "name": "REJECTED_DESTINATION"}
+        )
+    elif failure == "wrong_recipient":
+        getresponse.return_value.read.return_value = receipt(destination=OTHER[1:])
+    else:
+        getresponse.return_value.read.return_value = receipt(messageId="")
+
+    issued = client.post("/auth/request-otp", json={"phone": PHONE})
+    assert issued.status_code == 503
+    code = sent_code(https)
+    assert code not in issued.text
+    assert client.post("/auth/request-otp", json={"phone": PHONE}).status_code == 429
+    payload = {"phone": PHONE, "code": code}
+    assert client.post("/auth/verify-otp", json=payload).status_code == 400
+    https.assert_called_once()
+    https.return_value.request.assert_called_once()
+
+
+def test_unlisted_trial_number_skips_transport(client, https):
+    assert client.post("/auth/request-otp", json={"phone": OTHER}).status_code == 503
+    https.assert_not_called()
+
+
+def test_trial_stop_date_is_exclusive(client, https, monkeypatch):
+    monkeypatch.setenv("INFOBIP_TRIAL_UNTIL", datetime.now(timezone.utc).date().isoformat())
+    assert client.post("/auth/request-otp", json={"phone": PHONE}).status_code == 503
+    https.assert_not_called()
+
+
+@pytest.mark.parametrize('setting,value', [
+    ('OTP_SMS_PROVIDER', 'invalid'), ('INFOBIP_API_KEY', ''),
+    ('INFOBIP_TRIAL_TO', '*'), ('INFOBIP_TRIAL_UNTIL', 'invalid'),
+    ('OTP_SMS_PREFIXES', '+91'),
+])
+def test_no_fallback_or_exposure(client, https, monkeypatch, setting, value):
+    monkeypatch.setenv('TWILIO_ACCOUNT_SID', 'AC' + 'a' * 32)
+    monkeypatch.setenv('TWILIO_AUTH_TOKEN', 'not-real')
+    monkeypatch.setenv('TWILIO_VERIFY_SERVICE_SID', 'VA' + 'b' * 32)
+    options = client.get('/auth/otp-options')
+    assert options.json()['prefixes'] == ['+84']
+    assert PHONE not in options.text and API_KEY not in options.text
+    monkeypatch.setenv(setting, value)
+    assert client.get('/auth/otp-options').json()['prefixes'] == []
+    assert client.post('/auth/request-otp', json={'phone': PHONE}).status_code == 503
+    https.assert_not_called()
