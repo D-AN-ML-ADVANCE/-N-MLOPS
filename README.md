@@ -12,7 +12,7 @@
 | [2. Kiến trúc](#kien-truc) | Các tầng, luồng dữ liệu, cập nhật trạng thái |
 | [3. Phân rã chức năng](#phan-ra) | Trách nhiệm từng module, màn hình và mã nguồn |
 | [4. Tác nhân và ca sử dụng](#use-case) | Phân quyền, điều kiện, kết quả và trạng thái |
-| [5. Cơ sở dữ liệu](#du-lieu) | ERD, từ điển 20 bảng, khóa và vòng đời dữ liệu |
+| [5. Cơ sở dữ liệu](#du-lieu) | ERD, từ điển 22 bảng, khóa và vòng đời dữ liệu |
 | [6. Cài đặt](#cai-dat) | Khởi chạy local, cấu hình, tài khoản mẫu |
 | [7. Hướng dẫn sử dụng](#huong-dan) | Hai kịch bản xuyên suốt, quản lý và bản đồ |
 | [8. API](#api) | Hợp đồng giao tiếp, trình tự gọi API và lỗi |
@@ -164,7 +164,7 @@ flowchart LR
     Staff --> Refer([UC10: Chuyển chuyên khoa khi đang khám])
     Staff --> Plan([UC11: Kế hoạch sau khám])
     Staff --> Pharmacy([UC12: Xác nhận cấp thuốc])
-    Patient --> Reminder([UC13: Nhắc tái khám])
+    Patient --> Reminder([UC13: Đặt lịch tái khám])
     Hospital[Quản lý bệnh viện] --> Load
     Hospital --> Catalog([Q01: Quản lý khoa và bác sĩ])
     Admin[Quản trị viên] --> Setup([UC09, UC05: Tạo phòng và lập ca])
@@ -211,9 +211,9 @@ Xem [xác thực và phân quyền](backend/auth.py), [hàng đợi theo khoa](b
 | UC08 | Theo dõi tải phòng | Người xem có vai trò `staff`, `hospital` hoặc `admin`. | `GET /rooms/snapshot` trả về tải và thời gian chờ ước tính, `/rooms/stream` cung cấp cập nhật trực tiếp. Khi quá tải, staff hoặc admin tại `/reception` xem gợi ý ở `/rooms/transfer-suggestions` rồi xác nhận theo UC04. |
 | UC09 | Khai báo phòng và xem quyền | Quản trị viên cung cấp thông tin phòng hợp lệ. | `POST /rooms` tạo phòng và dịch vụ. Cần lập và nhận ca trước khi phân lượt. Staff hoặc admin xem phân công tại `/rooms/permission-matrix`. |
 | UC10 | Chuyển chuyên khoa khi đang khám | `staff` chọn khoa khác đang hoạt động cho lượt `consulting` hôm nay, không còn chỉ định chờ. | `POST /care/{patient_id}/send` đóng phân công nếu có, ghi lịch sử và đưa cùng lượt vào `waiting` với số của khoa đích. Không dùng thao tác trả kết quả. |
-| UC11 | Lập kế hoạch sau khám | `staff` trên `/doctor`, lượt đang khám hôm nay, không còn bước chờ, chưa có kế hoạch. | `POST /aftercare/visits/{patient_id}` lưu mã tham chiếu đơn đã ký ở hệ thống ngoài và/hoặc ngày, khoa tái khám. Không kê đơn. Kết thúc khám là thao tác riêng. |
+| UC11 | Lập kế hoạch sau khám | `staff` trên `/doctor`, lượt đang khám hôm nay, không còn bước chờ, chưa có kế hoạch. | `POST /aftercare/visits/{patient_id}` lưu mã tham chiếu đơn đã ký ở hệ thống ngoài và/hoặc ngày, khoa tái khám. Nhập chi tiết từng thuốc theo đơn đã ký. Kết thúc khám là thao tác riêng. |
 | UC12 | Nhà thuốc | `staff` đối chiếu người và đơn ngoài cho lượt đã hoàn tất. | `GET /aftercare/pharmacy` liệt kê đơn chờ. Nhập lại đúng mã khi giao thuốc và gửi `POST /aftercare/visits/{patient_id}/dispense` để chuyển `pending` → `dispensed` một lần. |
-| UC13 | Nhắc tái khám | Người đã xác thực chọn đúng thành viên trong `GET /aftercare/mine`. | Xem ngày và khoa. Tệp lịch riêng tư `.ics` tải về chỉ để nhắc, không phải lịch hẹn. Cần đăng ký lượt mới. |
+| UC13 | Đặt lịch tái khám | Người đã xác thực chọn đúng thành viên trong `GET /aftercare/mine`. | Chọn giờ theo khoa, đặt/đổi/hủy chỗ, tải `.ics`. Lễ tân xác nhận đã đến, đăng ký lượt khám mới riêng. |
 
 ### 4.4. Ca sử dụng theo khoa và quản lý
 
@@ -269,7 +269,7 @@ Trong luồng sự kiện theo phòng, khi lượt khám hoàn tất, bị bỏ 
 
 ## 5. Cơ sở dữ liệu
 
-Backend FastAPI dùng SQLAlchemy để quản lý 20 bảng: [18 bảng mô hình](backend/models/__init__.py), [care_handoffs](backend/care.py) và [aftercare](backend/aftercare.py). Mỗi hàng trong `patients` đại diện cho **một lượt khám**, không phải hồ sơ bệnh nhân dùng chung cho nhiều lần khám. Khi chuyển phòng, lượt khám giữ nguyên số thứ tự và có thêm bản ghi phân phòng.
+Backend FastAPI dùng SQLAlchemy để quản lý 22 bảng: [18 bảng mô hình](backend/models/__init__.py), [care_handoffs](backend/care.py), [aftercare và aftercare_medicines](backend/aftercare.py) và [follow_up_appointments](backend/appointments.py). Mỗi hàng trong `patients` đại diện cho **một lượt khám**, không phải hồ sơ bệnh nhân dùng chung cho nhiều lần khám. Khi chuyển phòng, lượt khám giữ nguyên số thứ tự và có thêm bản ghi phân phòng.
 
 ### 5.1. Lưu trữ và khởi tạo
 
@@ -301,6 +301,8 @@ erDiagram
     assignments |o--o{ room_events : assignment_id
     patients ||--o{ care_handoffs : patient_id
     patients ||--o| aftercare : patient_id
+    aftercare ||--o{ aftercare_medicines : patient_id
+    aftercare ||--o| follow_up_appointments : patient_id
     patients ||--o{ clinical_steps : patient_id
     rooms |o--o{ clinical_steps : room_id
     assignments |o--o{ clinical_steps : assignment_id
@@ -342,6 +344,8 @@ Tất cả các bảng đều có khóa chính `id` kiểu số nguyên. Các b�
 | `room_events` | Nhật ký thao tác | `patient_id`, `room_id`, `assignment_id`, `type`, `idempotency_key`, `created_at` |
 | `clinical_steps` | Chỉ định và kết quả thực hiện | `patient_id`, `room_id`, `assignment_id`, `type`, `note`, `status`, `completed_at`, `completed_by` |
 | `care_handoffs` | Lịch sử chuyển khoa và xét nghiệm | `patient_id`, `source`, `number`, `target`, `created_at`, `sent_by`, `returned_at`, `returned_by` |
+| `aftercare_medicines` | Chi tiết đơn đã ký | `patient_id`, `position`, `name`, `strength`, `quantity`, `unit`, `instructions` |
+| `follow_up_appointments` | Lịch tái khám | `patient_id`, duy nhất theo `day`, `department`, `slot`; `checked_at`, `checked_by` |
 | `aftercare` | Tối đa một kế hoạch sau khám mỗi lượt | `patient_id` (PK, FK), `department`, `token_number`, `rx_ref`, `pharmacy_status`, `follow_up_date`, `follow_up_department`, `created_at`, `created_by`, `dispensed_at`, `dispensed_by` |
 
 **[Dữ liệu minh họa](backend/models/demo.py)**

@@ -63,6 +63,7 @@ from pydantic import EmailStr
 from typing import Literal
 import care
 import aftercare
+import appointments
 from phone_numbers import PatientPhone
 from sms_delivery import send_sms, sms_prefixes, provider as sms_provider
 from schemas.patient import PatientCreate, PriorityUpdate
@@ -782,6 +783,7 @@ from rooms_api import router as rooms_router  # noqa: E402
 app.include_router(rooms_router)
 app.include_router(care.router)
 app.include_router(aftercare.router)
+app.include_router(appointments.router)
 
 
 # --------------------------------------------------
@@ -3046,6 +3048,8 @@ def update_hospital_department(
             raise HTTPException(status_code=422, detail="Department description cannot contain control characters.")  # Loop6-A
         dept.description = payload.description.strip() or None
     if payload.is_active is not None:
+        if not payload.is_active:
+            appointments.protect_bookings(db, dept)
         dept.is_active = payload.is_active
 
     db.commit()
@@ -3070,6 +3074,7 @@ def update_hospital_schedule(
     if _has_control_chars(payload.timing):
         raise HTTPException(status_code=422, detail="Schedule timing cannot contain control characters.")  # Loop6-A
 
+    appointments.protect_bookings(db, dept, payload.timing)
     schedule = (
         db.query(OPDSchedule)
         .filter(OPDSchedule.department_id == department_id, OPDSchedule.is_active == True)

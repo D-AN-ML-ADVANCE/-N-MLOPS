@@ -79,11 +79,15 @@ with sync_playwright() as pw:
     staff.get_by_text('Aftercare',exact=True).click()
     plan=staff.locator('form').filter(has_text='Signed external')
     plan.locator('input').first.fill('QA-29')
-    plan.locator('input[type=date]').fill((datetime.now(timezone.utc)+timedelta(days=5)).date().isoformat())
+    plan.get_by_role('button', name='Add medicine').click()
+    for label, value in [('Name','QA Item'), ('Strength','QA strength'), ('Quantity','3'), ('Unit','box'), ('Instructions','For testing only')]:
+        plan.get_by_label(label, exact=label!='Quantity').fill(value)
+    follow_day=(datetime.now(timezone.utc)+timedelta(days=5)).date().isoformat()
+    plan.locator('input[type=date]').fill(follow_day)
     plan.locator('select').select_option('general')
     plan.locator('input[type=checkbox]').check()
     with staff.expect_response(lambda r:'/aftercare/visits/' in r.url and r.request.method=='POST') as save:
-        plan.locator('button').click()
+        plan.locator('button:not([type=button])').click()
     assert save.value.ok,save.value.status
     expect(staff.get_by_text('QA-29',exact=False).first).to_be_visible()
     staff.get_by_role('button',name='Complete Consultation').click()
@@ -100,6 +104,10 @@ with sync_playwright() as pw:
     ics = calendar.value.path().read_text()
     assert 'DTSTART;VALUE=DATE:' in ics and 'QA-29' not in ics and 'Demo' not in ics
     print('PASS calendar date without patient details')
+    expect(patient.get_by_text('QA Item', exact=True)).to_be_visible()
+    expect(row.get_by_text('QA Item', exact=True)).to_be_visible()
+    assert not patient.evaluate('document.documentElement.scrollWidth > innerWidth')
+    print('PASS structured prescription at pharmacy and owner')
     if shots: patient.screenshot(path=Path(shots)/'aftercare29.png')
     row.locator('input').first.fill('WRONG')
     row.locator('input[type=checkbox]').check()
@@ -115,6 +123,29 @@ with sync_playwright() as pw:
     expect(patient.get_by_text('Đã cấp thuốc',exact=False).first).to_be_visible()
     expect(patient.locator('a[href*="department=general"]').first).to_be_visible()
     print('PASS plan, completion, pharmacy, exact reference, P405, patient status, follow-up')
+    picker=patient.get_by_label('Chọn giờ (IST)')
+    picker.select_option('09:00')
+    patient.get_by_role('button',name='Đặt lịch',exact=True).click()
+    expect(patient.get_by_text('Đã đặt · 09:00 IST')).to_be_visible()
+    picker.select_option('09:30')
+    patient.get_by_role('button',name='Đổi giờ',exact=True).click()
+    expect(patient.get_by_text('Đã đặt · 09:30 IST')).to_be_visible()
+    with patient.expect_download() as calendar:
+        patient.get_by_text('Thêm vào lịch',exact=True).click()
+    ics=calendar.value.path().read_text()
+    assert 'T040000Z' in ics and 'T043000Z' in ics and 'QA' not in ics and 'Demo' not in ics
+    staff.goto(base+'/reception')
+    desk=staff.locator('section[aria-labelledby=appointment-title]')
+    desk.locator('input[type=date]').fill(follow_day)
+    expect(desk.locator('li')).to_contain_text('09:30')
+    expect(desk.locator('li')).to_contain_text('Demo')
+    if shots: patient.screenshot(path=Path(shots)/'booking33.png',full_page=True)
+    patient.get_by_role('button',name='Hủy lịch',exact=True).click()
+    patient.get_by_role('button',name='Xác nhận hủy',exact=True).click()
+    expect(patient.get_by_role('button',name='Đặt lịch',exact=True)).to_be_visible()
+    desk.get_by_role('button',name='Refresh').click()
+    expect(desk.locator('li')).to_have_count(0)
+    print('PASS booking, change time, private timed ICS, reception and cancellation')
     req=browser.new_context().request
     def login(code):
         response=req.post(api+'/auth/staff-login',data=dict(employee_code=code,pin='123456'))
@@ -178,4 +209,7 @@ with sync_playwright() as pw:
     speak.click()
     expect(staff.get_by_text('Cannot verify current queue.',exact=False)).to_be_visible()
     print('PASS stale announcement blocked')
+    # Let the last queue polls finish before tearing down their browser contexts.
+    for page in (patient, staff, account):
+        page.unroute_all(behavior='wait')
     browser.close()

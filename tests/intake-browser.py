@@ -103,7 +103,7 @@ with sync_playwright() as pw:
     patient.goto(base + '/register')
     expect(patient.locator('a[href^="/queue/"]')).to_have_count(2)
     patient.locator(f'a[href="/queue/{child["id"]}"]').click()
-    expect(patient.locator('h1')).to_contain_text('Child Demo')
+    expect(patient.get_by_role('heading', level=1, name='Child Demo')).to_be_visible(timeout=12000)
     patient.get_by_role('button', name='Hiện mã QR lượt khám').click()
     image = patient.locator('svg[width="240"]').screenshot()
     if shots:
@@ -178,4 +178,7 @@ with sync_playwright() as pw:
         staff.locator('input[type=file]').set_input_files({'name':'old.png','mimeType':'image/png','buffer':image})
     assert revoked.value.json()['valid'] is False
     print('PASS child cancellation invalidates QR and preserves adult ticket')
+    # Let the last queue polls finish before tearing down their browser contexts.
+    for page in (patient, staff):
+        page.unroute_all(behavior='wait')
     browser.close()

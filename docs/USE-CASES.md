@@ -15,7 +15,7 @@
 | Đang khám, cần đi làm xét nghiệm | Staff • /doctor • UC06B | Tạm rời hàng. Trả về khoa chỉ định với số cũ khi có kết quả. |
 | Đang khám, cần chuyển chuyên khoa | Staff • /doctor • UC10 | Vào hàng khoa nhận với số theo khoa đó, không tự quay về. |
 | Cần biết đi đâu tiếp | Người bệnh • vé, hành trình, bản đồ • UC07 | Chọn đúng thành viên trước khi xem đích đến. |
-| Cần nhận thuốc hoặc xem ngày tái khám | Bác sĩ • UC11 → nhà thuốc • UC12 hoặc gia đình • UC13 | Đối chiếu đúng lượt đã hoàn tất. Nhắc tái khám không giữ chỗ. |
+| Cần nhận thuốc hoặc xem ngày tái khám | Bác sĩ • UC11 → nhà thuốc • UC12 hoặc gia đình • UC13 | Đối chiếu đúng lượt đã hoàn tất. Chọn giờ và xác nhận đặt lịch để giữ chỗ. |
 
 **Quy tắc nhận diện:** một số điện thoại có thể quản lý nhiều người. Mỗi lượt giữ một ID xuyên suốt. Đọc số thứ tự kèm khoa; hai khoa có thể phát cùng giá trị số. Phòng, số thứ tự và QR không thay thế việc đối chiếu người bệnh.
 
@@ -123,7 +123,7 @@
 
 **Tác nhân:** Bác sĩ có quyền staff trên /doctor. HĐ09. Lượt consulting hôm nay, chưa có kế hoạch và không còn ClinicalStep pending.
 
-**Luồng chính:** Đối chiếu ID, khoa và số hiện tại. Nhập mã tham chiếu (rx_ref) của đơn đã ký ở hệ thống ngoài, hoặc chọn ngày và khoa tái khám, hoặc ghi cả hai. POST /aftercare/visits/{patient_id} lưu một kế hoạch cho lượt. Đây không phải chức năng kê đơn hay xác minh chữ ký. Sau khi chốt, không chuyển khoa, gửi đi, tạo thêm chỉ định, hủy hay bỏ qua lượt. Bác sĩ kết thúc khám riêng theo UC03.
+**Luồng chính:** Đối chiếu ID, khoa và số hiện tại. Nhập mã tham chiếu (rx_ref) của đơn đã ký ở hệ thống ngoài, hoặc chọn ngày và khoa tái khám, hoặc ghi cả hai. POST /aftercare/visits/{patient_id} lưu một kế hoạch cho lượt. Có thể ghi tối đa 20 dòng thuốc theo đơn đã ký: tên, hàm lượng, số lượng nguyên 1–9999, đơn vị và hướng dẫn. Nhà thuốc và chủ số xem cùng danh sách. Không tự đề xuất liều hay ký số. Sau khi chốt, không chuyển khoa, gửi đi, tạo thêm chỉ định, hủy hay bỏ qua lượt. Bác sĩ kết thúc khám riêng theo UC03.
 
 **Kiểm tra:** Mã đơn dài 3–48 ký tự gồm chữ Latin không dấu, chữ số, dấu chấm, gạch dưới hoặc gạch nối. Nếu nhắc tái khám, phải chọn cả ngày từ 1 đến 90 ngày tới và khoa ngoại trú đang hoạt động. Dữ liệu sai trả 422. Nếu lượt đã đổi, còn bước chờ hoặc đã có kế hoạch, tải lại sau lỗi 409, không tạo thêm.
 
@@ -135,13 +135,13 @@
 
 **Kiểm tra:** Lượt chỉ có nhắc tái khám không vào hàng nhà thuốc. Mã hợp lệ nhưng không khớp hoặc xác nhận lần hai trả 409. Dừng và đối chiếu lại, không giao thuốc lần nữa.
 
-## UC13 • Xem và tải nhắc tái khám
+## UC13 • Đặt, đổi, hủy và tiếp nhận lịch tái khám
 
 **Tác nhân:** Người bệnh hoặc người đại diện đã xác thực số điện thoại. HĐ11.
 
-**Luồng chính:** Mở mục sau khám trên trang chủ hoặc vé. GET /aftercare/mine trả kế hoạch của các lượt đã hoàn tất cùng số còn trong thời hạn lưu. Chọn đúng thành viên, kiểm tra ngày và khoa tái khám. Bấm “Thêm vào lịch” để trình duyệt tạo và tải reminder.ics. Tệp dùng tiêu đề chung, sự kiện cả ngày và mã ngẫu nhiên, không ghi khoa hay thông tin người bệnh. Khi cần khám lại, mở /register theo khoa và đăng ký lượt mới.
+**Luồng chính:** Mở mục sau khám trên trang chủ hoặc vé. GET /aftercare/mine trả kế hoạch của các lượt đã hoàn tất cùng số còn trong thời hạn lưu. Chọn đúng thành viên, kiểm tra ngày và khoa tái khám. Chọn giờ từ GET /aftercare/visits/{patient_id}/slots. POST cùng đường dẫn với expected là giờ hiện tại (null nếu chưa có) và time là giờ mới (null để hủy). Mỗi khoa giữ một chỗ cho mỗi khung 30 phút theo giờ OPD, múi giờ IST (UTC+05:30). Ngày và khoa theo chỉ định. Khi trùng hoặc dữ liệu cũ, trả 409 và giữ lịch trước đó. Không cho đặt ngày có nguy cơ hết hạn lưu hồ sơ. Tải .ics trước khi đặt chỉ nhắc cả ngày; sau khi đặt tệp ghi giờ hẹn. Khi đổi hoặc hủy cần cập nhật lịch cá nhân thủ công. Khi cần khám lại, mở /register theo khoa và đăng ký lượt mới.
 
-**Kiểm tra:** Với lượt có ngày tái khám, kiểm tra chức năng tải tệp lịch riêng tư (.ics) và nhập vào lịch cá nhân. Không đưa tên, điện thoại hay mã đơn vào tệp. Đây chỉ là lời nhắc, không phải lịch hẹn, không giữ chỗ hay tự cấp số.
+**Kiểm tra:** Với lượt có ngày tái khám, kiểm tra chức năng tải tệp lịch riêng tư (.ics) và nhập vào lịch cá nhân. Không đưa tên, điện thoại hay mã đơn vào tệp. Lễ tân xem GET /aftercare/appointments?day=YYYY-MM-DD, đối chiếu người đến và xác nhận POST /aftercare/visits/{patient_id}/check-in kèm time đúng ngày hẹn, đúng giờ đã lưu. Sau xác nhận không đổi hoặc hủy được. Không tự cấp số.
 
 ## Mười một luồng hoạt động theo vai trò
 
@@ -157,7 +157,7 @@
 | HĐ08 • Quản trị | Cấu hình phòng → dịch vụ → lập ca → bàn giao | Chỉ phân khi đã nhận ca và đủ điều kiện. |
 | HĐ09 • Bác sĩ | Kiểm tra lượt → lưu mã đơn ngoài và/hoặc nhắc tái khám → kết thúc khám | Không tạo kế hoạch thứ hai. |
 | HĐ10 • Nhà thuốc | Chọn đơn chờ → đối chiếu → nhập lại mã → xác nhận giao thuốc | Sai mã hoặc đã cấp thì dừng. |
-| HĐ11 • Gia đình | Chọn thành viên → xem ngày và khoa → tùy chọn tải ICS | Đăng ký lại khi cần khám, không có chỗ đặt trước. |
+| HĐ11 • Gia đình | Chọn thành viên → xem ngày và khoa → tùy chọn tải ICS | Đặt giờ → xác nhận đến tại lễ tân → đăng ký lượt mới. |
 
 **Ca mẫu xuyên suốt:** Mẹ và con cùng số, hai ID khác nhau. Mẹ khám Nội tổng hợp → P202 → quay về Nội tổng hợp → được gọi và khám lại → chuyển Tim mạch → hoàn tất. Con vẫn chờ độc lập; đổi vé phải đổi theo người. Nếu chỉ đổi phòng khi con đang chờ tại phòng, dùng UC04 thay vì chuyển chuyên khoa.
 
@@ -201,7 +201,7 @@ flowchart TD
 | UC06B, UC10 | backend/care.py, frontend/app/doctor/Care.tsx | backend/tests/test_care.py: đi và trả cả ba đích, quyền, phiên cũ, khoa nhận |
 | UC07 | frontend/components/TicketQR.tsx, TicketScanner.tsx, FamilyVisits.tsx | backend/tests/test_ticket_qr.py, tests/intake-browser.py |
 | UC04, UC07, UC08 | frontend/components/DeskTransfer.tsx, RoomAlerts.tsx | backend/tests/test_rooms_api.py, thử phát loa và ẩn thông báo trên hai thẻ |
-| UC11–UC13 | backend/aftercare.py, frontend/app/doctor/Aftercare.tsx, frontend/components/MyAftercare.tsx | backend/tests/test_aftercare.py, tests/coordination-browser.py |
+| UC11–UC13 | backend/aftercare.py, frontend/app/doctor/Aftercare.tsx, frontend/components/MyAftercare.tsx | backend/tests/test_aftercare.py, test_medicines.py, test_appointments.py, tests/coordination-browser.py |
 
 **Ranh giới nghiệm thu:** Ngày bệnh viện hiện tính theo UTC+05:30, không theo quốc gia số điện thoại. Bản mẫu chưa xử lý đầy đủ qua ngày, gửi nhầm cần thu hồi, nhiều đích song song, bảo mật độc lập giữa người chung số hoặc chuyển thẳng về đúng bác sĩ cũ. Nếu sai người, sai phòng hoặc thiếu kết quả, dừng thao tác và báo điều phối; không đánh dấu hoàn tất để vượt bước.
 

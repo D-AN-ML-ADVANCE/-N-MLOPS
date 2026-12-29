@@ -5,8 +5,11 @@ import { ChevronDown } from "lucide-react";
 import { patientFetch, usePatientSession } from "@/lib/auth";
 import { roomById } from "@/lib/clinic2d-data";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
+import { Medicines, type Medicine } from "@/components/Medicines";
+import FollowUpBooking from "./FollowUpBooking";
 
 type Plan = {
+  medicines?: Medicine[];
   patient_id: number;
   name: string;
   age: number;
@@ -62,7 +65,7 @@ export default function MyAftercare({ patientId }: Props) {
   );
 }
 
-function Reminder({ day }: { day: string }) {
+function Reminder({ day, time }: { day: string; time: string | null }) {
   const {locale} = useI18n();
   const [add, title] = {
     en: ["Add to calendar", "Follow-up reminder"], vi: ["Thêm vào lịch", "Nhắc tái khám"],
@@ -71,10 +74,14 @@ function Reminder({ day }: { day: string }) {
   }[locale];
   function download() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
-    const stamp = new Date().toISOString().replace(/[-:]/g, "").split(".")[0]+"Z";
+    const utc = (date: Date) => date.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
+    const start = time ? Date.parse(`${day}T${time}:00+05:30`) : null;
+    const dates = start === null ? ["DTSTART;VALUE=DATE:" + day.replaceAll("-", "")] : [
+      "DTSTART:" + utc(new Date(start)), "DTEND:" + utc(new Date(start + 30 * 60000)), "CLASS:PRIVATE",
+    ];
     const text = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//QueueLess//Reminder//EN", "BEGIN:VEVENT",
-      "UID:"+crypto.randomUUID()+"@queueless", "DTSTAMP:"+stamp, "DTSTART;VALUE=DATE:"+day.replaceAll("-", ""),
-      "SUMMARY:"+title, "TRANSP:TRANSPARENT", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+      "UID:"+crypto.randomUUID()+"@queueless", "DTSTAMP:" + utc(new Date()), ...dates,
+      "SUMMARY:"+title, time ? "TRANSP:OPAQUE" : "TRANSP:TRANSPARENT", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([text], {type:"text/calendar;charset=utf-8"}));
     a.download = "reminder.ics"; a.click();
@@ -122,15 +129,19 @@ function CompletedPlans({ patientId }: Props) {
       <p className="text-ink-muted">#{p.token_number} · {department(p.department)} · {date.format(new Date(p.created_at))}</p>
       {p.rx_ref && <div className="mt-2">
         <p>{rx}: <bdi className="font-mono">{p.rx_ref}</bdi> · {p.pharmacy_status === "dispensed" ? dispensed : pending}</p>
+        {!!p.medicines?.length && <Medicines items={p.medicines} />}
         {p.pharmacy_status === "pending" && pharmacy && <a className={link} href={`/clinic-2d?room=${pharmacy.id}`}>
           {counter} {pharmacy.code} · {t("clinic.mapLink")}
         </a>}
       </div>}
       {p.follow_up_date && p.follow_up_department && <div className="mt-2">
         <p>{reminder}: <strong><time dateTime={p.follow_up_date}>{date.format(new Date(p.follow_up_date))}</time> · {department(p.follow_up_department)}</strong></p>
-        <p className="text-ink-muted">{notice}</p>
-        <Reminder day={p.follow_up_date} />
-        <a className={link} href={`/register?department=${encodeURIComponent(p.follow_up_department)}`}>{register}</a>
+        <FollowUpBooking key={`${p.follow_up_date}:${p.follow_up_department}`} visit={p.patient_id}
+          day={p.follow_up_date} department={p.follow_up_department}
+          calendar={(day, time) => <Reminder day={day} time={time} />}>
+          <p className="text-ink-muted">{notice}</p>
+          <a className={link + " mr-5"} href={`/register?department=${encodeURIComponent(p.follow_up_department)}`}>{register}</a>
+        </FollowUpBooking>
       </div>}
     </article>
   ));

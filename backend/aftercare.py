@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, String
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, relationship
 
 from auth import claims_may_access, require_patient_or_role, require_patient_token, require_role
 from database import Base, get_db
@@ -34,6 +34,28 @@ class Aftercare(Base):
     created_by = Column(String, nullable=False)
     dispensed_at = Column(DateTime)
     dispensed_by = Column(String)
+    medicines = relationship('AftercareMedicine', order_by='AftercareMedicine.position',
+                             lazy='selectin', cascade='all, delete-orphan', passive_deletes=True)
+
+
+class AftercareMedicine(Base):
+    __tablename__ = 'aftercare_medicines'
+    patient_id = Column(Integer, ForeignKey('aftercare.patient_id', ondelete='CASCADE'), primary_key=True)
+    position = Column(Integer, primary_key=True)
+    name = Column(String(100), nullable=False)
+    strength = Column(String(60), nullable=False)
+    instructions = Column(String(300), nullable=False)
+    quantity = Column(Integer, nullable=False)
+    unit = Column(String(24), nullable=False)
+
+
+class Medicine(BaseModel):
+    model_config = ConfigDict(extra='forbid', str_strip_whitespace=True, str_min_length=1)
+    name: str = Field(max_length=100)
+    strength: str = Field(max_length=60)
+    instructions: str = Field(max_length=300)
+    quantity: int = Field(strict=True, ge=1, le=9999)
+    unit: str = Field(max_length=24)
 
 
 class Create(BaseModel):
@@ -41,6 +63,7 @@ class Create(BaseModel):
     expected_department: str = Field(max_length=100)
     expected_token: int = Field(strict=True, gt=0, le=2147483647)
     rx_ref: RxRef | None = None
+    medicines: list[Medicine] = Field(default_factory=list, max_length=20)
     follow_up_date: str | None = Field(default=None, pattern=r'^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
     follow_up_department: Outpatient | None = None
 
@@ -55,9 +78,13 @@ def has_plan(db, patient_id):
 
 
 def _plan(row):
-    return dict(patient_id=row.patient_id, token_number=row.token_number, department=row.department,
+    plan = dict(patient_id=row.patient_id, token_number=row.token_number, department=row.department,
                 rx_ref=row.rx_ref, pharmacy_status=row.pharmacy_status, follow_up_date=row.follow_up_date,
                 follow_up_department=row.follow_up_department, created_at=row.created_at.isoformat() + 'Z')
+    if row.medicines:
+        plan['medicines'] = [Medicine.model_validate(item, from_attributes=True).model_dump()
+                             for item in row.medicines]
+    return plan
 
 
 def _retained():
@@ -84,6 +111,8 @@ def create(patient_id: int, body: Create, claims: dict = staff, db: Session = De
     _check_id(patient_id)
     start = _today_start_utc()
     today = start.replace(tzinfo=timezone.utc).astimezone(HOSPITAL_TIMEZONE).date()
+    if body.medicines and not body.rx_ref:
+        raise HTTPException(422, 'Medicines require a signed prescription reference.')
     if (body.follow_up_date is None) != (body.follow_up_department is None):
         raise HTTPException(422, 'Provide both follow-up fields.')
     follow_up = None
@@ -111,6 +140,8 @@ def create(patient_id: int, body: Create, claims: dict = staff, db: Session = De
         raise HTTPException(409, 'Department unavailable.')
     row = Aftercare(patient_id=patient_id, department=body.expected_department,
                     token_number=body.expected_token, rx_ref=body.rx_ref,
+                    medicines=[AftercareMedicine(position=i, **item.model_dump())
+                               for i, item in enumerate(body.medicines)],
                     pharmacy_status='pending' if body.rx_ref else None,
                     follow_up_date=follow_up, follow_up_department=target,
                     created_at=datetime.now(timezone.utc).replace(tzinfo=None), created_by=str(claims['sub']))

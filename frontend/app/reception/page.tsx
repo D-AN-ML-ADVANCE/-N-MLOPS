@@ -1,6 +1,7 @@
 "use client";
 
 import PhoneField, { usePhoneCountry } from "@/components/PhoneField";
+import AppointmentDesk from "@/components/AppointmentDesk";
 import TicketScanner from "@/components/TicketScanner";
 import { patientPhone } from "@/lib/phone";
 import PortalGuard from "@/lib/PortalGuard";
@@ -414,6 +415,7 @@ function Workspace() {
 
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-8" aria-busy={busy || loading}>
         {clinical && <TicketScanner />}
+        {clinical && <AppointmentDesk />}
         {banner && (
           <div
             ref={bannerRef}
@@ -483,7 +485,7 @@ function Workspace() {
         )}
 
         <div className="grid gap-8 lg:grid-cols-12">
-          <section className="min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
+          <section id="reception-intake" tabIndex={-1} className="scroll-mt-24 min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
             <h2 className="text-sm font-black text-slate-950">{t("reception.issueToken")}</h2>
             <p className="mt-1 text-xs text-ink-subtle">
               {t("reception.issueHint")}
