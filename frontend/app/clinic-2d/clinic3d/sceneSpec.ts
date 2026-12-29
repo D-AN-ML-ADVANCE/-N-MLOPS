@@ -59,9 +59,10 @@ export const CAT_COLORS: Record<ClinicCategory, string> = {
   dichvu: "#fef3c7", hanhchinh: "#e2e8f0", daotao: "#ede9fe",
 };
 export const WALL_COLOR = "#f8fafc";
-export const FLOOR_COLOR = "#e8eef4";
-export const CORRIDOR_COLOR = "#ffffff";
-export const OUTDOOR_COLOR = "#cbd8e4";
+// Slate corridors separate the pale room floors from the concrete slab.
+export const FLOOR_COLOR = "#dbe3ee";
+export const CORRIDOR_COLOR = "#7e93ad";
+export const OUTDOOR_COLOR = "#8c9aa8";
 export const ER_YARD_COLOR = "#fecaca";
 
 // ------------------------------------------------------------ basic mapping

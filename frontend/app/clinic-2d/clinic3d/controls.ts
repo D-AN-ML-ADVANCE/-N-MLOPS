@@ -161,7 +161,8 @@ export const OVERVIEW_POLAR_MIN_DEG = 15; // đo từ phương ngang mặt sàn 
 export const OVERVIEW_POLAR_MAX_DEG = 80;
 export const OVERVIEW_DIST_MIN_M = 2.2;
 export const OVERVIEW_DIST_MAX_M = 95;
-export const OVERVIEW_HOME_POLAR_DEG = 40;
+// Initial orbit angle used by both the home pose and the floor fit.
+export const OVERVIEW_HOME_POLAR_DEG = 33;
 export const FLY_DISTANCE_M = 7.5;
 export const FLY_DURATION_MS = 900;
 export const ORBIT_STEP_DEG = 15; // nút Xoay trái/phải overview (§2.3)
@@ -340,8 +341,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     const e = ((90 - OVERVIEW_HOME_POLAR_DEG) * Math.PI) / 180; // elevation above floor
     const sinE = Math.sin(e);
     const cosE = Math.cos(e);
-    const mx = 0.93; // max |x_ndc| (leaves room for the overlay controls)
-    const my = 0.9; // max |y_ndc|
+    // Leave a margin between the floor and the overview controls.
+    const mx = 0.9; // max |x_ndc|
+    const my = 0.86; // max |y_ndc|
     const halfX = FLOOR_HALF_X_M + 1.5;
     const halfZ = FLOOR_HALF_Z_M + 1.5;
     const cornerXZ: Array<[number, number]> = [

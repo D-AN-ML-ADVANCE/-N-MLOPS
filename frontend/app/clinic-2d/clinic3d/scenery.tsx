@@ -10,7 +10,7 @@
  * Geometry source of truth: ./sceneSpec `buildSceneSpec({ rooms: CLINIC_ROOMS })`
  * (wallsByCategory / floors / doorLeaves / labels), `routeRibbon`, `routeMarkers`,
  * `doorwayForRoom`, `rectToWorld`. Colours: walls = WALL_COLOR (off-white with
- * baked vertical AO vertex shading) so the category-tinted floors (CAT_HEX)
+ * baked vertical AO vertex shading) so the category-tinted floors (CAT_COLORS)
  * carry the colour coding. The key directional light casts soft shadows (root
  * Canvas shadows="soft"); floors/slab/walls receive, walls/doors/furniture cast.
  */
@@ -23,7 +23,7 @@ import { CLINIC_ROOMS, roomById, type ClinicCategory, type RouteResult } from "@
 import {
   buildSceneSpec, routeRibbon, routeMarkers, doorwayForRoom, rectToWorld, toWorld,
   erYardRect,
-  WALL_COLOR, WALL_H, WALL_T, DOOR_H_M, DOOR_W_PX, S,
+  WALL_COLOR, WALL_H, WALL_T, DOOR_H_M, DOOR_W_PX, S, CAT_COLORS, FLOOR_COLOR,
   MAIN_ORIGIN_PX, ER_ORIGIN_PX,
   type BoxSpec, type LabelSpec,
 } from "./sceneSpec";
@@ -51,18 +51,13 @@ export interface ClinicSceneryProps {
   locale?: string;
 }
 
-/** Floor palette from imperative ClinicScene.tsx (`CAT_HEX`). Same hexes as
- *  sceneSpec CAT_COLORS at time of writing; kept separate so floor dimming
- *  can diverge without touching walls. */
-const CAT_HEX: Record<ClinicCategory, string> = {
-  kham: "#bbf7d0", canlam: "#bfdbfe", capcuu: "#fecaca",
-  dichvu: "#fde68a", hanhchinh: "#cbd5e1", daotao: "#ddd6fe",
-};
-// P2-A: dim bằng phai màu về slab ngay dưới sàn (sceneSpec FLOOR_COLOR),
-// KHÔNG về fog #dbeafe (trùng CAT_HEX canlam -> không dim). Lerp t=0.7 cho
-// parity thị giác DTO=0 so với opacity 0.3 cũ trên slab (PERF-P2A-FLOOR.md).
-const DIM_FLOOR_TARGET = "#e8eef4";
-
+// Tint individual instances so all 48 rooms still share a material and draw call.
+const QUEUE_LONG_WAIT_TINT = "#b45309";
+const QUEUE_LONG_WAIT_MIX = 0.45;
+const QUEUE_CLOSED_TINT = "#94a3b8";
+const QUEUE_CLOSED_MIX = 0.62;
+/** Long wait threshold, identical to the 2D `hasLongWaitBadge` rule. */
+const LONG_WAIT_MINS = 20;
 // Audit vòng54: cleanup chạy lại (StrictMode double-effect/rebuild) phải idempotent.
 // Trước đây all.forEach(x => x.dispose()) dispose cùng object 2 lần.
 const disposedObjects = new WeakSet<object>();
@@ -133,6 +128,62 @@ function addVerticalShade(geo: THREE.BufferGeometry, bottom: number, top: number
   }
   geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   return geo;
+}
+
+/**
+ * Ground plate under everything.
+ *
+ * The apron from sceneSpec is only 90 x 62.8 m, so at the default overview the
+ * floor plate used to run straight into the sky gradient with no horizon at
+ * all: the building looked pasted on a white page rather than standing on
+ * something. This quad is 260 m square at y = 0.012 (under the apron's 0.02),
+ * painted with a deterministic two-stop vertical gradient so it darkens toward
+ * the far edge and the silhouette of the apron reads against it.
+ *
+ * Cheap: one static quad, one texture, no shadow work, no raycast. Scene fog
+ * stays ON: the plate is unlit and dark, so the light haze takes its far edge
+ * back toward the sky value instead of leaving a hard rectangle across the
+ * backdrop, which is exactly the soft horizon the diorama was missing.
+ */
+function GroundPlate() {
+  const texture = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = 8;
+    c.height = 256;
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      const g = ctx.createLinearGradient(0, 0, 0, 256);
+      // near edge (bottom of the plane, toward the camera) lighter, far edge
+      // darker so the ground falls away and the slab sits in front of it.
+      g.addColorStop(0, "#41505f");
+      g.addColorStop(0.45, "#4d5e6f");
+      g.addColorStop(0.78, "#5f7284");
+      g.addColorStop(1, "#74889b");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 8, 256);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+  const geometry = useMemo(() => new THREE.PlaneGeometry(260, 260), []);
+  useEffect(() => () => {
+    disposeOnce(texture);
+    disposeOnce(geometry);
+  }, [texture, geometry]);
+  return (
+    <mesh
+      geometry={geometry}
+      position={[0, 0.012, 0]}
+      rotation={[-Math.PI / 2, 0, 0]}
+      renderOrder={-2}
+      castShadow={false}
+      receiveShadow={false}
+      raycast={() => null}
+    >
+      <meshBasicMaterial map={texture} toneMapped={false} />
+    </mesh>
+  );
 }
 
 /** Gradient sky dome: replaces the flat single-colour backdrop so the diorama
@@ -486,8 +537,17 @@ function drawLetterCell(
   ctx.fillText(letter, ox + 64, oy + 68);
 }
 
-/** Area sign painted into an atlas cell (lane25 HANDOFF 4.4 / audit 35): same
- *  rounded pill + bold text as the old per-label CanvasTexture (512x96). */
+/**
+ * Area sign painted into an atlas cell (lane25 HANDOFF 4.4 / audit 35).
+ *
+ * At the default overview the 7 m pills read as unreadable specks, so the
+ * text is auto-fitted to the cell instead of using one fixed 40 px size: start
+ * at 52 px and shrink only if the measured string would overflow the usable
+ * width. Short strings (WEST WING, CANH TAY) therefore get much larger glyphs,
+ * long ones (EMERGENCY - EAST, BAI XE CUU THUONG) still fit with no clipping.
+ * A heavier outline plus a soft drop shadow keeps the pill legible against
+ * both the dark ground plate and the pale floor plate.
+ */
 function drawAreaLabelCell(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -496,14 +556,28 @@ function drawAreaLabelCell(
   ox: number,
   oy: number,
 ): void {
+  const usableW = 468;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  let fontSize = 52;
+  ctx.font = `900 ${fontSize}px system-ui, sans-serif`;
+  while (fontSize > 26 && ctx.measureText(text).width > usableW) {
+    fontSize -= 2;
+    ctx.font = `900 ${fontSize}px system-ui, sans-serif`;
+  }
+  ctx.save();
+  ctx.shadowColor = "rgba(15, 23, 42, 0.45)";
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 3;
   ctx.beginPath();
   ctx.roundRect(ox + 4, oy + 4, 504, 88, 44);
   ctx.fillStyle = bg; ctx.fill();
-  ctx.lineWidth = 6; ctx.strokeStyle = fg; ctx.stroke();
+  ctx.restore();
+  ctx.beginPath();
+  ctx.roundRect(ox + 4, oy + 4, 504, 88, 44);
+  ctx.lineWidth = 8; ctx.strokeStyle = fg; ctx.stroke();
   ctx.fillStyle = fg;
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.font = "900 40px system-ui, sans-serif";
-  ctx.fillText(text, ox + 256, oy + 50);
+  ctx.fillText(text, ox + 256, oy + 52);
 }
 
 export function ClinicScenery(props: ClinicSceneryProps) {
@@ -570,6 +644,25 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     return all;
   }, [spec, wallHeightScale]);
 
+  // ONE material for the whole built envelope: walls, door leaves and (through
+  // vertex colours) their baked vertical AO. Walls and doors used to carry
+  // separate materials tuned to different roughness/sheen, which made doorways
+  // read as a second competing surface. The plan should be carried by the
+  // floor colours and the corridor network, not by envelope material noise, so
+  // the shell is a single matte off-white plaster and doors differ only by
+  // being thin leaves in a doorway.
+  const structureMaterial = useMemo(
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: WALL_COLOR,
+        vertexColors: true,
+        roughness: 0.9,
+        metalness: 0,
+      }),
+    [],
+  );
+  useEffect(() => () => disposeOnce(structureMaterial), [structureMaterial]);
+
   // PERF v97: ground = outdoor apron/slab/entrance/ER yard (3 colour meshes) +
   // corridor lanes/spines (1) + 48 doorway thresholds (1) = 5 draw calls ->
   // ONE merged vertex-coloured geometry (1 draw call). Sills do NOT follow
@@ -595,14 +688,9 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // P1-B (PERF-OPT): 48 per-leaf meshes -> 1 InstancedMesh over the shared
   // hinge-origin leafGeometry. Matrices are (re)set whenever
   // wallHeightScale changes (overview lowering) without rebuilding geometry.
+  // They draw with structureMaterial (the wall material), so the leaf geometry
+  // carries the same baked vertical AO vertex colours the walls have.
   const leafMeshRef = useRef<THREE.InstancedMesh | null>(null);
-  const leafMaterial = useMemo(
-    // Door leaves: cooler painted-panel grey-blue with a low sheen (roughness
-    // 0.55 + metalness 0.08) so flats of doorway glazing separate from the
-    // matte off-white walls when a room is read at a glance.
-    () => new THREE.MeshStandardMaterial({ color: "#dde7f4", roughness: 0.55, metalness: 0.08 }),
-    [],
-  );
   useLayoutEffect(() => {
     const mesh = leafMeshRef.current;
     if (!mesh) return;
@@ -629,6 +717,18 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const doorW = DOOR_W_PX * S;
     const g = new THREE.BoxGeometry(doorW, DOOR_H_M, 0.05);
     g.translate(doorW / 2, 0, 0); // origin at hinge jamb
+    // Baked vertical AO matching the walls (0.8 base -> 1.0 top) so the shared
+    // structureMaterial lights the leaves exactly like the wall they hang in.
+    const pos = g.getAttribute("position");
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const t = Math.min(1, Math.max(0, pos.getY(i) / DOOR_H_M + 0.5));
+      const c = 0.8 + 0.2 * (t * t * (3 - 2 * t));
+      colors[i * 3] = c;
+      colors[i * 3 + 1] = c;
+      colors[i * 3 + 2] = c;
+    }
+    g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     return g;
   }, []);
 
@@ -673,10 +773,10 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // P2-A (PERF-OPT): 48 room floors -> 1 InstancedMesh over a unit box.
   // Instance index = CLINIC_ROOMS index; matrix centre y=0.045, scale
   // w x 0.05 x d from rectToWorld — identical volumes to the old per-room
-  // boxes. Colour per instance via setColorAt from CAT_HEX (material opaque
-  // white); dimming is a colour fade toward DIM_FLOOR_TARGET in the layout
+  // boxes. Colour per instance via setColorAt from CAT_COLORS (material opaque
+  // white); dimming is a colour fade toward FLOOR_COLOR in the layout
   // effect below. Selected room (and all rooms when not filtering) keep
-  // CAT_HEX. Raycast off: picking is owned by the P2-B pick proxies.
+  // CAT_COLORS. Raycast off: picking is owned by the P2-B pick proxies.
   const floorMeshRef = useRef<THREE.InstancedMesh | null>(null);
   const floorGeometry = unitBoxGeometry;
   const floorMaterial = useMemo(
@@ -717,9 +817,18 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const mesh = floorMeshRef.current;
     if (!mesh) return;
     const base = new THREE.Color();
-    const dimmed = new THREE.Color(DIM_FLOOR_TARGET);
+    const dimmed = new THREE.Color(FLOOR_COLOR);
+    const longWaitTint = new THREE.Color(QUEUE_LONG_WAIT_TINT);
+    const closedTint = new THREE.Color(QUEUE_CLOSED_TINT);
     CLINIC_ROOMS.forEach((room, i) => {
-      base.set(CAT_HEX[room.category]);
+      base.set(CAT_COLORS[room.category]);
+      // Queue state, same rules the 2D map uses for its badge and status dot:
+      // a closed room recedes toward the neutral grey, an open room with a long
+      // wait warms toward the badge amber. Long wait wins because an open busy
+      // room is the one an operator needs to spot first.
+      const longWait = room.open && room.queueNow > 0 && room.waitMins >= LONG_WAIT_MINS;
+      if (longWait) base.lerp(longWaitTint, QUEUE_LONG_WAIT_MIX);
+      else if (!room.open) base.lerp(closedTint, QUEUE_CLOSED_MIX);
       const isDimmed = filtering && !matchIds.has(room.id) && room.id !== selectedId;
       mesh.setColorAt(i, isDimmed ? base.lerp(dimmed, DIM_FLOOR_LERP) : base);
     });
@@ -755,10 +864,15 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     // canvas font the cell painter uses (probe_v125_area3d): every one is
     // <= 496px, the usable width of the 512px sign cell.
     const en = sceneLocale === "en";
+    // Wing pills widened 7 -> 9.5 m and raised 3.4 -> 3.9 m so the text is
+    // legible at the default overview without overlapping the top room row
+    // (west 22..212 px, main 537..727, east 945..1135 in SVG space; room
+    // columns start at x=225 and the next wing pair is >300 px away).
+    // Gate and ER yard signs keep their footprint but grow with the font fit.
     return [
-      mk("area-west", en ? "WEST WING" : "CÁNH TÂY", "#fef3c7", "#713f12", 117, 58, 3.4, 7),
-      mk("area-main", en ? "MAIN BUILDING" : "TÒA CHÍNH", "#e2e8f0", "#1e293b", 632, 58, 3.4, 7),
-      mk("area-east-er", en ? "EMERGENCY · EAST" : "CẤP CỨU · ĐÔNG", "#fee2e2", "#7f1d1d", 1040, 58, 3.4, 7),
+      mk("area-west", en ? "WEST WING" : "CÁNH TÂY", "#fde68a", "#713f12", 117, 58, 3.9, 9.5),
+      mk("area-main", en ? "MAIN BUILDING" : "TÒA CHÍNH", "#dbe4ee", "#0f172a", 632, 58, 3.9, 9.5),
+      mk("area-east-er", en ? "EMERGENCY · EAST" : "CẤP CỨU · ĐÔNG", "#fecaca", "#7f1d1d", 1040, 58, 3.9, 9.5),
       mk("gate-main", en ? "★ MAIN GATE · P404" : "★ CỔNG CHÍNH — P404", "#f8fafc", "#0f172a", 697, 814, 2.2),
       mk("er-yard", en ? "AMBULANCE BAY" : "BÃI XE CỨU THƯƠNG", "#fee2e2", "#991b1b", er.x + er.w / 2, er.y + er.h / 2, 2.8, 6.2),
     ];
@@ -989,6 +1103,29 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     return merged;
   }, [selectedWorld, wallHeightScale]);
 
+  // Thick accent ring around the selected room plate, built as 4 bars in the
+  // group's local space (already centred on the room). One merged geometry so
+  // it stays a single draw call.
+  const selectionRingGeometry = useMemo(() => {
+    if (!selectedWorld) return null;
+    const bar = 0.22; // ring thickness, m
+    const w = selectedWorld.w + 0.34;
+    const d = selectedWorld.d + 0.34;
+    const geos: THREE.BufferGeometry[] = [];
+    const addBar = (cx: number, cz: number, bw: number, bd: number) => {
+      const g = new THREE.BoxGeometry(bw, 0.04, bd);
+      g.translate(cx, 0, cz);
+      geos.push(g);
+    };
+    addBar(0, d / 2 - bar / 2, w, bar);
+    addBar(0, -(d / 2 - bar / 2), w, bar);
+    addBar(w / 2 - bar / 2, 0, bar, d - bar * 2);
+    addBar(-(w / 2 - bar / 2), 0, bar, d - bar * 2);
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    return merged;
+  }, [selectedWorld]);
+
   // Hover highlight: thin sky outline over the room under the mouse so the
   // 3D map communicates "clickable" before the first click. Skipped for the
   // already-selected room (selection has its own emerald frame + beacon).
@@ -1020,7 +1157,6 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   useEffect(() => {
     const all = [
       leafGeometry,
-      leafMaterial,
       pickGeometry,
       pickMaterial,
       floorGeometry,
@@ -1035,7 +1171,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       markerPoleMaterial,
     ];
     return () => all.forEach(disposeOnce);
-  }, [leafGeometry, leafMaterial, pickGeometry, pickMaterial, floorGeometry, floorMaterial, chevronGeometry, chevronMaterial, labelAtlas, areaAtlas, markerBaseGeometry, markerPoleGeometry, markerBaseMaterial, markerPoleMaterial]);
+  }, [leafGeometry, pickGeometry, pickMaterial, floorGeometry, floorMaterial, chevronGeometry, chevronMaterial, labelAtlas, areaAtlas, markerBaseGeometry, markerPoleGeometry, markerBaseMaterial, markerPoleMaterial]);
   useEffect(() => {
     const all = groundGeometry ? [groundGeometry] : [];
     return () => all.forEach(disposeOnce);
@@ -1052,6 +1188,10 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const all = selectionFrameGeometry ? [selectionFrameGeometry] : [];
     return () => all.forEach(disposeOnce);
   }, [selectionFrameGeometry]);
+  useEffect(() => {
+    const all = selectionRingGeometry ? [selectionRingGeometry] : [];
+    return () => all.forEach(disposeOnce);
+  }, [selectionRingGeometry]);
   useEffect(() => {
     const all = markerAtlas ? [markerAtlas.geometry, markerAtlas.material, markerAtlas.texture] : [];
     return () => all.forEach(disposeOnce);
@@ -1276,6 +1416,11 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {/* Contact shadow under the building footprint (1 transparent quad). */}
       <ContactShadow />
 
+      {/* Ground plate: 260 m dark gradient quad under the 90 x 62.8 m apron, so
+          the plate has a horizon and the building reads as a model on a table.
+          1 draw call, no shadow work. */}
+      <GroundPlate />
+
       {/* Ground: outdoor apron/slab/entrance/ER yard + corridor floors +
           doorway thresholds in ONE merged vertex-coloured mesh (PERF v97,
           was 5 draw calls). Flat diffuse, receiveShadow only. */}
@@ -1289,7 +1434,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       )}
 
       {/* Room floors: P2-A one InstancedMesh (unit box scaled w x 0.05 x d,
-          instanceColor from CAT_HEX, dimming as colour fade — matrices and
+          instanceColor from CAT_COLORS, dimming as colour fade — matrices and
           colours set in layout effects above). Raycast off: picking owned
           by the P2-B pick proxies below. */}
       {CLINIC_ROOMS.length > 0 && (
@@ -1306,16 +1451,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
 
       {/* Walls: ONE merged mesh over all categories (PERF v94) */}
       {wallGeometry && (
-        <mesh geometry={wallGeometry} castShadow receiveShadow>
-          {/* Walls: fully matte plaster (roughness 0.9, metalness 0) so the
-              off-white WALL_COLOR does not blow out under the key light. */}
-          <meshStandardMaterial
-            color={WALL_COLOR}
-            vertexColors
-            roughness={0.9}
-            metalness={0}
-          />
-        </mesh>
+        <mesh geometry={wallGeometry} material={structureMaterial} castShadow receiveShadow />
       )}
 
       {/* Door leaves: P1-B one InstancedMesh from hinge jamb, matrices set
@@ -1323,7 +1459,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {spec.doorLeaves.length > 0 && (
         <instancedMesh
           ref={leafMeshRef}
-          args={[leafGeometry, leafMaterial, spec.doorLeaves.length]}
+          args={[leafGeometry, structureMaterial, spec.doorLeaves.length]}
           frustumCulled={false}
           castShadow
           receiveShadow
@@ -1411,9 +1547,25 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           >
             <lineBasicMaterial vertexColors />
           </lineSegments>
-          <mesh position={[selectedWorld.cx, 0.085, selectedWorld.cz]}>
+          {/* Accent border: a thick emerald ring drawn as 4 thin bars around the
+              room plate. A lineSegments outline is one pixel wide on most
+              drivers and was unreadable at overview distance; bars have real
+              world thickness. 1 merged geometry, 1 draw call. */}
+          {selectionRingGeometry && (
+            <mesh geometry={selectionRingGeometry} position={[selectedWorld.cx, 0.072, selectedWorld.cz]} raycast={() => null}>
+              <meshBasicMaterial color="#059669" />
+            </mesh>
+          )}
+          {/* Raised plate: a brighter emerald wash on the selected room floor,
+              stacked just above the ring so the whole thing reads as one tile
+              standing proud of the plan instead of a hairline outline. */}
+          <mesh position={[selectedWorld.cx, 0.078, selectedWorld.cz]} raycast={() => null}>
             <boxGeometry args={[selectedWorld.w + 0.24, 0.03, selectedWorld.d + 0.24]} />
             <meshBasicMaterial color="#059669" transparent opacity={0.18} depthWrite={false} />
+          </mesh>
+          <mesh position={[selectedWorld.cx, 0.088, selectedWorld.cz]} raycast={() => null}>
+            <boxGeometry args={[selectedWorld.w + 0.06, 0.02, selectedWorld.d + 0.06]} />
+            <meshBasicMaterial color="#10b981" transparent opacity={0.3} depthWrite={false} />
           </mesh>
           <mesh position={[selectedWorld.cx, 2.15, selectedWorld.cz]} renderOrder={18} raycast={() => null}>
             <cylinderGeometry args={[0.12, 0.12, 4.1, 12, 1, true]} />
