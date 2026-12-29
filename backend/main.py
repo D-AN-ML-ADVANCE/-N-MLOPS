@@ -922,6 +922,7 @@ def save(db: Session, patient: Patient) -> Patient:
 OTP_TTL_MINUTES = 5
 OTP_RESEND_SECONDS = 30
 OTP_MAX_ATTEMPTS = 5
+OTP_MAX_PROVIDER_FAILURES = 3
 
 # Explicit local debug bypasses the SMS transport. Never enabled in production.
 OTP_DEBUG = os.getenv("OTP_DEBUG", "").strip().lower() in {"true", "1", "yes"}
@@ -940,6 +941,7 @@ class OtpChallenge:
     accepted: bool = False
     checking: bool = False
     attempts: int = 0
+    provider_failures: int = 0
 
 
 class OtpStore:
@@ -988,6 +990,8 @@ class OtpStore:
                 raise HTTPException(status_code=400, detail="This OTP has expired. Request a new one.")
             if entry.checking:
                 raise HTTPException(status_code=429, detail="Verification already in progress")
+            if entry.provider_failures >= OTP_MAX_PROVIDER_FAILURES:
+                raise HTTPException(503, "Verification unavailable. Request a new OTP.")
             if entry.attempts >= OTP_MAX_ATTEMPTS:
                 self._entries.pop(phone, None)
                 raise HTTPException(
@@ -1010,6 +1014,13 @@ class OtpStore:
                 if self._entries.get(phone) is not entry or datetime.now(timezone.utc) > entry.expires_at:
                     raise HTTPException(400, "Verification expired or replaced")
                 self._entries.pop(phone, None)
+        except HTTPException as exc:
+            # Infrastructure errors are not bad codes. Bound retries separately per challenge.
+            if exc.status_code in (429, 503):
+                with self._lock:
+                    entry.attempts -= 1
+                    entry.provider_failures += 1
+            raise
         finally:
             with self._lock:
                 entry.checking = False

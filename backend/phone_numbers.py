@@ -5,7 +5,6 @@ from typing import Annotated
 
 from pydantic import BeforeValidator
 
-
 # National number lengths, excluding the international calling code.
 _LENGTHS = {
     '+1': (10, 10),  # US and Canada
@@ -24,6 +23,9 @@ _LENGTHS = {
     '+55': (10, 11),
     '+52': (10, 10),
 }
+
+
+SUPPORTED_DIAL_CODES = frozenset(_LENGTHS) | {"+84", "+91"}
 
 
 def canonical_phone(raw: object) -> str:

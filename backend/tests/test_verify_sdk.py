@@ -161,6 +161,38 @@ def test_no_downgrade_on_invalid_service(client, transport, monkeypatch):
     transport.assert_not_called()
 
 
+def test_options_only_advertise_supported_destinations(client, transport, monkeypatch):
+    monkeypatch.setenv("OTP_SMS_PREFIXES", "+84,+999,+7,+84,+91,invalid")
+    assert client.get("/auth/otp-options").json()["prefixes"] == ["+84", "+91"]
+    transport.assert_not_called()
+
+
+def test_timeout_does_not_count_as_incorrect_code(client, transport):
+    phone = "+84912345983"
+    transport.side_effect = [
+        verification(phone, created=True),
+        Timeout(),
+        verification(phone),
+        verification(phone, "approved"),
+    ]
+    issue(client, phone)
+    assert check(client, phone).status_code == 503
+    assert main.OTP_STORE._entries[phone].attempts == 0
+    assert check(client, phone).status_code == 400
+    assert main.OTP_STORE._entries[phone].attempts == 1
+    assert check(client, phone).status_code == 200
+
+
+def test_provider_retries_are_bounded(client, transport):
+    phone = "+84912345984"
+    limit = main.OTP_MAX_PROVIDER_FAILURES
+    transport.side_effect = [verification(phone, created=True)] + [Timeout() for _ in range(limit)]
+    issue(client, phone)
+    for _ in range(limit + 1):
+        assert check(client, phone).status_code == 503
+    assert transport.call_count == limit + 1
+
+
 def test_country_policy_and_indian_identity(client, transport):
     assert client.get("/auth/otp-options").json()["prefixes"] == ["+84", "+91"]
     assert client.post("/auth/request-otp", json={"phone": "+33612345678"}).status_code == 503

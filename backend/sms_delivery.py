@@ -7,6 +7,8 @@ import os
 import re
 from urllib.parse import urlencode
 
+from phone_numbers import SUPPORTED_DIAL_CODES
+
 
 def _credentials() -> tuple[str, str, str]:
     account = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
@@ -23,7 +25,7 @@ def sms_prefixes() -> list[str]:
 
 def allowed_prefixes() -> list[str]:
     return sorted({p.strip() for p in os.getenv("OTP_SMS_PREFIXES", "").split(",")
-                   if re.fullmatch(r"[+][1-9][0-9]{0,2}", p.strip())})
+                   if p.strip() in SUPPORTED_DIAL_CODES})
 
 
 def send_sms(phone: str, code: str) -> bool:
