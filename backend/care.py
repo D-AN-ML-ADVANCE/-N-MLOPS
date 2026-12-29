@@ -85,7 +85,8 @@ def send(patient_id: int, body: Send, claims: dict = Depends(require_role('staff
         Patient.token_number == body.expected_token).update({Patient.status: state,
             Patient.visit_step: HOLD if testing else 'referred', Patient.called_at: None,
             Patient.consulted_at: None}, synchronize_session=False)
-    if not changed or db.query(ClinicalStep).filter_by(patient_id=patient_id, status='pending').first():
+    from aftercare import has_plan
+    if not changed or has_plan(db, patient_id) or db.query(ClinicalStep).filter_by(patient_id=patient_id, status='pending').first():
         db.rollback()
         raise HTTPException(409, 'Consultation changed or unfinished orders remain.')
     p = db.query(Patient).populate_existing().filter_by(id=patient_id).one()

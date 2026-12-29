@@ -1832,6 +1832,11 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
     # _vals holds only the extra column writes for this transition;
     # _conditional_transition adds status/visit_step itself.
     _cas_ok = _conditional_transition(db, patient.id, _allowed, _new_status, **_vals)
+    if _cas_ok and payload.type in ('cancel', 'skip', 'absent'):
+        from aftercare import has_plan
+        if has_plan(db, patient.id):
+            db.rollback()
+            raise HTTPException(409, 'Finish the planned visit instead.')
     if not _cas_ok:
         db.rollback()
         # Replay if this exact event already landed, else 409 (fresh status).
@@ -2208,6 +2213,29 @@ def visit_ticket(patient_id: int, claims: dict = Depends(require_patient_token),
                          'expires_in': _TICKET_SECONDS}, headers={'Cache-Control': 'no-store'})
 
 
+@router.get('/my-transfers')
+def my_transfers(claims: dict = Depends(require_patient_token), db: Session = Depends(get_db)):
+    """A handoff closes the old assignment at the exact start of the new one.
+    Derive alerts from that atomic write, never a second notification queue.
+    """
+    from sqlalchemy.orm import aliased
+    previous, source = aliased(Assignment), aliased(Room)
+    rows = (db.query(Assignment.id, Patient.id, Patient.token_number, source.code, Room.code)
+            .select_from(Patient).join(Assignment, Assignment.patient_id == Patient.id)
+            .join(Room, Room.id == Assignment.room_id)
+            .join(previous, (previous.patient_id == Patient.id) &
+                  (previous.closed_at == Assignment.assigned_at) & (previous.id < Assignment.id))
+            .join(source, source.id == previous.room_id)
+            .filter(Patient.phone == claims['phone'], Patient.created_at >= _today_start_utc(),
+                    Patient.status.in_(('waiting', 'called')), Assignment.status == 'active',
+                    previous.status == 'closed', previous.room_id != Assignment.room_id)
+            .order_by(Assignment.id.desc(), previous.id.desc()).all())
+    notices = {}
+    for move, pid, token, old, new in rows:
+        notices.setdefault(pid, dict(move=move, visit=pid, token=token, source=old, target=new))
+    return JSONResponse(list(notices.values()), headers={'Cache-Control': 'no-store'})
+
+
 class QrVerifyIn(BaseModel):
     payload: str | None = Field(default=None, max_length=MAX_QR_PAYLOAD_LEN)
     signature: str | None = Field(default=None, max_length=MAX_QR_SIGNATURE_LEN)
@@ -2274,7 +2302,11 @@ def _clinical_out(s):
 
 @router.post("/visits/{patient_id}/clinical/orders", status_code=201, dependencies=[Depends(require_role(*STAFF))])
 def create_clinical_order(patient_id: int, payload: ClinicalOrderIn, db: Session = Depends(get_db)):
+    from aftercare import has_plan
+    db.query(Patient).filter_by(id=patient_id).update({Patient.status: Patient.status}, synchronize_session=False)
     patient=_get_patient_or_404(db,patient_id)
+    if has_plan(db, patient_id):
+        raise HTTPException(409, 'Visit already planned.')
     if patient.visit_step == care.HOLD:
         raise HTTPException(409, 'Functional step in progress.')
     if patient.status in ("completed", "cancelled", "absent", "skipped"):

@@ -62,6 +62,7 @@ import whatsapp_cloud
 from pydantic import EmailStr
 from typing import Literal
 import care
+import aftercare
 from phone_numbers import PatientPhone
 from sms_delivery import send_sms, sms_prefixes
 from schemas.patient import PatientCreate, PriorityUpdate
@@ -389,6 +390,8 @@ def purge_expired_visits() -> int:
                 db.query(RoomEvent).filter(RoomEvent.patient_id.in_(expired_ids)).delete(
                     synchronize_session=False
                 )
+            if "aftercare" in existing_tables:
+                db.query(aftercare.Aftercare).filter(aftercare.Aftercare.patient_id.in_(expired_ids)).delete(synchronize_session=False)
             if "care_handoffs" in existing_tables:
                 db.query(care.Handoff).filter(care.Handoff.patient_id.in_(expired_ids)).delete(synchronize_session=False)
             if "clinical_steps" in existing_tables:
@@ -721,6 +724,9 @@ class SecurityHeadersMiddleware:
                 message = dict(message)
                 kept = [(k, v) for k, v in message.get("headers") or []
                         if k.lower() not in self._strip]
+                if scope.get('path', '').startswith('/aftercare/'):
+                    kept = [(k, v) for k, v in kept if k.lower() != b'cache-control']
+                    kept.append((b'cache-control', b'private, no-store'))
                 message["headers"] = kept + list(self._headers)
             await send(message)
 
@@ -775,6 +781,7 @@ from rooms_api import router as rooms_router  # noqa: E402
 
 app.include_router(rooms_router)
 app.include_router(care.router)
+app.include_router(aftercare.router)
 
 
 # --------------------------------------------------
@@ -909,6 +916,9 @@ def transition_status(
         )
         .update({"status": new_status}, synchronize_session=False)
     )
+    if updated and new_status in ('cancelled', 'skipped') and aftercare.has_plan(db, patient.id):
+        db.rollback()
+        raise HTTPException(409, 'Finish the planned visit instead.')
     db.commit()
     db.refresh(patient)
 

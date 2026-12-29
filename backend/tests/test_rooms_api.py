@@ -382,6 +382,15 @@ def test_transfer_waiting_visit_keeps_token_and_updates_counts(client):
     _, after102 = _snapshot_room(client, "general", "P102")
     assert after101["waiting_count"] == 0
     assert after102["waiting_count"] == 1
+    own = patient_headers(client, "9100000001")
+    alerts = client.get("/rooms/my-transfers", headers=own)
+    assert alerts.headers['cache-control'] == 'no-store'
+    notice, = alerts.json()
+    assert notice.pop('move') > 0
+    assert notice == dict(visit=visit['id'], token=visit['token_number'], source='P101', target='P102')
+    assert client.get('/rooms/my-transfers', headers=patient_headers(client, '9100000007')).json() == []
+    assert client.post(f"/rooms/visits/{visit['id']}/events", json={'type': 'cancel'}).status_code == 200
+    assert client.get('/rooms/my-transfers', headers=own).json() == []
 
 
 def test_called_visit_cannot_transfer(client):
