@@ -372,21 +372,15 @@ def test_demo_overview_reports_missing_dataset(client, db):
     }
 
 
-def test_patient_registration_accepts_imported_services(imported):
-    """Every imported service is a department patients can register into."""
+def test_imported_inpatient_services_are_not_outpatient_choices(imported):
+    """Import keeps the units for reporting, not self-service booking."""
     from pydantic import ValidationError
 
     from schemas.patient import PatientCreate
 
     for service in SERVICES:
-        payload = PatientCreate(
-            name="Demo Patient",
-            age=35,
-            phone="9000000000",
-            department=service,
-            priority="regular",
-        )
-        assert payload.department.value == service
+        with pytest.raises(ValidationError):
+            PatientCreate(name="Demo Patient", age=35, phone="9000000000", department=service)
 
     with pytest.raises(ValidationError):
         PatientCreate(
@@ -398,8 +392,8 @@ def test_patient_registration_accepts_imported_services(imported):
         )
 
 
-def test_registration_works_for_an_imported_department(client, db):
-    """A patient can take a token in a department the importer created."""
+def test_registration_denies_imported_icu(client, db):
+    """Even an active ICU is not a walk-in OPD."""
     department = Department(
         code="icu",
         name="Intensive Care Unit",
@@ -421,9 +415,8 @@ def test_registration_works_for_an_imported_department(client, db):
             },
             headers=patient_headers(client, "9222222222"),
         )
-        assert response.status_code == 201, response.text
-        assert response.json()["department"] == "icu"
-        assert response.json()["token_number"] == 1
+        assert response.status_code == 422
+        assert not db.query(Patient).filter(Patient.department == "icu").count()
     finally:
         db.query(Patient).filter(Patient.department == "icu").delete()
         db.query(Department).filter(Department.code == "icu").delete()
@@ -443,7 +436,7 @@ def test_registration_rejects_a_department_that_is_not_imported(client):
         headers=patient_headers(client, "9222222223"),
     )
     assert response.status_code == 422
-    assert "not available" in response.json()["detail"]
+    assert response.json()["detail"][0]["loc"][-1] == "department"
 
 
 # ---------------------------------------------------------------------------

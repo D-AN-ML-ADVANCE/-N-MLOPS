@@ -1188,8 +1188,10 @@ class VisitCreate(BaseModel):
     _ctrl_visit = field_validator("name", "symptoms", "idempotency_key", "service", mode="before")(lambda cls, v: _reject_control(v))
 
 
-@router.post("/visits", dependencies=[Depends(require_role(*STAFF))])
-def create_reception_visit(payload: VisitCreate, db: Session = Depends(get_db)):
+@router.post("/visits")
+def create_reception_visit(payload: VisitCreate, db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
+    if payload.priority not in (None, "regular") and claims["role"] != "staff":
+        raise HTTPException(403, "Priority assessment requires clinical staff.")
     # Unified phone lock: serialize idempotency check + active-visit check
     # + token allocation + insert per phone (PG advisory xact lock +
     # process lock; see database.phone_intake_lock). Without it, two

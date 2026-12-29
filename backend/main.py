@@ -63,7 +63,7 @@ from pydantic import EmailStr
 from typing import Literal
 from phone_numbers import PatientPhone
 from sms_delivery import send_sms, sms_prefixes
-from schemas.patient import PatientCreate
+from schemas.patient import PatientCreate, PriorityUpdate
 from schemas.department import DepartmentCreate, DepartmentOut
 from schemas.doctor import DoctorCreate, DoctorOut
 from auth import (
@@ -1524,7 +1524,7 @@ def _create_patient_locked(patient, claims, db):
             token_day=_token_day,
             status="waiting",
             symptoms=(patient.symptoms or "").strip() or None,
-            priority=(patient.priority.value if hasattr(patient.priority, "value") else patient.priority) or "regular",
+            priority="regular",
             created_at=_created,
         )
         db.add(new_patient)
@@ -1825,6 +1825,35 @@ def get_patient(
 # --------------------------------------------------
 # CALL SPECIFIC PATIENT
 # --------------------------------------------------
+
+@app.patch("/patients/{patient_id}/priority")
+def update_patient_priority(
+    patient_id: int,
+    change: PriorityUpdate,
+    claims: dict = Depends(require_role("staff")),
+    db: Session = Depends(get_db),
+):
+    start = today_start_utc()
+    # Check eligibility and the staff member's snapshot in the same write.
+    updated = db.query(Patient).filter(
+        Patient.id == patient_id,
+        Patient.status == "waiting",
+        Patient.created_at >= start,
+        Patient.created_at < start + timedelta(days=1),
+        Patient.priority == change.expected_priority.value,
+    ).update({Patient.priority: change.priority.value}, synchronize_session=False)
+    if not updated:
+        db.rollback()
+        if db.query(Patient.id).filter(Patient.id == patient_id).first() is None:
+            raise HTTPException(status_code=404, detail="Patient not found.")
+        raise HTTPException(status_code=409, detail="Queue entry changed or not waiting today. Refresh and retry.")
+    db.commit()
+    logger.info(
+        "priority update staff_id=%s patient_id=%s from=%s to=%s",
+        claims["sub"], patient_id, change.expected_priority.value, change.priority.value,
+    )
+    return {"priority": change.priority.value}
+
 
 @app.put("/patients/{patient_id}/call", dependencies=[Depends(require_role("staff", "admin"))])
 def call_patient(

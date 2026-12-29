@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel, Field
 
 from enum import Enum
@@ -12,10 +13,7 @@ class Department(str, Enum):
     orthopedics = "orthopedics"
     neurology = "neurology"
     general = "general"
-    emergency = "emergency"
-    surgery = "surgery"
-    general_medicine = "general_medicine"
-    icu = "icu"
+
 
 class Priority(str, Enum):
     emergency = "emergency"
@@ -30,7 +28,14 @@ class PatientCreate(BaseModel):
     phone: PatientPhone
     department: Department
     symptoms: str | None = Field(default=None, max_length=1000)
-    priority: Priority | None = None
+    priority: Literal["regular"] | None = None
+
+
+class PriorityUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    priority: Priority
+    expected_priority: Priority
 
 
 # Mirrors the PIN rules enforced by the login endpoint in main.py
