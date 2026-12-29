@@ -98,7 +98,7 @@ def test_disallowed_country(sdk, monkeypatch):
     "change",
     [
         {"auth_time": NOW - 300, "iat": NOW},
-        {"auth_time": NOW + 1},
+        {"auth_time": NOW + 6},
         {"auth_time": None},
         {"phone_number": PHONE},
         {"phone_number": "+919876543211"},
@@ -109,6 +109,15 @@ def test_disallowed_country(sdk, monkeypatch):
 def test_bad_claims(sdk, change):
     sdk.return_value.update(change)
     assert exchange("private-token") == 400
+
+
+@pytest.mark.parametrize("offset", [1, 3, 5])
+def test_small_clock_drift(sdk, offset):
+    sdk.return_value.update(auth_time=NOW + offset, iat=NOW + offset)
+    assert exchange("fresh-token") == 200
+    assert sdk.call_args.kwargs["clock_skew_seconds"] == 5
+    assert sdk.call_args.kwargs["check_revoked"] is True
+    assert exchange("fresh-token") == 400
 
 
 def test_revoked_and_outage(sdk):

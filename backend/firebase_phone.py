@@ -15,6 +15,8 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from verify_sdk import mobile_destination
 
 _MAX_AGE = 300
+# A newly issued proof can precede the local clock by a few seconds.
+_CLOCK_SKEW_SECONDS = 5
 _INVALID = "Invalid or expired verification"
 _UNAVAILABLE = "SMS unavailable"
 _lock = threading.Lock()
@@ -72,7 +74,7 @@ def verify(phone: str, token: str) -> None:
     if not isinstance(token, str) or not token.strip() or len(token) > 8192:
         raise HTTPException(400, _INVALID)
     try:
-        claims = auth.verify_id_token(token, app=app, check_revoked=True)
+        claims = auth.verify_id_token(token, app=app, check_revoked=True, clock_skew_seconds=_CLOCK_SKEW_SECONDS)
     except auth.CertificateFetchError:
         raise HTTPException(503, _UNAVAILABLE) from None
     except (
@@ -97,7 +99,7 @@ def verify(phone: str, token: str) -> None:
         or firebase.get("tenant")
         or claims.get("phone_number") != destination
         or type(signed_in) is not int
-        or not 0 <= now - signed_in < _MAX_AGE
+        or not -_CLOCK_SKEW_SECONDS <= now - signed_in < _MAX_AGE
     ):
         raise HTTPException(400, _INVALID)
 
