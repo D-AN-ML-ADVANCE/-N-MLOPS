@@ -1,20 +1,17 @@
 import Link from "next/link";
+import { usePatientSession } from "@/lib/auth";
 import { Check, Link2, Route } from "lucide-react";
 import type { ClinicRoom } from "@/lib/clinic2d-data";
 import { roomNameFor, textFor } from "@/lib/clinic2d-i18n";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
-
-// Map rooms suggest a department. Only reception assigns an actual room.
-const departments = new Map([
-  ["p101", "general"], ["p102", "cardiology"], ["p104", "neurology"],
-  ["p105", "gastro"], ["p306", "orthopedics"], ["p403", "dental"],
-]);
+import { clinicDepartment } from "@/lib/clinic-shared";
 
 const control = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border-strong bg-surface px-2 py-2 text-center text-sm font-bold leading-snug text-slate-700 hover:bg-canvas focus-visible:ring-2 focus-visible:ring-emerald-600";
 
 type Props = {
   room: ClinicRoom;
   view: "2D" | "3D";
+  activeVisit?: number;
   showRoute: boolean;
   copied: boolean;
   onToggleRoute: () => void;
@@ -23,9 +20,10 @@ type Props = {
   onSwitchMap: () => void;
 };
 
-export default function RoomActions({ room, view, showRoute, copied, onToggleRoute, onCopy, onReception, onSwitchMap }: Props) {
+export default function RoomActions({ room, view, activeVisit, showRoute, copied, onToggleRoute, onCopy, onReception, onSwitchMap }: Props) {
   const { t, locale } = useI18n();
-  const code = departments.get(room.id);
+  const patient = usePatientSession();
+  const code = clinicDepartment.get(room.id);
   const emergency = room.category === "capcuu";
   const otherMap = view === "3D" ? "/clinic-2d/classic" : "/clinic-2d";
   const CopyIcon = copied ? Check : Link2;
@@ -36,10 +34,12 @@ export default function RoomActions({ room, view, showRoute, copied, onToggleRou
         <p id="clinic-closed-note" role="note" className="rounded-xl bg-amber-50 p-3 text-amber-900">
           {t("clinic.2dClosedNotice", { hours: textFor(room.hours, locale) })}
         </p>
+      ) : code && activeVisit ? (
+        <Link prefetch={false} href={`/queue/${activeVisit}`} className={control}>{t("nav.checkToken")}</Link>
       ) : code ? (
         <>
           <p id="clinic-token-note">{t("clinic.tokenScope")}</p>
-          <Link href={`/verify?department=${code}`} aria-describedby="clinic-token-note" className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 py-2 text-center font-bold text-white hover:bg-primary-hover focus-visible:ring-2">
+          <Link href={`/${patient ? "register" : "verify"}?department=${code}`} aria-describedby="clinic-token-note" className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 py-2 text-center font-bold text-white hover:bg-primary-hover focus-visible:ring-2">
             {t("clinic.departmentToken", { department: t(DEPARTMENT_KEYS[code]) })}
           </Link>
         </>

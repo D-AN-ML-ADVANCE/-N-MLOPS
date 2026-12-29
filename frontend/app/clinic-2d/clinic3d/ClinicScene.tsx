@@ -27,7 +27,12 @@ export interface ClinicSceneProps {
   route: RouteResult | null;
   showRoute: boolean;
   mode: ClinicMode;
-  preview?: { narrow: boolean; station: "kiosk" | "counter" | "waiting" } | { station: "inside"; roomId: string };
+  preview?: { narrow: boolean; station: "kiosk" | "counter" | "waiting" } | { station: "inside" | "outside"; roomId: string };
+  busyRooms: ReadonlySet<string>;
+  calls: readonly { code: string; token: number }[];
+  doorOpen: boolean;
+  onDoor(id: string, exiting: boolean): void;
+  onStation(station: "kiosk" | "counter" | "waiting"): void;
   reducedMotion: boolean;
   initialRoomId: string | null;
   journeyWalkActive: boolean;

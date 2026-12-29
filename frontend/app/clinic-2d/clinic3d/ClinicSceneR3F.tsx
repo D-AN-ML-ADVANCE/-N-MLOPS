@@ -377,12 +377,15 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
     );
     const previewSpawn = useMemo<WalkSpawn | undefined>(() => {
       if (!props.preview) return;
-      if (props.preview.station === "inside") {
+      if ("roomId" in props.preview) {
         const room = roomById(props.preview.roomId);
         if (!room || isForecourt(room.id)) return;
         const { cxPx, cyPx, inward } = doorwayForRoom(room);
-        const pos = toWorld(cxPx + 8 * inward.x, cyPx + 8 * inward.y);
-        return { pos, yawDeg: Math.atan2(inward.x, -inward.y) * 180 / Math.PI, pitchDeg: -16 };
+        const inside = props.preview.station === "inside";
+        const east = room.zone === "east";
+        const offset = inside ? 8 : east ? -18 : -25;
+        const pos = toWorld(cxPx + offset * inward.x, cyPx + offset * inward.y);
+        return { pos, yawDeg: Math.atan2(inward.x, -inward.y) * 180 / Math.PI, pitchDeg: inside ? -16 : east ? 26 : 21, fov: inside ? undefined : east ? 82 : 74 };
       }
       // Frame a single machine or call board on narrow screens, clear of touch controls.
       const { narrow } = props.preview;
@@ -542,6 +545,12 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 containerEl={props.wrapperRef}
               />
               <ClinicScenery
+                calls={props.calls}
+                busyRooms={props.busyRooms}
+                onDoor={props.onDoor}
+                reducedMotion={props.reducedMotion}
+                openDoorId={props.preview?.station === "outside" && props.doorOpen ? props.preview.roomId : null}
+                closedDoorId={props.preview?.station === "outside" && !props.doorOpen ? props.preview.roomId : null}
                 selectedId={props.selectedId}
                 matchIds={props.matchIds}
                 filtering={props.filtering}
@@ -554,7 +563,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 longWaitLabel={props.longWaitLabel}
                 locale={props.locale}
               />
-              <ClinicFurniture />
+              <ClinicFurniture calls={props.calls} onStation={props.mode === "walk" ? props.onStation : undefined} />
               {props.mode === "walk" && <WalkLocator marker={locator} />}
               {SPARK_ENABLED ? (
                 <SparkLayer

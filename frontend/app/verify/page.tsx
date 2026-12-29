@@ -198,11 +198,10 @@ function VerifyFlow() {
       if (next && (!originalPhone.current || originalPhone.current === phone) && /^\/queue\/\d+$/.test(next)) {
         router.replace(next);
       } else {
-        const route = await patientLandingRoute(phone);
         const code = searchParams.get("department");
-        router.replace(route === "/register" && code && Object.hasOwn(DEPARTMENT_KEYS, code)
+        router.replace(code && Object.hasOwn(DEPARTMENT_KEYS, code)
           ? `/register?department=${code}`
-          : route);
+          : await patientLandingRoute(phone));
       }
     } catch (err) {
       const mapped = classifyFailure(err, "verify.errorUnreachable");

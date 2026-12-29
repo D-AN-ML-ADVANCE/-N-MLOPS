@@ -1,0 +1,143 @@
+"use client";
+
+import { roomById } from "@/lib/clinic2d-data";
+import { useEffect, useMemo, useState } from "react";
+import { apiUrl, fetchWithTimeout } from "@/lib/api";
+import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
+import { clinicDepartment } from "@/lib/clinic-shared";
+
+type Queue = {
+  room: string;
+  code: string;
+  department?: string;
+  doctor?: string;
+  timing?: string;
+  waiting: number;
+  wait_minutes: number;
+  current_token: number | null;
+  status_code?: string;
+  status?: string;
+};
+
+function verifiedQueues(rows: Queue[]) {
+  const unique = new Map<string, Queue | null>();
+  for (const row of rows) {
+    if (typeof row?.room !== "string") continue;
+    const room = row.room.trim().toLowerCase();
+    // The seeded OPDs use "Room 204" etc. These are display labels, not map IDs.
+    if (!/^room [0-9]{1,4}$/.test(room) && roomById(room)?.category !== "kham") continue;
+    const expected = clinicDepartment.get(room);
+    const code = typeof row.code === "string" ? row.code.trim().toLowerCase() : "";
+    const department = typeof row.department === "string" ? row.department.trim() : "";
+    const matches = expected ? expected === code : Object.hasOwn(DEPARTMENT_KEYS, code) || department;
+    // Count duplicates before filtering mismatches. Never guess which queue owns a room.
+    unique.set(room, !unique.has(room) && matches ? { ...row, room, code, department } : null);
+  }
+  return [...unique.values()].filter((row): row is Queue => row !== null);
+}
+
+function servingToken(queue: Queue) {
+  const token = queue.current_token;
+  return !onBreak(queue) && typeof token === "number" && Number.isSafeInteger(token) && token > 0 ? token : null;
+}
+
+function onBreak(queue: Queue) {
+  return queue.status_code === "break" || queue.status === "Closed" || queue.status === "Doctor on Break";
+}
+
+export function useRoomBoard() {
+  const [queues, setQueues] = useState<Queue[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  // Cache the entire public board, not a request or timer per selection.
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    let expiry: number | undefined;
+    function invalidate() {
+      setFailed(true);
+    }
+    let pending = false;
+    async function refresh() {
+      if (document.hidden || pending) return;
+      pending = true;
+      try {
+        const response = await fetchWithTimeout(apiUrl("/opds"), { signal, cache: "no-store" });
+        if (!response.ok) throw new Error("OPD unavailable");
+        const rows: unknown = await response.json();
+        if (!Array.isArray(rows)) throw new Error("Invalid OPD response");
+        if (!signal.aborted) {
+          window.clearTimeout(expiry);
+          expiry = window.setTimeout(invalidate, 30000);
+          const next = verifiedQueues(rows);
+          setQueues(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+          setFailed(false);
+        }
+      } catch {
+        if (!signal.aborted) setFailed(true);
+      } finally {
+        pending = false;
+      }
+    }
+    void refresh();
+    const timer = window.setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
+    window.addEventListener("offline", invalidate);
+    window.addEventListener("online", refresh);
+    return () => {
+      controller.abort();
+      window.clearTimeout(expiry);
+      window.removeEventListener("offline", invalidate);
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+      window.removeEventListener("online", refresh);
+    };
+  }, []);
+
+  const calls = useMemo(() => {
+    const result: { code: string; token: number }[] = [];
+    if (!queues || failed) return result;
+    for (const row of queues) {
+      const code = row.room.toUpperCase();
+      const token = servingToken(row);
+      if (token !== null) result.push({ code, token });
+    }
+    return result;
+  }, [failed, queues]);
+  const busyKey = failed ? "" : queues?.filter(q => !onBreak(q) && q.waiting > 0 && q.wait_minutes >= 20).map(q => q.room).sort().join(",") ?? "";
+  const busyRooms = useMemo(() => new Set(busyKey ? busyKey.split(",") : []), [busyKey]);
+  return { calls, queues, failed, busyRooms };
+}
+
+type Props = { roomId: string; board: ReturnType<typeof useRoomBoard> };
+
+export default function RoomBoard({ roomId, board }: Props) {
+  const { locale, t } = useI18n();
+  const hi = locale === "hi";
+  const { queues, failed } = board;
+  const suggested = clinicDepartment.get(roomId);
+  const legacy = queues?.filter(row => row.code === suggested && row.room.startsWith("room "));
+  const queue = queues?.find(row => row.room === roomId) ?? (legacy?.length === 1 ? legacy[0] : null);
+  const code = suggested ?? queue?.code;
+  const label = code && Object.hasOwn(DEPARTMENT_KEYS, code) ? t(DEPARTMENT_KEYS[code]) : queue?.department;
+  if (!label) return null;
+  const token = queue && servingToken(queue);
+  let message = hi ? "कतार की जानकारी उपलब्ध नहीं है" : "Queue unavailable";
+  if (failed && queues) message = hi ? "कतार अपडेट नहीं हो सकी" : "Queue update failed";
+  else if (!failed && !queues) message = hi ? "कतार देख रहे हैं…" : "Checking queue…";
+  else if (!failed && queue && onBreak(queue)) message = t("status.onBreak");
+  else if (!failed && queue?.current_token === null) message = hi ? "अभी कोई टोकन नहीं बुलाया गया है" : "No token being served";
+  else if (!failed && token) {
+    message = hi ? `अभी टोकन #${token} की बारी है` : `Now serving #${token}`;
+  }
+
+  return (
+    <div role="status" aria-atomic="true" className="mt-3 flex flex-wrap items-center justify-between gap-1 rounded-xl bg-slate-900 px-3 py-2 text-sm text-white">
+      <span className="text-slate-100">{label}{!failed && queue && queue.room !== roomId && " · OPD: " + queue.room.toUpperCase()}</span>
+      <strong className="block text-emerald-200 tabular-nums">{message}</strong>
+      {!failed && queue && !onBreak(queue) && Number.isSafeInteger(queue.waiting) && queue.waiting >= 0 && Number.isFinite(queue.wait_minutes) && queue.wait_minutes >= 0 && (
+        <span className="w-full text-xs">{hi ? `प्रतीक्षा: ${queue.waiting} · लगभग ${queue.wait_minutes} मिनट` : `${queue.waiting} waiting · ~${queue.wait_minutes} min`}</span>
+      )}
+    </div>
+  );
+}

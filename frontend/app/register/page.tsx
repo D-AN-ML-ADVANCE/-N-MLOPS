@@ -6,7 +6,7 @@ import Link from "next/link";
 import { DEPARTMENT_KEYS, useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
-import { clearPatientSession, patientFetch } from "@/lib/auth";
+import { clearPatientSession, getPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
 import {
   classifyFailure,
@@ -32,15 +32,18 @@ function registerErrorMessage(
 }
 
 export default function RegisterPage() {
+  const patient = usePatientSession();
+  return <RegistrationForm key={patient?.phone} />;
+}
+
+function RegistrationForm() {
   const router = useRouter();
   const { t } = useI18n();
 
-  // Hydrate-safe: sessionStorage is unavailable during SSR, so reading it in a
-  // useState initializer makes the server HTML ("") differ from the client's
-  // first render (the stored phone) and React regenerates the whole tree.
-  // Start empty and adopt the value inside the verification effect below —
-  // it already gates the page on `phoneVerified` anyway.
-  const [verifiedPhone, setVerifiedPhone] = useState("");
+  const hydrated = useHydrated();
+  const patient = usePatientSession();
+  const [checkedPatient, setCheckedPatient] = useState<typeof patient>(null);
+  const verifiedPhone = patient && checkedPatient === patient ? patient.phone : "";
 
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
@@ -67,21 +70,26 @@ export default function RegisterPage() {
   // --------------------------------------------------
 
   useEffect(() => {
-    const phoneVerified =
-      sessionStorage.getItem("phoneVerified");
-
-    const phone =
-      sessionStorage.getItem("verifiedPhone");
-
-    if (phoneVerified !== "true" || !phone) {
-      router.replace("/verify");
+    if (!hydrated) return;
+    const code = new URLSearchParams(window.location.search).get("department");
+    const selected = code && Object.hasOwn(DEPARTMENT_KEYS, code) ? code : "";
+    if (!patient) {
+      router.replace(selected ? "/verify?department=" + selected : "/verify");
       return;
     }
 
-    setVerifiedPhone(phone);
-    const code = new URLSearchParams(window.location.search).get("department");
-    if (code && Object.hasOwn(DEPARTMENT_KEYS, code)) setDepartment(code);
-  }, [router]);
+    let cancelled = false;
+    void patientLandingRoute(patient.phone).then((route) => {
+      if (cancelled || getPatientSession() !== patient) return;
+      if (route !== "/register") {
+        router.replace(route);
+        return;
+      }
+      if (selected) setDepartment(selected);
+      setCheckedPatient(patient);
+    });
+    return () => { cancelled = true; };
+  }, [hydrated, patient, router]);
 
   // --------------------------------------------------
   // VALIDATION
@@ -138,7 +146,7 @@ export default function RegisterPage() {
   ) => {
     e.preventDefault();
 
-    if (submitting.current) return;
+    if (submitting.current || !verifiedPhone || getPatientSession() !== patient) return;
 
     const isValid = validateForm();
 
@@ -172,6 +180,8 @@ export default function RegisterPage() {
       const data =
         await response.json().catch(() => null);
 
+      const current = getPatientSession();
+      if (current !== patient && (current || response.status !== 401)) return;
       if (!response.ok) {
         if (response.status === 401) {
           // The OTP session expired — verify again, then come back.
@@ -231,6 +241,13 @@ export default function RegisterPage() {
   // --------------------------------------------------
   // PAGE
   // --------------------------------------------------
+
+  if (!verifiedPhone) return (
+    <main id="main" className="p-6">
+      <h1 className="text-xl font-bold">{t("register.title")}</h1>
+      <p role="status">{t("common.loading")}</p>
+    </main>
+  );
 
   return (
     <>

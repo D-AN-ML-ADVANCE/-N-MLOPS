@@ -83,7 +83,7 @@ export type ClinicMode = "overview" | "walk";
 
 export interface Vec2M { x: number; z: number } // metres, gốc tại tâm sàn
 
-export interface WalkSpawn { pos: Vec2M; yawDeg: number; pitchDeg?: number }
+export interface WalkSpawn { pos: Vec2M; yawDeg: number; pitchDeg?: number; fov?: number }
 
 export interface ControlsCallbacks {
   /** Phím/bàn phím xin đổi mode (1/2/Esc/Home/0). Root quyết định + setState. */
@@ -201,6 +201,7 @@ interface FlyAnim {
 
 export function createClinicControls(opts: ClinicControlsOptions): ClinicControls {
   const { container, canvas, camera, callbacks } = opts;
+  const initialFov = camera.fov;
   const collideWalk = opts.collideWalk;
   const internalLoop = opts.internalLoop ?? true;
 
@@ -839,6 +840,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       if (next === mode && next === "overview") return;
       cancelFly();
       clearTransientInput(); // UX §2: xoá key set khi đổi mode
+      camera.fov = setOpts?.spawn?.fov ?? initialFov;
+      camera.updateProjectionMatrix();
       if (next === "walk") {
         if (mode === "overview" && orbit) savedOrbit = currentOrbitPose();
         mode = "walk";

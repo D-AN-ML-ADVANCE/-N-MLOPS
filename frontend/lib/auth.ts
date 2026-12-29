@@ -277,14 +277,24 @@ export async function portalFetch(path: string, init: RequestInit = {}): Promise
 /** fetch() with the patient OTP-session Authorization header attached. */
 export async function patientFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  const auth = patientHeaders();
+  const owner = readPatient();
+  const auth = authHeader(owner?.token);
   if (auth.Authorization) headers.set("Authorization", auth.Authorization);
   const response = await fetchWithTimeout(apiUrl(path), {
     ...init,
     headers,
   });
-  if (response.status === 401) clearPatientSession();
+  if (response.status === 401 && readPatient() === owner) clearPatientSession();
   return response;
+}
+
+// The API stores naive UTC dates and uses IST for the hospital day.
+const hospitalDay = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata" });
+
+export function isTodayVisit(created: unknown): boolean {
+  if (typeof created !== "string") return false;
+  const time = Date.parse(/(Z|[+-]\d\d:\d\d)$/i.test(created) ? created : created + "Z");
+  return Number.isFinite(time) && hospitalDay.format(time) === hospitalDay.format(Date.now());
 }
 
 /**
@@ -303,6 +313,8 @@ export async function patientLandingRoute(phone: string): Promise<string> {
       if (
         record &&
         record.requires_verification !== true &&
+        (!record.created_at || isTodayVisit(record.created_at)) &&
+        (!record.phone || record.phone === phone) &&
         typeof record.id === "number"
       ) {
         const status = String(record.status ?? "").toLowerCase();

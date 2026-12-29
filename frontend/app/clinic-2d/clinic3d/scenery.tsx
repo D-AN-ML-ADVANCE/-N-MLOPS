@@ -28,7 +28,14 @@ import {
   type BoxSpec, type LabelSpec,
 } from "./sceneSpec";
 
+import { roomNameFor } from "@/lib/clinic2d-i18n";
+import { Doors } from "./Doors";
+
 export interface ClinicSceneryProps {
+  onDoor(id: string, exiting: boolean): void;
+  closedDoorId: string | null;
+  openDoorId: string | null;
+  reducedMotion?: boolean;
   selectedId: string;
   matchIds: ReadonlySet<string>;
   filtering: boolean;
@@ -46,6 +53,8 @@ export interface ClinicSceneryProps {
    */
   labelCulling?: boolean;
   /** Localized badge text for rooms with a long wait (parity 2D `clinic.longWait`). */
+  busyRooms: ReadonlySet<string>;
+  calls: readonly { code: string; token: number }[];
   longWaitLabel?: string;
   /** Active UI locale: drives the room sprite lines and the 5 area signs (v125). */
   locale?: string;
@@ -57,7 +66,7 @@ const QUEUE_LONG_WAIT_MIX = 0.45;
 const QUEUE_CLOSED_TINT = "#94a3b8";
 const QUEUE_CLOSED_MIX = 0.62;
 /** Long wait threshold, identical to the 2D `hasLongWaitBadge` rule. */
-const LONG_WAIT_MINS = 20;
+
 // Audit vòng54: cleanup chạy lại (StrictMode double-effect/rebuild) phải idempotent.
 // Trước đây all.forEach(x => x.dispose()) dispose cùng object 2 lần.
 const disposedObjects = new WeakSet<object>();
@@ -588,7 +597,7 @@ const doorInk: Record<ClinicCategory, string> = {
   dichvu: "#89511c", hanhchinh: "#36485e", daotao: "#60468d",
 };
 
-function buildDoorCodes() {
+function buildDoorCodes(locale: string, calls: ClinicSceneryProps["calls"]) {
   const rooms = CLINIC_ROOMS.filter(room => !isForecourt(room.id));
   const canvas = document.createElement("canvas");
   const columns = 8;
@@ -597,7 +606,7 @@ function buildDoorCodes() {
   canvas.height = rows * 96;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  ctx.font = "bold 72px Arial, sans-serif";
+
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const planes = rooms.map((room, i) => {
@@ -606,10 +615,15 @@ function buildDoorCodes() {
     ctx.fillStyle = doorInk[room.category];
     ctx.fillRect(col * 256, row * 96, 256, 96);
     ctx.fillStyle = "white";
-    ctx.fillText(room.code, col * 256 + 128, row * 96 + 51, 226);
+    const call = calls.find(c => c.code === room.code);
+    const center = col * 256 + 128;
+    ctx.font = "bold 43px Arial, sans-serif";
+    ctx.fillText(call ? room.code + "  #" + call.token : room.code, center, row * 96 + 30, 228);
+    ctx.font = "bold 24px Arial, sans-serif";
+    ctx.fillText(roomNameFor(room, locale), center, row * 96 + 70, 228);
 
     const door = doorwayForRoom(room);
-    const plane = new THREE.PlaneGeometry(door.widthPx * S + 0.16, 0.4);
+    const plane = new THREE.PlaneGeometry(door.widthPx * S + (room.zone === "east" ? 0.03 : 0.23), 0.46);
     const uv = plane.getAttribute("uv");
     for (let j = 0; j < uv.count; j++) {
       uv.setXY(j, (col + 0.02 + uv.getX(j) * 0.96) / columns,
@@ -628,8 +642,8 @@ function buildDoorCodes() {
   return { geometry, map };
 }
 
-function DoorCodes() {
-  const atlas = useMemo(() => buildDoorCodes(), []);
+function DoorCodes({ locale, calls }: { locale: string; calls: ClinicSceneryProps["calls"] }) {
+  const atlas = useMemo(() => buildDoorCodes(locale, calls), [locale, calls]);
   useEffect(() => () => {
     if (!atlas) return;
     disposeOnce(atlas.geometry);
@@ -798,7 +812,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     mesh.frustumCulled = false;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
-  }, [spec, wallHeightScale]);
+  }, [spec, wallHeightScale, labelCulling]);
 
   const leafGeometry = useMemo(() => {
     const doorW = DOOR_W_PX * S;
@@ -905,18 +919,14 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     CLINIC_ROOMS.forEach((room, i) => {
       base.set(roomFinish(room));
       if (!isForecourt(room.id)) base.offsetHSL(0, 0.08, -0.055);
-      // Queue state, same rules the 2D map uses for its badge and status dot:
-      // a closed room recedes toward the neutral grey, an open room with a long
-      // wait warms toward the badge amber. Long wait wins because an open busy
-      // room is the one an operator needs to spot first.
-      const longWait = room.open && room.queueNow > 0 && room.waitMins >= LONG_WAIT_MINS;
+      const longWait = room.open && props.busyRooms.has(room.id);
       if (longWait) base.lerp(longWaitTint, QUEUE_LONG_WAIT_MIX);
       else if (!room.open) base.lerp(closedTint, QUEUE_CLOSED_MIX);
       const isDimmed = filtering && !matchIds.has(room.id) && room.id !== selectedId;
       mesh.setColorAt(i, isDimmed ? base.lerp(dimmed, DIM_FLOOR_LERP) : base);
     });
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-  }, [filtering, matchIds, selectedId]);
+  }, [filtering, matchIds, selectedId, props.busyRooms]);
 
   // HIDDEN28-LABELATLAS: 1 atlas texture cho ca 48 nhan phong (thay 48
   // CanvasTexture rieng). Trang thai that lay tu CLINIC_ROOMS theo id.
@@ -925,9 +935,9 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     return buildLabelAtlas(spec.labels, (roomId) => {
       const room = byId.get(roomId);
       const open = room?.open ?? false;
-      return { open, longWait: open && (room?.queueNow ?? 0) > 0 && (room?.waitMins ?? 0) >= 20 };
+      return { open, longWait: open && props.busyRooms.has(roomId) };
     }, longWaitLabel);
-  }, [spec, longWaitLabel]);
+  }, [spec, longWaitLabel, props.busyRooms]);
 
   // P404 uses its own room label rather than a second gate billboard.
   const areaLabels = useMemo(() => {
@@ -1093,8 +1103,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // baked in a layout effect, so frameloop="demand" idle cost stays 0.
   // Segments shorter than 0.7 m get no chevron (a 0.5 m wedge would spill
   // past the joint). No collider, raycast off — picking stays with the
-  // pick proxies. `ClinicSceneryProps` has no reducedMotion path (wrapper
-  // passes it only to CameraRig); a static wedge has no motion to suppress.
+  // pick proxies.
   const chevronSegs = useMemo(
     () =>
       showRoute
@@ -1551,7 +1560,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         />
       )}
 
-      {labelCulling && <DoorCodes />}
+      {labelCulling && <DoorCodes locale={sceneLocale} calls={props.calls} />}
 
       {/* Walls: ONE merged mesh over all categories (PERF v94) */}
       {wallGeometry && (
@@ -1560,7 +1569,14 @@ export function ClinicScenery(props: ClinicSceneryProps) {
 
       {/* Door leaves: P1-B one InstancedMesh from hinge jamb, matrices set
           in useLayoutEffect from hinge/angleRad/wallHeightScale */}
-      {spec.doorLeaves.length > 0 && (
+      {labelCulling ? (
+        <Doors
+          onDoor={props.onDoor}
+          openDoorId={props.openDoorId}
+          closedDoorId={props.closedDoorId}
+          reducedMotion={props.reducedMotion}
+        />
+      ) : spec.doorLeaves.length > 0 && (
         <instancedMesh
           ref={leafMeshRef}
           args={[leafGeometry, structureMaterial, spec.doorLeaves.length]}

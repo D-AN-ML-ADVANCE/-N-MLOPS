@@ -17,6 +17,12 @@
  */
 import type { ClinicRoom } from "./clinic2d-data";
 
+// Suggested outpatient department, never a guarantee of room assignment.
+export const clinicDepartment: ReadonlyMap<string, string> = new Map([
+  ["p101", "general"], ["p102", "cardiology"], ["p104", "neurology"],
+  ["p105", "gastro"], ["p306", "orthopedics"], ["p403", "dental"],
+]);
+
 export type ListSort = "relevance" | "code" | "waitAsc" | "waitDesc" | "queueDesc";
 
 /** Dictionary keys this module may ask a translator for. They are a subset of

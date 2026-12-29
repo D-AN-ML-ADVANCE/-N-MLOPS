@@ -11,7 +11,8 @@ import {
   failureText,
   type FailureState,
 } from "@/lib/fetch-state";
-import { clearPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
+import { roomById } from "@/lib/clinic2d-data";
+import { isTodayVisit, clearPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
 import {
   DEPARTMENT_KEYS,
   PRIORITY_KEYS,
@@ -23,6 +24,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 
 type Patient = {
+  created_at?: string;
   id: number;
   name: string;
   age: number;
@@ -107,6 +109,41 @@ function cancelErrorMessage(
   t: (key: TranslationKey) => string
 ): string {
   return status === 429 ? t("login.errorRateLimited") : t("queue.cancelFailed");
+}
+
+function AssignedRoom({ patient }: { patient: Patient }) {
+  const owner = usePatientSession();
+  const { t, locale } = useI18n();
+  const [room, setRoom] = useState<string | null>(null);
+  useEffect(() => {
+    if (!owner || owner.phone !== patient.phone) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function refresh() {
+      let code: string | null = null;
+      try {
+        const response = await patientFetch(`/rooms/visits/${patient.id}/journey?events_limit=0`, { signal, cache: "no-store" });
+        if (response.ok) {
+          const { visit, current_room_code } = await response.json();
+          if (visit?.patient_id === patient.id && visit.phone === patient.phone && visit.status === patient.status && typeof current_room_code === "string") {
+            code = current_room_code.trim().toLowerCase();
+          }
+        }
+      } catch { /* A room lookup must not interrupt the token poll. */ }
+      if (!signal.aborted) setRoom(code);
+    }
+    void refresh();
+    return () => controller.abort();
+  }, [owner, patient]);
+  const destination = room && roomById(room);
+  const called = patient.status === "called";
+  if (!owner || owner.phone !== patient.phone || (!called && !destination)) return null;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 px-6 py-2 font-bold text-emerald-950">
+      {called && <span role="alert">{locale === "hi" ? "आपकी बारी है।" : "It’s your turn."}</span>}
+      {destination && <Link className="inline-flex min-h-11 items-center text-blue-700 underline" href={`/clinic-2d?room=${destination.id}`}>{destination.code} · {t("clinic.map3dLabel")}</Link>}
+    </div>
+  );
 }
 
 export default function QueueClient() {
@@ -671,6 +708,9 @@ export default function QueueClient() {
               {t("queue.departmentSuffix", { department })}
             </p>
           </div>
+          {!stale && !isTerminal && !awaitingRoom && isTodayVisit(patient.created_at) && (
+            <AssignedRoom key={patient.id + ":" + patient.status} patient={patient} />
+          )}
           {receptionVisit && (
             <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-border px-6 py-2 text-sm">
               <span>{t("journey.visitIdLabel")}: <strong>{patient.id}</strong></span>
