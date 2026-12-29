@@ -1,4 +1,29 @@
-# HANDOFF NGỦ — Bệnh viện/QueueLess (lưu 2026-12-13, trước khi tắt máy)
+# QueueLess — bàn giao tối 29/12/2026 (22:45 Việt Nam)
+
+**Đọc mục này trước.** Các ghi chú cũ phía dưới chỉ để tra lịch sử. Nhánh làm việc là **tien-feature** trên origin, không đổi main. Mã ứng dụng cuối: 1694f9dc. Commit bàn giao chỉ thêm tài liệu, không cần deploy lại. Không còn build hoặc migration chờ xử lý.
+
+## Bản đang chạy độc lập với máy cá nhân
+
+- Cloudflare Pages: https://queueless-3pi.pages.dev/ — deployment 6f58714e, commit 1694f9dc. Bản đồ /clinic-2d; bản trước 0c7f4d79. Sau deploy có 404 JS thoáng qua; lần cuối đã so 47/47 chunk và chạy lại thành công trên tab mới.
+- Render: https://queueless-api-tpwt.onrender.com — commit 6d6c5843, PostgreSQL. Cây backend trùng 1694f9dc. /health và /auth/otp-options trả 200 lần kiểm tra trước. Không bật OTP_DEBUG trên production.
+- Đọc docs/USE-CASES.md (UC01–13), docs/verify-flow.md, README.md. Không dùng ui-canvas. Không cần khôi phục file tạm để lấy mã nguồn.
+
+## Phạm vi đã hoàn thành
+
+- 6 ngôn ngữ, 18 vùng nhập số. Một số đã xác minh có tối đa 5 lượt gia đình hoạt động, QR riêng hết hạn sau 120 giây. Chưa biết khoa → Nội tổng hợp; ưu tiên do nhân viên xác nhận. Chuyển khoa, xét nghiệm và quay lại, điều phối phòng quá tải, cảnh báo tài khoản + 3D, nút phát loa trình duyệt.
+- /doctor → Sau khám: tối đa 20 dòng thuốc gắn mã đơn đã ký ngoài. Nhà thuốc P405 đối chiếu rồi xác nhận cấp một lần. Trang chủ → Sau khám → đặt, đổi, hủy giờ 30 phút theo ngày và khoa, tải ICS. /reception xem ngày và xác nhận đến; cấp số riêng. Giờ bệnh viện IST UTC+05:30, không phải giờ Việt Nam. Không có ký số đơn nội bộ hay quản lý tồn kho.
+- /clinic-2d → Đi bộ: phím WASD, Q/E, kéo nhìn, nút 1×/3×/5×, giữ Shift hoặc đẩy joystick ra trước vượt vành. Camera theo bước, giảm chuyển động, la bàn chỉ hướng thẳng; đi theo đường hành lang trên minimap. Mã ở frontend/app/clinic-2d/clinic3d và Clinic3DClient.tsx.
+
+## Kiểm chứng và tiếp tục
+
+- Đã chạy 312 pytest backend; build static, lint phần thay đổi. E2E cô lập: tests/intake-browser.py và tests/coordination-browser.py dùng frontend export cùng API tạm, mỗi lần một SQLite mới, không trỏ thao tác ghi vào production. Đã thử cạnh tranh cùng giờ, giờ cũ, hủy và check-in. tests/walk-speed-browser.py PORT dùng Chromium Playwright. Đã đo 1,4 / 4,2 / 7 m/s ở 60 FPS; kiểm tra 320/844/1280 px, site thật 320/1280.
+- Đã đăng nhập Admin/Hospital/Staff thật, kiểm tra production chỉ đọc, không phát thuốc hay tạo lịch thật. Camera QR và loa vật lý chưa nghiệm thu. Cần thêm bệnh nhân thử thứ hai có đồng ý và tài khoản riêng lễ tân/bác sĩ/dược sĩ thay vì Staff chung nếu mở rộng.
+- **Ưu tiên khi quay lại:** Infobip thử đã giao 1 SMS thật phí 0; giới hạn một số. Cấu hình ngừng lúc 07:00 ngày 30/12/2026 giờ Việt Nam (00:00 UTC), không tự gia hạn. Kiểm tra kênh Firebase riêng và /auth/otp-options. Xoay các API key từng gửi qua chat trước khi dùng tiếp. Không ghi token, PIN, số điện thoại, OTP hay JSON quản trị trong Git. Không gửi tin tính phí.
+- Bắt đầu phiên sau: git status -sb; git log -4 --oneline; kiểm tra origin/tien-feature, trạng thái Render/Pages và yêu cầu mới. Chạy python -m pytest backend/tests từ repo với môi trường đã cài dependency. Build trong frontend bằng STATIC_EXPORT=true NEXT_PUBLIC_API_URL=https://queueless-api-tpwt.onrender.com NEXT_PUBLIC_SITE_URL=https://queueless-3pi.pages.dev npm run build. Không tự ghi đè bản mới hơn.
+
+---
+
+## Lịch sử — 13/12/2026
 
 Đọc file này đầu tiên ở phiên sau là làm tiếp được ngay, không cần hỏi lại lịch sử.
 Repo: `_dieuphoi_branch/` (git, nhánh `dieuphoi`). HEAD tại lúc lưu: `98c0259`. Cây git sạch.
