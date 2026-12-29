@@ -1,12 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import PhoneField, { usePhoneCountry } from "@/components/PhoneField";
+import PhoneField, { PhoneShell, primaryAction, usePhoneCountry } from "@/components/PhoneField";
 import { patientPhone } from "@/lib/phone";
 import { useI18n } from "@/lib/i18n";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import { getPatientSession, patientFetch } from "@/lib/auth";
 import {
@@ -24,7 +23,9 @@ export default function CheckTokenPage() {
   const [draft, setDraft] = useState("");
   const phone = patientPhone(draft, country);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
   const [failure, setFailure] = useState<FailureState | null>(null);
   const [notFound, setNotFound] = useState(false);
 
@@ -36,13 +37,17 @@ export default function CheckTokenPage() {
   }
 
   const runLookup = async (cleanPhone: string) => {
-    setError("");
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setError(false);
     setFailure(null);
     setNotFound(false);
     setLoading(true);
 
     try {
-      const response = await patientFetch(`/patients/by-phone/${cleanPhone}`);
+      const response = await patientFetch(`/patients/by-phone/${cleanPhone}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
 
       if (response.status === 404) {
         setNotFound(true);
@@ -55,6 +60,7 @@ export default function CheckTokenPage() {
       }
 
       const patient = await response.json();
+      if (controller.signal.aborted) return;
 
       const active = getPatientSession();
       const verifiedForThisPhone = Boolean(active && active.phone === cleanPhone);
@@ -74,9 +80,9 @@ export default function CheckTokenPage() {
     } catch (err) {
       const mapped = classifyFailure(err, "verify.errorUnreachable");
       if (!mapped) return;
-      console.error("Check token error:", err);
       setFailure(mapped);
     } finally {
+      request.current = null;
       setLoading(false);
     }
   };
@@ -86,7 +92,7 @@ export default function CheckTokenPage() {
     const cleanPhone = phone.trim();
 
     if (!/^[0-9]{10}$/.test(cleanPhone)) {
-      setError(t("verify.errorPhone"));
+      setError(true);
       return;
     }
 
@@ -96,65 +102,19 @@ export default function CheckTokenPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
-      <header className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-6 sm:py-4">
-          <Link href="/" className="flex min-w-0 items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
-              Q
-            </div>
+      <main id="main" className="min-h-screen bg-canvas">
+        <PhoneShell title={t("check.title")}>
+          <form onSubmit={handleLookup} className="space-y-5" aria-busy={loading}>
             <div>
-              <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-              <p className="text-[11px] font-semibold uppercase tracking-widest text-ink-subtle">
-                {t("brand.tagline")}
-              </p>
-            </div>
-          </Link>
-
-          <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:gap-3">
-            <LanguageSwitcher />
-            <Link
-              href="/"
-              className="inline-flex items-center min-h-[24px] text-sm font-semibold text-ink-muted transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            >
-              {t("common.backHome")}
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      <div className="mx-auto flex min-h-[80vh] max-w-md flex-col justify-center px-6 py-12">
-        <div className="rounded-3xl border border-border bg-surface p-8 shadow-xl shadow-slate-200/50">
-          <div className="text-center">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-2xl text-blue-600">
-              🔍
-            </div>
-            <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
-              {t("check.kicker")}
-            </p>
-            <h1 className="mt-2 text-2xl font-black text-slate-950">
-              {t("check.title")}
-            </h1>
-            <p className="mt-2 text-sm text-ink-subtle">{t("check.subtitle")}</p>
-          </div>
-
-          <form onSubmit={handleLookup} className="mt-8 space-y-5" aria-busy={loading}>
-            <div>
-              <label
-                htmlFor="phone"
-                className="block text-xs font-bold uppercase tracking-wider text-ink-muted"
-              >
-                {t("check.phoneLabel")}
-              </label>
               <PhoneField
                 country={country}
                 setCountry={setCountry}
-                autoFocus
+                invalid={error}
                 disabled={loading}
                 value={draft}
                 onChange={(value) => {
                   setDraft(value);
-                  setError("");
+                  setError(false);
                   setFailure(null);
                   setNotFound(false);
                 }}
@@ -175,7 +135,7 @@ export default function CheckTokenPage() {
 
             {error && (
               <div role="alert" aria-live="polite" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700">
-                <p>{error}</p>
+                <p>{t("verify.errorPhone")}</p>
               </div>
             )}
 
@@ -209,11 +169,11 @@ export default function CheckTokenPage() {
               </div>
             )}
 
-            <button
+            {country === "IN" && <button
               type="submit"
-              disabled={loading || country !== "IN" || !draft.trim()}
+              disabled={loading}
               aria-live="polite"
-              className="w-full rounded-xl bg-blue-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+              className={primaryAction}
             >
               {loading ? (
                 <span className="flex items-center justify-center gap-2">
@@ -223,13 +183,13 @@ export default function CheckTokenPage() {
               ) : (
                 t("check.submit")
               )}
-            </button>
+            </button>}
             <p role="status" aria-live="polite" className="sr-only">
               {loading ? t("check.searching") : ""}
             </p>
           </form>
 
-          <div className="mt-8 border-t border-slate-100 pt-6 text-center">
+          {country === "IN" && !notFound && <div className="mt-4 border-t border-border pt-3 text-center">
             <p className="text-xs font-medium text-ink-muted">
               {t("check.newHere")}{" "}
               <Link
@@ -239,13 +199,8 @@ export default function CheckTokenPage() {
                 {t("check.getNew")}
               </Link>
             </p>
-          </div>
-        </div>
-
-        <div className="mt-6 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4 text-center text-xs text-ink-subtle">
-          {t("check.security")}
-        </div>
-      </div>
+          </div>}
+        </PhoneShell>
       </main>
     </>
   );
