@@ -6,8 +6,8 @@ This guide explains how to deploy the **QueueLess Next.js frontend** on **Cloudf
 
 ## 🌐 Architecture Overview
 
-- **Frontend:** Hosted on Cloudflare Pages' global edge network (`https://queueless.pages.dev` or your custom domain).
-- **Backend API & Database:** Hosted on Render (`https://queueless-api-kbty.onrender.com`) running FastAPI and PostgreSQL.
+- **Frontend:** Hosted on Cloudflare Pages' global edge network (`https://queueless-3pi.pages.dev` or your custom domain).
+- **Backend API & Database:** Hosted on Render (`https://queueless-api-tpwt.onrender.com`) running FastAPI and PostgreSQL.
 - **Connection:** The frontend communicates with the backend via `NEXT_PUBLIC_API_URL`.
 
 ---
@@ -35,7 +35,7 @@ Connecting your GitHub repository to Cloudflare Pages enables automatic builds a
    - **Build output directory:** `out`
 5. **Set Environment Variables:**
    Under **Environment variables (advanced)**, add:
-   - `NEXT_PUBLIC_API_URL`: `https://queueless-api-kbty.onrender.com` (or your Render API URL)
+   - `NEXT_PUBLIC_API_URL`: `https://queueless-api-tpwt.onrender.com` (or your Render API URL)
    - `NODE_VERSION`: `20`
 6. **Deploy:**
    - Click **Save and Deploy**.
@@ -60,7 +60,7 @@ npx wrangler login
 npm run build
 
 # 4. Deploy to Cloudflare Pages
-npx wrangler pages deploy out --project-name queueless
+wrangler pages deploy out --project-name queueless-3pi
 ```
 
 ---
@@ -71,7 +71,7 @@ Ensure your backend accepts requests from your Cloudflare Pages domain:
 1. In `render.yaml` or Render Environment Settings for `queueless-api`:
 2. Add your Cloudflare domain to `FRONTEND_ORIGINS`:
    ```env
-   FRONTEND_ORIGINS=https://queueless.pages.dev,https://queueless-web-4i0a.onrender.com
+   FRONTEND_ORIGINS=https://queueless-3pi.pages.dev,https://queueless-web-4i0a.onrender.com
    ```
 3. Redeploy the backend so cross-origin requests are permitted.
 

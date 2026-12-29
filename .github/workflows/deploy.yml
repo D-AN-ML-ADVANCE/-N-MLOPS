@@ -51,7 +51,7 @@ jobs:
           echo "Deploy triggered for service $SERVICE_ID"
       - name: Wait for health endpoint
         env:
-          HEALTH_URL: ${{ vars.RENDER_API_HEALTH_URL || 'https://queueless-api-kbty.onrender.com/health' }}
+          HEALTH_URL: ${{ vars.RENDER_API_HEALTH_URL || 'https://queueless-api-tpwt.onrender.com/health' }}
         run: |
           for i in $(seq 1 30); do
             if curl -fsS "$HEALTH_URL"; then echo "Healthy."; exit 0; fi

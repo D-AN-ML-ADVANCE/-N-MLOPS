@@ -67,7 +67,7 @@ Cấu hình không làm được: bỏ các lệnh seed lúc import. Muốn xử
 Bản mẫu cũ dùng rewrite sang `queueless-api-REPLACE-ME.onrender.com`. Host Render có đuôi ngẫu nhiên và có thể đổi bất cứ lúc nào. Đường đi bền vững hơn là dùng chính cơ chế mà code đã hỗ trợ sẵn:
 
 ```text
-Giai doan 1: NEXT_PUBLIC_API_URL = https://queueless-api-kbty.onrender.com
+Giai doan 1: NEXT_PUBLIC_API_URL = https://queueless-api-tpwt.onrender.com
 Giai doan 2: NEXT_PUBLIC_API_URL = /api  (browser), API_URL tu binding (server)
 ```
 

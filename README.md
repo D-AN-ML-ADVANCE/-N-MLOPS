@@ -632,7 +632,7 @@ Xem thêm [kiểm thử trình duyệt](tests), [workflow CI](.github/workflows/
 ```bash
 cd frontend
 STATIC_EXPORT=true \
-NEXT_PUBLIC_API_URL=https://queueless-api-kbty.onrender.com \
+NEXT_PUBLIC_API_URL=https://queueless-api-tpwt.onrender.com \
 NEXT_PUBLIC_SITE_URL=https://queueless-hospital.pages.dev \
 npm run build
 ```
