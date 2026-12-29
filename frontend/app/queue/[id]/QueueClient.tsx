@@ -25,6 +25,7 @@ import {
   type TranslationKey,
 } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import EmailVerification from "@/components/EmailVerification";
 import SkipLink from "@/components/SkipLink";
 
 type Patient = {
@@ -1060,6 +1061,7 @@ export default function QueueClient() {
           </div>
         </div>
 
+        {patientSession?.phone === patient.phone && <EmailVerification key={patient.id} />}
         <div className="mt-5 text-center text-xs font-medium text-ink-subtle">
           {t("queue.security")}
         </div>

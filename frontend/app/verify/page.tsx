@@ -17,6 +17,11 @@ import { DEPARTMENT_KEYS, useI18n, type TranslationKey } from "@/lib/i18n";
 import SkipLink from "@/components/SkipLink";
 import { patientLandingRoute, setPatientSession } from "@/lib/auth";
 
+import type { PhoneConfig } from "@/lib/firebase-phone";
+import { channelCopy } from "@/lib/channel-copy";
+
+type Channel = "sms" | "firebase" | "whatsapp";
+const labels = { sms: "SMS", firebase: "SMS · Firebase", whatsapp: "WhatsApp" };
 const RESEND_COOLDOWN_SECONDS = 30;
 
 // Map a backend status code to an existing translation key. The server's English
@@ -47,7 +52,13 @@ export default function VerifyPage() {
 function VerifyFlow() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const copy = channelCopy[locale];
+  const [firebase, setFirebase] = useState<PhoneConfig | null>(null);
+  const [whatsapp, setWhatsapp] = useState<string[]>([]);
+  const [choice, setChoice] = useState<Channel>("sms");
+  const captcha = useRef<HTMLDivElement>(null);
+  const confirm = useRef<((code: string) => Promise<string>) | null>(null);
 
   // Older links can still include a phone. New lookups pass it only within this tab.
   const [draft, setDraft] = useState(() => {
@@ -58,8 +69,13 @@ function VerifyFlow() {
   const [options, setOptions] = useState<string[] | null>(null);
   const [probe, setProbe] = useState(0);
   const dial = REGIONS.find(region => region.code === country)?.dial;
-  const offline = options?.length === 0;
-  const available = Boolean(dial && options?.includes(dial));
+  const channels: Channel[] = [];
+  if (dial && options?.includes(dial)) channels.push("sms");
+  if (dial && firebase?.prefixes.includes(dial)) channels.push("firebase");
+  if (dial && whatsapp.includes(dial)) channels.push("whatsapp");
+  const channel = channels.includes(choice) ? choice : channels[0];
+  const offline = options?.length === 0 && !whatsapp.length && !firebase;
+  const available = channels.length > 0;
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
@@ -67,6 +83,8 @@ function VerifyFlow() {
       .then(response => response.ok ? response.json() : null)
       .then(data => {
         if (controller.signal.aborted) return;
+        setFirebase(Array.isArray(data?.firebase?.prefixes) && data.firebase.apiKey && data.firebase.projectId && data.firebase.appId ? data.firebase : null);
+        setWhatsapp(Array.isArray(data?.whatsapp) ? data.whatsapp : []);
         setOptions(data?.debug === true ? REGIONS.map(region => region.dial)
           : Array.isArray(data?.prefixes) ? data.prefixes : []);
       })
@@ -173,11 +191,21 @@ function VerifyFlow() {
     const controller = new AbortController();
     active.current = controller;
     try {
+      if (channel === "firebase" && firebase && captcha.current) {
+        const { sendFirebase } = await import("@/lib/firebase-phone");
+        if (controller.signal.aborted) return;
+        confirm.current = await sendFirebase(firebase, phone, locale, captcha.current, controller.signal);
+        if (controller.signal.aborted) return;
+        setSentPhone(phone);
+        setOtp("");
+        delaySend(RESEND_COOLDOWN_SECONDS);
+        return;
+      }
       const response = await fetchWithTimeout(apiUrl("/auth/request-otp"), {
         signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone }),
+        body: JSON.stringify(channel === "sms" ? { phone } : { phone, channel }),
       });
 
       const data = await response.json().catch(() => null);
@@ -193,7 +221,7 @@ function VerifyFlow() {
       }
 
       // Old servers created a code but never submitted an SMS. Fail closed.
-      if (data?.delivery !== "sms" && !(data?.delivery === "debug" && typeof data.dev_code === "string" && /^[0-9]{6}$/.test(data.dev_code))) {
+      if (data?.delivery !== channel && !(channel === "sms" && data?.delivery === "debug" && typeof data.dev_code === "string" && /^[0-9]{6}$/.test(data.dev_code))) {
         setError("verify.smsUnavailable");
         return;
       }
@@ -207,6 +235,10 @@ function VerifyFlow() {
       delaySend(RESEND_COOLDOWN_SECONDS);
       otpInputRef.current?.focus();
     } catch (err) {
+      if (channel === "firebase" && err && typeof err === "object" && "code" in err && String(err.code).startsWith("auth/")) {
+        setError(err.code === "auth/too-many-requests" ? "login.errorRateLimited" : err.code === "auth/invalid-verification-code" || err.code === "auth/code-expired" ? "verify.errorVerify" : "verify.errorUnreachable");
+        return;
+      }
       const mapped = classifyFailure(err, "verify.errorUnreachable");
       if (mapped) setNetFailure(mapped);
     } finally {
@@ -239,11 +271,13 @@ function VerifyFlow() {
     const controller = new AbortController();
     active.current = controller;
     try {
-      const response = await fetchWithTimeout(apiUrl("/auth/verify-otp"), {
+      const useFirebase = channel === "firebase";
+      const payload = useFirebase ? { phone, id_token: await confirm.current?.(otp) } : { phone, code: otp };
+      const response = await fetchWithTimeout(apiUrl(useFirebase ? "/auth/firebase" : "/auth/verify-otp"), {
         signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, code: otp }),
+        body: JSON.stringify(payload),
       });
 
       const data = await response.json().catch(() => null);
@@ -273,6 +307,10 @@ function VerifyFlow() {
         if (!controller.signal.aborted) router.replace(destination);
       }
     } catch (err) {
+      if (channel === "firebase" && err && typeof err === "object" && "code" in err && String(err.code).startsWith("auth/")) {
+        setError(err.code === "auth/too-many-requests" ? "login.errorRateLimited" : err.code === "auth/invalid-verification-code" || err.code === "auth/code-expired" ? "verify.errorVerify" : "verify.errorUnreachable");
+        return;
+      }
       const mapped = classifyFailure(err, "verify.errorUnreachable");
       if (mapped) setNetFailure(mapped);
     } finally {
@@ -282,7 +320,7 @@ function VerifyFlow() {
   }
 
   const busy = sending || verifying;
-  const errorLine = error && <FieldError>{t(error === "verify.errorEnterOtp" ? "verify.otpPlaceholder" : error)}</FieldError>;
+  const errorLine = error && <FieldError>{error === "verify.smsUnavailable" && channel === "whatsapp" ? copy[6] : t(error === "verify.errorEnterOtp" ? "verify.otpPlaceholder" : error)}</FieldError>;
   return (
     <PhoneShell title={t(otpSent ? "verify.otpLabel" : "verify.title")}>
       {!otpSent ? (
@@ -297,7 +335,15 @@ function VerifyFlow() {
             }} />
           {available ? (
             <>
-              <div className="mb-4 mt-2 text-sm text-ink-muted">{errorLine || t("verify.sendHint")}</div>
+              {(channels.length > 1 || channel !== "sms") && <fieldset className="mt-4" disabled={sending}>
+                <legend className="text-sm font-semibold">{copy[0]}</legend>
+                <div className="mt-2 flex flex-wrap gap-2">{channels.map(c => (
+                  <label key={c} className="flex min-h-11 grow cursor-pointer items-center justify-center gap-2 rounded-xl border border-border px-2 text-sm font-semibold has-checked:border-info has-checked:text-info">
+                    <input type="radio" name="channel" value={c} checked={channel === c} onChange={() => { setChoice(c); setError(""); setNetFailure(null); }} />{labels[c]}
+                  </label>
+                ))}</div>
+              </fieldset>}
+              <div className="mb-4 mt-2 text-sm text-ink-muted">{errorLine || (channel === "firebase" ? copy[1] : t("verify.sendHint"))}</div>
               <button type="submit" disabled={sending || waiting} className={primaryAction}>
                 {waiting ? t("verify.resendIn", { seconds: resendIn }) : t(sending ? "verify.sending" : "verify.sendOtp")}
               </button>
@@ -330,6 +376,7 @@ function VerifyFlow() {
         <form aria-busy={busy} onSubmit={event => { event.preventDefault(); void handleVerifyOtp(); }}>
           <div role="status" className="mb-4 text-sm leading-6 text-ink-muted tabular-nums">
             <p className="font-semibold text-ink">{t("verify.sentTo", { phone: displayPhone(sentPhone, true) })}</p>
+            {channel !== "sms" && <p className="font-semibold text-info">{labels[channel]}</p>}
             <p>{devCode ? t("verify.devOtp", { code: devCode }) : t("verify.checkMessages")}</p>
           </div>
           <label htmlFor="otp" className="sr-only">{t("verify.otpPlaceholder")}</label>
@@ -351,6 +398,7 @@ function VerifyFlow() {
           </button>
           <span role="status" className="sr-only">{!waiting && !busy ? t("verify.resend") : ""}</span>
           <button type="button" disabled={busy} onClick={() => {
+            confirm.current = null;
             setSentPhone("");
             setOtp("");
             setDevCode("");
@@ -372,6 +420,7 @@ function VerifyFlow() {
           </div>
         </div>
       )}
+      <div ref={captcha} />
       <ReceptionLink />
     </PhoneShell>
   );

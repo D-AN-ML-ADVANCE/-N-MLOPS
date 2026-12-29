@@ -19,7 +19,8 @@ os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TEMP_DIR) / 'test.db'}"
 os.environ["OTP_DEBUG"] = "true"
 # Do not inherit any paid SMS route from a developer's shell or backend/.env.
 for _key in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID",
-             "TWILIO_MESSAGING_SERVICE_SID", "OTP_SMS_PREFIXES"):
+             "TWILIO_MESSAGING_SERVICE_SID", "OTP_SMS_PREFIXES", "RESEND_API_KEY",
+             "RESEND_FROM", "FIREBASE_WEB_API_KEY", "WHATSAPP_ACCESS_TOKEN"):
     os.environ[_key] = ""
 # The suite shares one client IP; raise the per-IP OTP ceilings so only the
 # dedicated throttle test exercises the limiter.

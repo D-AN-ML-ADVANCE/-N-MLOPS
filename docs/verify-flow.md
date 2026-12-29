@@ -8,6 +8,14 @@
 - GET /auth/otp-options không nhận số điện thoại. Nếu backend không phản hồi hoặc không cấu hình mã vùng, màn hình xác minh hiển thị Thử lại và lối đến P203 thay vì yêu cầu nhập số. Endpoint chỉ phản ánh cấu hình, không chứng minh SMS đã đến máy.
 - Mã có hạn 5 phút, chờ 30 giây giữa các lần gửi. Chỉ nhận phản hồi có delivery=sms hoặc debug cục bộ có mã hợp lệ. Được cổng SMS tiếp nhận không đồng nghĩa điện thoại đã nhận tin. Lỗi SMS trả 503, không cho dùng mã chưa gửi.
 
+## Chọn kênh trên trang xác minh
+
+Đặt OTP_DEBUG=false. Cấu hình độc lập từng kênh tại backend (xem backend/.env.example). OTP_SMS_PREFIXES là danh sách cho phép chung, ví dụ +84,+91. Không tự chuyển kênh, không gửi nhiều lần hay đồng thời. Kiểm tra GET /auth/otp-options trước khi thử nghiệm. Phản hồi chỉ chứa khả năng đã cấu hình, không xác nhận hạn mức hoặc tình trạng chuyển phát.
+
+- **Firebase Authentication (SMS):** bật Phone và vùng SMS trong Firebase, thêm queueless-3pi.pages.dev vào Authorized domains, cấu hình giới hạn gửi và hạn chế API key web cho đúng miền. Đặt FIREBASE_PROJECT_ID, FIREBASE_WEB_API_KEY và FIREBASE_WEB_APP_ID theo ứng dụng Web. Chỉ ba giá trị công khai này và authDomain được frontend dùng. Mount JSON tài khoản dịch vụ có quyền đọc người dùng của đúng dự án vào tệp bí mật; GOOGLE_APPLICATION_CREDENTIALS là đường dẫn tuyệt đối đến tệp. Không dùng emulator hoặc số thử trên production. Web dùng reCAPTCHA, chỉ giữ phiên Firebase trong bộ nhớ. POST /auth/firebase kiểm tra token Admin, trạng thái thu hồi, đăng nhập bằng điện thoại trong 5 phút, số trùng khớp và chống dùng lại bằng bảng firebase_phone_proofs. Máy chủ cần tạo được bảng này khi khởi động. Hạn mức tại Firebase vẫn cần thiết vì trình duyệt yêu cầu SMS trực tiếp.
+- **WhatsApp Cloud API:** dùng số doanh nghiệp và mẫu Authentication có nút Copy Code được Meta duyệt, hạn 5 phút. Đặt WHATSAPP_PHONE_NUMBER_ID (ID, không phải số điện thoại), WHATSAPP_ACCESS_TOKEN, WHATSAPP_OTP_TEMPLATE, WHATSAPP_TEMPLATE_LANGUAGE và WHATSAPP_GRAPH_VERSION. Trên /verify chọn WhatsApp rồi yêu cầu mã; API /auth/request-otp nhận channel=whatsapp. Mã tới ứng dụng WhatsApp, không phải SMS. /auth/verify-otp xác minh cùng phiên với hạn mức chung của SMS.
+- **Resend:** xác minh tên miền, dùng RESEND_API_KEY chỉ có quyền gửi và RESEND_FROM thuộc miền đã xác minh. Sau khi bệnh nhân đăng nhập, mở phần xác minh email dưới thông tin lượt khám. /auth/email/request và /auth/email/verify chỉ chấp nhận phiên bệnh nhân, không cấp token hoặc gửi thông tin khám. Xác nhận email chỉ hiển thị trong màn hình hiện tại; không liên kết email vĩnh viễn hay đăng ký nhận thông báo. Không ghi email vào hồ sơ.
+
 ## Triển khai và kiểm tra
 
 1. Triển khai đúng commit nhánh tien-feature trên dịch vụ Render Python, root backend, giữ một worker vì OTP lưu trong bộ nhớ tiến trình. Không dùng OTP_DEBUG trên production. Cấu hình FRONTEND_ORIGINS chứa https://queueless-3pi.pages.dev và giữ nguyên DB, khóa phiên và mã nhân viên hiện tại.

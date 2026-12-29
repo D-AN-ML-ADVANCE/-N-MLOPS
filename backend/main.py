@@ -55,7 +55,12 @@ from models import (
     StaffShift,
     User,
 )
+import firebase_phone
+import resend_mail
 import verify_sdk
+import whatsapp_cloud
+from pydantic import EmailStr
+from typing import Literal
 from phone_numbers import PatientPhone
 from sms_delivery import send_sms, sms_prefixes
 from schemas.patient import PatientCreate
@@ -942,6 +947,7 @@ class OtpChallenge:
     checking: bool = False
     attempts: int = 0
     provider_failures: int = 0
+    destination: str | None = None
 
 
 class OtpStore:
@@ -951,7 +957,7 @@ class OtpStore:
         self._entries: dict[str, OtpChallenge] = {}
         self._lock = Lock()
 
-    def issue(self, phone: str, managed: bool) -> tuple[OtpChallenge | None, int]:
+    def issue(self, phone: str, managed: bool, destination: str | None = None) -> tuple[OtpChallenge | None, int]:
         """Reserve a generation before contacting a provider, without holding the lock over I/O."""
         now = datetime.now(timezone.utc)
         with self._lock:
@@ -967,6 +973,7 @@ class OtpStore:
 
             challenge = OtpChallenge(now, now + timedelta(minutes=OTP_TTL_MINUTES),
                                      None if managed else f"{secrets.randbelow(900000) + 100000}")
+            challenge.destination = destination
             self._entries[phone] = challenge
             return challenge, 0
 
@@ -978,12 +985,12 @@ class OtpStore:
             challenge.accepted = True
             return True
 
-    def verify(self, phone: str, code: str) -> None:
+    def verify(self, phone: str, code: str, destination: str | None = None) -> None:
         """Raise HTTPException unless the code matches and is still valid."""
         now = datetime.now(timezone.utc)
         with self._lock:
             entry = self._entries.get(phone)
-            if not entry or not entry.accepted:
+            if not entry or not entry.accepted or entry.destination != destination:
                 raise HTTPException(status_code=400, detail="Request an OTP before verifying.")
             if now > entry.expires_at:
                 self._entries.pop(phone, None)
@@ -1031,6 +1038,7 @@ OTP_STORE = OtpStore()
 
 class OtpRequest(BaseModel):
     phone: PatientPhone
+    channel: Literal["sms", "whatsapp"] = "sms"
 
 
 class OtpVerify(BaseModel):
@@ -1206,16 +1214,38 @@ def ready(db: Session = Depends(get_db)):
 def otp_options():
     # Health/capability probe needs neither a patient identifier nor a paid SMS.
     prefixes = verify_sdk.prefixes() if verify_sdk.enabled() else sms_prefixes()
-    return JSONResponse({"debug": OTP_DEBUG, "prefixes": [] if OTP_DEBUG else prefixes},
-                        headers={"Cache-Control": "no-store"})
+    options = {"debug": OTP_DEBUG, "prefixes": [] if OTP_DEBUG else prefixes}
+    if not OTP_DEBUG:
+        if whatsapp := whatsapp_cloud.prefixes():
+            options["whatsapp"] = whatsapp
+        if config := firebase_web():
+            options["firebase"] = config
+        if resend_mail.enabled():
+            options["email"] = True
+    return JSONResponse(options, headers={"Cache-Control": "no-store"})
+
+
+def firebase_web():
+    project = os.getenv("FIREBASE_PROJECT_ID", "").strip()
+    key = os.getenv("FIREBASE_WEB_API_KEY", "").strip()
+    app_id = os.getenv("FIREBASE_WEB_APP_ID", "").strip()
+    if key and app_id and project and (regions := firebase_phone.prefixes()):
+        return {"apiKey": key, "appId": app_id, "projectId": project,
+                "authDomain": f"{project}.firebaseapp.com", "prefixes": regions}
+    return None
 
 
 @app.post("/auth/request-otp")
 def request_otp(payload: OtpRequest, request: Request):
     _enforce_ip_rate(request, "otp-request", OTP_REQUEST_IP_LIMIT)
-    managed = not OTP_DEBUG and verify_sdk.enabled()
+    whatsapp = payload.channel == "whatsapp"
+    managed = not OTP_DEBUG and not whatsapp and verify_sdk.enabled()
+    if whatsapp and OTP_DEBUG:
+        raise HTTPException(503, "WhatsApp unavailable")
     if not OTP_DEBUG:
-        verify_sdk.mobile_destination(payload.phone)
+        destination = verify_sdk.mobile_destination(payload.phone)
+        if whatsapp and not destination.startswith(tuple(whatsapp_cloud.prefixes())):
+            raise HTTPException(503, "WhatsApp unavailable")
     challenge, retry_after = OTP_STORE.issue(payload.phone, managed)
 
     if challenge is None:
@@ -1226,14 +1256,15 @@ def request_otp(payload: OtpRequest, request: Request):
         )
 
     sid = verify_sdk.start(payload.phone) if managed else None
-    if not managed and not OTP_DEBUG and (not challenge.code or not send_sms(payload.phone, challenge.code)):
+    send = whatsapp_cloud.send if whatsapp else send_sms
+    if not managed and not OTP_DEBUG and (not challenge.code or not send(payload.phone, challenge.code)):
         raise HTTPException(status_code=503, detail="SMS unavailable", headers={"Retry-After": str(OTP_RESEND_SECONDS)})
     if not OTP_STORE.accept(payload.phone, challenge, sid):
         raise HTTPException(status_code=503, detail="SMS unavailable", headers={"Retry-After": str(OTP_RESEND_SECONDS)})
 
     return {
-        "delivery": "debug" if OTP_DEBUG else "sms",
-        "message": "OTP issued locally." if OTP_DEBUG else "SMS accepted for delivery.",
+        "delivery": "debug" if OTP_DEBUG else payload.channel,
+        "message": "OTP issued locally." if OTP_DEBUG else "Message accepted for delivery.",
         "expires_in_seconds": OTP_TTL_MINUTES * 60,
         "dev_code": challenge.code if OTP_DEBUG else None,
     }
@@ -1243,14 +1274,68 @@ def request_otp(payload: OtpRequest, request: Request):
 def verify_otp(payload: OtpVerify, request: Request):
     _enforce_ip_rate(request, "otp-verify", OTP_VERIFY_IP_LIMIT)
     OTP_STORE.verify(payload.phone, payload.code)
+    return _patient_session(payload.phone)
+
+
+class FirebaseSignIn(BaseModel):
+    phone: PatientPhone
+    id_token: str = Field(min_length=32, max_length=8192)
+
+
+@app.post("/auth/firebase")
+def firebase_sign_in(payload: FirebaseSignIn, request: Request):
+    _enforce_ip_rate(request, "otp-verify", OTP_VERIFY_IP_LIMIT)
+    config = firebase_web()
+    if OTP_DEBUG or not config:
+        raise HTTPException(503, "Firebase unavailable")
+    destination = verify_sdk.mobile_destination(payload.phone)
+    if not destination.startswith(tuple(config["prefixes"])):
+        raise HTTPException(400, "Unsupported region")
+    firebase_phone.verify(payload.phone, payload.id_token)
+    return _patient_session(payload.phone)
+
+
+EMAIL_STORE = OtpStore()
+
+
+class EmailRequest(BaseModel):
+    email: EmailStr
+
+
+class EmailVerify(EmailRequest):
+    code: str = Field(pattern=r"^[0-9]{6}$")
+
+
+@app.post("/auth/email/request")
+def request_email(payload: EmailRequest, request: Request, claims: dict = Depends(require_patient_token)):
+    _enforce_ip_rate(request, "email-request", OTP_REQUEST_IP_LIMIT)
+    if OTP_DEBUG or not resend_mail.enabled():
+        raise HTTPException(503, "Email unavailable")
+    phone = claims["phone"]
+    challenge, retry = EMAIL_STORE.issue(phone, False, payload.email)
+    if not challenge:
+        raise HTTPException(429, "Please wait", headers={"Retry-After": str(retry)})
+    if not challenge.code or not resend_mail.send(payload.email, challenge.code) or not EMAIL_STORE.accept(phone, challenge, None):
+        raise HTTPException(503, "Email unavailable")
+    return {"delivery": "email", "expires_in_seconds": OTP_TTL_MINUTES * 60}
+
+
+@app.post("/auth/email/verify")
+def verify_email(payload: EmailVerify, request: Request, claims: dict = Depends(require_patient_token)):
+    _enforce_ip_rate(request, "email-verify", OTP_VERIFY_IP_LIMIT)
+    EMAIL_STORE.verify(claims["phone"], payload.code, payload.email)
+    return {"email_verified": True}
+
+
+def _patient_session(phone: str):
     # This token is the patient's session: it unlocks registration, queue
     # lookups, and self-service cancellation for this mobile number only.
     patient_token = create_token(
-        kind="patient", subject=payload.phone, phone=payload.phone
+        kind="patient", subject=phone, phone=phone
     )
     return {
         "verified": True,
-        "phone": payload.phone,
+        "phone": phone,
         "patient_token": patient_token,
     }
 
