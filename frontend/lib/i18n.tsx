@@ -13,8 +13,10 @@ import {
 import { viCore } from "./vi-core";
 import { viClinic } from "./vi-clinic";
 import { fr } from "./fr";
+import { es } from "./es";
+import { zh } from "./zh";
 
-export const LOCALES = ["en", "vi", "hi", "fr"] as const;
+export const LOCALES = ["en", "vi", "hi", "fr", "es", "zh"] as const;
 export type Locale = (typeof LOCALES)[number];
 
 export const LOCALE_LABELS: Record<Locale, string> = {
@@ -22,6 +24,8 @@ export const LOCALE_LABELS: Record<Locale, string> = {
   hi: "हिन्दी",
   vi: "Tiếng Việt",
   fr: "Français",
+  es: "Español",
+  zh: "简体中文",
 };
 
 const STORAGE_KEY = "queueless.locale";
@@ -1895,7 +1899,7 @@ const hi: Record<TranslationKey, string> = {
 };
 
 const vi: Record<TranslationKey, string> = { ...viCore, ...viClinic };
-const dictionaries: Record<Locale, Record<TranslationKey, string>> = { en, hi, vi, fr };
+const dictionaries: Record<Locale, Record<TranslationKey, string>> = { en, hi, vi, fr, es, zh };
 
 export const DEPARTMENT_KEYS: Record<string, TranslationKey> = {
   general: "dept.general",

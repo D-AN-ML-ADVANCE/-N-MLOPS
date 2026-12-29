@@ -198,9 +198,62 @@ export function normalizeVi(s: string): string {
     .replace(/đ/g, "d");
 }
 
+// Localized display names also serve as search aliases in every language.
+export const ROOM_NAMES: Record<string, Record<string, string>> = {
+  P101: { es: "Medicina interna", fr: "Médecine interne", zh: "普通内科", hi: "आंतरिक चिकित्सा" },
+  P102: { es: "Cardiología", fr: "Cardiologie", zh: "心内科", hi: "हृदय रोग" },
+  P103: { es: "Neumología", fr: "Pneumologie", zh: "呼吸内科", hi: "श्वसन रोग" },
+  P104: { es: "Neurología e ictus", fr: "Neurologie et AVC", zh: "神经内科与卒中", hi: "न्यूरोलॉजी और स्ट्रोक" },
+  P105: { es: "Gastroenterología", fr: "Gastro-entérologie", zh: "消化内科", hi: "पाचन रोग" },
+  P106: { es: "Aula y formación", fr: "Salle de formation", zh: "报告厅与培训室", hi: "सभागार और प्रशिक्षण" },
+  P201: { es: "Pediatría", fr: "Pédiatrie", zh: "儿科", hi: "बाल रोग" },
+  P202: { es: "Laboratorio", fr: "Laboratoire", zh: "检验科", hi: "प्रयोगशाला" },
+  P203: { es: "Recepción y registro", fr: "Accueil et admissions", zh: "接待与挂号", hi: "स्वागत और पंजीकरण" },
+  P204: { es: "Seguro médico", fr: "Assurance maladie", zh: "医保服务", hi: "स्वास्थ्य बीमा" },
+  P205: { es: "Imagen médica", fr: "Imagerie médicale", zh: "医学影像科", hi: "मेडिकल इमेजिंग" },
+  P206: { es: "Cirugía general", fr: "Chirurgie générale", zh: "普通外科", hi: "सामान्य सर्जरी" },
+  P301: { es: "Ginecología y obstetricia", fr: "Gynécologie et obstétrique", zh: "妇产科", hi: "स्त्री एवं प्रसूति रोग" },
+  P302: { es: "Consulta privada", fr: "Consultation privée", zh: "特需门诊", hi: "विशेष क्लिनिक" },
+  P303: { es: "Sala de espera", fr: "Salle d’attente", zh: "候诊大厅", hi: "प्रतीक्षा कक्ष" },
+  P304: { es: "Ecografía y pruebas", fr: "Échographie et examens", zh: "超声与功能检查", hi: "अल्ट्रासाउंड और जाँच" },
+  P305: { es: "Endoscopia", fr: "Endoscopie", zh: "内镜室", hi: "एंडोस्कोपी" },
+  P306: { es: "Traumatología y ortopedia", fr: "Orthopédie et traumatologie", zh: "骨科与创伤科", hi: "हड्डी और चोट" },
+  P401: { es: "Oftalmología", fr: "Ophtalmologie", zh: "眼科", hi: "नेत्र रोग" },
+  P402: { es: "Otorrinolaringología", fr: "ORL", zh: "耳鼻喉科", hi: "कान नाक गला" },
+  P403: { es: "Cirugía oral y dental", fr: "Soins bucco-dentaires", zh: "口腔颌面科", hi: "दंत एवं जबड़ा" },
+  P404: { es: "Entrada principal", fr: "Entrée principale", zh: "正门大厅", hi: "मुख्य प्रवेश" },
+  P405: { es: "Farmacia", fr: "Pharmacie", zh: "药房", hi: "फार्मेसी" },
+  P406: { es: "Dermatología", fr: "Dermatologie", zh: "皮肤科", hi: "त्वचा रोग" },
+  P501: { es: "Músculos y articulaciones", fr: "Appareil locomoteur", zh: "肌肉骨骼门诊", hi: "मांसपेशी और जोड़" },
+  P502: { es: "Endocrinología y diabetes", fr: "Endocrinologie et diabète", zh: "内分泌与糖尿病", hi: "हार्मोन और मधुमेह" },
+  P503: { es: "Medicina tradicional y rehabilitación", fr: "Médecine traditionnelle et rééducation", zh: "传统医学与康复", hi: "पारंपरिक चिकित्सा और पुनर्वास" },
+  P504: { es: "Salud mental", fr: "Santé mentale", zh: "心理健康门诊", hi: "मानसिक स्वास्थ्य" },
+  P505: { es: "Nutrición", fr: "Nutrition", zh: "营养门诊", hi: "पोषण" },
+  P506: { es: "Preoperatorio y anestesia", fr: "Préanesthésie", zh: "术前与麻醉门诊", hi: "ऑपरेशन पूर्व और एनेस्थीसिया" },
+  P701: { es: "Banco de sangre", fr: "Banque de sang", zh: "血库", hi: "ब्लड बैंक" },
+  P702: { es: "Archivo clínico", fr: "Archives médicales", zh: "病案室", hi: "मेडिकल रिकॉर्ड" },
+  P703: { es: "Esterilización central", fr: "Stérilisation centrale", zh: "消毒供应中心", hi: "केंद्रीय नसबंदी इकाई" },
+  P704: { es: "Infusión prolongada", fr: "Perfusions longues", zh: "长时输液室", hi: "लंबी अवधि का इन्फ्यूजन" },
+  P705: { es: "Médico de guardia", fr: "Médecin de garde", zh: "值班医生室", hi: "ड्यूटी डॉक्टर" },
+  P706: { es: "Chequeo médico", fr: "Bilan de santé", zh: "体检中心", hi: "स्वास्थ्य जाँच" },
+  P001: { es: "Vacunación", fr: "Vaccination", zh: "疫苗接种", hi: "टीकाकरण" },
+  P002: { es: "Extracción de sangre", fr: "Prélèvements sanguins", zh: "采血室", hi: "रक्त संग्रह" },
+  P003: { es: "Infusión intravenosa", fr: "Perfusion IV", zh: "静脉输液室", hi: "आईवी इन्फ्यूजन" },
+  P004: { es: "Información", fr: "Renseignements", zh: "咨询台", hi: "सूचना केंद्र" },
+  P005: { es: "Cafetería", fr: "Cafétéria", zh: "医院食堂", hi: "कैंटीन" },
+  P006: { es: "Asistencia remota", fr: "Assistance à distance", zh: "电话与远程服务", hi: "दूरस्थ सहायता" },
+  P601: { es: "Cuidados intensivos", fr: "Soins intensifs", zh: "重症监护室", hi: "गहन चिकित्सा" },
+  P602: { es: "Quirófano", fr: "Bloc opératoire", zh: "手术室", hi: "ऑपरेशन कक्ष" },
+  P603: { es: "Recuperación posoperatoria", fr: "Réveil postopératoire", zh: "术后恢复室", hi: "ऑपरेशन के बाद देखभाल" },
+  P604: { es: "Urgencias", fr: "Urgences", zh: "急诊科", hi: "आपातकालीन कक्ष" },
+  P605: { es: "Cuidados coronarios", fr: "Soins coronariens", zh: "心脏监护室", hi: "हृदय गहन देखभाल" },
+  P606: { es: "Reanimación", fr: "Réanimation", zh: "抢救室", hi: "पुनर्जीवन कक्ष" },
+};
+
 function toRoom(raw: Raw, rect: ClinicRoom["rect"], door: ClinicRoom["door"]): ClinicRoom {
   const [id, code, nameVi, nameEn, labelLines, zone, category, doctor, hours, services, open, queueNow, waitMins] = raw;
   const keywords = [normalizeVi(nameVi), normalizeVi(nameEn), code.toLowerCase(), normalizeVi(doctor), ...services.map(normalizeVi)];
+  keywords.push(...Object.values(ROOM_NAMES[code] ?? {}).map(normalizeVi));
   if (id === "p203") keywords.push("qr ticket kiosk", "ticket queue", "reception desk", "check in", "lay ve");
   if (isForecourt(id)) keywords.push("forecourt outdoor", "sanh ngoai");
   const searchNameVi = keywords[0];
@@ -210,8 +263,8 @@ function toRoom(raw: Raw, rect: ClinicRoom["rect"], door: ClinicRoom["door"]): C
     keywords,
     searchNameVi,
     searchNameWords: searchNameVi.split(/[^a-z0-9]+/),
-    searchKeywordWords: keywords.flatMap((k) => k.split(/[^a-z0-9]+/)),
-    searchKeywordSquashed: new Set(keywords.map((k) => k.replace(/[^a-z0-9]+/g, "-"))),
+    searchKeywordWords: keywords.flatMap((k) => k.split(/[^\p{L}\p{M}\p{N}]+/u)),
+    searchKeywordSquashed: new Set(keywords.map((k) => k.replace(/[^\p{L}\p{M}\p{N}]+/gu, "-"))),
   };
 }
 
@@ -233,9 +286,9 @@ export const roomById = (id: string) => CLINIC_ROOMS.find((r) => r.id === id);
 
 export function searchRooms(query: string, zone: ClinicZone | "all", category: ClinicCategory | "all"): ClinicRoom[] {
   // Fold separators before matching prefixes and aliases against existing labels.
-  const text = normalizeVi(query).replace(/[^a-z0-9]+/g, " ").trim()
+  const text = normalizeVi(query).replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim()
     .replace(/^(?:phong kham|khoa|department) /, "")
-    .replace(/^(?:room|phong) (?=p? ?\d)/, "")
+    .replace(/^(?:room|phong|sala|salle|诊室|कमरा) (?=p? ?\d)/, "")
     .replace(/\bp (\d+)\b/g, "p$1")
     .replace(/\becg\b/g, "dien tam do")
     .replace(/\bx ?ray\b/g, "x quang");
@@ -255,7 +308,7 @@ export function searchRooms(query: string, zone: ClinicZone | "all", category: C
   // word set instead of re-running on every keystroke, and the phrase token is
   // computed once per query rather than once per room.
   const phrase = terms.length > 1 ? terms.join(" ") : null;
-  const squashed = (s: string) => s.replace(/[^a-z0-9]+/g, "-");
+  const squashed = (s: string) => s.replace(/[^\p{L}\p{M}\p{N}]+/gu, "-");
   const phraseSquashed = phrase ? squashed(phrase) : null;
   const scored = inScope
     .map((r) => {
@@ -270,7 +323,7 @@ export function searchRooms(query: string, zone: ClinicZone | "all", category: C
         else if (term.length >= 3
           ? r.searchNameVi.includes(term)
           : r.searchNameWords.includes(term)) score += 20;
-        else if (term.length >= 3 && r.keywords.some((k) => k.includes(term))) score += 5;
+        else if ((term.length >= 3 || /\p{Script=Han}/u.test(term)) && r.keywords.some((k) => k.includes(term))) score += 5;
         else if (r.searchKeywordWords.includes(term)) score += 5;
         else return null;
       }

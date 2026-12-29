@@ -96,6 +96,8 @@ export default function MyVisit({ visit, hours, onLocate }: { visit: Visit | nul
   const [title, room, pending, hoursLabel, waiting, minutes, turn, consulting, route, token] = {
     en: ["My visit", "Room", "Room pending", "OPD hours", "Estimated wait", "min", "It’s your turn.", "In consultation", "Show route", "My token"],
     vi: ["Lượt khám của tôi", "Phòng", "Đang chờ phân phòng", "Giờ khám", "Dự kiến chờ", "phút", "Đã đến lượt bạn.", "Đang khám", "Chỉ đường", "Số của tôi"],
+    es: ["Mi visita", "Sala", "Sala por asignar", "Horario de consulta", "Espera estimada", "min", "Es su turno.", "En consulta", "Ver ruta", "Mi turno"],
+    zh: ["我的就诊", "诊室", "等待分配诊室", "门诊时间", "预计等待", "分钟", "轮到您了。", "就诊中", "查看路线", "我的排队号"],
     fr: ["Ma visite", "Salle", "Salle en attente", "Horaires", "Attente estimée", "min", "C’est votre tour.", "En consultation", "Itinéraire", "Mon ticket"],
     hi: ["मेरी विज़िट", "कमरा", "कमरा अभी तय नहीं हुआ", "ओपीडी समय", "अनुमानित प्रतीक्षा", "मिनट", "आपकी बारी है।", "परामर्श जारी है", "रास्ता दिखाएँ", "मेरा टोकन"],
   }[locale];

@@ -14,7 +14,7 @@
  */
 
 import {
-  CATEGORY_LABELS, CLINIC_JOURNEYS, ZONE_LABELS,
+  CATEGORY_LABELS, CLINIC_JOURNEYS, ZONE_LABELS, ROOM_NAMES,
   type ClinicCategory, type ClinicRoom, type ClinicZone,
 } from "@/lib/clinic2d-data";
 
@@ -329,9 +329,9 @@ export function mapCopyFor(locale: string): MapCopy {
 }
 
 // --- room text -----------------------------------------------------------
-/** Room name in the active locale (Vietnamese for vi, English as the fallback). */
+/** Prefer the localized department name, retaining the original signage as a subtitle. */
 export function roomNameFor(room: ClinicRoom, locale: string): string {
-  return isEnLocale(locale) ? room.nameEn : room.nameVi;
+  return ROOM_NAMES[room.code]?.[locale] ?? (isEnLocale(locale) ? room.nameEn : room.nameVi);
 }
 
 /** The other language, shown as the secondary line under the room title. */
@@ -342,6 +342,14 @@ export function roomNameAltFor(room: ClinicRoom, locale: string): string {
 /** Short lines drawn inside the SVG cell / 3D sprite (max 2). */
 export function roomLabelLinesFor(room: ClinicRoom, locale: string): string[] {
   if (!isEnLocale(locale)) return room.labelLines;
+  const name = ROOM_NAMES[room.code]?.[locale];
+  if (name) {
+    // Use an authored short label rather than truncate a long word on a door.
+    const limit = locale === "zh" ? 9 : 18;
+    if (name.length <= limit) return [name];
+    const split = name.lastIndexOf(" ", limit);
+    if (split > 0 && name.length - split - 1 <= limit) return [name.slice(0, split), name.slice(split + 1)];
+  }
   return ROOM_LABEL_EN[room.code] ?? [room.nameEn];
 }
 
@@ -372,6 +380,11 @@ export function categoryLabelFor(category: ClinicCategory, locale: string): stri
 
 /** Short zone chip text: "West Wing" / "Main Building" / "Cấp cứu". */
 export function zoneShortFor(zone: ClinicZone, locale: string): string {
+  const local: Record<string, string[]> = {
+    es: ["Ala oeste", "Ala este", "Edificio principal"], fr: ["Aile ouest", "Aile est", "Bâtiment principal"],
+    zh: ["西翼", "东翼", "主楼"], hi: ["पश्चिमी विंग", "पूर्वी विंग", "मुख्य भवन"],
+  };
+  if (local[locale]) return local[locale][zone === "west" ? 0 : zone === "east" ? 1 : 2];
   if (isEnLocale(locale)) return zone === "west" ? "West Wing" : zone === "east" ? "East Wing" : "Main Building";
   return zone === "west" ? "Cánh Tây" : zone === "east" ? "Cấp cứu" : "Tòa chính";
 }
@@ -485,7 +498,8 @@ export function journeyChainFor(locale: string): string {
 
 /** "Floor 1" vs "Tầng 1" for the location line. */
 export function floorLabelFor(locale: string): string {
-  return isEnLocale(locale) ? "Floor 1" : "Tầng 1";
+  const labels: Record<string, string> = { es: "Planta 1", fr: "Étage 1", zh: "1 楼", hi: "मंज़िल 1", vi: "Tầng 1" };
+  return labels[locale] ?? "Floor 1";
 }
 
 /** Doctor placeholder when a room has none. */

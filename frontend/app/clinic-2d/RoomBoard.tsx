@@ -121,6 +121,8 @@ export default function RoomBoard({ roomId, board }: Props) {
   const [unavailable, updateFailed, checking, idle, serving, hint, waiting, minutes] = {
     en: ["Queue unavailable", "Queue update failed", "Checking queue…", "No token being served", "Now serving", "Check your token for your assigned room.", "waiting", "min"],
     vi: ["Chưa có dữ liệu hàng chờ", "Không cập nhật được hàng chờ", "Đang kiểm tra…", "Chưa gọi số", "Đang gọi số", "Kiểm tra phòng được phân trên phiếu khám.", "người chờ", "phút"],
+    es: ["Cola no disponible", "Error al actualizar la cola", "Consultando…", "Aún no se ha llamado a nadie", "Turno actual", "Consulte la sala asignada en su comprobante.", "en espera", "min"],
+    zh: ["暂无排队信息", "排队信息更新失败", "正在查询…", "尚未叫号", "正在叫号", "请查看就诊凭条上的诊室信息。", "人等候", "分钟"],
     fr: ["File indisponible", "Échec de la mise à jour", "Vérification…", "Aucun appel en cours", "Numéro appelé", "Vérifiez la salle sur votre ticket.", "en attente", "min"],
     hi: ["कतार की जानकारी उपलब्ध नहीं है", "कतार अपडेट नहीं हो सकी", "कतार देख रहे हैं…", "अभी कोई टोकन नहीं बुलाया गया है", "अभी टोकन", "अपना कक्ष टोकन पर जाँचें।", "प्रतीक्षारत", "मिनट"],
   }[locale];

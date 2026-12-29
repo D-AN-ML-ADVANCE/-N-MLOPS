@@ -77,7 +77,11 @@ const ZOOM_ROOM_DISTANCE_M = 5;
  * stays in the shell: the room list plus the sr-only `clinic3d-scene-desc`
  * paragraph referenced by the wrapper's aria-describedby.
  */
-const CANVAS_ARIA_LABEL: Record<"vi" | "en", string> = {
+const CANVAS_ARIA_LABEL: Record<string, string> = {
+  es: "Plano 3D del hospital: 48 salas en 6 categorías y 3 zonas, con pasillos, entrada principal y acceso de ambulancias.",
+  fr: "Plan 3D de l’hôpital : 48 salles en 6 catégories et 3 zones, couloirs, entrée principale et accès des ambulances.",
+  zh: "医院三维地图：六类共48个房间，分布在主楼、西翼和东翼，标有走廊、正门和救护车通道。",
+  hi: "अस्पताल का 3D नक्शा: 3 क्षेत्रों में 6 श्रेणियों के 48 कमरे, गलियारे, मुख्य प्रवेश और एम्बुलेंस का रास्ता।",
   vi: "Bản đồ 3D bệnh viện: sơ đồ 48 phòng chia 6 nhóm chức năng trong 3 khu (trung tâm, tây, đông), có hành lang nối, cổng chính và bãi xe cấp cứu",
   en: "Hospital 3D map: floor plan of 48 rooms in 6 functional categories across 3 zones (main, west, east) with connecting corridors, the main entrance and the ambulance bay",
 };
@@ -499,7 +503,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
         data-testid="clinic3d-canvas-host"
         className="absolute inset-0 h-full w-full"
         role="img"
-        aria-label={CANVAS_ARIA_LABEL[props.locale === "vi" ? "vi" : "en"]}
+        aria-label={CANVAS_ARIA_LABEL[props.locale ?? "vi"] ?? CANVAS_ARIA_LABEL.en}
       >
         <SceneBoundary onError={reportErrorOnce}>
           <Canvas
