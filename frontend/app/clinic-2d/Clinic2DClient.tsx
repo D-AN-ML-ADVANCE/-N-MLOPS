@@ -1948,6 +1948,8 @@ export default function Clinic2DClient() {
         @media (max-height: 560px) {
           main > header { position: relative !important; top: auto !important; }
         }
+        /* Preserve label metrics when fitting the whole floor on narrow screens. */
+        .svg-room { text-rendering: geometricPrecision; }
         .svg-room:focus-visible {
           outline: 3px solid #059669;
           outline-offset: 2px;
@@ -2245,7 +2247,7 @@ export default function Clinic2DClient() {
                       </g>
                     );
                   })()}
-                  <text x={room.rect.x + 8} y={room.rect.y + 16} fontSize={11} fontWeight={800} fill="#334155">{room.code}</text>
+                  <text x={room.rect.x + 8} y={room.rect.y + 14} fontSize={11} fontWeight={800} fill="#334155">{room.code}</text>
                   <circle cx={room.rect.x + room.rect.w - 10} cy={room.rect.y + 12} r={5}
                     fill={room.open ? "#22c55e" : "#94a3b8"} stroke="#ffffff" strokeWidth={1.5} />
                   {rNameLines.map((line, i) => {
