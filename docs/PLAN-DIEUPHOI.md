@@ -1,5 +1,8 @@
 # PLAN ĐIỀU PHỐI (nhánh `dieuphoi`) — không conflict với phần 2D đang làm
 
+> Tài liệu lịch sử: quy tắc cũ về một số điện thoại chỉ có một lượt đã được thay thế. Xem [đặc tả hiện hành UC01–UC10, HĐ01–HĐ08](USE-CASES.md) và [bản Word](USE-CASES.docx).
+
+
 Ngày chốt: 2026-12-11 · Cơ sở: `LO_TRINH_DIEU_PHOI.md` + 2 docx đặc tả UML/điều phối + `CLINIC-2D-PLAN.md` + base `Hospital-Management-main/` tại chỗ.
 Trạng thái: **HOÀN THÀNH đợt điều phối 2026-12-12 (tiếp tục sau handoff ngủ)**. Backend API + model + router, test UC01-UC05/UC07 (backend/tests/test_rooms_api.py, pytest toàn backend 67 passed) và frontend (lib/rooms.ts, /reception, /reception/twin, /doctor/room, app/admin/RoomShifts.tsx; npx tsc --noEmit exit 0, npm run build xanh đủ route mới) đã commit trên nhánh dieuphoi (c342ea7, 9043ed0). Phần 2D (đóng băng ở bản gốc) không đụng: sha256 3 file cấm trùng snapshot dieuphoi (4f7c1dfc clinic2d-data.ts, bff75de4 Clinic2DClient.tsx, 8108d164 page.tsx). Còn Smoke sống 6.4 hoàn [ADDRESS] (API 20/20 PASS; 3 route HTTP 200). Backlog §8 [PERSON_NAME].
 

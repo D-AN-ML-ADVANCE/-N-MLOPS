@@ -1,5 +1,8 @@
 # Vé gia đình và bàn giao trong ngày
 
+> Xem [đặc tả hiện hành UC01–UC10, HĐ01–HĐ08](USE-CASES.md) và [bản Word](USE-CASES.docx).
+
+
 ## Phạm vi
 
 - Số điện thoại là kênh liên lạc, không phải định danh duy nhất của một người. Một phiên OTP có quyền xem và quản lý **tất cả** các lượt gắn với số đó. Chỉ dùng số chung khi được phép. Không có phân quyền riêng giữa các thành viên. Không dùng cho các hồ sơ cần bảo mật độc lập.

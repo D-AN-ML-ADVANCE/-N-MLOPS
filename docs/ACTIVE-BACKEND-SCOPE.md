@@ -1,5 +1,8 @@
 # PHẠM VI ĐANG LÀM — BACKEND / ALL-ELSE-OTHER
 
+> Tài liệu lịch sử: quy tắc cũ về một số điện thoại chỉ có một lượt đã được thay thế. Xem [đặc tả hiện hành UC01–UC10, HĐ01–HĐ08](USE-CASES.md) và [bản Word](USE-CASES.docx).
+
+
 Ngày chốt: 2026-12-13. File này là hướng dẫn riêng cho phần đang làm
 (điều phối backend + frontend vận hành), song song với file đóng băng 2D
 ở `_clinic2d_safe/FROZEN-2D-INSTRUCTIONS.md` (ngoài repo).
