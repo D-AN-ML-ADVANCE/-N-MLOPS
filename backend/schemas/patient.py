@@ -2,6 +2,8 @@ from pydantic import BaseModel, Field
 
 from enum import Enum
 
+from phone_numbers import PatientPhone
+
 
 class Department(str, Enum):
     dental = "dental"
@@ -25,7 +27,7 @@ class Priority(str, Enum):
 class PatientCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     age: int = Field(..., ge=1, le=120)
-    phone: str = Field(..., pattern=r"^[0-9]{10}$")
+    phone: PatientPhone
     department: Department
     symptoms: str | None = Field(default=None, max_length=1000)
     priority: Priority | None = None

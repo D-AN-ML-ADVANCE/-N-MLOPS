@@ -1,21 +1,16 @@
-# Xác minh điện thoại và tra cứu số thứ tự
+# Xác minh số điện thoại và tra cứu lượt khám
 
-## Shaping — chọn hướng
+## Hợp đồng giữa giao diện và API
 
-Ảnh 497 × 626 cho thấy người dùng phải nhập số +84, thấy số lặp lại và không thể gửi. `backend/main.py` dùng 10 chữ số nội địa, không có trường quốc gia. Đổi ngôn ngữ hay múi giờ không thay đổi khả năng gửi mã. Bỏ +84 hoặc chuyển số Việt Nam thành 10 chữ số Ấn Độ đều không giải quyết nhu cầu.
+- Dùng chung bộ chọn 18 vùng tại xác minh, tra cứu và tiếp đón. Chọn Việt Nam cho số nội địa hoặc dán +84. Không đổi cấu hình vùng toàn ứng dụng. US/CA dùng chung +1, cần tự chọn nếu vùng hiện tại khác.
+- Giao diện chuyển số di động Việt Nam 09xx xxx xxx thành +849xx xxx xxx. Backend nhận chuỗi chuẩn có dấu +, riêng số Ấn Độ duy trì khóa 10 chữ số để giữ lịch sử. Không suy đoán quốc gia của bản ghi cũ.
+- Backend chuẩn hóa trước khi giới hạn gửi, cấp phiên, đăng ký, tra cứu và nhận bệnh. Phòng khám vẫn kiểm tra phiên đúng số, tránh trùng lượt. Bản đồ P203 là hướng dẫn, không tạo lượt.
+- GET /auth/otp-options không nhận số điện thoại. Nếu backend không phản hồi hoặc không cấu hình mã vùng, màn hình xác minh hiển thị Thử lại và lối đến P203 thay vì yêu cầu nhập số. Endpoint chỉ phản ánh cấu hình, không chứng minh SMS đã đến máy.
+- Mã có hạn 5 phút, chờ 30 giây giữa các lần gửi. Chỉ nhận phản hồi có delivery=sms hoặc debug cục bộ có mã hợp lệ. Được cổng SMS tiếp nhận không đồng nghĩa điện thoại đã nhận tin. Lỗi SMS trả 503, không cho dùng mã chưa gửi.
 
-Quyết định: hỏi mã quốc gia trước. Với đầu số chưa hỗ trợ, không thu số, không khóa người dùng ở nút mờ; mở quầy tiếp đón P203 trên bản đồ mẫu hoặc cho chọn số Ấn Độ khác. Xem bản đồ không tạo lượt khám. Chỉ mở OTP quốc tế sau khi backend có định danh quốc tế, dịch vụ gửi và kiểm thử xuyên suốt.
+## Triển khai và kiểm tra
 
-## Main Flow — tiêu chí nghiệm thu
-
-1. `/verify` và `/check-token` dùng chung lựa chọn quốc gia. Đổi mã xóa dữ liệu cũ, không thay đổi vùng toàn ứng dụng. Nhận biết +84 khi dán; không đoán quốc gia từ +1.
-2. Với +91, nhập 10 chữ số → gửi một lần → che số trừ 4 số cuối → nhập hoặc dán 6 chữ số → tiếp tục đúng khoa. Đổi số phải trả focus về ô số. Gửi lại xóa mã cũ, tính thời gian chờ theo đồng hồ.
-3. Phản hồi thiếu dữ liệu hoặc sai người nhận không được tạo phiên. Lỗi mạng có đường thử lại. Quay về trang chủ trong khi chờ không bị điều hướng ngược.
-
-## Engineering — kiểm tra và rút kinh nghiệm
-
-- `node --experimental-strip-types tests/portal-locales.mjs`: mã gọi, định dạng, biến trong bản dịch.
-- `python tests/verify-browser.py PORT`: chạy với Playwright Chromium và frontend tại `127.0.0.1:PORT`. Chặn yêu cầu ngoài, giả lập API OTP, không gửi SMS. Khi đổi hợp đồng API, cập nhật cả mẫu phản hồi thành công và các phản hồi sai.
-- Kiểm tra thủ công ở 320, 497 và 1280 px: nút chính trong màn hình, mở đúng P203, không tràn ngang. Kiểm tra lại luồng đăng ký và tra cứu với cơ sở dữ liệu thử riêng.
-
-Bản đầu không đạt 11/15 ca trình duyệt. Bài học: kiểm tra trạng thái trước khi nhập dữ liệu, không chỉ thử nút gửi. Bổ sung hồi quy cho gửi lại và phản hồi đúng định dạng nhưng khác người nhận.
+1. Triển khai đúng commit nhánh tien-feature trên dịch vụ Render Python, root backend, giữ một worker vì OTP lưu trong bộ nhớ tiến trình. Không dùng OTP_DEBUG trên production. Cấu hình FRONTEND_ORIGINS chứa https://queueless-3pi.pages.dev và giữ nguyên DB, khóa phiên và mã nhân viên hiện tại.
+2. Chỉ đặt TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_MESSAGING_SERVICE_SID trong môi trường bí mật của backend. Cấu hình người gửi được phép cho từng nước và OTP_SMS_PREFIXES theo danh sách đã duyệt, ví dụ +84,+91. Để trống nếu chưa sẵn sàng trả phí. Không đặt các giá trị này ở Pages hoặc gửi qua chat.
+3. Kiểm tra /health và thử nhận tin với số được chủ số đồng ý. Kiểm tra không lộ dev_code, mã chỉ dùng một lần, vào đúng khoa và tra cứu lại đúng lượt. Không dùng dữ liệu bệnh nhân thật trong thử nghiệm.
+4. Kiểm thử cục bộ: python -m pytest backend/tests; node --experimental-strip-types tests/portal-locales.mjs; python tests/verify-browser.py PORT (Playwright Chromium, giả lập API). Không cần SMS thật.

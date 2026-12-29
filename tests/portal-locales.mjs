@@ -1,7 +1,7 @@
 // Run with node --experimental-strip-types tests/portal-locales.mjs (Node 22.6+).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { patientPhone, explicitCountry } from '../frontend/lib/phone.ts';
+import { patientPhone, explicitCountry, phoneCountry, displayPhone } from '../frontend/lib/phone.ts';
 import { viCore } from '../frontend/lib/vi-core.ts';
 import { viClinic } from '../frontend/lib/vi-clinic.ts';
 import { fr } from '../frontend/lib/fr.ts';
@@ -31,7 +31,14 @@ assert.equal(searchRooms('不存在的科室', 'all', 'all').length, 0);
 assert.equal(patientPhone('+91 (12345) 67890', 'IN'), '1234567890');
 assert.equal(patientPhone('01234567890', 'IN'), '');
 assert.equal(patientPhone('+84 912345678', 'IN'), '');
-assert.equal(patientPhone('0912345678', 'VN'), '');
+for (const input of ['0912 345 678', '912345678', '+84 912345678', '0084912345678']) {
+  assert.equal(patientPhone(input, 'VN'), '+84912345678');
+}
+assert.equal(patientPhone('0212345678', 'VN'), '');
+assert.equal(phoneCountry('+84912345678'), 'VN');
+assert.equal(displayPhone('+84912345678', true), '+84 •••• 5678');
+assert.equal(displayPhone('9000000000'), '+91 9000000000');
+assert.equal(patientPhone('+1 212 555 0123', 'CA'), '+12125550123');
 const regions = [{code:'VN',dial:'+84'}, {code:'US',dial:'+1'}, {code:'CA',dial:'+1'}];
 assert.equal(explicitCountry('+84 912 345 678', regions), 'VN');
 assert.equal(explicitCountry('8491234567', regions), undefined);

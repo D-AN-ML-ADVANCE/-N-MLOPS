@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
+import { phoneCountry } from "@/lib/phone";
 
 export type PortalRole = "admin" | "hospital" | "staff";
 
@@ -89,7 +90,7 @@ function isValidPatientSession(v: unknown): v is PatientSession {
     typeof s.token === "string" &&
     s.token.trim().length > 0 &&
     typeof s.phone === "string" &&
-    /^[0-9]{10}$/.test(s.phone) &&
+    Boolean(phoneCountry(s.phone)) &&
     !invalidJwt(s.token, undefined, s.phone)
   );
 }

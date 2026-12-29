@@ -1,0 +1,51 @@
+"""Server-only OTP transport. No redirects, retries, message or recipient logs."""
+
+import base64
+import http.client
+import json
+import os
+import re
+from urllib.parse import urlencode
+
+
+def _credentials() -> tuple[str, str, str]:
+    account = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
+    service = os.getenv("TWILIO_MESSAGING_SERVICE_SID", "").strip()
+    token = os.getenv("TWILIO_AUTH_TOKEN", "").strip()
+    if not token or not re.fullmatch(r"AC[0-9a-fA-F]{32}", account) or not re.fullmatch(r"MG[0-9a-fA-F]{32}", service):
+        return "", "", ""
+    return account, service, token
+
+
+def sms_prefixes() -> list[str]:
+    if not all(_credentials()):
+        return []
+    return sorted({p.strip() for p in os.getenv("OTP_SMS_PREFIXES", "").split(",")
+                   if re.fullmatch(r"[+][1-9][0-9]{0,2}", p.strip())})
+
+
+def send_sms(phone: str, code: str) -> bool:
+    account, service, token = _credentials()
+    destination = phone if phone.startswith("+") else "+91" + phone
+    dial = "+1" if destination.startswith("+1") else destination[:3]
+    if dial not in sms_prefixes():
+        return False
+    message = (f"QueueLess: Ma xac minh {code}. Khong chia se ma nay." if destination.startswith("+84")
+               else f"QueueLess verification code: {code}. Do not share it.")
+    body = urlencode({"To": destination, "MessagingServiceSid": service, "Body": message})
+    auth = base64.b64encode(f"{account}:{token}".encode()).decode("ascii")
+    conn = http.client.HTTPSConnection("api.twilio.com", timeout=6)
+    try:
+        conn.request("POST", f"/2010-04-01/Accounts/{account}/Messages.json", body, {
+            "Authorization": "Basic " + auth, "Content-Type": "application/x-www-form-urlencoded",
+        })
+        response = conn.getresponse()
+        if response.status not in (200, 201):
+            return False
+        result = json.loads(response.read(65536))
+        return (isinstance(result, dict) and result.get("status") in ("accepted", "queued", "sending", "sent", "delivered")
+                and bool(re.fullmatch(r"SM[0-9a-fA-F]{32}", str(result.get("sid", "")))))
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()

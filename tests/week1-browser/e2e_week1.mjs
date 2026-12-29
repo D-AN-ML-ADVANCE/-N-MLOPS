@@ -105,7 +105,7 @@ async function main() {
   await a.getByRole("heading", { name: "Reception desk" }).waitFor({ timeout: 20000 });
   await a.fill("#reception-name", NAME);
   await a.fill("#reception-age", "40");
-  await a.fill("#reception-phone", PHONE);
+  await a.fill('input[name="phone"]', PHONE);
   await a.click('button:has-text("Issue token")');
   await a.getByText(/Token #\d+ issued/).waitFor({ timeout: 20000 });
   check("reception issued token via UI", true);

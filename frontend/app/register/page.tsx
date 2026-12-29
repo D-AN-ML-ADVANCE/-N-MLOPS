@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { displayPhone } from "@/lib/phone";
 import Link from "next/link";
 import { DEPARTMENT_KEYS, useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -296,8 +297,8 @@ function RegistrationForm() {
                   {t("register.verified")}
                 </p>
 
-                <p className="mt-1 text-sm font-semibold text-slate-800">
-                  +91 {verifiedPhone}
+                <p className="mt-1 break-words text-sm font-semibold text-slate-800">
+                  {displayPhone(verifiedPhone)}
                 </p>
 
               </div>

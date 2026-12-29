@@ -35,6 +35,7 @@ from database import get_db
 from database import ist_day_of as _ist_day_of_created, is_token_unique_violation as _is_token_violation, phone_intake_lock as _phone_intake_lock
 from models.department import Department
 from models.patient import Patient
+from phone_numbers import PatientPhone
 from models.room_twin import Assignment, ClinicalStep, Room, RoomEvent, RoomService, RoomShift, RoomStaffAssignment, RoomState
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
@@ -1178,7 +1179,7 @@ def room_queue(room_id: int, db: Session = Depends(get_db)):
 class VisitCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)
     age: int
-    phone: str = Field(..., pattern=r"^[0-9]{10}$")
+    phone: PatientPhone
     service: str = Field(..., min_length=1, max_length=50)
     priority: Literal["emergency", "elderly", "pregnant", "follow_up", "regular"] | None = Field(default="regular")
     symptoms: str | None = Field(default=None, max_length=1000)

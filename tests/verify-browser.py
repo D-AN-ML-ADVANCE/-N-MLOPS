@@ -10,7 +10,7 @@ PHONE = '9876543210'
 TOKEN = 'mock-patient-token'
 SEND = 'request-otp'
 VERIFY = 'verify-otp'
-SENT = (200, {'message': 'OTP sent', 'expires_in_seconds': 300, 'dev_code': '123456'})
+SENT = (200, {'message': 'OTP sent', 'delivery': 'sms', 'expires_in_seconds': 300, 'dev_code': None})
 SHOTS = Path.home() / '.jcode/scratch/usertest/verify-browser'
 
 
@@ -27,10 +27,17 @@ def burst(field):
 def run(context, origin, case, locale):
     calls = []
     reply = SENT
+    probes = []
 
     def intercept(route):
         req = route.request
         path = urlsplit(req.url).path.rstrip('/')
+        if path.endswith('/auth/otp-options') and req.method == 'GET':
+            probes.append(req.url)
+            if case == 'probe-retry' and len(probes) == 1:
+                return route.abort('internetdisconnected')
+            return route.fulfill(json={'debug': False, 'prefixes': ['+91', '+84']},
+                                 headers={'Access-Control-Allow-Origin': origin})
         if path.endswith(('/auth/request-otp', '/auth/verify-otp')) and req.method == 'POST':
             calls.append((path.split('/')[-1], req.post_data_json))
             status, body = reply
@@ -58,6 +65,18 @@ def run(context, origin, case, locale):
     def shot(name):
         page.screenshot(path=SHOTS / f'{name}.png', full_page=True)
 
+    if case == 'probe-retry':
+        expect(page.get_by_role('status').filter(has_text='SMS')).to_be_visible()
+        expect(phone).to_have_count(0)
+        expect(submit).to_have_count(0)
+        page.get_by_role('button', name='Retry').click()
+        expect(phone).to_be_visible()
+        assert len(probes) == 2 and not calls
+        country.select_option('FR')
+        expect(phone).to_have_count(0)
+        expect(page.locator('a[href*="room=p203"]')).to_be_visible()
+        assert all(url.endswith('/auth/otp-options') for url in probes)
+        return
     expect(phone).to_be_visible()
     expect(country).to_have_value('IN')
     if case in ('country', 'prefix'):
@@ -68,19 +87,22 @@ def run(context, origin, case, locale):
         else:
             country.select_option('VN')
         expect(country).to_have_value('VN')
-        expect(phone).to_be_hidden()
-        expect(submit).to_be_hidden()
+        expect(phone).to_be_visible()
+        expect(submit).to_be_enabled()
+        if case == 'country':
+            phone.fill('0912 345 678')
         link = page.locator('main a[href]').filter(has_text=re.compile('P203', re.I)).first
         expect(link).to_be_visible()
         expect(link).to_have_attribute('href', '/clinic-2d?room=p203')
         link.click(trial=True)
         shot(f'{case}-{locale}')
-        page.locator('button[data-use-india]').click()
-        expect(country).to_have_value('IN')
-        expect(phone).to_have_value('')
-        expect(submit).to_be_visible()
         assert page.evaluate("localStorage.getItem('queueless.region')") == region
         assert not calls, calls
+        burst(phone)
+        expect(otp).to_be_visible()
+        expect(page.locator('main')).to_contain_text('+84')
+        expect(page.locator('main')).not_to_contain_text('912345678')
+        assert calls == [(SEND, {'phone': '+84912345678'})], calls
         return
 
     if case == 'rate':
@@ -89,10 +111,14 @@ def run(context, origin, case, locale):
         reply = (0, None)
     elif case == 'bad-send':
         reply = (200, {})
+    elif case == 'legacy-send':
+        reply = (200, {'expires_in_seconds': 300, 'dev_code': None})
+    elif case == 'no-sms':
+        reply = (503, {'detail': 'unavailable'})
     phone.fill('+91 98765 43210')
     burst(phone)
     expected = [(SEND, {'phone': PHONE})]
-    if case in ('rate', 'offline', 'bad-send'):
+    if case in ('rate', 'offline', 'bad-send', 'legacy-send', 'no-sms'):
         expect(alert).to_be_visible()
         expect(phone).to_be_visible()
         expect(otp).to_be_hidden()
@@ -101,7 +127,8 @@ def run(context, origin, case, locale):
             expect(alert).to_contain_text('Too many attempts')
             expect(alert).not_to_contain_text('private server detail')
             return
-        if case == 'bad-send':
+        if case in ('bad-send', 'legacy-send', 'no-sms'):
+            expect(alert).to_contain_text('SMS')
             return
         reply = SENT
         alert.get_by_role('button').click()
@@ -158,7 +185,7 @@ def main():
     parser.add_argument('port', type=int)
     origin = f'http://127.0.0.1:{parser.parse_args().port}'
     cases = [(case, 'en') for case in ('wrong', 'valid', 'rate', 'offline', 'paste',
-                                        'bad-send', 'missing-token', 'bad-token', 'wrong-phone', 'resend')]
+                                        'bad-send', 'missing-token', 'bad-token', 'wrong-phone', 'resend', 'legacy-send', 'no-sms', 'probe-retry')]
     cases += [('country', lang) for lang in ('en', 'hi', 'vi', 'es', 'zh', 'fr')]
     cases.append(('prefix', 'vi'))
     failures = []

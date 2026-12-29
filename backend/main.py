@@ -54,6 +54,8 @@ from models import (
     StaffShift,
     User,
 )
+from phone_numbers import PatientPhone
+from sms_delivery import send_sms, sms_prefixes
 from schemas.patient import PatientCreate
 from schemas.department import DepartmentCreate, DepartmentOut
 from schemas.doctor import DoctorCreate, DoctorOut
@@ -919,10 +921,7 @@ OTP_TTL_MINUTES = 5
 OTP_RESEND_SECONDS = 30
 OTP_MAX_ATTEMPTS = 5
 
-# The prototype has no SMS provider wired up, so the generated code is also
-# returned to the caller only when OTP_DEBUG is explicitly truthy
-# ('true'/'1'/'yes'). Missing or any other value is fail-safe: no dev_code.
-# Set OTP_DEBUG=false once a real SMS gateway exists.
+# Explicit local debug bypasses the SMS transport. Never enabled in production.
 OTP_DEBUG = os.getenv("OTP_DEBUG", "").strip().lower() in {"true", "1", "yes"}
 if IS_PRODUCTION and OTP_DEBUG:
     raise RuntimeError("OTP_DEBUG must be false when APP_ENV=production.")
@@ -952,20 +951,30 @@ class OtpStore:
                 return None, max(retry_after, 1)
 
             code = f"{secrets.randbelow(900000) + 100000}"
+            # Reserve the destination before I/O; never hold the lock over HTTPS.
             self._entries[phone] = {
                 "code": code,
+                "accepted": False,
                 "issued_at": now,
                 "expires_at": now + timedelta(minutes=OTP_TTL_MINUTES),
                 "attempts": 0,
             }
             return code, 0
 
+    def accept(self, phone: str, code: str) -> bool:
+        with self._lock:
+            entry = self._entries.get(phone)
+            if not entry or entry["code"] != code:
+                return False
+            entry["accepted"] = True
+            return True
+
     def verify(self, phone: str, code: str) -> None:
         """Raise HTTPException unless the code matches and is still valid."""
         now = datetime.now(timezone.utc)
         with self._lock:
             entry = self._entries.get(phone)
-            if not entry:
+            if not entry or not entry["accepted"]:
                 raise HTTPException(status_code=400, detail="Request an OTP before verifying.")
             if now > entry["expires_at"]:
                 self._entries.pop(phone, None)
@@ -990,11 +999,11 @@ OTP_STORE = OtpStore()
 
 
 class OtpRequest(BaseModel):
-    phone: str = Field(..., pattern=r"^[0-9]{10}$")
+    phone: PatientPhone
 
 
 class OtpVerify(BaseModel):
-    phone: str = Field(..., pattern=r"^[0-9]{10}$")
+    phone: PatientPhone
     code: str = Field(..., pattern=r"^[0-9]{6}$")
 
 
@@ -1162,6 +1171,13 @@ def ready(db: Session = Depends(get_db)):
 # MOBILE OTP VERIFICATION
 # --------------------------------------------------
 
+@app.get("/auth/otp-options")
+def otp_options():
+    # Health/capability probe needs neither a patient identifier nor a paid SMS.
+    return JSONResponse({"debug": OTP_DEBUG, "prefixes": sms_prefixes() if not OTP_DEBUG else []},
+                        headers={"Cache-Control": "no-store"})
+
+
 @app.post("/auth/request-otp")
 def request_otp(payload: OtpRequest, request: Request):
     _enforce_ip_rate(request, "otp-request", OTP_REQUEST_IP_LIMIT)
@@ -1174,8 +1190,12 @@ def request_otp(payload: OtpRequest, request: Request):
             headers={"Retry-After": str(retry_after)},
         )
 
+    if (not OTP_DEBUG and not send_sms(payload.phone, code)) or not OTP_STORE.accept(payload.phone, code):
+        raise HTTPException(status_code=503, detail="SMS unavailable", headers={"Retry-After": str(OTP_RESEND_SECONDS)})
+
     return {
-        "message": "OTP sent successfully.",
+        "delivery": "debug" if OTP_DEBUG else "sms",
+        "message": "OTP issued locally." if OTP_DEBUG else "SMS accepted for delivery.",
         "expires_in_seconds": OTP_TTL_MINUTES * 60,
         "dev_code": code if OTP_DEBUG else None,
     }
@@ -1617,7 +1637,7 @@ def get_patients(
 
 @app.get("/patients/by-phone/{phone}")
 def get_patient_by_phone(
-    phone: str,
+    phone: PatientPhone,
     claims: dict | None = Depends(optional_access_token),
     db: Session = Depends(get_db)
 ):

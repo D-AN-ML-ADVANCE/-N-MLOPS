@@ -3,8 +3,9 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import PhoneField, { PhoneShell, primaryAction, usePhoneCountry } from "@/components/PhoneField";
-import { patientPhone } from "@/lib/phone";
+import PhoneField, { PhoneShell, ReceptionLink, primaryAction, usePhoneCountry } from "@/components/PhoneField";
+import { displayPhone, patientPhone, phoneCountry } from "@/lib/phone";
+import { REGIONS } from "@/lib/region";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
 import {
   classifyFailure,
@@ -50,9 +51,26 @@ function VerifyFlow() {
   // Older links can still include a phone. New lookups pass it only within this tab.
   const [draft, setDraft] = useState(() => {
     const preset = searchParams.get("phone") ?? "";
-    return /^[0-9]{10}$/.test(preset) ? preset : "";
+    return phoneCountry(preset) ? preset : "";
   });
-  const { country, setCountry } = usePhoneCountry(draft ? "IN" : undefined);
+  const { country, setCountry } = usePhoneCountry(phoneCountry(draft));
+  const [options, setOptions] = useState<string[] | null>(null);
+  const [probe, setProbe] = useState(0);
+  const dial = REGIONS.find(region => region.code === country)?.dial;
+  const available = Boolean(dial && options?.includes(dial));
+  useEffect(() => {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
+    void fetchWithTimeout(apiUrl("/auth/otp-options"), { cache: "no-store", signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (controller.signal.aborted) return;
+        setOptions(data?.debug === true ? REGIONS.map(region => region.dial)
+          : Array.isArray(data?.prefixes) ? data.prefixes : []);
+      })
+      .catch(() => { if (!controller.signal.aborted) setOptions([]); });
+    return () => controller.abort();
+  }, [probe]);
   const originalPhone = useRef(draft);
   useEffect(() => {
     let pending: string | null;
@@ -60,8 +78,8 @@ function VerifyFlow() {
       pending = sessionStorage.getItem("pendingVerifyPhone");
       sessionStorage.removeItem("pendingVerifyPhone");
     } catch { return; }
-    if (pending && /^[0-9]{10}$/.test(pending) && !searchParams.has("phone")) {
-      setCountry("IN");
+    if (pending && phoneCountry(pending) && !searchParams.has("phone")) {
+      setCountry(phoneCountry(pending));
       originalPhone.current = pending;
       setDraft((current) => current || pending);
     }
@@ -129,11 +147,11 @@ function VerifyFlow() {
   async function requestOtp() {
     // Do not race a verification in flight: a resend mid-verify can swap the
     // code under the pending request and clear the OTP field.
-    if (sendingRef.current || verifyingRef.current || waiting || country !== "IN") return;
+    if (sendingRef.current || verifyingRef.current || waiting || !available) return;
     setError("");
     setNetFailure(null);
 
-    if (!/^[0-9]{10}$/.test(phone)) {
+    if (!phone) {
       setError("verify.errorPhone");
       return;
     }
@@ -156,21 +174,26 @@ function VerifyFlow() {
       if (controller.signal.aborted) return;
 
       if (!response.ok) {
-        if (response.status === 429) {
+        if (response.status === 429 || response.status === 503) {
           const retry = Number(response.headers.get("Retry-After"));
           delaySend(Number.isSafeInteger(retry) && retry > 0 ? retry : RESEND_COOLDOWN_SECONDS);
         }
-        setError(apiErrorMessage(response.status, "verify.errorPhone"));
+        setError(response.status === 503 || response.status === 422 ? "verify.smsUnavailable" : apiErrorMessage(response.status, "verify.errorPhone"));
         return;
       }
 
+      // Old servers created a code but never submitted an SMS. Fail closed.
+      if (data?.delivery !== "sms" && !(data?.delivery === "debug" && typeof data.dev_code === "string" && /^[0-9]{6}$/.test(data.dev_code))) {
+        setError("verify.smsUnavailable");
+        return;
+      }
       if (!Number.isSafeInteger(data?.expires_in_seconds) || data.expires_in_seconds <= 0) {
         setError("verify.errorUnreachable");
         return;
       }
       setSentPhone(phone);
       setOtp("");
-      setDevCode(typeof data?.dev_code === "string" ? data.dev_code : "");
+      setDevCode(data.delivery === "debug" ? data.dev_code : "");
       delaySend(RESEND_COOLDOWN_SECONDS);
       otpInputRef.current?.focus();
     } catch (err) {
@@ -253,24 +276,35 @@ function VerifyFlow() {
     <PhoneShell title={t(otpSent ? "verify.otpLabel" : "verify.title")}>
       {!otpSent ? (
         <form aria-busy={sending} onSubmit={event => { event.preventDefault(); void requestOtp(); }}>
-          <PhoneField country={country} setCountry={setCountry} inputRef={phoneInputRef}
+          <PhoneField country={country} showInput={available}
+            setCountry={setCountry} inputRef={phoneInputRef}
             value={draft} disabled={sending} invalid={error === "verify.errorPhone"}
             onChange={value => {
               setDraft(value);
               setError("");
               setNetFailure(null);
             }} />
-          {country === "IN" && <>
-            <p className="mb-4 mt-2 text-sm text-ink-muted">{t("verify.sendHint")}</p>
-            <button type="submit" disabled={sending || waiting} className={primaryAction}>
-              {waiting ? t("verify.resendIn", { seconds: resendIn }) : t(sending ? "verify.sending" : "verify.sendOtp")}
-            </button>
-          </>}
+          {available ? (
+            <>
+              <p className="mb-4 mt-2 text-sm text-ink-muted">{t("verify.sendHint")}</p>
+              <button type="submit" disabled={sending || waiting} className={primaryAction}>
+                {waiting ? t("verify.resendIn", { seconds: resendIn }) : t(sending ? "verify.sending" : "verify.sendOtp")}
+              </button>
+            </>
+          ) : (
+            <div className="mt-4 space-y-3">
+              <p role="status" className="rounded-xl bg-surface-muted p-3 text-sm leading-6">{t(options ? "verify.smsUnavailable" : "common.loading")}</p>
+              {options && <button type="button" className={primaryAction} onClick={() => {
+                setOptions(null);
+                setProbe(value => value + 1);
+              }}>{t("common.retry")}</button>}
+            </div>
+          )}
         </form>
       ) : (
         <form aria-busy={busy} onSubmit={event => { event.preventDefault(); void handleVerifyOtp(); }}>
           <div role="status" className="mb-4 text-sm leading-6 text-ink-muted">
-            <p className="font-semibold text-ink">{t("verify.sentTo", { phone: "••••••" + sentPhone.slice(-4) })}</p>
+            <p className="font-semibold text-ink">{t("verify.sentTo", { phone: displayPhone(sentPhone, true) })}</p>
             <p>{devCode ? t("verify.devOtp", { code: devCode }) : t("verify.checkMessages")}</p>
           </div>
           <label htmlFor="otp" className="sr-only">{t("verify.otpPlaceholder")}</label>
@@ -313,6 +347,7 @@ function VerifyFlow() {
           </div>
         </div>
       )}
+      <ReceptionLink />
     </PhoneShell>
   );
 }

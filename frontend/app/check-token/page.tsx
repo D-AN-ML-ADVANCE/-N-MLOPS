@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import PhoneField, { PhoneShell, primaryAction, usePhoneCountry } from "@/components/PhoneField";
+import PhoneField, { PhoneShell, ReceptionLink, primaryAction, usePhoneCountry } from "@/components/PhoneField";
 import { patientPhone } from "@/lib/phone";
 import { useI18n } from "@/lib/i18n";
 import SkipLink from "@/components/SkipLink";
@@ -46,7 +46,7 @@ export default function CheckTokenPage() {
     setLoading(true);
 
     try {
-      const response = await patientFetch(`/patients/by-phone/${cleanPhone}`, { signal: controller.signal });
+      const response = await patientFetch(`/patients/by-phone/${encodeURIComponent(cleanPhone)}`, { signal: controller.signal });
       if (controller.signal.aborted) return;
 
       if (response.status === 404) {
@@ -91,7 +91,7 @@ export default function CheckTokenPage() {
     e.preventDefault();
     const cleanPhone = phone.trim();
 
-    if (!/^[0-9]{10}$/.test(cleanPhone)) {
+    if (!cleanPhone) {
       setError(true);
       return;
     }
@@ -169,7 +169,7 @@ export default function CheckTokenPage() {
               </div>
             )}
 
-            {country === "IN" && <button
+            <button
               type="submit"
               disabled={loading}
               aria-live="polite"
@@ -183,13 +183,13 @@ export default function CheckTokenPage() {
               ) : (
                 t("check.submit")
               )}
-            </button>}
+            </button>
             <p role="status" aria-live="polite" className="sr-only">
               {loading ? t("check.searching") : ""}
             </p>
           </form>
 
-          {country === "IN" && !notFound && <div className="mt-4 border-t border-border pt-3 text-center">
+          {!notFound && <div className="mt-4 border-t border-border pt-3 text-center">
             <p className="text-xs font-medium text-ink-muted">
               {t("check.newHere")}{" "}
               <Link
@@ -200,6 +200,7 @@ export default function CheckTokenPage() {
               </Link>
             </p>
           </div>}
+          <ReceptionLink />
         </PhoneShell>
       </main>
     </>

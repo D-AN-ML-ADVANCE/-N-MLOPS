@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { formatClock, formatDateTime } from "@/lib/format";
+import { displayPhone } from "@/lib/phone";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
 import {
   classifyFailure,
@@ -659,8 +660,8 @@ export default function QueueClient() {
             {patient.age}
           </p>
           <p>
-            <span className="font-semibold">{t("queue.slip.mobile")}:</span> +91{" "}
-            ••••••{patient.phone.slice(-4)}
+            <span className="font-semibold">{t("queue.slip.mobile")}:</span>{" "}
+            {displayPhone(patient.phone, true)}
           </p>
           <p>
             <span className="font-semibold">{t("queue.slip.priority")}:</span>{" "}
@@ -1043,7 +1044,7 @@ export default function QueueClient() {
                   {t("queue.phone")}
                 </span>
                 <span className="text-sm font-bold text-ink">
-                  ••••••{patient.phone.slice(-4)}
+                  {displayPhone(patient.phone, true)}
                 </span>
               </div>
 

@@ -1,5 +1,7 @@
 "use client";
 
+import PhoneField, { usePhoneCountry } from "@/components/PhoneField";
+import { patientPhone } from "@/lib/phone";
 import PortalGuard from "@/lib/PortalGuard";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -99,6 +101,7 @@ function Workspace() {
 
   const [name, setName] = useState("");
   const [age, setAge] = useState("40");
+  const { country, setCountry } = usePhoneCountry();
   const [phone, setPhone] = useState("");
   const [priority, setPriority] = useState("regular");
   const [selectedVisitId, setSelectedVisitId] = useState<number | null>(null);
@@ -170,6 +173,11 @@ function Workspace() {
   async function handleIntake(event: React.FormEvent) {
     event.preventDefault();
     if (busyRef.current) return;
+    const canonicalPhone = patientPhone(phone, country);
+    if (!canonicalPhone) {
+      setBanner({ text: t("verify.errorPhone"), kind: "error" });
+      return;
+    }
     const ageNumber = Number(age);
     if (!Number.isInteger(ageNumber) || ageNumber < 1 || ageNumber > 120) {
       setBanner({ text: t("reception.errorIssue"), kind: "error" });
@@ -182,7 +190,7 @@ function Workspace() {
       const created = await createVisit({
         name: name.trim(),
         age: ageNumber,
-        phone: phone.trim(),
+        phone: canonicalPhone,
         service,
         priority,
       });
@@ -490,22 +498,13 @@ function Workspace() {
                   </select>
                 </div>
               </div>
-              <div>
-                <label htmlFor="reception-phone" className="text-xs font-bold text-slate-700">
-                  {t("reception.phoneLabel")}
-                </label>
-                <input
-                  id="reception-phone"
-                  name="phone"
-                  inputMode="numeric"
-                  pattern="[0-9]{10}"
-                  title={t("reception.phoneTitle")}
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  required
-                  className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
-                />
-              </div>
+              <PhoneField
+                country={country}
+                setCountry={setCountry}
+                value={phone}
+                onChange={setPhone}
+                disabled={busy}
+              />
               <div>
                 <label htmlFor="reception-service" className="text-xs font-bold text-slate-700">
                   {t("admin.colService")}
