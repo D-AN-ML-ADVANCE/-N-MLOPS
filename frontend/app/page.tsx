@@ -1,4 +1,5 @@
 "use client";
+import MyAftercare from "@/components/MyAftercare";
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -193,6 +194,7 @@ export default function HomePage() {
             </div>
           </section>
 
+          {activePatient && <MyAftercare />}
           <section aria-labelledby="portals-heading" className="mt-6 sm:mt-8">
             <h2
               id="portals-heading"

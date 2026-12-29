@@ -1,6 +1,6 @@
 # PLAN ĐIỀU PHỐI (nhánh `dieuphoi`) — không conflict với phần 2D đang làm
 
-> Tài liệu lịch sử: quy tắc cũ về một số điện thoại chỉ có một lượt đã được thay thế. Xem [đặc tả hiện hành UC01–UC10, HĐ01–HĐ08](USE-CASES.md) và [bản Word](USE-CASES.docx).
+> Tài liệu lịch sử: quy tắc cũ về một số điện thoại chỉ có một lượt đã được thay thế. Xem [đặc tả hiện hành UC01–UC13, HĐ01–HĐ11](USE-CASES.md) và [bản Word](USE-CASES.docx).
 
 
 Ngày chốt: 2026-12-11 · Cơ sở: `LO_TRINH_DIEU_PHOI.md` + 2 docx đặc tả UML/điều phối + `CLINIC-2D-PLAN.md` + base `Hospital-Management-main/` tại chỗ.

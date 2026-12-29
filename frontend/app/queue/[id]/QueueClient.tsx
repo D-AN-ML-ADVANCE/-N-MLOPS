@@ -1,4 +1,5 @@
 "use client";
+import MyAftercare from "@/components/MyAftercare";
 
 import { useSnapshotExpiry } from "../../journey/useSnapshotExpiry";
 
@@ -141,8 +142,13 @@ function AssignedRoom({ patient }: { patient: Patient }) {
       } catch { /* A room lookup must not interrupt the token poll. */ }
       if (!signal.aborted) setRoom(code);
     }
+    function move(event: Event) {
+      const {visit, target} = (event as CustomEvent<{visit:number; target:string}>).detail;
+      if (visit === patient.id) { controller.abort(); setRoom(target.toLowerCase()); }
+    }
+    window.addEventListener("ql:room-moved", move);
     void refresh();
-    return () => controller.abort();
+    return () => { controller.abort(); window.removeEventListener("ql:room-moved", move); };
   }, [owner, patient]);
   const destination = room && roomById(room);
 
@@ -707,6 +713,7 @@ export default function QueueClient() {
           </div>
         </div>
 
+        {patient.status === "completed" && <MyAftercare patientId={patient.id} />}
         <FamilyVisits key={patient.id} current={patient.id} />
         <div className="mb-4">
 

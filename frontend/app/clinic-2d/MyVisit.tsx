@@ -96,6 +96,13 @@ export function useMapVisit() {
       setVisit(getPatientSession() === owner ? next : null);
       timer = window.setTimeout(refresh, 15000);
     }
+    function move(event: Event) {
+      const { visit, target } = (event as CustomEvent<{visit:number; target:string}>).detail;
+      setVisit(data => data?.visit?.id === visit
+        ? { ...data, visit: { ...data.visit, room: target, minutes: null } } : data);
+      void refresh();
+    }
+    window.addEventListener("ql:room-moved", move);
     function offline() { stop(); setVisit(null); }
     function navigate() { setVisit(null); void refresh(); }
     window.addEventListener("popstate", navigate);
@@ -105,6 +112,7 @@ export function useMapVisit() {
     document.addEventListener("visibilitychange", refresh);
     return () => {
       stop();
+      window.removeEventListener("ql:room-moved", move);
       window.removeEventListener("popstate", navigate);
       window.removeEventListener("offline", offline);
       window.removeEventListener("online", refresh);

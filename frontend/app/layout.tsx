@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist } from "next/font/google";
+import RoomAlerts from "@/components/RoomAlerts";
 import { LanguageProvider } from "@/lib/i18n";
 import "./globals.css";
 
@@ -56,7 +57,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <LanguageProvider>{children}</LanguageProvider>
+        <LanguageProvider><RoomAlerts />{children}</LanguageProvider>
       </body>
     </html>
   );

@@ -10,6 +10,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { DeskTransfer, TransferReceipt, SourceFilter, verifyWaiting, type Reason, type Receipt } from "@/components/DeskTransfer";
 import { PRIORITY_KEYS, useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { reviewCopy } from "../doctor/PriorityReview";
@@ -120,6 +121,14 @@ function Workspace() {
   const [confirmed, setConfirmed] = useState(false);
   const needsReview = priority !== "regular" && (!confirmed || !clinical);
   const [selectedVisitId, setSelectedVisitId] = useState<number | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [suggested, setSuggested] = useState<TransferSuggestion | null>(null);
+  function resetMove() {
+    setSelectedVisitId(null); setSuggested(null); setTransferVisitRow(null); setTransferFrom(null);
+  }
+  function focusMove() {
+    requestAnimationFrame(() => document.getElementById("desk-move")?.focus());
+  }
   const [transferFrom, setTransferFrom] = useState<RoomSummary | null>(null);
   const [transferVisitRow, setTransferVisitRow] = useState<ReceptionVisit | null>(null);
 
@@ -214,6 +223,7 @@ function Workspace() {
         text: t("reception.issued", { token: created.token_number, name: created.name }),
         kind: "success",
       });
+      resetMove();
       setSelectedVisitId(created.id);
       if (isKnownService(created.service)) setService(created.service);
       setName("");
@@ -276,7 +286,7 @@ function Workspace() {
       const updated = await cancelVisit(visit.id);
       focusBannerRef.current = true;
       setBanner({ text: t("reception.cancelled", { token: updated.token_number }), kind: "success" });
-      if (selectedVisitId === visit.id) setSelectedVisitId(null);
+      if (selectedVisitId === visit.id) resetMove();
       await refresh(true);
     } catch (err) {
       focusBannerRef.current = true;
@@ -291,6 +301,8 @@ function Workspace() {
   function startTransfer(visit: ReceptionVisit) {
     if (!snapshot) return;
     const from = snapshot.rooms.find((r) => r.room_id === visit.room_id) ?? null;
+    if (!from || visit.status !== "waiting" || busyRef.current) return;
+    setReceipt(null); focusMove();
     setTransferFrom(from);
     setTransferVisitRow(visit);
     setSelectedVisitId(visit.id);
@@ -300,18 +312,21 @@ function Workspace() {
     });
   }
 
-  async function handleTransfer(room: RoomSummary) {
+  async function handleTransfer(room: RoomSummary, reason: Reason) {
     if (!transferVisitRow || !transferFrom || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setBanner(null);
     try {
+      if (!await verifyWaiting(transferVisitRow.id, transferVisitRow.token_number, transferFrom.code, transferVisitRow.assignment_id)) {
+        throw new Error(t("reception.errorTransfer"));
+      }
       const result = await transferVisit({
         patient_id: transferVisitRow.id,
         to_room_id: room.room_id,
         expected_from_version: transferFrom.room_version,
         expected_to_version: room.room_version,
-        reason: "reception transfer",
+        reason,
       });
       setBanner({
         text: t("reception.moved", {
@@ -321,11 +336,12 @@ function Workspace() {
         }),
         kind: "success",
       });
-      setTransferFrom(null);
-      setTransferVisitRow(null);
-      setSelectedVisitId(null);
+      setReceipt({ id: transferVisitRow.id, token: transferVisitRow.token_number, assignment: result.assignment_id,
+        from: transferFrom.code, to: room.code, reason });
+      resetMove(); focusMove();
       await refresh(true);
     } catch (err) {
+      resetMove(); focusBannerRef.current = true;
       setBanner({
         text: describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorTransfer")),
         kind: "error",
@@ -341,7 +357,9 @@ function Workspace() {
     const source = allRooms.find((r) => r.code === suggestion.source_room_code);
     const target = allRooms.find((r) => r.code === suggestion.target_room_code);
     if (!source || !target) return;
-    setTransferFrom(source);
+    if (busyRef.current) return;
+    setSuggested(suggestion); setReceipt(null); focusMove();
+    setTransferFrom(null);
     setTransferVisitRow(null);
     setSelectedVisitId(null);
     setBanner({
@@ -553,7 +571,7 @@ function Workspace() {
                   id="reception-service"
                   name="service"
                   value={service}
-                  onChange={(e) => setService(e.target.value)}
+                  onChange={(e) => { resetMove(); setService(e.target.value); }}
                   className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                 >
                   {SERVICE_OPTIONS.map((o) => (
@@ -593,7 +611,7 @@ function Workspace() {
                   <select
                     aria-label={t("reception.serviceFilterAria")}
                     value={service}
-                    onChange={(e) => setService(e.target.value)}
+                    onChange={(e) => { resetMove(); setService(e.target.value); }}
                     className="ml-2 min-h-11 rounded-lg border border-border px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
                   >
                     {SERVICE_OPTIONS.map((o) => (
@@ -626,6 +644,7 @@ function Workspace() {
                       <button
                         type="button"
                         onClick={() => {
+                          resetMove();
                           setSelectedVisitId(visit.id);
                           if (isKnownService(visit.service)) setService(visit.service);
                         }}
@@ -658,10 +677,10 @@ function Workspace() {
 
             <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <h2 className="text-sm font-black text-slate-950">
-                {transferVisitRow ? t("reception.chooseDestRoom") : t("reception.chooseRoom")}
+                {t("reception.chooseRoom")}
               </h2>
               <p className="mt-1 min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">
-                {selectedVisit
+                {selectedVisit && !transferVisitRow
                   ? t("reception.forToken", { token: selectedVisit.token_number, name: selectedVisit.name })
                   : t("reception.selectVisitFirst")}{" "}
                 {snapshot?.recommended_room_code &&
@@ -712,11 +731,11 @@ function Workspace() {
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             type="button"
-                            disabled={busy || !room.eligible || !selectedVisit || isSource}
-                            onClick={() => void (transferVisitRow ? handleTransfer(room) : handleAssign(room))}
+                            disabled={busy || !room.eligible || !selectedVisit || !!transferVisitRow || isSource}
+                            onClick={() => void handleAssign(room)}
                             className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700 disabled:opacity-40"
                           >
-                            {transferVisitRow ? t("reception.moveHere") : t("reception.sendHere")}
+                            {t("reception.sendHere")}
                           </button>
                           {!room.eligible && (
                             <span className="self-center text-[11px] font-semibold text-ink-subtle">
@@ -790,11 +809,18 @@ function Workspace() {
         </section>
 
         <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
-          <h2 className="text-sm font-black text-slate-950">{t("reception.transferWaitingTitle")}</h2>
+          <h2 id="desk-move" tabIndex={-1} className="scroll-mt-24 text-sm font-black text-ink">{t("reception.transferWaitingTitle")}</h2>
           <p className="mt-1 text-xs text-ink-subtle">
             {t("reception.transferWaitingHint")}
           </p>
+          {receipt && <TransferReceipt key={receipt.assignment} receipt={receipt} />}
+          {suggested && <SourceFilter code={suggested.source_room_code} clear={resetMove} />}
+          {transferFrom && transferVisitRow && <DeskTransfer key={transferVisitRow.id}
+            source={transferFrom} visit={transferVisitRow} rooms={allRooms}
+            suggested={suggested?.target_room_code} busy={busy}
+            confirm={handleTransfer} cancel={resetMove} />}
           <WaitingTransfers
+            filter={suggested?.source_room_code}
             snapshot={snapshot}
             loading={loading}
             busy={busy}
@@ -809,12 +835,14 @@ function Workspace() {
 }
 
 function WaitingTransfers({
+  filter,
   snapshot,
   loading,
   busy,
   onTransfer,
   onCancel,
 }: {
+  filter?: string;
   snapshot: RoomSnapshot | null;
   loading: boolean;
   busy: boolean;
@@ -895,7 +923,7 @@ function WaitingTransfers({
     );
   }
 
-  const withWaiting = snapshot.rooms.filter((room) => (queues[room.room_id] ?? []).some((v) => v.status === "waiting"));
+  const withWaiting = snapshot.rooms.filter((room) => (!filter || room.code === filter) && (queues[room.room_id] ?? []).some((v) => v.status === "waiting"));
 
   if (withWaiting.length === 0) {
     return <p className="mt-4 text-xs text-ink-subtle">{t("reception.noWaitingAnywhere")}</p>;

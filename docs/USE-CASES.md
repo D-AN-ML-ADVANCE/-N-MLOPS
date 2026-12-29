@@ -2,7 +2,7 @@
 
 [Tải bản Word có sơ đồ](USE-CASES.docx)
 
-**Bản vận hành 29/12/2026** · API Python 30bafec · Web 681b339. Giữ mã UC01–UC09 và HĐ01–HĐ08 của đặc tả UML gốc. UC10 là mã bổ sung cho chuyển chuyên khoa. Đây là hành vi của bản mẫu trong ngày, không phải hướng dẫn chẩn đoán hoặc quy trình lâm sàng đã được bệnh viện phê duyệt.
+**Bản vận hành 29/12/2026**. Giữ mã UC01–UC09 và HĐ01–HĐ08 của đặc tả UML gốc. UC10 bổ sung chuyển chuyên khoa. UC11–UC13 và HĐ09–HĐ11 mô tả các bước sau khám. Đây là hành vi của bản mẫu trong ngày, không phải hướng dẫn chẩn đoán hoặc quy trình lâm sàng đã được bệnh viện phê duyệt.
 
 ## Chọn đúng luồng điều phối
 
@@ -15,6 +15,7 @@
 | Đang khám, cần đi làm xét nghiệm | Staff • /doctor • UC06B | Tạm rời hàng. Trả về khoa chỉ định với số cũ khi có kết quả. |
 | Đang khám, cần chuyển chuyên khoa | Staff • /doctor • UC10 | Vào hàng khoa nhận với số theo khoa đó, không tự quay về. |
 | Cần biết đi đâu tiếp | Người bệnh • vé, hành trình, bản đồ • UC07 | Chọn đúng thành viên trước khi xem đích đến. |
+| Cần nhận thuốc hoặc xem ngày tái khám | Bác sĩ • UC11 → nhà thuốc • UC12 hoặc gia đình • UC13 | Đối chiếu đúng lượt đã hoàn tất. Nhắc tái khám không giữ chỗ. |
 
 **Quy tắc nhận diện:** một số điện thoại có thể quản lý nhiều người. Mỗi lượt giữ một ID xuyên suốt. Đọc số thứ tự kèm khoa; hai khoa có thể phát cùng giá trị số. Phòng, số thứ tự và QR không thay thế việc đối chiếu người bệnh.
 
@@ -52,7 +53,9 @@
 
 **Tác nhân:** Nhân viên quầy có quyền staff hoặc admin. HĐ02, HĐ07. Chỉ khi đang waiting và có phân công nguồn hiệu lực.
 
-**Luồng chính:** Chọn phòng khác cùng dịch vụ, kiểm tra phiên bản nguồn và đích. Quầy hiện gửi lý do mặc định “reception transfer”, chưa có ô nhập lý do riêng. POST /rooms/assignments/transfer đóng phân công cũ và mở phân công mới. Giữ nguyên ID, khoa, số và giờ đăng ký. Báo lại phòng mới cho người bệnh.
+**Luồng chính:** Tại /reception, chọn trực tiếp hoặc dùng gợi ý quá tải từ UC08. Chọn đúng lượt, kiểm tra phòng khác cùng dịch vụ, ước tính thời gian chờ từng phòng và số người chờ trước và sau, phiên bản hai phòng. Chọn lý do: quá tải (overload), đóng phòng (closed), người bệnh yêu cầu (request) hoặc khác (other). Khi quầy xác nhận, POST /rooms/assignments/transfer đóng phân công cũ và mở phân công mới. Giữ nguyên ID, khoa, số và giờ đăng ký.
+
+**Phát loa:** Sau khi chuyển thành công, nhân viên bấm “Phát loa” trên phiếu chuyển. Mỗi lần bấm, đọc lại hành trình để xác minh đúng lượt, số, trạng thái waiting và phân công tại phòng đích. Không xác minh được thì dừng. SpeechSynthesis chỉ đọc số thứ tự và phòng đích (tiếng Việt có cả phòng nguồn), không đọc tên hay lý do. Nếu thiếu giọng phù hợp, máy bận hoặc phát lỗi, nhân viên đọc thủ công câu hiển thị.
 
 **Ngoại lệ:** Đã gọi hoặc đang khám thì không dùng thao tác này. Nếu phòng ngừng nhận hoặc dữ liệu đã đổi, làm mới cả hai phòng. Không tạo lượt thay thế.
 
@@ -84,6 +87,8 @@
 
 **Luồng chính:** GET /patients/mine/active lấy các lượt đang hoạt động. Chọn theo tên, tuổi, khoa và số. GET /patients/{id}/queue-status và GET /rooms/visits/{id}/journey cho biết trạng thái và lịch sử. Khi care_target có giá trị, ưu tiên đường đến phòng chức năng thay vì thời gian chờ khám. Đổi thành viên phải đổi cả vé và bản đồ.
 
+**Cảnh báo đổi phòng:** Khi thẻ trình duyệt đang hiển thị và có mạng, giao diện kiểm tra GET /rooms/my-transfers mỗi 6 giây (thử lại sau 20 giây nếu lỗi). Phiên người bệnh nhận thông báo cho tất cả thành viên cùng số đã xác thực, kể cả khi đang xem vé khác. Chỉ lấy lượt hôm nay còn waiting hoặc called có phân công active sau khi đổi phòng. Đối chiếu ID lượt, số và hai phòng. Đóng chỉ ẩn lần chuyển đó trong thẻ hiện tại (sessionStorage). Nếu chọn xem đường, hệ thống kiểm tra lại đích trước khi mở lộ trình 3D tại /clinic-2d. Nếu không tìm thấy phòng, hỏi quầy.
+
 **QR:** Phiên bệnh nhân đúng số lấy GET /rooms/visits/{id}/ticket. Mã có chữ ký, hạn 120 giây, không chứa tên, số điện thoại hay triệu chứng. Quầy quét camera hoặc ảnh và gửi POST /rooms/visits/qr/verify. Đối chiếu ít nhất hai thông tin nhận diện trước thao tác tiếp. Quét không tự gọi, chuyển hay xác nhận ưu tiên.
 
 **Kiểm tra:** QR có thể quét lại khi còn hạn và hợp lệ; hết hạn thì lấy mã mới. Sai chữ ký, vé hủy hoặc kết thúc không được dùng. Hủy vé con không hủy vé mẹ. Số khác không được xem hành trình. Không nhầm với API /qr cũ dành cho nhân viên.
@@ -92,7 +97,7 @@
 
 **Tác nhân:** Staff, admin và hospital đọc tổng quan qua API; staff hoặc admin lấy đề xuất. HĐ07.
 
-**Luồng chính:** GET /rooms/live, /rooms/snapshot và /rooms/stream cung cấp dữ liệu giám sát. So sánh số chờ, vị trí đang giữ, thời gian dự kiến và tuổi tín hiệu. GET /rooms/transfer-suggestions gợi ý cân tải. Quầy kiểm tra lại từng lượt và thực hiện UC04 nếu phù hợp.
+**Luồng chính:** GET /rooms/live, /rooms/snapshot và /rooms/stream cung cấp dữ liệu giám sát. So sánh số chờ, vị trí đang giữ, thời gian dự kiến và tuổi tín hiệu. Khi phòng quá tải, GET /rooms/transfer-suggestions gợi ý phòng thay thế và số phút có thể tiết kiệm. Dùng gợi ý ở /reception chỉ lọc theo phòng nguồn và điền trước phòng đích. Quầy kiểm tra lại từng lượt và thực hiện UC04 nếu phù hợp.
 
 **Kiểm tra:** Đọc đề xuất không di chuyển bệnh nhân. Không lấy dữ liệu mẫu trên bản đồ làm bằng chứng một phòng đang nhận. Bảng tổng hợp không phải danh sách chỉ định; dùng /care/pending cho UC06B.
 
@@ -114,18 +119,45 @@
 
 **Kiểm tra:** Khoa nhận có thể cấp số trùng giá trị số ở khoa nguồn. Kiểm tra ID, khoa và lịch sử, không chỉ so hai số. Đang chờ đổi phòng cùng dịch vụ phải dùng UC04.
 
-## Tám luồng hoạt động theo vai trò
+## UC11 • Lập kế hoạch sau khám
+
+**Tác nhân:** Bác sĩ có quyền staff trên /doctor. HĐ09. Lượt consulting hôm nay, chưa có kế hoạch và không còn ClinicalStep pending.
+
+**Luồng chính:** Đối chiếu ID, khoa và số hiện tại. Nhập mã tham chiếu (rx_ref) của đơn đã ký ở hệ thống ngoài, hoặc chọn ngày và khoa tái khám, hoặc ghi cả hai. POST /aftercare/visits/{patient_id} lưu một kế hoạch cho lượt. Đây không phải chức năng kê đơn hay xác minh chữ ký. Sau khi chốt, không chuyển khoa, gửi đi, tạo thêm chỉ định, hủy hay bỏ qua lượt. Bác sĩ kết thúc khám riêng theo UC03.
+
+**Kiểm tra:** Mã đơn dài 3–48 ký tự gồm chữ Latin không dấu, chữ số, dấu chấm, gạch dưới hoặc gạch nối. Nếu nhắc tái khám, phải chọn cả ngày từ 1 đến 90 ngày tới và khoa ngoại trú đang hoạt động. Dữ liệu sai trả 422. Nếu lượt đã đổi, còn bước chờ hoặc đã có kế hoạch, tải lại sau lỗi 409, không tạo thêm.
+
+## UC12 • Xác nhận cấp thuốc tại nhà thuốc
+
+**Tác nhân:** Nhân viên nhà thuốc có quyền staff trên /doctor. HĐ10.
+
+**Luồng chính:** GET /aftercare/pharmacy chỉ liệt kê lượt completed còn trong thời hạn lưu có đơn pending. Đối chiếu người nhận, lượt và đơn đã ký bên ngoài. Khi giao thuốc, nhập lại đúng mã đơn và xác nhận qua POST /aftercare/visits/{patient_id}/dispense. Hệ thống chuyển sang dispensed và ghi người, thời điểm xác nhận. Gia đình có thể xem trạng thái và mở đường đến P405 khi còn chờ.
+
+**Kiểm tra:** Lượt chỉ có nhắc tái khám không vào hàng nhà thuốc. Mã hợp lệ nhưng không khớp hoặc xác nhận lần hai trả 409. Dừng và đối chiếu lại, không giao thuốc lần nữa.
+
+## UC13 • Xem và tải nhắc tái khám
+
+**Tác nhân:** Người bệnh hoặc người đại diện đã xác thực số điện thoại. HĐ11.
+
+**Luồng chính:** Mở mục sau khám trên trang chủ hoặc vé. GET /aftercare/mine trả kế hoạch của các lượt đã hoàn tất cùng số còn trong thời hạn lưu. Chọn đúng thành viên, kiểm tra ngày và khoa tái khám. Bấm “Thêm vào lịch” để trình duyệt tạo và tải reminder.ics. Tệp dùng tiêu đề chung, sự kiện cả ngày và mã ngẫu nhiên, không ghi khoa hay thông tin người bệnh. Khi cần khám lại, mở /register theo khoa và đăng ký lượt mới.
+
+**Kiểm tra:** Với lượt có ngày tái khám, kiểm tra chức năng tải tệp lịch riêng tư (.ics) và nhập vào lịch cá nhân. Không đưa tên, điện thoại hay mã đơn vào tệp. Đây chỉ là lời nhắc, không phải lịch hẹn, không giữ chỗ hay tự cấp số.
+
+## Mười một luồng hoạt động theo vai trò
 
 | Mã | Trình tự thực hiện | Điểm dừng hoặc bàn giao |
 |---|---|---|
 | HĐ01 • Quầy | Xác nhận thành viên → cấp số → xem phòng → gán | Chưa có phòng: giữ phiếu, không cấp lại. |
-| HĐ02 • Quầy | Chọn lượt đang chờ → kiểm tra hai phòng → chuyển | Nếu đã gọi: dừng, không chuyển UC04. |
-| HĐ03 • Người bệnh | Xác thực → chọn vé → đối chiếu QR → theo dõi đích đến | QR chỉ khi cần. Sau xét nghiệm xem khoa trả về. |
+| HĐ02 • Quầy | Chọn lượt đang chờ → kiểm tra hai phòng → chọn lý do → xác nhận → xác minh lại trước khi phát loa | Nếu đã gọi: dừng, không chuyển UC04. |
+| HĐ03 • Người bệnh | Xác thực → chọn vé → đối chiếu QR → theo dõi đích đến | QR chỉ khi cần. Khi đổi phòng, xem cảnh báo và tùy chọn mở đường 3D. |
 | HĐ04 • Điều dưỡng | Nhận ca → kiểm tra chỗ → gọi → xác nhận đến | Ghi nhận vắng nếu cần. Không có trạng thái đến riêng giữa called và consulting. |
 | HĐ05 • Bác sĩ | Khám → kết thúc, chỉ định tại chỗ, gửi đi hoặc chuyển khoa | Đối chiếu lại người và khoa trước mỗi quyết định. |
 | HĐ06 • Phòng chức năng | Lọc phòng → đối chiếu → thực hiện → xác nhận có kết quả | Trả theo ID bước. Chưa có kết quả thì không trả. |
-| HĐ07 • Điều phối | Xem tải tại /reception/twin → kiểm tra gợi ý → báo quầy | Quầy quyết định từng lượt ở /reception. |
+| HĐ07 • Điều phối | Xem tải tại /reception/twin → kiểm tra gợi ý → báo quầy | Gợi ý quá tải không tự chuyển. Quầy quyết định từng lượt ở /reception. |
 | HĐ08 • Quản trị | Cấu hình phòng → dịch vụ → lập ca → bàn giao | Chỉ phân khi đã nhận ca và đủ điều kiện. |
+| HĐ09 • Bác sĩ | Kiểm tra lượt → lưu mã đơn ngoài và/hoặc nhắc tái khám → kết thúc khám | Không tạo kế hoạch thứ hai. |
+| HĐ10 • Nhà thuốc | Chọn đơn chờ → đối chiếu → nhập lại mã → xác nhận giao thuốc | Sai mã hoặc đã cấp thì dừng. |
+| HĐ11 • Gia đình | Chọn thành viên → xem ngày và khoa → tùy chọn tải ICS | Đăng ký lại khi cần khám, không có chỗ đặt trước. |
 
 **Ca mẫu xuyên suốt:** Mẹ và con cùng số, hai ID khác nhau. Mẹ khám Nội tổng hợp → P202 → quay về Nội tổng hợp → được gọi và khám lại → chuyển Tim mạch → hoàn tất. Con vẫn chờ độc lập; đổi vé phải đổi theo người. Nếu chỉ đổi phòng khi con đang chờ tại phòng, dùng UC04 thay vì chuyển chuyên khoa.
 
@@ -150,6 +182,10 @@ flowchart TD
   Consult --> Ref[UC10 · Khoa nhận cấp số]
   Ref --> Dept
   Consult -->|Không còn bước chờ| Done[Hoàn tất]
+  Consult -->|Tùy chọn khi hết bước chờ| Plan[UC11 · Kế hoạch sau khám]
+  Plan -->|Kết thúc khám| Done
+  Done -->|Có đơn chờ| Pharmacy[UC12 · Cấp thuốc]
+  Done -->|Có ngày và khoa| Reminder[UC13 · Nhắc tái khám]
   Ticket[UC07 · Vé và hành trình] -.-> Dept
   Ticket -.-> Room
   Ticket -.-> Away
@@ -164,6 +200,8 @@ flowchart TD
 | UC06A | backend/rooms_api.py, frontend/app/doctor/room | test_clinical_flow_requires_completion_before_doctor_complete |
 | UC06B, UC10 | backend/care.py, frontend/app/doctor/Care.tsx | backend/tests/test_care.py: đi và trả cả ba đích, quyền, phiên cũ, khoa nhận |
 | UC07 | frontend/components/TicketQR.tsx, TicketScanner.tsx, FamilyVisits.tsx | backend/tests/test_ticket_qr.py, tests/intake-browser.py |
+| UC04, UC07, UC08 | frontend/components/DeskTransfer.tsx, RoomAlerts.tsx | backend/tests/test_rooms_api.py, thử phát loa và ẩn thông báo trên hai thẻ |
+| UC11–UC13 | backend/aftercare.py, frontend/app/doctor/Aftercare.tsx, frontend/components/MyAftercare.tsx | backend/tests/test_aftercare.py, tests/coordination-browser.py |
 
 **Ranh giới nghiệm thu:** Ngày bệnh viện hiện tính theo UTC+05:30, không theo quốc gia số điện thoại. Bản mẫu chưa xử lý đầy đủ qua ngày, gửi nhầm cần thu hồi, nhiều đích song song, bảo mật độc lập giữa người chung số hoặc chuyển thẳng về đúng bác sĩ cũ. Nếu sai người, sai phòng hoặc thiếu kết quả, dừng thao tác và báo điều phối; không đánh dấu hoàn tất để vượt bước.
 

@@ -1,6 +1,6 @@
 # Vé gia đình và bàn giao trong ngày
 
-> Xem [đặc tả hiện hành UC01–UC10, HĐ01–HĐ08](USE-CASES.md) và [bản Word](USE-CASES.docx).
+> Xem [đặc tả hiện hành UC01–UC13, HĐ01–HĐ11](USE-CASES.md) và [bản Word](USE-CASES.docx).
 
 
 ## Phạm vi

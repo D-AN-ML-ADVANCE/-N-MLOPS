@@ -14,6 +14,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 
 import { PriorityReview, reviewCopy } from "./PriorityReview";
+import { Aftercare, Pharmacy, type Save } from "./Aftercare";
 import { CareSend, CareWorklist, useCareLabels, type Visit } from "./Care";
 
 type Patient = {
@@ -505,7 +506,7 @@ function Workspace() {
   const handleConfirmedUpdate = async (): Promise<void> => {
     const pending = confirmTarget;
     if (!pending) return;
-    await handleUpdateStatus(pending.patientId, pending.action);
+    if (await handleUpdateStatus(pending.patientId, pending.action)) setCareRevision(n => n + 1);
     setConfirmTarget((current) =>
       current && current.patientId === pending.patientId && current.action === pending.action
         ? null
@@ -521,6 +522,30 @@ function Workspace() {
     inFlight.current = false;
     return fetchDepartmentPatients();
   }
+
+  const saveAftercare: Save = async (id, body, success, failure) => {
+    if (session?.role !== "staff" || actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
+    setActionLoading(true);
+    setMessage(null);
+    setRetryAction(null);
+    try {
+      const suffix = "expected_token" in body ? "" : "/dispense";
+      const response = await portalFetch(`/aftercare/visits/${id}${suffix}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      if (!response.ok) throw new Error();
+      setMessage({type: "success", text: `${success} · ID ${id}`});
+    } catch {
+      setMessage({type: "error", text: failure});
+      setRetryAction(() => refreshCare);
+    } finally {
+      try { await refreshCare(); } finally {
+        actionInFlightRef.current = false;
+        setActionLoading(false);
+      }
+    }
+  };
 
   async function submitCare(visit: Visit, target: string, step?: number) {
     if (session?.role !== "staff" || actionInFlightRef.current) return;
@@ -841,6 +866,7 @@ function Workspace() {
           </div>
         </div>
 
+        {session?.role === "staff" && <Pharmacy revision={careRevision} busy={actionLoading} refresh={refreshCare} save={saveAftercare} />}
         {session?.role === "staff" && <CareWorklist
           revision={careRevision} busy={actionLoading} submit={submitCare} refresh={refreshCare}
         />}
@@ -928,10 +954,12 @@ function Workspace() {
                     )}
 
                     {session?.role === "staff" && activePatient.status === "consulting" &&
-                      activePatient.department === selectedDept && !confirmTarget && <CareSend
-                        key={`${activePatient.id}:${activePatient.department}:${activePatient.token_number}`}
-                        visit={activePatient} departments={departments} busy={actionLoading} submit={submitCare}
-                      />}
+                      activePatient.department === selectedDept && !confirmTarget && <Aftercare
+                        key={`${activePatient.id}:${activePatient.department}:${activePatient.token_number}:${careRevision}`}
+                        visit={activePatient} departments={departments} busy={actionLoading} refresh={refreshCare} save={saveAftercare}
+                      >
+                        <CareSend visit={activePatient} departments={departments} busy={actionLoading} submit={submitCare} />
+                      </Aftercare>}
                     {activePatient.status === "consulting" && (
                       <button type="button"
                         onClick={(e) => {

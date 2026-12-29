@@ -2,7 +2,7 @@
 
 **QueueLess** giúp người bệnh xem tình hình từng khoa, lấy số và theo dõi lượt khám. Nhân viên có thể gọi theo khoa hoặc phân người bệnh vào từng phòng đang có ca trực. Quản lý bệnh viện cấu hình khoa, bác sĩ, lịch khám; quản trị viên theo dõi tải và xuất báo cáo.
 
-**Muốn chạy thử?** Xem [cài đặt](#cai-dat), sau đó làm theo [kịch bản lấy số và gọi khám](#huong-dan). Muốn trình bày đồ án, bắt đầu từ [kiến trúc](#kien-truc), [ca sử dụng](#use-case) và [sơ đồ dữ liệu](#du-lieu). Xem [đặc tả UC01–UC10](docs/USE-CASES.md) để tra điều kiện và luồng ngoại lệ.
+**Muốn chạy thử?** Xem [cài đặt](#cai-dat), sau đó làm theo [kịch bản lấy số và gọi khám](#huong-dan). Muốn trình bày đồ án, bắt đầu từ [kiến trúc](#kien-truc), [ca sử dụng](#use-case) và [sơ đồ dữ liệu](#du-lieu). Xem [đặc tả UC01–UC13](docs/USE-CASES.md) để tra điều kiện và luồng ngoại lệ.
 
 > **Phạm vi bản mẫu:** Chỉ dùng dữ liệu giả khi trình diễn. Số phút chờ là ước tính theo quy tắc, không phải giờ hẹn hay kết luận y khoa. Bản đồ minh họa 48 phòng không phải bảng điều phối trực tiếp. Kênh OTP phụ thuộc cấu hình triển khai.
 
@@ -12,7 +12,7 @@
 | [2. Kiến trúc](#kien-truc) | Các tầng, luồng dữ liệu, cập nhật trạng thái |
 | [3. Phân rã chức năng](#phan-ra) | Trách nhiệm từng module, màn hình và mã nguồn |
 | [4. Tác nhân và ca sử dụng](#use-case) | Phân quyền, điều kiện, kết quả và trạng thái |
-| [5. Cơ sở dữ liệu](#du-lieu) | ERD, từ điển 19 bảng, khóa và vòng đời dữ liệu |
+| [5. Cơ sở dữ liệu](#du-lieu) | ERD, từ điển 20 bảng, khóa và vòng đời dữ liệu |
 | [6. Cài đặt](#cai-dat) | Khởi chạy local, cấu hình, tài khoản mẫu |
 | [7. Hướng dẫn sử dụng](#huong-dan) | Hai kịch bản xuyên suốt, quản lý và bản đồ |
 | [8. API](#api) | Hợp đồng giao tiếp, trình tự gọi API và lỗi |
@@ -162,6 +162,9 @@ flowchart LR
     Staff --> Steps([UC05, UC06: Nhận ca và xử lý chỉ định])
     Staff --> Load([UC08: Theo dõi tải phòng])
     Staff --> Refer([UC10: Chuyển chuyên khoa khi đang khám])
+    Staff --> Plan([UC11: Kế hoạch sau khám])
+    Staff --> Pharmacy([UC12: Xác nhận cấp thuốc])
+    Patient --> Reminder([UC13: Nhắc tái khám])
     Hospital[Quản lý bệnh viện] --> Load
     Hospital --> Catalog([Q01: Quản lý khoa và bác sĩ])
     Admin[Quản trị viên] --> Setup([UC09, UC05: Tạo phòng và lập ca])
@@ -194,20 +197,23 @@ Xem [xác thực và phân quyền](backend/auth.py), [hàng đợi theo khoa](b
 
 ### 4.3. Ca sử dụng điều phối và hành trình khám
 
-[Đặc tả UC01–UC10](docs/USE-CASES.md) trình bày các luồng chính và ngoại lệ. Bảng dưới tóm tắt điều kiện để thử từng luồng.
+[Đặc tả UC01–UC13](docs/USE-CASES.md) trình bày các luồng chính và ngoại lệ. Bảng dưới tóm tắt điều kiện để thử từng luồng.
 
 | Mã | Tác vụ | Điều kiện trước | Kết quả |
 |---|---|---|---|
 | UC01 | Tiếp nhận tại quầy | `staff` hoặc `admin` chọn dịch vụ, xác nhận nếu thêm người thân. Chỉ `staff` được đặt ưu tiên khác `regular`. | `POST /rooms/visits` cấp số ở trạng thái `awaiting_assignment`. |
 | UC02 | Đề xuất và phân phòng | Phiếu trong `/rooms/awaiting`, không phải lượt đang đi xét nghiệm, phòng đủ điều kiện và phiên bản còn khớp. | `POST /rooms/assignments` tạo phân công đang hiệu lực và đưa phiếu vào hàng chờ của phòng. |
 | UC03 | Đánh giá ưu tiên, gọi và khám | Phiếu đang chờ có phân công hiệu lực, phòng chưa giữ lượt khác. | `POST /rooms/visits/{patient_id}/events` ghi nhận gọi, khám và kết thúc lượt. Phải xử lý hết chỉ định chờ trước khi hoàn tất. |
-| UC04 | Chuyển phòng | Phiếu còn `waiting`, phòng đích khác phòng hiện tại và nhận được dịch vụ. | `POST /rooms/assignments/transfer` chuyển phiếu sang hàng chờ đích, giữ số và đóng phân công nguồn. |
+| UC04 | Chuyển phòng | Phiếu còn `waiting`, phòng đích khác phòng hiện tại và nhận được dịch vụ. | `POST /rooms/assignments/transfer` chuyển phiếu sang hàng chờ đích, giữ số và đóng phân công nguồn. Quầy chủ động phát loa sau khi xác minh lại. |
 | UC05 | Lập và nhận ca | Quản trị viên lập ca qua `POST /rooms/shifts`, thời gian hợp lệ và không chồng ca cùng phòng. | `POST /rooms/shifts/{shift_id}/check-in` ghi nhận nhân viên đã có mặt. |
 | UC06 | Chỉ định và xét nghiệm | Tại phòng, `staff` hoặc `admin` tạo bước `pending` và xác nhận `done`. Riêng `/care` yêu cầu `staff`, lượt `consulting` hôm nay và không còn bước chờ. | Gửi tới `p202`, `p205` hoặc `p304` đóng phân công hiện tại nếu có. Lượt ở `awaiting_assignment` với `visit_step=care_pending`, không vào danh sách phân phòng. Trả kết quả đưa lượt về `waiting` ở khoa cũ. |
-| UC07 | Hành trình gia đình và QR | Người bệnh chọn lượt thuộc số đã xác minh. `staff` và `admin` có thể xem hành trình và xác minh QR. | `/journey?visit={id}` hiển thị lịch sử. QR người bệnh chỉ cấp cho lượt còn hoạt động hôm nay, có hạn 120 giây. |
-| UC08 | Theo dõi tải phòng | Người xem có vai trò `staff`, `hospital` hoặc `admin`. | `GET /rooms/snapshot` trả về tải và thời gian chờ ước tính, `/rooms/stream` cung cấp cập nhật trực tiếp. Với quyền staff hoặc admin, xem gợi ý ở `/rooms/transfer-suggestions` rồi xác nhận theo UC04. |
+| UC07 | Hành trình gia đình và QR | Người bệnh chọn lượt thuộc số đã xác minh. `staff` và `admin` có thể xem hành trình và xác minh QR. | `/journey?visit={id}` hiển thị lịch sử. `GET /rooms/my-transfers` báo đổi phòng cho cả gia đình. QR người bệnh chỉ cấp cho lượt còn hoạt động hôm nay, có hạn 120 giây. |
+| UC08 | Theo dõi tải phòng | Người xem có vai trò `staff`, `hospital` hoặc `admin`. | `GET /rooms/snapshot` trả về tải và thời gian chờ ước tính, `/rooms/stream` cung cấp cập nhật trực tiếp. Khi quá tải, staff hoặc admin tại `/reception` xem gợi ý ở `/rooms/transfer-suggestions` rồi xác nhận theo UC04. |
 | UC09 | Khai báo phòng và xem quyền | Quản trị viên cung cấp thông tin phòng hợp lệ. | `POST /rooms` tạo phòng và dịch vụ. Cần lập và nhận ca trước khi phân lượt. Staff hoặc admin xem phân công tại `/rooms/permission-matrix`. |
 | UC10 | Chuyển chuyên khoa khi đang khám | `staff` chọn khoa khác đang hoạt động cho lượt `consulting` hôm nay, không còn chỉ định chờ. | `POST /care/{patient_id}/send` đóng phân công nếu có, ghi lịch sử và đưa cùng lượt vào `waiting` với số của khoa đích. Không dùng thao tác trả kết quả. |
+| UC11 | Lập kế hoạch sau khám | `staff` trên `/doctor`, lượt đang khám hôm nay, không còn bước chờ, chưa có kế hoạch. | `POST /aftercare/visits/{patient_id}` lưu mã tham chiếu đơn đã ký ở hệ thống ngoài và/hoặc ngày, khoa tái khám. Không kê đơn. Kết thúc khám là thao tác riêng. |
+| UC12 | Nhà thuốc | `staff` đối chiếu người và đơn ngoài cho lượt đã hoàn tất. | `GET /aftercare/pharmacy` liệt kê đơn chờ. Nhập lại đúng mã khi giao thuốc và gửi `POST /aftercare/visits/{patient_id}/dispense` để chuyển `pending` → `dispensed` một lần. |
+| UC13 | Nhắc tái khám | Người đã xác thực chọn đúng thành viên trong `GET /aftercare/mine`. | Xem ngày và khoa. Tệp lịch riêng tư `.ics` tải về chỉ để nhắc, không phải lịch hẹn. Cần đăng ký lượt mới. |
 
 ### 4.4. Ca sử dụng theo khoa và quản lý
 
@@ -263,7 +269,7 @@ Trong luồng sự kiện theo phòng, khi lượt khám hoàn tất, bị bỏ 
 
 ## 5. Cơ sở dữ liệu
 
-Backend FastAPI dùng SQLAlchemy để quản lý 19 bảng: [18 bảng mô hình](backend/models/__init__.py) và [care_handoffs](backend/care.py). Mỗi hàng trong `patients` đại diện cho **một lượt khám**, không phải hồ sơ bệnh nhân dùng chung cho nhiều lần khám. Khi chuyển phòng, lượt khám giữ nguyên số thứ tự và có thêm bản ghi phân phòng.
+Backend FastAPI dùng SQLAlchemy để quản lý 20 bảng: [18 bảng mô hình](backend/models/__init__.py), [care_handoffs](backend/care.py) và [aftercare](backend/aftercare.py). Mỗi hàng trong `patients` đại diện cho **một lượt khám**, không phải hồ sơ bệnh nhân dùng chung cho nhiều lần khám. Khi chuyển phòng, lượt khám giữ nguyên số thứ tự và có thêm bản ghi phân phòng.
 
 ### 5.1. Lưu trữ và khởi tạo
 
@@ -294,6 +300,7 @@ erDiagram
     rooms |o--o{ room_events : room_id
     assignments |o--o{ room_events : assignment_id
     patients ||--o{ care_handoffs : patient_id
+    patients ||--o| aftercare : patient_id
     patients ||--o{ clinical_steps : patient_id
     rooms |o--o{ clinical_steps : room_id
     assignments |o--o{ clinical_steps : assignment_id
@@ -335,6 +342,7 @@ Tất cả các bảng đều có khóa chính `id` kiểu số nguyên. Các b�
 | `room_events` | Nhật ký thao tác | `patient_id`, `room_id`, `assignment_id`, `type`, `idempotency_key`, `created_at` |
 | `clinical_steps` | Chỉ định và kết quả thực hiện | `patient_id`, `room_id`, `assignment_id`, `type`, `note`, `status`, `completed_at`, `completed_by` |
 | `care_handoffs` | Lịch sử chuyển khoa và xét nghiệm | `patient_id`, `source`, `number`, `target`, `created_at`, `sent_by`, `returned_at`, `returned_by` |
+| `aftercare` | Tối đa một kế hoạch sau khám mỗi lượt | `patient_id` (PK, FK), `department`, `token_number`, `rx_ref`, `pharmacy_status`, `follow_up_date`, `follow_up_department`, `created_at`, `created_by`, `dispensed_at`, `dispensed_by` |
 
 **[Dữ liệu minh họa](backend/models/demo.py)**
 
@@ -457,7 +465,8 @@ Kịch bản này bắt đầu bằng **một lượt mới tại quầy**. Khô
 2. Chọn P901, nhập người trực, đặt giờ mở trước hiện tại và giờ đóng sau hiện tại. Bật nhận lượt mới, bấm **Open shift**, sau đó **Check in latest shift** ngay trong màn hình này. Một phòng chỉ được khai báo nhưng chưa có ca hợp lệ thì chưa thể nhận người bệnh.
 3. **Nhân viên**, mở `/reception`. Nhập tên giả, tuổi 24, chọn +91, số `0000000001`, dịch vụ và mức ưu tiên. Chọn **Issue token**. Lượt mới xuất hiện ở danh sách chờ phân phòng.
 4. Chọn lượt vừa tạo, kiểm tra số chờ và thời gian ước tính, chọn **Send here** tại P901. Quan sát `/reception/twin` để xem tải phòng thay đổi.
-5. **Thử chuyển phòng (tùy chọn):** tạo thêm P902 với cùng dịch vụ và ca hợp lệ. Khi lượt vẫn ở `waiting`, chọn lượt từ phòng nguồn rồi bấm **Move here** ở phòng đích. Nếu có **Use this suggestion**, thao tác đó chỉ điền gợi ý, chưa chuyển lượt.
+5. **Thử chuyển phòng (UC08 → UC04):** tạo thêm P902 cùng dịch vụ và ca hợp lệ. Khi phòng quá tải, dùng gợi ý tại `/reception` để lọc phòng nguồn và điền phòng đích. Chọn đúng lượt `waiting`, so sánh thời gian chờ và chọn lý do: quá tải (`overload`), đóng phòng (`closed`), người bệnh yêu cầu (`request`) hoặc khác (`other`). Chỉ chuyển khi quầy xác nhận.
+   - Trên phiếu chuyển, bấm **Phát loa** để kiểm tra lại số, trạng thái chờ và phân công đích. Nếu không xác minh được thì dừng. Nếu hợp lệ, `SpeechSynthesis` chỉ đọc số thứ tự, phòng cũ và phòng mới. Nếu trình duyệt không phát được, nhân viên đọc câu hiển thị.
 6. **Bác sĩ**, mở `/doctor/room`, chọn phòng đang giữ lượt. Bấm **Call Now** → **Start consultation**. Nếu tạo chỉ định, đánh dấu từng bước đã thực hiện trước khi chọn **Complete & free room**.
 7. **Nhân viên hoặc người bệnh có phiên phù hợp** mở `/journey`, nhập **ID lượt khám**. Có thể dùng `/journey?visit=42` nếu ID thật là 42. Kiểm tra lịch sử các lần phân công, chuyển phòng và sự kiện; không nhập số thứ tự thay cho ID.
 
@@ -466,6 +475,7 @@ Kịch bản này bắt đầu bằng **một lượt mới tại quầy**. Khô
 Chỉ dùng số chung khi có sự đồng ý: người xác minh được số có thể quản lý mọi phiếu gắn với số đó. [Hướng dẫn vé gia đình và bàn giao](docs/family-handoffs.md) giải thích giới hạn này. Quét QR chỉ xác minh phiếu, không đổi trạng thái.
 
 - **Gia đình và QR (UC07):** từ phiếu, thêm người thân có tên khác. Chọn đúng người trên `/queue/{id}`, đưa QR cho nhân viên quét tại `/reception`. Khi mã hết hạn, dùng mã mới. Một số có tối đa 5 lượt hoạt động trong ngày, tính cả lượt tại quầy. Tên được chuẩn hóa khoảng trắng, Unicode và chữ hoa/thường.
+- **Cảnh báo đổi phòng (UC07):** khi thẻ trình duyệt đang hiển thị, kiểm tra `/rooms/my-transfers` mỗi 6 giây cho mọi lượt hôm nay cùng số đã xác thực, còn `waiting` hoặc `called` và có phân công mới hiệu lực. Đóng thông báo chỉ ẩn lần chuyển đó trong thẻ hiện tại. Có thể mở đường đi trên bản đồ 3D nếu có phòng đích.
 - **Xét nghiệm (UC06):** tại `/doctor`, dùng tài khoản `staff`, bắt đầu khám như kịch bản A. Thay vì hoàn tất, gửi đến P202. Kiểm tra danh sách chờ kết quả, xác nhận trả kết quả, rồi gọi lại ở khoa ban đầu. Hệ thống ghi nhận việc trả, không lưu kết quả xét nghiệm. Luồng này độc lập với bước chỉ định tại `/doctor/room`.
 - **Chuyển khoa (UC10):** khi đang khám tại `general`, chọn một chuyên khoa đang mở, chẳng hạn `cardiology`, rồi xác nhận. Mở hàng đợi khoa đích và đối chiếu ID trên phiếu. Số được cấp theo hàng mới nên có thể trùng giá trị số cũ.
 
@@ -507,6 +517,8 @@ Cả hai bản đồ dùng [đồ thị hành lang](frontend/lib/clinic2d-data.t
 | Tải phòng | `GET /rooms/snapshot`, `GET /rooms/stream` | Các vai trò nội bộ lấy trạng thái hiện tại hoặc nhận cập nhật SSE |
 | Chỉ định | `POST /rooms/visits/{patient_id}/clinical/orders`, `POST /rooms/clinical/{step_id}/complete` | Nhân viên hoặc quản trị viên tạo và xác nhận bước đã thực hiện |
 | Chuyển lượt | `POST /care/{patient_id}/send`, `GET /care/pending`, `POST /care/steps/{step_id}/return` | Chỉ `staff`. Dùng `step_id` từ danh sách xét nghiệm, không dùng ID của `clinical_steps` |
+| Cảnh báo phòng | `GET /rooms/my-transfers` | Phiên OTP, các lượt đang chờ hoặc được gọi trong gia đình |
+| Đơn ngoài và tái khám | `POST /aftercare/visits/{patient_id}`, `GET /aftercare/pharmacy`, `POST /aftercare/visits/{patient_id}/dispense` | `staff` lập kế hoạch và xác nhận cấp thuốc; người đã xác thực xem qua `GET /aftercare/mine` |
 | Hành trình và QR cá nhân | `GET /rooms/visits/{patient_id}/journey`, `GET /rooms/visits/{patient_id}/ticket` | Hành trình cho chủ phiếu hoặc `staff`/`admin`. Chỉ chủ phiếu lấy ticket, mã không chứa số điện thoại |
 | Xác minh QR | `GET /rooms/visits/{patient_id}/qr`, `POST /rooms/visits/qr/verify` | `staff` hoặc `admin` gửi `payload` và `signature` để xác minh. QR nội bộ từ `/qr` có số điện thoại, không chia sẻ công khai |
 | Danh mục | `GET /hospital/overview`, `POST /hospital/departments`, `POST /hospital/doctors` | Quản lý bệnh viện hoặc quản trị viên |
@@ -644,6 +656,7 @@ Xem thêm [kiểm thử trình duyệt](tests), [workflow CI](.github/workflows/
 |---|---|---|
 | Tự phục vụ | Làm kịch bản A trên DB mới, gửi cùng yêu cầu đăng ký hai lần trước khi gọi | Lần đầu `201`, lần sau `409`; chỉ một lượt và lượt đó đi qua `waiting → called → consulting → completed` |
 | Gia đình và QR | Thêm người thứ hai, thử trùng tên và quét lại mã đã hết hạn | Có hai ID riêng, trùng tên trả `409`, mã hết hạn không hợp lệ |
+| Sau khám | Thử UC11–UC13 với hai thành viên, một lượt chỉ nhắc tái khám | Nhà thuốc chỉ thấy lượt hoàn tất có đơn chờ. Mã sai hoặc cấp lần hai trả `409`. Kiểm tra tệp ICS riêng tư không chứa thông tin nhận diện hay mã đơn và không tạo lượt. |
 | Chuyển lượt | Thử UC06 và UC10 trên hai lượt đang khám, gửi lại yêu cầu cũ | Giữ ID, trả kết quả giữ số gốc, chuyển khoa cấp số theo đích, yêu cầu cũ trả `409` |
 | Phân phòng | Làm kịch bản B, thử trước và sau khi nhận ca | Phòng chưa đủ điều kiện không được gợi ý. Sau khi phân và khám xong, hành trình vẫn truy được |
 | Xung đột | Hai phiên cùng đọc một phiên bản phòng, phiên thứ nhất thay đổi hàng, phiên thứ hai dùng phiên bản cũ | Từ chối thao tác cũ, không gán một người cho hai phòng cùng lúc |
