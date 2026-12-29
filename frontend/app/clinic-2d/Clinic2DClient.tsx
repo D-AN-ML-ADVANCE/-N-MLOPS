@@ -989,8 +989,8 @@ function mapBackdropFor(copy: MapCopy) {
             </g>
             <text x={16} y={802} fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={5} paintOrder="stroke">{copy.exitWest}</text>
             <text x={1170} y={838} textAnchor="end" fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={5} paintOrder="stroke">{copy.exitEast}</text>
-            {/* lifts / stairs markers */}
-            {[{ x: 620, y: 290 }, { x: 620, y: 542 }, { x: 620, y: 668 }].map((p, i) => (
+            {/* Centre the 20-unit lift markers in their 22-unit corridors. */}
+            {[{ x: 620, y: 301 }, { x: 620, y: 553 }, { x: 620, y: 679 }].map((p, i) => (
               <g key={i} aria-hidden="true" transform={`translate(${p.x} ${p.y})`}>
                 <rect x={-29} y={-10} width={58} height={20} rx={4} fill="#334155" />
                 <text textAnchor="middle" dy={3.8} fontSize={11} fontWeight={800} fill="#ffffff">{copy.lift}</text>
@@ -1918,6 +1918,9 @@ export default function Clinic2DClient() {
     if (nextRoom && nextRoom.id !== roomId) listItemRefs.current.get(nextRoom.id)?.focus();
   };
 
+  const mapViewBox = `${view.x} ${view.y} ${view.w} ${view.h}`;
+  const routeScale = Math.max(0.28, view.w / FULL_VIEW.w);
+  const routePins = route ? [route.points[0], selected.door] : [ENTRANCE_POINT];
   const polyline = route ? route.points.map((p) => `${p.x},${p.y}`).join(" ") : "";
   // aria-only limit signalling for the zoom buttons: never the `disabled`
   // attribute, so repeated clicks at a limit stay harmless no-ops (clamped
@@ -1931,7 +1934,7 @@ export default function Clinic2DClient() {
       <main id="main" lang={locale} className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
       <a href="#clinic-room-list" className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">{t("clinic.skipRoomList")}</a>
       <style>{`
-        @keyframes dashmove { to { stroke-dashoffset: -38; } }
+        @keyframes dashmove { to { stroke-dashoffset: 0; } }
         .route-line { animation: dashmove 1.1s linear infinite; }
         @media (prefers-reduced-motion: reduce) {
           .route-line { animation: none !important; } .skip-link { transition: none !important; }
@@ -2148,7 +2151,7 @@ export default function Clinic2DClient() {
           <div className={`relative ${isFullscreen ? "min-h-0 flex-1 overflow-hidden" : ""}`}>
           <svg
             ref={svgRef}
-            viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+            viewBox={mapViewBox}
             className={`block aspect-[1216/812] max-h-[62vh] min-h-[240px] w-full cursor-grab touch-none select-none focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600 active:cursor-grabbing lg:aspect-auto lg:h-[calc(100vh-240px)] lg:max-h-none lg:min-h-0 ${isFullscreen ? "!h-full !max-h-none !min-h-0 !aspect-auto" : ""}`}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -2169,25 +2172,27 @@ export default function Clinic2DClient() {
               // v125: name and short label lines follow the locale (the EN lines
               // were authored against the measured per-cell width budget).
               const rName = roomNameFor(room, locale);
-              const rLines = roomLabelLinesFor(room, locale);
+              const rLinesRaw = roomLabelLinesFor(room, locale);
               const isSel = room.id === selected.id;
               const dim = filtering && !matchIds.has(room.id) && !isSel;
-              const maxLen = Math.max(...rLines.map((l) => l.length));
-              const lineCount = rLines.length;
-              // Reserve the code row at the top (baseline y+16) and the status
-              // strip at the bottom (baseline y+h-6); shrink fs by height too,
-              // otherwise multi-line labels spill into both strips. Rooms with
-              // the "Cho lau" badge (wait >= 20, e.g. P201/P305) also reserve
-              // its 14px row above the status line so it never sits on the
-              // last name line (P305 is 2-line: badge overlapped line 2).
+              // Keep the full name in the accessible label and title; fit two lines on the map.
+              const rNameLines = rLinesRaw.length > 2
+                ? [rLinesRaw[0], `${rLinesRaw[1].trimEnd()}…`]
+                : rLinesRaw;
+              const maxLen = Math.max(...rNameLines.map((l) => l.length));
+              const lineCount = rNameLines.length;
+              // Leave room for the code above and the status and optional wait badge below.
               const hasLongWaitBadge = room.open && room.queueNow > 0 && room.waitMins >= 20;
               const bottomReserve = hasLongWaitBadge ? 39 : 15;
               const availH = Math.max(18, room.rect.h - 20 - bottomReserve);
+              const LINE_STEP = 1.42;
               const fsByHeight = lineCount > 0
-                ? (availH - (lineCount - 1) * 3) / lineCount
+                ? availH / ((lineCount - 1) * LINE_STEP + 1.18)
                 : 15;
-              const fs = Math.max(7.5, Math.min(15, (room.rect.w - 14) / (maxLen * 0.63), fsByHeight)); // 0.60 let P706 name label overflow 0.6u w/ halo (measured stroke bbox)
+              const fs = Math.max(11, Math.min(15, (room.rect.w - 14) / Math.max(1, maxLen * 0.68), fsByHeight));
+              const lineStep = fs * LINE_STEP;
               const cy = room.rect.y + 20 + availH / 2;
+              const labelInnerW = room.rect.w - 12;
               const statusLabel = room.open ? t("clinic.openNow") : t("clinic.closed");
               return (
                 <g
@@ -2236,18 +2241,23 @@ export default function Clinic2DClient() {
                     return (
                       <g pointerEvents="none">
                         <rect x={badgeX} y={badgeY} width={badgeW} height={15.5} rx={7.75} fill="#b45309" stroke="#ffffff" strokeWidth={1} />
-                        <text x={badgeX + badgeW / 2} y={badgeY + 11.5} textAnchor="middle" fontSize={11} fontWeight={800} fill="#ffffff"{...(badgeLabel.length > 12 ? { textLength: badgeW - 8, lengthAdjust: "spacingAndGlyphs" as const } : {})}>{badgeLabel}</text>
+                        <text x={badgeX + badgeW / 2} y={badgeY + 11.5} textAnchor="middle" fontSize={11} fontWeight={800} fill="#ffffff" {...(badgeLabel.length > 12 ? { textLength: badgeW - 8, lengthAdjust: "spacingAndGlyphs" as const } : {})}>{badgeLabel}</text>
                       </g>
                     );
                   })()}
                   <text x={room.rect.x + 8} y={room.rect.y + 16} fontSize={11} fontWeight={800} fill="#334155">{room.code}</text>
                   <circle cx={room.rect.x + room.rect.w - 10} cy={room.rect.y + 12} r={5}
                     fill={room.open ? "#22c55e" : "#94a3b8"} stroke="#ffffff" strokeWidth={1.5} />
-                  {rLines.map((line, i) => {
-                    const ly = cy + (i - (rLines.length - 1) / 2) * (fs + 3) + fs * 0.35;
+                  {rNameLines.map((line, i) => {
+                    const ly = cy + (i - (rNameLines.length - 1) / 2) * lineStep + fs * 0.34;
+                    // Conservative width check (0.72em avg + halo); when it
+                    // exceeds the inner box pin the width with textLength so
+                    // a long label can never bleed into the neighbouring cell.
+                    const pinch = line.length * fs * 0.72 > labelInnerW;
                     return (
                       <text key={i} x={room.rect.x + room.rect.w / 2} y={ly} textAnchor="middle"
-                        fontSize={fs} fontWeight={800} fill="#0f172a" stroke="#ffffff" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round">{line}</text>
+                        fontSize={fs} fontWeight={800} fill="#0f172a" stroke="#ffffff" strokeWidth={3.5} paintOrder="stroke" strokeLinejoin="round"
+                        {...(pinch ? { textLength: labelInnerW, lengthAdjust: "spacingAndGlyphs" as const } : {})}>{line}</text>
                     );
                   })}
                   {(() => {
@@ -2302,24 +2312,29 @@ export default function Clinic2DClient() {
               );
             })}
 
-            {/* route */}
-            {(() => {
-              const ks = Math.max(0.28, view.w / FULL_VIEW.w); // screen-constant route when zoomed
-              const mkR = 11 * ks, mkFs = 12 * ks;
-              return route ? (
-              <g aria-hidden="true">
-                <polyline points={polyline} fill="none" stroke="#ffffff" strokeWidth={10 * ks} strokeLinejoin="round" strokeLinecap="round" opacity={0.75} />
-                <polyline className="route-line" points={polyline} fill="none" stroke="#059669" strokeWidth={5 * ks} strokeDasharray={`${12 * ks} ${7 * ks}`} strokeLinejoin="round" strokeLinecap="round" />
-                <circle cx={route.points[0].x} cy={route.points[0].y} r={mkR} fill="#059669" stroke="#ffffff" strokeWidth={3 * ks} />
-                <text x={route.points[0].x} y={route.points[0].y + mkFs * 0.38} textAnchor="middle" fontSize={mkFs} fontWeight={900} fill="#ffffff">A</text>
-                <circle cx={selected.door.x} cy={selected.door.y} r={mkR} fill="#dc2626" stroke="#ffffff" strokeWidth={3 * ks} />
-                <text x={selected.door.x} y={selected.door.y + mkFs * 0.38} textAnchor="middle" fontSize={mkFs} fontWeight={900} fill="#ffffff">B</text>
-              </g>) : (
-              <g aria-hidden="true">
-                <circle cx={ENTRANCE_POINT.x} cy={ENTRANCE_POINT.y} r={mkR} fill="#059669" stroke="#ffffff" strokeWidth={3 * ks} />
-                <text x={ENTRANCE_POINT.x} y={ENTRANCE_POINT.y + mkFs * 0.38} textAnchor="middle" fontSize={mkFs} fontWeight={900} fill="#ffffff">A</text>
-              </g>);
-            })()}
+          </svg>
+          {/* Keep the animated dashes off the large floor-plan paint layer.
+              The shared viewBox keeps the route and its pins aligned during pan and zoom. */}
+          <svg
+            aria-hidden="true"
+            focusable="false"
+            viewBox={mapViewBox}
+            className="pointer-events-none absolute inset-0 h-full w-full"
+            style={{ isolation: "isolate", transform: "translateZ(0)" }}
+          >
+            {polyline && (
+              <g fill="none" strokeLinejoin="round" strokeLinecap="round">
+                <polyline points={polyline} stroke="#ffffff" strokeWidth={10 * routeScale} opacity={0.75} />
+                <polyline className="route-line" points={polyline} stroke="#059669" strokeWidth={5 * routeScale}
+                  strokeDasharray={`${12 * routeScale} ${7 * routeScale}`} strokeDashoffset={38 * routeScale} />
+              </g>
+            )}
+            {routePins.map((pin, i) => (
+              <g key={i} transform={`translate(${pin.x} ${pin.y}) scale(${routeScale})`}>
+                <circle r={11} fill={i === 0 ? "#059669" : "#dc2626"} stroke="#ffffff" strokeWidth={3} />
+                <text y={4.56} textAnchor="middle" fontSize={12} fontWeight={900} fill="#ffffff">{i === 0 ? "A" : "B"}</text>
+              </g>
+            ))}
           </svg>
           </div>
 
