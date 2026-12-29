@@ -24,6 +24,11 @@ export default function CheckTokenPage() {
   const [failure, setFailure] = useState<FailureState | null>(null);
   const [notFound, setNotFound] = useState(false);
 
+  function rememberPhone() {
+    if (/^[0-9]{10}$/.test(phone)) sessionStorage.setItem("pendingVerifyPhone", phone);
+    else sessionStorage.removeItem("pendingVerifyPhone");
+  }
+
   const runLookup = async (cleanPhone: string) => {
     setError("");
     setFailure(null);
@@ -63,7 +68,8 @@ export default function CheckTokenPage() {
       }
 
       // A record exists, but this browser has not proven the number yet.
-      router.push(`/verify?phone=${cleanPhone}&next=/queue/${patient.id}`);
+      sessionStorage.setItem("pendingVerifyPhone", cleanPhone);
+      router.push(`/verify?next=/queue/${patient.id}`);
     } catch (err) {
       const mapped = classifyFailure(err, "verify.errorUnreachable");
       if (!mapped) return;
@@ -147,11 +153,15 @@ export default function CheckTokenPage() {
                   id="phone"
                   name="phone"
                   type="tel"
+                  readOnly={loading}
+                  autoComplete="tel-national"
+                  inputMode="numeric"
                   maxLength={10}
                   value={phone}
                   onChange={(e) => {
                     setPhone(e.target.value.replace(/\D/g, ""));
                     setError("");
+                    setFailure(null);
                     setNotFound(false);
                   }}
                   onKeyDown={(e) => {
@@ -174,7 +184,7 @@ export default function CheckTokenPage() {
               <div aria-live="polite" className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700">
                 <p>{t("check.notFound")}</p>
                 <Link
-                  href="/verify"
+                  href="/verify" onNavigate={rememberPhone}
                   className="mt-2 inline-block py-1 font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
                 >
                   {t("check.registerNow")}
@@ -202,8 +212,7 @@ export default function CheckTokenPage() {
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
-                    type="button"
-                    onClick={() => void runLookup(phone.trim())}
+                    type="submit"
                     disabled={loading}
                     className="min-h-11 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                   >
@@ -243,7 +252,7 @@ export default function CheckTokenPage() {
             <p className="text-xs font-medium text-ink-muted">
               {t("check.newHere")}{" "}
               <Link
-                href="/verify"
+                href="/verify" onNavigate={rememberPhone}
                 className="inline-block py-1 font-bold text-blue-600 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500"
               >
                 {t("check.getNew")}

@@ -1249,8 +1249,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // (factor = 0.30 * d * tanHalfH / worldW); far labels keep their full world
   // size (factor clamps at 1 beyond the 12 m cull range). With 15% width a
   // 2-line card is ~1.8% of viewport area, so at most two visible doorway
-  // labels stay under 4.5% (gate_v97 threshold). Overview (cull=false) always
-  // restores factor 1, so overview pixels are unchanged. Area signs get the
+  // labels stay under 4.5% (gate_v97 threshold). Area signs get the
   // same treatment (26% width cap) and hidden when the camera is inside them.
   // v99: the width cap alone leaves labels tiny on narrow canvases (mobile
   // canvas is ~356 CSS px wide -> 15% = 53 px; the 0.16 cell line font is
@@ -1276,6 +1275,11 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const areaCoeff = Math.max(0.52, (2 * 110) / vw);
     const markerCoeff = Math.max(0.30, (2 * 72) / vw);
     if (labelAtlas) {
+      // Desktop overview: aim for 64 CSS px per card, capped at 3.51 m
+      // against the 6.25 m column pitch. Zoomed-in cards keep their base size.
+      const overviewWidth = !cull && vw >= 768 ? (2 * 64 * tanH) / vw : 0;
+      if (overviewWidth) camera.updateMatrixWorld(); // Demand frames can end immediately after a camera jump.
+      const view = camera.matrixWorldInverse.elements;
       const attr = labelAtlas.geometry.getAttribute("iVisible") as THREE.InstancedBufferAttribute;
       const arr = attr.array as Float32Array;
       const scaleAttr = labelAtlas.geometry.getAttribute("iScale") as THREE.InstancedBufferAttribute;
@@ -1302,6 +1306,10 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         if (cull) {
           const d = Math.sqrt(d2);
           f = Math.min(1, Math.max(0.05, (labelCoeff * d * tanH) / Math.max(label.worldW, 1e-3)));
+        } else if (overviewWidth) {
+          const { x, y, z } = label.position;
+          const depth = -(view[2] * x + view[6] * y + view[10] * z + view[14]);
+          f = Math.min(1.35, Math.max(1, (overviewWidth * depth) / label.worldW));
         }
         if (arr[i] !== v) { arr[i] = v; dirty = true; }
         const sx = base[i * 2] * f;

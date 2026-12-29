@@ -43,6 +43,7 @@ type QueueStatus = {
 };
 
 const REFRESH_INTERVAL_MS = 5000;
+const terminalStatuses = new Set(["completed", "cancelled", "skipped", "absent"]);
 
 /**
  * True numeric token ids only. Interpolating undefined/an array/the static
@@ -135,6 +136,7 @@ export default function QueueClient() {
   const [queueStatus, setQueueStatus] = useState<QueueStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<FailureState | null>(null);
+  const [stale, setStale] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [missingToken, setMissingToken] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
@@ -168,7 +170,7 @@ export default function QueueClient() {
   // terminal-status notice once the refreshed patient state renders.
   useEffect(() => {
     if (!focusCancelledRef.current) return;
-    if (!patient || !["completed", "cancelled", "skipped"].includes(patient.status)) return;
+    if (!patient || !terminalStatuses.has(patient.status)) return;
     focusCancelledRef.current = false;
     terminalNoticeRef.current?.focus();
   }, [patient]);
@@ -200,6 +202,7 @@ export default function QueueClient() {
     lastAnnouncedRef.current = "";
     setAnnouncement("");
     setPatient(null);
+    setStale(false);
     setQueueStatus(null);
     setFailure(null);
     setNotFound(false);
@@ -223,7 +226,8 @@ export default function QueueClient() {
         }),
       ]);
 
-      if (patientResponse.status === 401 || patientResponse.status === 403) {
+      if (controller.signal.aborted) return;
+      if ([401, 403].includes(patientResponse.status) || [401, 403].includes(queueResponse.status)) {
         // Not signed in for this number — OTP verification unlocks the dashboard.
         // patientFetch already drops the session on 401, but 403 (a live token
         // for a different number) is only handled here: clear it explicitly so
@@ -237,21 +241,19 @@ export default function QueueClient() {
         // Valid-format id that does not exist (incl. >int64, which the API
         // 404s cleanly): same missing-token card as the invalid-id path,
         // not the generic load-error text.
-        if (!hasLoadedRef.current) setNotFound(true);
+        setNotFound(true);
         return;
       }
 
       if (!patientResponse.ok) {
-        if (!hasLoadedRef.current) {
-          setFailure(failureFromStatus(patientResponse.status, "queue.errorLoad"));
-        }
+        if (hasLoadedRef.current) setStale(true);
+        else setFailure(failureFromStatus(patientResponse.status, "queue.errorLoad"));
         return;
       }
 
       if (!queueResponse.ok) {
-        if (!hasLoadedRef.current) {
-          setFailure(failureFromStatus(queueResponse.status, "queue.errorLoad"));
-        }
+        if (hasLoadedRef.current) setStale(true);
+        else setFailure(failureFromStatus(queueResponse.status, "queue.errorLoad"));
         return;
       }
 
@@ -260,11 +262,10 @@ export default function QueueClient() {
         queueResponse.json(),
       ]);
 
+      if (controller.signal.aborted) return;
+      setStale(false);
       setPatient(patientData);
-      terminalRef.current =
-        patientData.status === "completed" ||
-        patientData.status === "cancelled" ||
-        patientData.status === "skipped";
+      terminalRef.current = terminalStatuses.has(patientData.status);
       hasLoadedRef.current = true;
       // Announce once per real status change: position/wait move on every poll,
       // and a live region driven by them would talk over the patient.
@@ -286,7 +287,8 @@ export default function QueueClient() {
       console.error("Queue error:", err);
       // Keep a loaded token visible through a transient poll failure; only
       // surface the full error page when nothing has loaded yet.
-      if (!hasLoadedRef.current) setFailure(mapped);
+      if (hasLoadedRef.current) setStale(true);
+      else setFailure(mapped);
     } finally {
       // A same-route id change (or unmount) aborts this request and either
       // replaces abortRef with the new id's controller or nulls it. Only the
@@ -569,10 +571,8 @@ export default function QueueClient() {
   const statusKey = VISIT_STATUS_KEYS[patient.status];
   const statusLabel = statusKey ? t(statusKey) : patient.status;
 
-  const isTerminal =
-    patient.status === "completed" ||
-    patient.status === "cancelled" ||
-    patient.status === "skipped";
+  const isTerminal = terminalStatuses.has(patient.status);
+  const awaitingRoom = patient.status === "awaiting_assignment";
 
   const canLeaveQueue =
     patient.status === "waiting" || patient.status === "called";
@@ -587,9 +587,9 @@ export default function QueueClient() {
           {t("queue.slip.kicker")}
         </p>
 
-        <h1 className="mt-3 text-4xl font-black">
+        <p className="mt-3 text-4xl font-black">
           Token #{patient.token_number}
-        </h1>
+        </p>
 
         <p className="mt-1 text-sm font-semibold">
           {t("queue.departmentSuffix", { department })}
@@ -618,7 +618,7 @@ export default function QueueClient() {
           </p>
         </div>
 
-        <p className="mt-4 text-xs">{t("queue.slip.note")}</p>
+        <p className="mt-4 text-xs">{isTerminal || awaitingRoom ? statusLabel : t("queue.slip.note")}</p>
       </div>
 
       <div className="mx-auto max-w-5xl print:hidden">
@@ -650,7 +650,7 @@ export default function QueueClient() {
             {t("queue.title")}
           </h1>
 
-          <p className="mt-3 text-ink-subtle">{t("queue.subtitle")}</p>
+          {patient.status === "waiting" && <p className="mt-3 text-ink-subtle">{t("queue.subtitle")}</p>}
         </div>
 
         <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-xl shadow-slate-200/50">
@@ -668,6 +668,14 @@ export default function QueueClient() {
             </p>
           </div>
 
+          {stale && lastUpdated && (
+            <div role="status" className="flex flex-wrap items-center justify-between gap-2 bg-amber-50 px-6 py-3 text-sm text-amber-950">
+              <p>{t("state.staleBody", { time: formatClock(lastUpdated) })}</p>
+              <button type="button" className="min-h-11 font-bold underline" onClick={() => void fetchQueueData()}>
+                {t("state.retryRefresh")}
+              </button>
+            </div>
+          )}
           <div className="flex flex-col gap-3 border-b border-slate-100 bg-slate-50/60 px-6 py-4 sm:flex-row sm:justify-end">
             <button
               type="button"
@@ -677,7 +685,7 @@ export default function QueueClient() {
               {t("common.print")}
             </button>
 
-            {patient.status === "waiting" && queueStatus && (
+            {!stale && patient.status === "waiting" && queueStatus && (
               <button
                 type="button"
                 onClick={() => {
@@ -774,9 +782,9 @@ export default function QueueClient() {
               </p>
 
               <div className="mt-2 flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
+                <span className={`size-2.5 shrink-0 rounded-full ${isTerminal || stale ? "bg-slate-500" : "bg-emerald-600"}`} />
 
-                <p className="font-bold text-emerald-600">{statusLabel}</p>
+                <p className="font-bold text-ink">{statusLabel}</p>
               </div>
             </div>
 
@@ -793,16 +801,12 @@ export default function QueueClient() {
           <div className="border-t border-slate-100 p-6 sm:p-8">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm font-semibold text-blue-600">
-                  {t("queue.liveQueue")}
-                </p>
-
                 <h3 className="mt-1 text-2xl font-bold text-ink">
-                  {t("queue.positionTitle")}
+                  {isTerminal || awaitingRoom ? t("queue.status") : t("queue.positionTitle")}
                 </h3>
               </div>
 
-              {!isTerminal && (
+              {!isTerminal && !stale && (
                 <div className="flex items-center gap-2 rounded-full bg-emerald-100 px-3 py-1">
                   <span className="h-2 w-2 rounded-full bg-emerald-500" />
 
@@ -818,65 +822,75 @@ export default function QueueClient() {
               {announcement}
             </p>
 
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-2xl bg-canvas p-5">
-                <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                  {t("queue.currentlyServing")}
-                </p>
-
-                <p
-                  className="mt-2 text-3xl font-black text-ink"
-                  aria-live="off"
-                >
-                  {queueStatus?.current_token !== null &&
-                  queueStatus?.current_token !== undefined
-                    ? `#${queueStatus.current_token}`
-                    : "—"}
-                </p>
+            {awaitingRoom && (
+              <div className="mt-4 rounded-xl bg-canvas p-4 text-sm text-ink">
+                <p>{t("queue.awaitingRoomHint")}</p>
+                <Link href={`/journey?visit=${patient.id}`} className="inline-flex min-h-11 items-center font-semibold text-blue-700 underline">
+                  {t("journey.title")}
+                </Link>
               </div>
+            )}
+            {!isTerminal && !awaitingRoom && (
+              <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="rounded-2xl bg-canvas p-5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                    {t("queue.currentlyServing")}
+                  </p>
 
-              <div className="rounded-2xl bg-blue-50 p-5">
-                <p className="text-xs font-bold uppercase tracking-wider text-blue-700">
-                  {t("queue.patientsAhead")}
-                </p>
+                  <p
+                    className="mt-2 text-3xl font-black text-ink"
+                    aria-live="off"
+                  >
+                    {queueStatus?.current_token != null
+                      ? `#${queueStatus.current_token}`
+                      : t("card.noneActive")}
+                  </p>
+                </div>
 
-                <p
-                  className="mt-2 text-3xl font-black text-blue-600"
-                  aria-live="off"
-                >
-                  {queueStatus?.patients_ahead ?? "—"}
-                </p>
+                <div className="rounded-2xl bg-blue-50 p-5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-blue-700">
+                    {t("queue.patientsAhead")}
+                  </p>
+
+                  <p
+                    className="mt-2 text-3xl font-black text-blue-600"
+                    aria-live="off"
+                  >
+                    {queueStatus?.patients_ahead ?? t("live.noEstimate")}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-canvas p-5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                    {t("queue.yourPosition")}
+                  </p>
+
+                  <p
+                    className="mt-2 text-3xl font-black text-ink"
+                    aria-live="off"
+                  >
+                    {queueStatus?.queue_position
+                      ? `#${queueStatus.queue_position}`
+                      : t("live.noEstimate")}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl bg-emerald-50 p-5">
+                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+                    {t("queue.estWait")}
+                  </p>
+
+                  <p
+                    className="mt-2 text-3xl font-black text-emerald-600"
+                    aria-live="off"
+                  >
+                    {queueStatus?.estimated_wait_minutes != null
+                      ? `${queueStatus.estimated_wait_minutes} ${t("common.minutes")}`
+                      : t("live.noEstimate")}
+                  </p>
+                </div>
               </div>
-
-              <div className="rounded-2xl bg-canvas p-5">
-                <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
-                  {t("queue.yourPosition")}
-                </p>
-
-                <p
-                  className="mt-2 text-3xl font-black text-ink"
-                  aria-live="off"
-                >
-                  {queueStatus?.queue_position
-                    ? `#${queueStatus.queue_position}`
-                    : "—"}
-                </p>
-              </div>
-
-              <div className="rounded-2xl bg-emerald-50 p-5">
-                <p className="text-xs font-bold uppercase tracking-wider text-emerald-500">
-                  {t("queue.estWait")}
-                </p>
-
-                <p
-                  className="mt-2 text-3xl font-black text-emerald-600"
-                  aria-live="off"
-                >
-                  {queueStatus?.estimated_wait_minutes ?? "—"}{" "}
-                  {t("common.minutes")}
-                </p>
-              </div>
-            </div>
+            )}
 
             {isTerminal && (
               <div
@@ -889,7 +903,7 @@ export default function QueueClient() {
                     ? t("queue.completedTitle")
                     : patient.status === "cancelled"
                       ? t("queue.cancelledTitle")
-                      : t("queue.skippedTitle")}
+                      : patient.status === "absent" ? t("status.absent") : t("queue.skippedTitle")}
                 </p>
 
                 <p className="mt-1 text-sm leading-6 text-amber-700">
@@ -907,28 +921,30 @@ export default function QueueClient() {
               </div>
             )}
 
-            <div className="mt-5 rounded-2xl border border-blue-100 bg-blue-50 p-5">
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-sm font-semibold text-blue-600">
-                    {t("queue.liveMessage")}
-                  </p>
+            {!isTerminal && !stale && (
+              <div className="mt-5 rounded-2xl border border-blue-100 bg-blue-50 p-5">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-semibold text-blue-600">
+                      {t("queue.liveMessage")}
+                    </p>
 
-                  <p className="mt-1 text-sm leading-6 text-ink-muted">
-                    {t("queue.autoRefresh")}
-                  </p>
+                    <p className="mt-1 text-sm leading-6 text-ink-muted">
+                      {t("queue.autoRefresh")}
+                    </p>
+                  </div>
+
+                  {lastUpdated && (
+                    <p
+                      className="text-xs font-semibold text-ink-muted"
+                      aria-live="off"
+                    >
+                      {t("queue.updated", { time: formatClock(lastUpdated) })}
+                    </p>
+                  )}
                 </div>
-
-                {lastUpdated && (
-                  <p
-                    className="text-xs font-semibold text-ink-muted"
-                    aria-live="off"
-                  >
-                    {t("queue.updated", { time: formatClock(lastUpdated) })}
-                  </p>
-                )}
               </div>
-            </div>
+            )}
           </div>
 
           {/* REGISTRATION DETAILS */}

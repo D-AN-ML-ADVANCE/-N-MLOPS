@@ -9,7 +9,7 @@ import {
   failureText,
   type FailureState,
 } from "@/lib/fetch-state";
-import { useI18n, type TranslationKey } from "@/lib/i18n";
+import { DEPARTMENT_KEYS, useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import { patientLandingRoute, setPatientSession } from "@/lib/auth";
@@ -47,11 +47,21 @@ function VerifyFlow() {
   const searchParams = useSearchParams();
   const { t } = useI18n();
 
-  // ?phone=... (from Check Token) pre-fills the number to verify.
+  // Older links can still include a phone. New lookups pass it only within this tab.
   const [phone, setPhone] = useState(() => {
     const preset = searchParams.get("phone") ?? "";
     return /^[0-9]{10}$/.test(preset) ? preset : "";
   });
+  const originalPhone = useRef(phone);
+  useEffect(() => {
+    const pending = sessionStorage.getItem("pendingVerifyPhone");
+    sessionStorage.removeItem("pendingVerifyPhone");
+    if (pending && /^[0-9]{10}$/.test(pending) && !searchParams.has("phone")) {
+      originalPhone.current = pending;
+      setPhone((current) => current || pending);
+    }
+  }, [searchParams]);
+  const retrySend = useRef(false);
   const [otp, setOtp] = useState("");
   const [otpSent, setOtpSent] = useState(false);
   const [devCode, setDevCode] = useState("");
@@ -110,6 +120,7 @@ function VerifyFlow() {
       return;
     }
 
+    retrySend.current = true;
     sendingRef.current = true;
     setSending(true);
 
@@ -142,7 +153,7 @@ function VerifyFlow() {
   }
 
   async function handleVerifyOtp() {
-    if (verifyingRef.current) return;
+    if (sendingRef.current || verifyingRef.current) return;
     setError("");
     setNetFailure(null);
     setMessage("");
@@ -159,6 +170,7 @@ function VerifyFlow() {
       return;
     }
 
+    retrySend.current = false;
     verifyingRef.current = true;
     setVerifying(true);
 
@@ -182,11 +194,15 @@ function VerifyFlow() {
 
       // `?next=` (from Check Token) opens that token; otherwise an existing
       // visit reopens and a first-time patient continues to registration.
-      const next = new URLSearchParams(window.location.search).get("next");
-      if (next && /^\/queue\/\d+$/.test(next)) {
-        router.push(next);
+      const next = searchParams.get("next");
+      if (next && (!originalPhone.current || originalPhone.current === phone) && /^\/queue\/\d+$/.test(next)) {
+        router.replace(next);
       } else {
-        router.push(await patientLandingRoute(phone));
+        const route = await patientLandingRoute(phone);
+        const code = searchParams.get("department");
+        router.replace(route === "/register" && code && Object.hasOwn(DEPARTMENT_KEYS, code)
+          ? `/register?department=${code}`
+          : route);
       }
     } catch (err) {
       const mapped = classifyFailure(err, "verify.errorUnreachable");
@@ -245,6 +261,8 @@ function VerifyFlow() {
                     name="phone"
                     type="tel"
                     inputMode="numeric"
+                    autoComplete="tel-national"
+                    readOnly={sending}
                     value={phone}
                     onChange={(e) =>
                       setPhone(e.target.value.replace(/\D/g, "").slice(0, 10))
@@ -315,6 +333,8 @@ function VerifyFlow() {
                   name="otp"
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
+                  readOnly={sending || verifying}
                   value={otp}
                   onChange={(e) =>
                     setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))
@@ -332,7 +352,7 @@ function VerifyFlow() {
 
                 <button
                   type="submit"
-                  disabled={verifying}
+                  disabled={sending || verifying}
                   aria-live="polite"
                   className="mt-6 w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 >
@@ -358,13 +378,14 @@ function VerifyFlow() {
 
                 <button
                   type="button"
-                  disabled={verifying}
+                  disabled={sending || verifying}
                   onClick={() => {
                     setOtpSent(false);
                     setOtp("");
                     setDevCode("");
                     setMessage("");
                     setError("");
+                    setNetFailure(null);
                     setResendIn(0);
                   }}
                   className="mt-1 w-full rounded-xl px-6 py-3 text-sm font-semibold text-ink-muted transition hover:bg-canvas hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -397,7 +418,7 @@ function VerifyFlow() {
                     type="button"
                     onClick={() => {
                       setNetFailure(null);
-                      if (otpSent) void handleVerifyOtp();
+                      if (!retrySend.current) void handleVerifyOtp();
                       else void requestOtp();
                     }}
                     disabled={sending || verifying}

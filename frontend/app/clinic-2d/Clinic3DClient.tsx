@@ -1133,8 +1133,8 @@ export default function Clinic3DClient() {
                 <p className="rounded-full bg-white/90 px-4 py-2 text-sm font-bold text-slate-700 shadow">{t("clinic.loading3d")}</p>
               </div>
             ) : null}
-          <div role="img" title={`A: ${routeOriginFor(routeOriginLabel(selected), locale)} · B: ${selected.code} — ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: routeOriginFor(routeOriginLabel(selected), locale), b: `${selected.code} — ${roomNameFor(selected, locale)}` })} className="absolute bottom-3 right-3 z-20 max-w-[55%] sm:max-w-[48%] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
-            A: {routeOriginFor(routeOriginLabel(selected), locale).charAt(0).toUpperCase() + routeOriginFor(routeOriginLabel(selected), locale).slice(1)} · B: {selected.code} — {roomNameFor(selected, locale)}
+          <div role="img" title={`A: ${routeOriginFor(routeOriginLabel(selected), locale)} · B: ${selected.code} · ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: routeOriginFor(routeOriginLabel(selected), locale), b: `${selected.code} · ${roomNameFor(selected, locale)}` })} className="absolute bottom-3 right-3 z-20 max-w-[calc(100%-1.5rem)] truncate rounded-full sm:max-w-[48%] bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow">
+            <span className="hidden sm:inline">A: {routeOriginFor(routeOriginLabel(selected), locale).charAt(0).toUpperCase() + routeOriginFor(routeOriginLabel(selected), locale).slice(1)} · </span>B: {selected.code} · {roomNameFor(selected, locale)}
           </div>
           <div id="clinic3d-live" role="status" aria-live="polite" className={`pointer-events-none absolute left-3 top-[64px] z-30 max-w-[calc(100%-160px)] truncate rounded-full bg-slate-900/85 px-3 py-1.5 text-xs font-bold text-white shadow transition-opacity duration-500 motion-reduce:transition-none ${announcement ? "opacity-100" : "opacity-0"}`}>
             {announcement}

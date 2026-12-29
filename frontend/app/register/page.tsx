@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useI18n, type TranslationKey } from "@/lib/i18n";
+import { DEPARTMENT_KEYS, useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import { clearPatientSession, patientFetch } from "@/lib/auth";
@@ -54,6 +54,7 @@ export default function RegisterPage() {
     department?: string;
   }>({});
 
+  const submitting = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
   const [netFailure, setNetFailure] = useState<FailureState | null>(null);
@@ -78,6 +79,8 @@ export default function RegisterPage() {
     }
 
     setVerifiedPhone(phone);
+    const code = new URLSearchParams(window.location.search).get("department");
+    if (code && Object.hasOwn(DEPARTMENT_KEYS, code)) setDepartment(code);
   }, [router]);
 
   // --------------------------------------------------
@@ -135,10 +138,7 @@ export default function RegisterPage() {
   ) => {
     e.preventDefault();
 
-    // Re-entry guard beyond the disabled button: a second submit fired
-    // before React re-renders (double-click/Enter) must not POST twice;
-    // the 409 path only rescues a token already committed server-side.
-    if (isSubmitting) return;
+    if (submitting.current) return;
 
     const isValid = validateForm();
 
@@ -148,6 +148,7 @@ export default function RegisterPage() {
 
     setServerError("");
     setNetFailure(null);
+    submitting.current = true;
     setIsSubmitting(true);
 
     try {
@@ -175,7 +176,8 @@ export default function RegisterPage() {
         if (response.status === 401) {
           // The OTP session expired — verify again, then come back.
           clearPatientSession();
-          router.replace(`/verify?phone=${verifiedPhone}`);
+          sessionStorage.setItem("pendingVerifyPhone", verifiedPhone);
+          router.replace(`/verify?department=${department}`);
           return;
         }
 
@@ -221,6 +223,7 @@ export default function RegisterPage() {
       setServerError(registerErrorMessage(error, t));
 
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
@@ -422,46 +425,9 @@ export default function RegisterPage() {
                   {t("register.departmentPlaceholder")}
                 </option>
 
-                <option value="general">
-                  {t("dept.general")}
-                </option>
-
-                <option value="dental">
-                  {t("dept.dental")}
-                </option>
-
-                <option value="cardiology">
-                  {t("dept.cardiology")}
-                </option>
-
-                <option value="gastro">
-                  {t("dept.gastro")}
-                </option>
-
-                <option value="orthopedics">
-                  {t("dept.orthopedics")}
-                </option>
-
-                <option value="neurology">
-                  {t("dept.neurology")}
-                </option>
-
-                <option value="emergency">
-                  {t("dept.emergency")}
-                </option>
-
-                <option value="surgery">
-                  {t("dept.surgery")}
-                </option>
-
-                <option value="general_medicine">
-                  {t("dept.general_medicine")}
-                </option>
-
-                <option value="icu">
-                  {t("dept.icu")}
-                </option>
-
+                {Object.entries(DEPARTMENT_KEYS).map(([code, key]) => (
+                  <option key={code} value={code}>{t(key)}</option>
+                ))}
               </select>
 
               {errors.department && (

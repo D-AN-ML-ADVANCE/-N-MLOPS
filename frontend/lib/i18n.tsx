@@ -29,8 +29,6 @@ const en = {
   "brand.tagline": "Smart Hospital Flow",
 
   "nav.liveOpds": "Live OPDs",
-  "nav.howItWorks": "How It Works",
-  "nav.features": "Features",
   "nav.checkToken": "Check My Token",
   "nav.staff": "Staff",
   "nav.hospital": "Hospital",
@@ -86,30 +84,9 @@ const en = {
   "notFound.description":
     "This link does not exist. If you followed a queue link, open your token from the home page with your mobile number.",
 
-  "home.systemOnline": "Hospital System Online",
-  "home.getToken": "Get My Token →",
-
-  "hero.badge": "Live OPD Wait-Time Transparency",
-  "hero.title1": "Know the queue",
-  "hero.title2": "before you arrive.",
-  "hero.subtitle":
-    "QueueLess provides real-time visibility into hospital outpatient departments, doctor availability, live patient queues, and estimated wait times. No more standing blindly in crowded waiting rooms.",
-  "hero.ctaPrimary": "Get My Digital Token →",
-  "hero.ctaSecondary": "Track Existing Token",
-
-  "metrics.activeOpds": "Active OPDs",
-  "metrics.specialists": "Specialists",
-  "metrics.waiting": "Patients Waiting",
-  "metrics.avgWait": "Avg. Queue Wait",
-  "metrics.accepting": "Accepting patients",
-  "metrics.onDuty": "On duty today",
-  "metrics.acrossAll": "Across all OPDs",
-  "metrics.currentAverage": "Current hospital average",
-
-  "live.kicker": "Live Hospital Database",
-  "live.title": "Current OPD Queue & Availability",
-  "live.description":
-    "Real-time queue loads directly from the hospital database. To protect patient confidentiality, personal tokens and names are only visible on your private verified queue dashboard.",
+  "live.title": "Department wait times",
+  "live.summary": "{open} of {total} departments open · {waiting} waiting",
+  "live.noEstimate": "Unavailable",
   "live.updated": "Updated {time}",
   "live.fetching": "Fetching live data...",
 
@@ -117,67 +94,21 @@ const en = {
   "error.offlineDescription":
     "FastAPI backend is currently unreachable at {url}. If this is the first request in a while, the free-tier server may be waking up — wait about 50 seconds and press Refresh. Operators: check that the backend is running and redeployed.",
 
-  "card.opdDept": "OPD Department",
-  "card.attending": "Attending Specialist",
-  "card.inQueue": "In Queue",
-  "card.patientWaiting": "patient waiting",
-  "card.patientsWaiting": "patients waiting",
-  "card.estWait": "Est. Wait",
-  "card.approximate": "approximate",
-  "card.nowServing": "Now Serving",
+  "card.inQueue": "Waiting",
+  "card.estWait": "Estimated wait",
+  "card.nowServing": "Now serving",
   "card.noneActive": "None active",
-  "card.opdHours": "OPD Hours",
   "card.noOpds": "No OPD records currently active.",
 
   "status.available": "Available",
   "status.busy": "Busy",
-  "status.onBreak": "Doctor on Break",
+  "status.onBreak": "On break",
   "wait.noWait": "No wait",
 
-  "how.kicker": "Transparent Patient Flow",
   "how.stepLabel": "STEP {number}",
-  "how.title": "Public transparency first. Private queue after verification.",
-  "how.step1.title": "Check OPD Availability",
-  "how.step1.description":
-    "Explore real-time queues, assigned doctors, and estimated wait times before stepping out of your house.",
-  "how.step2.title": "Verify Mobile & Register",
-  "how.step2.description":
-    "Verify your 10-digit phone number with an OTP to prevent fraudulent entries and generate your department token.",
-  "how.step3.title": "Track Live Queue Position",
-  "how.step3.description":
-    "Watch your live queue position, see how many patients are ahead, and know exactly when to head to the consultation room.",
 
-  "features.kicker": "Built for Modern Healthcare",
-  "features.title": "Engineered for realistic hospital flow.",
-  "features.description":
-    "QueueLess blends patient-facing convenience with hospital staff operational support, priority management, and bottleneck visibility.",
-  "features.tokens.title": "Department-Aware Tokens",
-  "features.tokens.description":
-    "Tokens are sequential and isolated per department, restarting every hospital day. Every registration is recorded directly in the database as the single source of truth.",
-  "features.priority.title": "Priority-Aware Scheduling",
-  "features.priority.description":
-    "Emergency, elderly, and pregnant cases are prioritized based on hospital workflow rules, avoiding naive first-come-first-served bottlenecks.",
-  "features.wait.title": "Transparent Wait Estimation",
-  "features.wait.description":
-    "Clear calculations based on active patients ahead and standard consultation durations, with no hidden guesswork.",
-  "features.privacy.title": "Privacy-First Design",
-  "features.privacy.description":
-    "Public screens display only operational statistics. Medical reasons, personal names, and private tokens are strictly protected.",
-  "features.staff.title": "Staff Queue Control",
-  "features.staff.description":
-    "Authorized doctors and attendants can call, consult, complete, skip, or requeue patients with full traceability across all transitions.",
-  "features.insights.title": "Hospital Operational Insights",
-  "features.insights.description":
-    "Track queue arrival velocities, peak congestion hours, and doctor utilization to optimize resource allocations.",
+  "features.privacy.title": "Privacy",
 
-  "cta.kicker": "Skip The Physical Line",
-  "cta.title": "Ready to get your OPD token?",
-  "cta.description":
-    "Verify your mobile number, select your department, and monitor your turn from your phone. Arrive when your doctor is ready.",
-  "cta.primary": "Get My Token Now →",
-  "cta.secondary": "Track Existing Token",
-
-  "footer.tagline": "Intelligent Hospital Queue & Patient Flow System",
   "footer.home": "Home",
   "footer.check": "Check Token",
   "footer.get": "Get Token",
@@ -279,7 +210,6 @@ const en = {
   "queue.patient": "Patient",
   "queue.status": "Status",
   "queue.priority": "Priority",
-  "queue.liveQueue": "Live Queue",
   "queue.positionTitle": "Your Current Position",
   "queue.live": "LIVE",
   "queue.currentlyServing": "Currently Serving",
@@ -323,6 +253,9 @@ const en = {
     "Keep this slip with you. Your queue position is shown on the QueueLess dashboard and refreshes every 5 seconds.",
   "queue.cancelFailed": "Could not cancel this token.",
 
+  "status.awaitingRoom": "Waiting for a room",
+  "status.absent": "Marked absent",
+  "queue.awaitingRoomHint": "Reception has your token. Your queue position will appear once staff assign a room.",
   "status.waiting": "Waiting",
   "status.called": "Called",
   "status.consulting": "Consulting",
@@ -1012,8 +945,6 @@ const en = {
   "live.lastUpdated": "Last updated {time}",
   "live.staleChip": "Older data",
   "live.recovered": "Live again, updated {time}",
-  "live.pollNote":
-    "This board refreshes by itself every few seconds while the tab is open.",
 } as const;
 
 export type TranslationKey = keyof typeof en;
@@ -1022,8 +953,6 @@ const hi: Record<TranslationKey, string> = {
   "brand.tagline": "स्मार्ट अस्पताल प्रवाह",
 
   "nav.liveOpds": "लाइव OPD",
-  "nav.howItWorks": "यह कैसे काम करता है",
-  "nav.features": "विशेषताएँ",
   "nav.checkToken": "मेरा टोकन देखें",
   "nav.staff": "स्टाफ़",
   "nav.hospital": "हॉस्पिटल",
@@ -1074,30 +1003,9 @@ const hi: Record<TranslationKey, string> = {
   "notFound.description":
     "यह लिंक मौजूद नहीं है। यदि आप कतार के लिंक से आए हैं, तो मुख्य पृष्ठ से अपने मोबाइल नंबर से अपना टोकन खोलें।",
 
-  "home.systemOnline": "अस्पताल प्रणाली ऑनलाइन",
-  "home.getToken": "मेरा टोकन लें →",
-
-  "hero.badge": "लाइव OPD प्रतीक्षा-समय पारदर्शिता",
-  "hero.title1": "कतार पहले से जानें,",
-  "hero.title2": "पहुँचने से पहले।",
-  "hero.subtitle":
-    "QueueLess अस्पताल के ओपीडी विभागों, डॉक्टर की उपलब्धता, लाइव मरीज़ कतार और अनुमानित प्रतीक्षा समय की रीयल-टाइम जानकारी देता है। भीड़ भरे प्रतीक्षा कक्ष में खड़े रहने की ज़रूरत नहीं।",
-  "hero.ctaPrimary": "मेरा डिजिटल टोकन लें →",
-  "hero.ctaSecondary": "मौजूदा टोकन ट्रैक करें",
-
-  "metrics.activeOpds": "सक्रिय OPD",
-  "metrics.specialists": "विशेषज्ञ",
-  "metrics.waiting": "प्रतीक्षारत मरीज़",
-  "metrics.avgWait": "औसत कतार प्रतीक्षा",
-  "metrics.accepting": "मरीज़ स्वीकार कर रहे हैं",
-  "metrics.onDuty": "आज ड्यूटी पर",
-  "metrics.acrossAll": "सभी OPD में",
-  "metrics.currentAverage": "अस्पताल का वर्तमान औसत",
-
-  "live.kicker": "लाइव अस्पताल डेटाबेस",
-  "live.title": "वर्तमान OPD कतार और उपलब्धता",
-  "live.description":
-    "अस्पताल के डेटाबेस से सीधे रीयल-टाइम कतार की जानकारी। मरीज़ों की गोपनीयता के लिए व्यक्तिगत टोकन और नाम केवल आपके निजी सत्यापित कतार डैशबोर्ड पर दिखाई देते हैं।",
+  "live.title": "विभागों में प्रतीक्षा समय",
+  "live.summary": "{total} में से {open} विभाग खुले हैं · {waiting} प्रतीक्षारत",
+  "live.noEstimate": "उपलब्ध नहीं",
   "live.updated": "अपडेट {time}",
   "live.fetching": "लाइव डेटा प्राप्त हो रहा है...",
 
@@ -1105,16 +1013,10 @@ const hi: Record<TranslationKey, string> = {
   "error.offlineDescription":
     "FastAPI बैकएंड {url} पर उपलब्ध नहीं है। यदि कुछ समय से पहला अनुरोध है, तो फ्री-टियर सर्वर जाग रहा होगा — लगभग 50 सेकंड प्रतीक्षा करें और Refresh दबाएँ।",
 
-  "card.opdDept": "OPD विभाग",
-  "card.attending": "उपस्थित विशेषज्ञ",
   "card.inQueue": "कतार में",
-  "card.patientWaiting": "मरीज़ प्रतीक्षारत",
-  "card.patientsWaiting": "मरीज़ प्रतीक्षारत",
   "card.estWait": "अनुमानित प्रतीक्षा",
-  "card.approximate": "लगभग",
   "card.nowServing": "अभी सेवा में",
   "card.noneActive": "कोई सक्रिय नहीं",
-  "card.opdHours": "OPD समय",
   "card.noOpds": "अभी कोई OPD सक्रिय नहीं है।",
 
   "status.available": "उपलब्ध",
@@ -1122,50 +1024,10 @@ const hi: Record<TranslationKey, string> = {
   "status.onBreak": "डॉक्टर अवकाश पर",
   "wait.noWait": "प्रतीक्षा नहीं",
 
-  "how.kicker": "पारदर्शी मरीज़ प्रवाह",
   "how.stepLabel": "चरण {number}",
-  "how.title": "पहले सार्वजनिक पारदर्शिता। सत्यापन के बाद निजी कतार।",
-  "how.step1.title": "OPD उपलब्धता देखें",
-  "how.step1.description":
-    "घर से निकलने से पहले रीयल-टाइम कतार, नियुक्त डॉक्टर और अनुमानित प्रतीक्षा समय देखें।",
-  "how.step2.title": "मोबाइल सत्यापित करें और पंजीकरण करें",
-  "how.step2.description":
-    "धोखाधड़ी से बचने के लिए OTP से अपना 10-अंकीय मोबाइल नंबर सत्यापित करें और अपने विभाग का टोकन बनाएँ।",
-  "how.step3.title": "लाइव कतार स्थिति ट्रैक करें",
-  "how.step3.description":
-    "अपनी लाइव कतार स्थिति देखें, जानें कि आपसे आगे कितने मरीज़ हैं, और ठीक समय पर परामर्श कक्ष पहुँचें।",
 
-  "features.kicker": "आधुनिक स्वास्थ्य सेवा के लिए निर्मित",
-  "features.title": "वास्तविक अस्पताल प्रवाह के लिए डिज़ाइन किया गया।",
-  "features.description":
-    "QueueLess मरीज़ों की सुविधा को अस्पताल स्टाफ़ के संचालन समर्थन, प्राथमिकता प्रबंधन और भीड़-स्थिति की जानकारी के साथ जोड़ता है।",
-  "features.tokens.title": "विभाग-आधारित टोकन",
-  "features.tokens.description":
-    "टोकन क्रमिक होते हैं और प्रत्येक विभाग के लिए अलग रखे जाते हैं, तथा हर अस्पताल दिवस पर नए सिरे से शुरू होते हैं। प्रत्येक पंजीकरण सीधे डेटाबेस में दर्ज होता है।",
-  "features.priority.title": "प्राथमिकता-आधारित कतार",
-  "features.priority.description":
-    "आपातकाल, वरिष्ठ नागरिक और गर्भवती मामलों को अस्पताल के कार्यप्रवाह नियमों के अनुसार प्राथमिकता दी जाती है, जिससे सिर्फ़ पहले-आओ-पहले-पाओ वाली भीड़ नहीं बनती।",
-  "features.wait.title": "पारदर्शी प्रतीक्षा अनुमान",
-  "features.wait.description":
-    "आगे मौजूद मरीज़ों और मानक परामर्श अवधि के आधार पर स्पष्ट गणना, बिना किसी छिपे अनुमान के।",
-  "features.privacy.title": "गोपनीयता-प्रथम डिज़ाइन",
-  "features.privacy.description":
-    "सार्वजनिक स्क्रीन केवल संचालन संबंधी आँकड़े दिखाती हैं। चिकित्सीय कारण, व्यक्तिगत नाम और निजी टोकन पूरी तरह सुरक्षित रहते हैं।",
-  "features.staff.title": "स्टाफ़ कतार नियंत्रण",
-  "features.staff.description":
-    "अधिकृत डॉक्टर और सहायक मरीज़ों को बुला सकते हैं, परामर्श शुरू कर सकते हैं, पूरा कर सकते हैं, छोड़ सकते हैं या फिर से कतार में डाल सकते हैं।",
-  "features.insights.title": "अस्पताल संचालन अंतर्दृष्टि",
-  "features.insights.description":
-    "संसाधन आवंटन बेहतर करने के लिए कतार आगमन गति, व्यस्ततम घंटे और डॉक्टर उपयोगिता ट्रैक करें।",
+  "features.privacy.title": "गोपनीयता",
 
-  "cta.kicker": "शारीरिक कतार छोड़ें",
-  "cta.title": "अपना OPD टोकन लेने के लिए तैयार हैं?",
-  "cta.description":
-    "अपना मोबाइल नंबर सत्यापित करें, विभाग चुनें और अपने फ़ोन से अपनी बारी देखें। जब डॉक्टर तैयार हों तब पहुँचें।",
-  "cta.primary": "अभी मेरा टोकन लें →",
-  "cta.secondary": "मौजूदा टोकन ट्रैक करें",
-
-  "footer.tagline": "बुद्धिमान अस्पताल कतार और मरीज़ प्रवाह प्रणाली",
   "footer.home": "होम",
   "footer.check": "टोकन देखें",
   "footer.get": "टोकन लें",
@@ -1267,7 +1129,6 @@ const hi: Record<TranslationKey, string> = {
   "queue.patient": "मरीज़",
   "queue.status": "स्थिति",
   "queue.priority": "प्राथमिकता",
-  "queue.liveQueue": "लाइव कतार",
   "queue.positionTitle": "आपकी वर्तमान स्थिति",
   "queue.live": "लाइव",
   "queue.currentlyServing": "अभी सेवा में",
@@ -1311,6 +1172,9 @@ const hi: Record<TranslationKey, string> = {
     "यह पर्ची अपने पास रखें। आपकी कतार स्थिति QueueLess डैशबोर्ड पर दिखाई देती है और हर 5 सेकंड में अपडेट होती है।",
   "queue.cancelFailed": "यह टोकन रद्द नहीं हो सका।",
 
+  "status.awaitingRoom": "कमरे के आवंटन की प्रतीक्षा है",
+  "status.absent": "अनुपस्थित दर्ज किया गया",
+  "queue.awaitingRoomHint": "रिसेप्शन पर आपका टोकन दर्ज है। कमरा मिलने पर कतार में आपकी स्थिति दिखेगी।",
   "status.waiting": "प्रतीक्षारत",
   "status.called": "बुलाया गया",
   "status.consulting": "परामर्श जारी",
@@ -1982,8 +1846,6 @@ const hi: Record<TranslationKey, string> = {
   "live.lastUpdated": "अंतिम अपडेट {time}",
   "live.staleChip": "पुराना डेटा",
   "live.recovered": "फिर लाइव, अपडेट {time}",
-  "live.pollNote":
-    "यह बोर्ड टैब खुला रहने पर हर कुछ सेकंड में स्वयं रीफ़्रेश होता है।",
 };
 
 const dictionaries: Record<Locale, Record<TranslationKey, string>> = { en, hi };
@@ -2002,6 +1864,8 @@ export const DEPARTMENT_KEYS: Record<string, TranslationKey> = {
 };
 
 export const VISIT_STATUS_KEYS: Record<string, TranslationKey> = {
+  awaiting_assignment: "status.awaitingRoom",
+  absent: "status.absent",
   waiting: "status.waiting",
   called: "status.called",
   consulting: "status.consulting",

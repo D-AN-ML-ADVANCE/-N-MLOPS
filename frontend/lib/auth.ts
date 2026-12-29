@@ -290,7 +290,7 @@ export async function patientFetch(path: string, init: RequestInit = {}): Promis
 /**
  * Where a patient with a verified session should land next.
  *
- * Opens their live token when the number holds an ACTIVE visit (waiting,
+ * Opens their live token when the number holds an ACTIVE visit (awaiting assignment, waiting,
  * called, consulting) and falls back to the registration form otherwise.
  * A terminal visit (completed, cancelled, skipped) must never trap the
  * patient on an old token page — they came back for a new token.
@@ -306,7 +306,7 @@ export async function patientLandingRoute(phone: string): Promise<string> {
         typeof record.id === "number"
       ) {
         const status = String(record.status ?? "").toLowerCase();
-        if (["waiting", "called", "consulting"].includes(status)) {
+        if (["awaiting_assignment", "waiting", "called", "consulting"].includes(status)) {
           return `/queue/${record.id}`;
         }
       }
