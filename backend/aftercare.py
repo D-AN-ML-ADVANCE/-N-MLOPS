@@ -180,7 +180,7 @@ def mine(claims: dict = Depends(require_patient_token), db: Session = Depends(ge
 
 @router.get('/pharmacy', dependencies=[staff])
 def pharmacy(db: Session = Depends(get_db)):
-    rows = _completed(db).filter(Aftercare.pharmacy_status == 'pending').order_by(
+    rows = _completed(db).filter(Aftercare.department == db.info["duty"].department if db.info.get("duty") else True, Aftercare.pharmacy_status == 'pending').order_by(
         Aftercare.created_at, Aftercare.patient_id)
     return [dict(_plan(row), name=name, age=age) for row, name, age in rows]
 

@@ -31,6 +31,7 @@ from sqlalchemy import Float, case, cast, func, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload as _selectinload
 
+import permissions
 from auth import decode_token, _active_employee, _secret_is_valid, claims_may_access, require_patient_or_role, require_role
 from database import get_db
 from database import ist_day_of as _ist_day_of_created, is_token_unique_violation as _is_token_violation, phone_intake_lock as _phone_intake_lock
@@ -735,6 +736,7 @@ def _shift_out(shift: RoomShift) -> dict:
 
 
 def _assignment_out(assignment: Assignment, db: Session, patient: Patient | None = None) -> dict:
+    permissions.check_patient(db, patient)
     room = db.query(Room).filter(Room.id == assignment.room_id).first()
     return {
         "id": assignment.id,
@@ -1128,14 +1130,14 @@ def list_awaiting(
     if limit is None:
         rows = (
             db.query(Patient)
-            .filter(care.at_reception(), Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
+            .filter(care.at_reception(), Patient.department == db.info["duty"].department if db.info.get("duty") else True, Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
             .order_by(Patient.created_at.asc(), Patient.token_number.asc())
             .all()
         )
         return [_visit_out(p) for p in rows]
     q = (
         db.query(Patient)
-        .filter(care.at_reception(), Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
+        .filter(care.at_reception(), Patient.department == db.info["duty"].department if db.info.get("duty") else True, Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
         .order_by(Patient.created_at.asc(), Patient.token_number.asc(), Patient.id.asc())
     )
     total = q.count()
@@ -1170,7 +1172,7 @@ def room_queue(room_id: int, db: Session = Depends(get_db)):
         .order_by(_prio.asc(), Patient.token_number.asc())
         .all()
     )
-    return [_visit_out(p, a) for p, a in rows]
+    return [_visit_out(p, a) for p, a in rows if not db.info.get("duty") or p.department == db.info["duty"].department]
 
 
 # ---------------------------------------------------------------------------
@@ -1211,6 +1213,7 @@ def _create_reception_visit_locked(payload: VisitCreate, db: Session = Depends(g
     from schemas.patient import check_family_intake, member_name
 
     def replay(row):
+        permissions.check_patient(db, row)
         if row.phone != payload.phone or member_name(row.name) != member_name(payload.name) or row.age != payload.age:
             raise HTTPException(409, "Intake key already used for another patient.")
         return _visit_out(row)
@@ -2057,12 +2060,26 @@ def permission_matrix(db: Session = Depends(get_db)):
     if room_ids and "room_staff_assignments" in set(_inspect(db.get_bind()).get_table_names()):
         for a in db.query(RoomStaffAssignment).filter(RoomStaffAssignment.room_id.in_(room_ids)).all():
             assigns_by_room.setdefault(a.room_id, []).append(a)
+    from models.user import User
+    instant = _utcnow()
+    roster = db.query(permissions.Duty, RoomShift, User).join(
+        RoomShift, RoomShift.id == permissions.Duty.shift).join(
+        User, User.id == permissions.Duty.employee).filter(
+        permissions.Duty.ended.is_(None), User.is_active.is_(True),
+        RoomShift.open_at <= instant, RoomShift.close_at > instant, RoomShift.status == "open",
+        RoomShift.checked_in_at.isnot(None))
+    current = {}
+    for duty, shift, user in roster:
+        current.setdefault(shift.room_id, []).append(dict(
+            id=duty.id, staff_name=user.name, employee_code=user.employee_code, role=duty.job, user_id=user.id))
     rows = []
     for room in rooms:
+        if db.info.get("room") and db.info["room"].id != room.id:
+            continue
         assigns = assigns_by_room.get(room.id, [])
         rows.append({"room_id":room.id,"room_code":room.code,"code":room.code,
-            "assignments":[{"id":a.id,"staff_name":a.staff_name,"employee_code":a.employee_code,"role":a.role,"user_id":a.user_id} for a in assigns],
-            "roles":{"admin":True,"hospital":True,"staff": bool(assigns) if assigns else True,"patient":False}})
+            "assignments":current.get(room.id, []) + [{"id":a.id,"staff_name":a.staff_name,"employee_code":a.employee_code,"role":a.role,"user_id":a.user_id} for a in assigns],
+            "roles":{"admin":True,"hospital":True,"staff": bool(room.is_active and current.get(room.id)),"patient":False}})
     return {"rooms":rows,"matrix":rows,"rows":rows,"roles":["admin","hospital","staff","patient"]}
 
 @router.post("/seed-demo", dependencies=[Depends(require_role("admin"))])
@@ -2285,6 +2302,7 @@ def verify_qr(payload_in: QrVerifyIn, db: Session = Depends(get_db)):
         if not _ticket_live(patient) or not hmac.compare_digest(
                 _ticket_signature(payload, patient), signature):
             return invalid
+        permissions.check_patient(db, patient)
         return {'valid': True, 'verified': True, 'visit_id': visit_id, 'payload': {'visit_id': visit_id}}
     expected=_qr_sign(payload)
     try:
@@ -2313,6 +2331,8 @@ def verify_qr(payload_in: QrVerifyIn, db: Session = Depends(get_db)):
             if not isinstance(_vid, int) or isinstance(_vid, bool) or _vid <= 0:
                 valid=False
                 decoded=None
+    if valid and decoded:
+        permissions.check_patient(db, db.get(Patient, decoded["visit_id"]))
     return {"valid":valid,"verified":valid,"visit_id":(decoded.get("visit_id") if decoded else payload_in.visit_id),"payload":decoded}
 
 class ClinicalOrderIn(BaseModel):

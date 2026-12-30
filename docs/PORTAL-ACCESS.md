@@ -7,7 +7,7 @@
 | Vai trò | Phạm vi |
 |---|---|
 | Bệnh nhân | Phiếu thuộc số đã xác minh, phòng khám theo giấy phép của đúng lượt đang chọn |
-| Nhân viên | Tiếp đón, hàng đợi, khám và nghiệp vụ nhân viên. Đây là vai trò chung, chưa tách chứng chỉ bác sĩ hay dược sĩ. |
+| Nhân viên | Cổng chung cho sáu chức danh. Quyền theo phân công trong ca. Xem [Điều hành ngoại trú](DIEU-HANH-NGOAI-TRU.md). |
 | Quản lý | Khoa, giờ khám, bác sĩ, xem tải phòng. Không cấp mã. |
 | Quản trị | Cấp mã, quản lý phòng, thống kê, thao tác điều phối được API cho phép. Không tự có quyền điều trị hoặc mở tất cả cửa 3D. |
 

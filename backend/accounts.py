@@ -81,6 +81,8 @@ def issue_pin():
 
 
 def save(db, actor, target, action):
+    from permissions import log
+    log(db, actor, "account." + action, target)
     try:
         db.commit()
     except IntegrityError:

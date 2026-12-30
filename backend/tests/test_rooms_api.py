@@ -841,8 +841,8 @@ def test_permission_matrix_structure_and_patient_rejected(client):
         assert row["roles"]["patient"] is False
         assert row["roles"]["admin"] is True
         assert row["roles"]["hospital"] is True
-        # Hardcoded in code: staff=True even when assignments is empty.
-        assert row["roles"]["staff"] is True
+        # An open room alone does not grant clinical access.
+        assert row["roles"]["staff"] is False
         assert row["assignments"] == []
     # Patient token must be rejected.
     denied = client.get(

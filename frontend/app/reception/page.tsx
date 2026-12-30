@@ -4,6 +4,7 @@ import PhoneField, { usePhoneCountry } from "@/components/PhoneField";
 import AppointmentDesk from "@/components/AppointmentDesk";
 import TicketScanner from "@/components/TicketScanner";
 import { patientPhone } from "@/lib/phone";
+import { useDuty } from "@/lib/DutyGate";
 import PortalGuard from "@/lib/PortalGuard";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -88,11 +89,12 @@ const familyConsent = {
 };
 
 function Workspace() {
+  const duty = useDuty();
   const router = useRouter();
   const { t, locale } = useI18n();
   const clinical = usePortalSession()?.role === "staff";
 
-  const [service, setService] = useState("general");
+  const [service, setService] = useState(duty?.department ?? "general");
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [awaiting, setAwaiting] = useState<ReceptionVisit[]>([]);
@@ -415,7 +417,7 @@ function Workspace() {
 
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-8" aria-busy={busy || loading}>
         {clinical && <TicketScanner />}
-        {clinical && <AppointmentDesk />}
+        {duty?.job === "desk" && <AppointmentDesk />}
         {banner && (
           <div
             ref={bannerRef}
@@ -527,7 +529,7 @@ function Workspace() {
                   </label>
                   <select
                     id="reception-priority"
-                    disabled={!clinical || busy}
+                    disabled={!!duty || !clinical || busy}
                     name="priority"
                     value={priority}
                     onChange={(e) => setPriority(e.target.value)}
@@ -572,7 +574,7 @@ function Workspace() {
                 <select
                   id="reception-service"
                   name="service"
-                  value={service}
+                  value={service} disabled={!!duty}
                   onChange={(e) => { resetMove(); setService(e.target.value); }}
                   className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                 >
@@ -612,7 +614,7 @@ function Workspace() {
                   {t("admin.colService")}{" "}
                   <select
                     aria-label={t("reception.serviceFilterAria")}
-                    value={service}
+                    value={service} disabled={!!duty}
                     onChange={(e) => { resetMove(); setService(e.target.value); }}
                     className="ml-2 min-h-11 rounded-lg border border-border px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
                   >

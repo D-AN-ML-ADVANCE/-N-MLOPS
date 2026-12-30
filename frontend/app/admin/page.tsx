@@ -1,6 +1,7 @@
 "use client";
 
 import EmployeeAccounts from "@/components/EmployeeAccounts";
+import Operations from "./Operations";
 import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
 
 import { useEffect, useState, useCallback, useRef } from "react";
@@ -528,6 +529,7 @@ function Workspace() {
         </div>
       </header>
       <PortalNavigation />
+      <Operations />
       <EmployeeAccounts />
 
       {/* DASHBOARD CONTAINER */}

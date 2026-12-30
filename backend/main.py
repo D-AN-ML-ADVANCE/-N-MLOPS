@@ -66,6 +66,8 @@ import aftercare
 import presence
 import appointments
 import accounts
+import permissions
+import operations
 from phone_numbers import PatientPhone
 from sms_delivery import send_sms, sms_prefixes, provider as sms_provider
 from schemas.patient import PatientCreate, PriorityUpdate
@@ -517,6 +519,7 @@ seed_portal_users()
 # --------------------------------------------------
 
 app = FastAPI(
+    dependencies=[Depends(permissions.guard)],
     title="QueueLess API",
     description="Intelligent Hospital Queue & Patient Flow System",
     version="1.0.0",
@@ -786,6 +789,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 from rooms_api import router as rooms_router  # noqa: E402
 
+app.include_router(operations.router)
 app.include_router(rooms_router)
 app.include_router(care.router)
 app.include_router(aftercare.router)
@@ -918,6 +922,11 @@ def transition_status(
             .values(status="closed", closed_at=datetime.now(timezone.utc).replace(tzinfo=None))
         )
 
+    values = {"status": new_status}
+    timestamp = {"called": "called_at", "consulting": "consulted_at",
+                 "completed": "completed_at"}.get(new_status)
+    if timestamp:
+        values[timestamp] = datetime.now(timezone.utc).replace(tzinfo=None)
     updated = (
         db.query(Patient)
         .filter(
@@ -925,7 +934,7 @@ def transition_status(
             Patient.status.in_(allowed),
             Patient.status != new_status,
         )
-        .update({"status": new_status}, synchronize_session=False)
+        .update(values, synchronize_session=False)
     )
     if updated and new_status in ('cancelled', 'skipped') and aftercare.has_plan(db, patient.id):
         db.rollback()
@@ -1713,7 +1722,7 @@ def get_patients(
     # selected and returned as a plain dict so FastAPI serializes the
     # same JSON without hydrating entities.
     _cols = [c for c in Patient.__table__.columns]
-    query = db.query(*_cols)
+    query = permissions.scoped(db, db.query(*_cols))
 
     if today:
         query = query.filter(Patient.created_at >= today_start_utc())
@@ -1916,7 +1925,7 @@ def _call_patient_locked(patient_id: int, db: Session):
     # is day-scoped: a stuck called/consulting row from a previous hospital
     # day is historical and must not block today's queue.
     room_owner = (
-        db.query(Patient)
+        permissions.scoped(db, db.query(Patient))
         .filter(
             Patient.department == patient.department,
             Patient.status.in_(("called", "consulting")),
@@ -2124,7 +2133,7 @@ def _call_next_patient_locked(department: str, db: Session):
     # (it is also invisible in the today-scoped staff console, so a blocking
     # ghost could otherwise never be cleared).
     room_owner = (
-        db.query(Patient)
+        permissions.scoped(db, db.query(Patient))
         .filter(
             Patient.department == dept,
             Patient.status.in_(("called", "consulting")),
@@ -2153,7 +2162,7 @@ def _call_next_patient_locked(department: str, db: Session):
         else_=4,
     )
     patient = (
-        db.query(Patient)
+        permissions.scoped(db, db.query(Patient))
         .filter(
             Patient.department == dept,
             Patient.status == "waiting",

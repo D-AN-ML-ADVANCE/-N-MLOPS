@@ -1,5 +1,7 @@
 "use client";
 
+import RoomOrders from "./RoomOrders";
+import { useDuty } from "@/lib/DutyGate";
 import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
 
 import { useEffect, useState, useCallback, useRef } from "react";
@@ -81,6 +83,7 @@ export default function DoctorPortalPage() {
 }
 
 function Workspace() {
+  const duty = useDuty();
   const router = useRouter();
   const { t, locale } = useI18n();
   // Localized department label: known department codes come from the shared
@@ -88,7 +91,7 @@ function Workspace() {
   const deptLabel = (code: string | null | undefined, fallback: string) =>
     code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
   const session = usePortalSession();
-  const [selectedDept, setSelectedDept] = useState("cardiology");
+  const [selectedDept, setSelectedDept] = useState(duty?.department ?? "cardiology");
   const [departments, setDepartments] = useState<DepartmentData[]>([]);
   const [doctors, setDoctors] = useState<DoctorData[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -244,8 +247,9 @@ function Workspace() {
   const retryInFlight = useRef(false);
   const recoveryFocusRef = useRef<HTMLHeadingElement | null>(null);
 
+  const support = duty?.job === "lab" || duty?.job === "pharmacy";
   const fetchDepartmentPatients = useCallback(async function fetchDepartmentPatientsImpl(): Promise<boolean> {
-    if (inFlight.current) return false;
+    if (support || inFlight.current) return false;
 
     inFlight.current = true;
     const controller = new AbortController();
@@ -290,7 +294,7 @@ function Workspace() {
         setLoading(false);
       }
     }
-  }, [selectedDept, t]);
+  }, [selectedDept, t, support]);
 
   // Staff console is gated: employees sign in with their code + PIN.
   useEffect(() => {
@@ -730,12 +734,13 @@ function Workspace() {
 
       {/* MAIN CONSOLE BODY */}
       <div className="mx-auto max-w-7xl px-6 py-8">
+        {!support && <>
         {/* DEPARTMENT SELECTOR TABS */}
         <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-border pb-4">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-700 mr-2">
             {t("doctor.selectDepartment")}
           </span>
-          {deptList.map((dept) => {
+          {deptList.filter(dept=>!duty||dept.id===duty.department).map((dept) => {
             const isSelected = dept.id === selectedDept;
             return (
               <button type="button"
@@ -866,11 +871,15 @@ function Workspace() {
           </div>
         </div>
 
-        {session?.role === "staff" && <Pharmacy revision={careRevision} busy={actionLoading} refresh={refreshCare} save={saveAftercare} />}
-        {session?.role === "staff" && <CareWorklist
+        </>}
+        {duty?.job === "pharmacy" && <Pharmacy revision={careRevision} busy={actionLoading} refresh={refreshCare} save={saveAftercare} />}
+        {duty?.job === "lab" && <RoomOrders />}
+        {support && message && <p role="status">{message.text}</p>}
+        {duty?.job === "lab" && <CareWorklist
           revision={careRevision} busy={actionLoading} submit={submitCare} refresh={refreshCare}
         />}
 
+        {!support && <>
         {/* GRID: LEFT ACTIVE SERVING CARD, RIGHT QUEUE LIST */}
         <div className="grid gap-8 lg:grid-cols-12">
           {/* LEFT: ACTIVE PATIENT CONSOLE (5 COLS) */}
@@ -1237,6 +1246,7 @@ function Workspace() {
             </div>
           </div>
         </div>
+        </>}
       </div>
       </main>
     </>
