@@ -1,0 +1,60 @@
+"""Local only: export on 8794, throwaway API on 8796 with ADMIN_PIN from the test runner."""
+import os
+from playwright.sync_api import sync_playwright, expect
+
+origin='http://127.0.0.1:8794'
+api='http://127.0.0.1:8796'
+with sync_playwright() as pw:
+    browser=pw.chromium.launch(args=['--enable-unsafe-swiftshader'])
+    def page():
+        p=browser.new_page(viewport=dict(width=390,height=844),service_workers='block')
+        p.set_default_timeout(10000)
+        p.add_init_script("localStorage.setItem('queueless.locale','vi')")
+        def route(r):
+            url=r.request.url
+            if url.startswith(origin+'/') and not url.startswith(origin+'/api/'):
+                return r.continue_()
+            for base in (origin+'/api/', 'https://queueless-api-tpwt.onrender.com/'):
+                if url.startswith(base):
+                    response=r.fetch(url=api+'/'+url[len(base):],max_redirects=0)
+                    return r.fulfill(response=response,headers={**response.headers,'access-control-allow-origin':origin,'access-control-allow-headers':'*','access-control-allow-methods':'GET, POST, OPTIONS'})
+            r.abort()
+        p.route('**/*',route)
+        return p
+    def login(p,role,code,pin):
+        p.goto(origin+'/login/'+role,wait_until='domcontentloaded')
+        expect(p.locator('summary').first).to_contain_text('Lấy mã')
+        p.fill('#employee-code',code);p.fill('#pin',pin)
+        p.locator('#section-login-form button[type=submit]').click()
+        p.wait_for_url(origin+('/admin' if role=='admin' else '/doctor'))
+    a=page()
+    admin=os.environ['ADMIN_PIN']
+    login(a,'admin','QA-ADMIN',admin)
+    a.locator('#accounts summary').click()
+    a.locator('#accounts button').filter(has_text='Cấp tài khoản').click()
+    a.fill('#accounts input[name=name]','Demo')
+    a.check('#accounts input[value=P102]')
+    def submit():
+        a.fill('#accounts input[name=admin_pin]',admin)
+        a.locator('#accounts button[type=submit]').click()
+        expect(a.locator('#accounts dialog [role=status]')).to_be_visible()
+    submit()
+    code=a.locator('#accounts dialog .select-all').first.inner_text()
+    pin=a.locator('#accounts dialog strong').inner_text()
+    a.keyboard.press('Escape')
+    row=a.locator('#accounts li').filter(has_text='Demo')
+    expect(row).to_have_count(1)
+    print('PASS issue and dismiss')
+    s=page();login(s,'staff',code,pin)
+    s.goto(origin+'/admin');s.wait_for_url(origin+'/doctor')
+    for room,allowed in [('p101','false'),('p203','true'),('p102','true')]:
+        s.goto(origin+'/clinic-2d?room='+room,wait_until='domcontentloaded')
+        expect(s.locator('[data-room-permitted]').first).to_have_attribute('data-room-permitted',allowed)
+        print('PASS room',room,allowed)
+    row.locator('button').filter(has_text='Cấp lại PIN').click()
+    a.check('#accounts dialog input[type=checkbox]');submit()
+    s.reload(wait_until='domcontentloaded')
+    expect(s.locator('[data-room-permitted]').first).to_have_attribute('data-room-permitted','false')
+    expect(s.locator('body')).not_to_contain_text(code)
+    print('PASS reset and revoke')
+    browser.close()

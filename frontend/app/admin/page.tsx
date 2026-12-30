@@ -1,5 +1,6 @@
 "use client";
 
+import EmployeeAccounts from "@/components/EmployeeAccounts";
 import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
 
 import { useEffect, useState, useCallback, useRef } from "react";
@@ -527,6 +528,7 @@ function Workspace() {
         </div>
       </header>
       <PortalNavigation />
+      <EmployeeAccounts />
 
       {/* DASHBOARD CONTAINER */}
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-8">

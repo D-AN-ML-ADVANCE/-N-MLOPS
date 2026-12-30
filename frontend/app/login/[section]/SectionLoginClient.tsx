@@ -9,6 +9,8 @@ import {
   failureText,
   type FailureState,
 } from "@/lib/fetch-state";
+import AccessHelp from "@/components/AccessHelp";
+import { Eye, EyeOff } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import {
@@ -71,6 +73,7 @@ export default function SectionLoginClient() {
   const hydrated = useHydrated();
 
   const [code, setCode] = useState("");
+  const [visible, show] = useState(false);
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   // Synchronous single-flight guard: `busy` state is not visible to a second
@@ -86,6 +89,7 @@ export default function SectionLoginClient() {
   // this reset the previous section's PIN/error/mismatch box (linking
   // to itself) would leak into the new section's form.
   useEffect(() => {
+    show(false);
     setPin("");
     setError("");
     setNetFailure(null);
@@ -140,7 +144,7 @@ export default function SectionLoginClient() {
       const response = await fetchWithTimeout(apiUrl("/auth/staff-login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ employee_code: trimmedCode, pin }),
+        body: JSON.stringify({ employee_code: trimmedCode, pin, portal: section }),
       });
 
       const data = await response.json().catch(() => null);
@@ -150,6 +154,9 @@ export default function SectionLoginClient() {
         return;
       }
 
+      if (response.status===403 && PORTAL_SECTIONS.some(r=>r===data?.role) && data.role!==section) {
+        setPin("");show(false);setMismatchRole(data.role);return;
+      }
       if (!response.ok) {
         setError(t("login.errorInvalid"));
         return;
@@ -188,7 +195,7 @@ export default function SectionLoginClient() {
     // Transient redirect state for an unknown section slug: no page landmark
     // or heading is rendered so the document never has two main landmarks.
     return (
-      <div className="min-h-screen bg-background px-6 py-10">
+      <div className="min-h-screen bg-background px-3 py-3 sm:px-6 sm:py-8">
         <p className="mx-auto max-w-md text-sm text-ink-subtle" role="status">{t("common.loading")}</p>
       </div>
     );
@@ -202,9 +209,9 @@ export default function SectionLoginClient() {
       >
         {t("a11y.skipToContent")}
       </a>
-      <main id="main" className="min-h-screen bg-background px-6 py-10">
+      <main id="main" className="min-h-screen bg-background px-3 py-3 sm:px-6 sm:py-8">
         <div className="mx-auto max-w-md">
-          <nav className="mb-6 flex items-center justify-between">
+          <nav className="mb-3 flex items-center justify-between gap-2">
             <Link href="/" className="inline-block py-1 text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("common.backHome")}
             </Link>
@@ -217,15 +224,15 @@ export default function SectionLoginClient() {
             <LanguageSwitcher />
           </nav>
 
-          <div className="overflow-hidden rounded-[1.75rem] border border-border bg-surface shadow-xl shadow-slate-200/50">
-            <div className="border-b border-slate-100 bg-blue-50/60 px-8 py-8 text-center">
-              <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600 text-xl font-black text-white shadow-lg shadow-blue-200">
+          <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
+            <div className="border-b border-border bg-canvas p-4 sm:p-6">
+              <div className="float-left mr-3 mt-0.5 grid size-9 place-items-center rounded-xl bg-blue-600 text-lg font-black text-white">
                 Q
               </div>
-              <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
+              <p className="sr-only">
                 {t("login.kicker")}
               </p>
-              <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-slate-950">
+              <h1 className="flex min-h-10 items-center text-xl font-extrabold leading-tight tracking-tight text-ink sm:text-2xl">
                 {t(TITLE_KEYS[section])}
               </h1>
               <p className="mt-2 text-sm text-ink-subtle">{t(SUBTITLE_KEYS[section])}</p>
@@ -236,7 +243,7 @@ export default function SectionLoginClient() {
                 {patientSession && (
                   <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-emerald-900">
                     <p className="text-sm font-bold">
-                      {t("login.patientSignedIn", { phone: `•••• ${patientSession.phone.slice(-4)}` })}
+                      {t("login.patientSignedIn", { phone: "•••• " + patientSession.phone.slice(-4) }).replace("+91 ", "")}
                     </p>
                     <button
                       type="button"
@@ -298,7 +305,8 @@ export default function SectionLoginClient() {
                 </Link>
               </div>
             ) : (
-              <form id="section-login-form" onSubmit={handleSubmit} aria-busy={busy} className="space-y-5 px-8 py-8">
+              <form id="section-login-form" onSubmit={handleSubmit} aria-busy={busy} className="space-y-4 p-4 sm:p-6">
+                <AccessHelp />
                 <div>
                   <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
                     {t("login.employeeCode")}
@@ -312,7 +320,7 @@ export default function SectionLoginClient() {
                     spellCheck={false}
                     value={code}
                     onChange={(e) => setCode(e.target.value.toUpperCase())}
-                    placeholder={t("login.codePlaceholder")}
+                    placeholder={t("login.employeeCode")}
                     disabled={busy}
                     className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold uppercase tracking-wide text-ink outline-none transition motion-reduce:transition-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
                     autoFocus
@@ -323,10 +331,10 @@ export default function SectionLoginClient() {
                   <label htmlFor="pin" className="mb-2 block text-sm font-semibold text-slate-700">
                     {t("login.pin")}
                   </label>
-                  <input
+                  <div className="relative"><input
                     id="pin"
                     name="pin"
-                    type="password"
+                    type={visible ? "text" : "password"}
                     inputMode="numeric"
                     autoComplete="current-password"
                     maxLength={8}
@@ -334,8 +342,12 @@ export default function SectionLoginClient() {
                     onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
                     placeholder={t("login.pinPlaceholder")}
                     disabled={busy}
-                    className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm tracking-[0.4em] text-ink outline-none transition motion-reduce:transition-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                    className="w-full rounded-xl border border-border bg-surface pl-4 pr-12 py-3 text-base tracking-[0.25em] text-ink outline-none transition motion-reduce:transition-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
                   />
+                    <button type="button" aria-label={t("login.pin")} aria-pressed={visible} onClick={()=>show(!visible)} className="absolute right-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-lg text-info">
+                      {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
+                    </button>
+                  </div>
                 </div>
 
                 {error && (

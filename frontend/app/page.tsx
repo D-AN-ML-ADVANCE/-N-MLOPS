@@ -1,4 +1,5 @@
 "use client";
+import AccessHelp from "@/components/AccessHelp";
 import MyAftercare from "@/components/MyAftercare";
 
 import { useState } from "react";
@@ -298,6 +299,7 @@ export default function HomePage() {
                 );
               })}
             </div>
+            <div className="mt-3"><AccessHelp home /></div>
             <div className="mt-2 text-center">
               <Link
                 href="/sections"
