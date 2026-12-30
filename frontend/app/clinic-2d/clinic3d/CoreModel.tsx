@@ -107,13 +107,28 @@ const closedLift = elevator(false);
 const openLift = elevator(true);
 
 export default function CoreModel({ floor, open, onChoose }: Props) {
+  const start=useRef<{id:number;x:number;y:number}|null>(null);
   return (
     <group>
-      <group onClick={event => { if(event.distance>5||event.delta>5)return; event.stopPropagation(); onChoose?.('lift'); }}>
+      {onChoose && (['lift','stairs'] as const).map((kind,i)=>(
+        <mesh key={kind} position={[i?1:-1,1.5,1.97]}
+          onPointerDown={e=>{
+            if(e.button!==0||e.distance>6)return;
+            start.current={id:e.pointerId,x:e.clientX,y:e.clientY};e.stopPropagation();
+          }}
+          onPointerUp={e=>{
+            const down=start.current;start.current=null;
+            if(!down||down.id!==e.pointerId||e.distance>6||Math.hypot(e.clientX-down.x,e.clientY-down.y)>8)return;
+            e.stopPropagation();onChoose(kind);
+          }} onClick={e=>{if(e.distance<=6)e.stopPropagation();}}>
+          <boxGeometry args={[1.99,3,.055]}/>
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false}/>
+        </mesh>))}
+      <group>
         <Parts parts={open ? openLift : closedLift} />
         <Sign x={-1} z={1.365} text={`↕  THANG MÁY   ${floor}`} background={open ? teal : '#174760'} />
       </group>
-      <group onClick={event => { if(event.distance>5||event.delta>5)return; event.stopPropagation(); onChoose?.('stairs'); }}>
+      <group>
         <Parts parts={stairs} />
         <Sign x={1} z={1.62} text="↗  THANG BỘ" background={teal} />
       </group>

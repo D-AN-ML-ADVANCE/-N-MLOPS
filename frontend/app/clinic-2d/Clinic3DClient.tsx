@@ -10,6 +10,7 @@ import Presence from './Presence';
 import WeatherBar, {climate,useCityWeather} from './WeatherBar';
 import {flushSync} from 'react-dom';
 import {actions} from './interactions';
+import {byCode} from './clinic3d/wards';
 import Transit,{floorLabel,placeLabel} from './Transit';
 import WalkActions from './WalkActions';
 import MapSettings, { defaults, readSettings, settingsKey, settingsText, type Preferences } from "./MapSettings";
@@ -279,8 +280,10 @@ export default function Clinic3DClient() {
   const [target,setTarget] = useState<FurnitureObject|null>(null);
   const [seated,setSeated] = useState(false);
   const [wheelchair,setWheelchair] = useState(false);
-  const [level,setLevel]=useState({floor:1,near:-1});
+  const [level,setLevel]=useState({floor:1,near:-1,zone:''});
   const upstairs=level.floor>1;
+  const suite=byCode(level.zone);
+  const positionLabel=suite?suite.code+' · '+(locale==='vi'?suite.vi:suite.en):upstairs?floorLabel(locale,level.floor):placeLabel(locale,level.near);
   useLayoutEffect(()=>{
     const view=wrapperRef.current;
     function change(e:Event){setLevel((e as CustomEvent<typeof level>).detail);}
@@ -1382,7 +1385,7 @@ export default function Clinic3DClient() {
           <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
-              data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
+              data-zone={level.zone} data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
               data-wheelchair={wheelchair} data-seated={seated}
               data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
               data-paused={!!asset || settingsOpen}
@@ -1433,6 +1436,7 @@ export default function Clinic3DClient() {
                   onContextRestored={handleContextRestored}
                 />
               </SceneBoundary>
+              {mode==='walk' && !seated && level.near===0 && guide!=='walking' && <button type="button" data-call-panel className="absolute left-1/2 top-2 z-20 min-h-11 -translate-x-1/2 rounded-xl border border-white/60 bg-slate-950/95 px-3 text-xs font-bold text-white shadow-lg" onClick={()=>wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:0}))}>↕ {floorLabel(locale,level.floor).split(' · ')[0]} · 1 / 2 / 3</button>}
               {mode==='walk' && !seated && preferences.hints && sceneReady && !webglError && <span aria-hidden="true" className={'pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-900 shadow '+(target?'size-3 bg-teal-300':'size-1.5 bg-white')}/>}
               {webglError ? (
                 <div role="alert" className="absolute inset-x-3 flex flex-col items-start gap-2 top-3 z-40 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-900 shadow">
@@ -1526,7 +1530,7 @@ export default function Clinic3DClient() {
                   </button>
                 </div>
               )}
-              {upstairs||mode==='walk'&&level.near>=0?<div role="img" aria-label={upstairs?floorLabel(locale,level.floor):placeLabel(locale,level.near)} className="rounded-xl bg-slate-900 p-2 text-xs font-bold text-white">{upstairs?floorLabel(locale,level.floor):placeLabel(locale,level.near)}</div>:<div role="img" title={`A: ${origin} · B: ${selected.code} · ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: origin, b: `${selected.code} · ${roomNameFor(selected, locale)}` })} className="flex min-w-[min(100%,166px)] flex-1 items-center gap-2 wrap-anywhere text-sm font-bold text-ink">
+              {upstairs||mode==='walk'&&level.near>=0?<div role="img" aria-label={positionLabel} className="rounded-xl bg-slate-900 p-2 text-xs font-bold text-white">{positionLabel}</div>:<div role="img" title={`A: ${origin} · B: ${selected.code} · ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: origin, b: `${selected.code} · ${roomNameFor(selected, locale)}` })} className="flex min-w-[min(100%,166px)] flex-1 items-center gap-2 wrap-anywhere text-sm font-bold text-ink">
                 <span className="shrink-0 rounded-lg bg-slate-900 px-2 py-1 text-sm font-extrabold tracking-wide text-white">{selected.code}</span>
                 <span className="min-w-0 truncate">{roomNameFor(selected, locale)}</span>
               </div>}

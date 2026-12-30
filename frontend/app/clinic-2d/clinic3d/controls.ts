@@ -74,6 +74,7 @@
 import {arrival, arrivalYaw, atCheckpoint, boom, walkRadius} from './walkSpace';
 import type { FurnitureObject } from './furnitureSpec';
 import { hiddenByWall } from './lineOfSight';
+import {byCode,inside,stopX,wingPath,wingStep,type Ward} from './wards';
 import {core,elevation,stops} from './levels';
 import {planWalk} from './walkPlanner';
 import * as THREE from "three";
@@ -256,11 +257,14 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   let lying: LyingPose | undefined;
   let path: Vec2M[] = [], stalled = 0, attempts = 0, destination = '';
   let floor=1, near=-1, waypoint=-1;
+  let ward:Ward|undefined, framedRoom:Ward|undefined, zone='';
   function locate(force=false){
+    const now=floor>1?inside(floor,walk.pos.x,walk.pos.z):'';
     const place=stops.findIndex((p,i)=> (floor===1||i===0) && Math.abs(p.x-walk.pos.x)<1.6 && walk.pos.z>p.z-1.35 && walk.pos.z<p.z+(i===0?.85:.15));
-    if(force || place!==near){
+    if(force || place!==near || now!==zone){
+      zone=now;
       near=place;
-      container.dispatchEvent(new CustomEvent('clinic-location',{detail:{floor,near}}));
+      container.dispatchEvent(new CustomEvent('clinic-location',{detail:{floor,near,zone}}));
     }
   }
   function changeFloor(e:Event){
@@ -281,11 +285,17 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     clearTransientInput();
     waypoint=i;attempts=0;route();
   }
+  function visitWing(e:Event){
+    const target=byCode((e as CustomEvent<string>).detail);
+    if(mode!=='walk'||standing||!target||target.floor!==floor||container.dataset.paused==='true')return;
+    clearTransientInput();
+    ward=target;waypoint=0;attempts=0;route();
+  }
   function status(detail: string) {
     container.dispatchEvent(new CustomEvent('clinic-status', {detail}));
   }
   function halt(result='idle') {
-    waypoint=-1;
+    ward=undefined;waypoint=-1;
     path = [];
     delete camera.userData.guide;
     pace = 0;
@@ -318,7 +328,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     destination = container.dataset.room ?? '';
     const goal = stops[waypoint] ?? arrival(destination);
     stalled = 0;
-    const steps = goal && (floor>1 ? [walk.pos,goal] : planWalk(walk.pos, goal, boxes, walkRadius(wheeled())));
+    const steps = goal && (floor>1 ? wingPath(walk.pos,ward) : planWalk(walk.pos, goal, boxes, walkRadius(wheeled())));
     if (!steps?.length) return halt('blocked');
     walk.pitchDeg = -6;
     path = steps.slice(1);
@@ -331,7 +341,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   }
   function finishRoute() {
     if(waypoint>=0){
-      walk.yawDeg=0;walk.pitchDeg=waypoint===0?0:-29;
+      framedRoom=ward;
+      walk.yawDeg=ward?Math.sign(ward.x)*90:0;
+      walk.pitchDeg=ward?(ward.restricted?3:-7):waypoint===0?0:-29;
       applyWalkPose();halt();return;
     }
     if (destination!==container.dataset.room || !atCheckpoint(destination,walk.pos)) return halt('blocked');
@@ -442,7 +454,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     if (!(t instanceof HTMLElement)) return false;
     return (
       t.tagName === "INPUT" || t.tagName === "TEXTAREA" ||
-      t.tagName === "SELECT" || t.isContentEditable
+      t.tagName === "SELECT" || !!t.closest('dialog') || t.isContentEditable
     );
   };
   const wrapperFocused = () =>
@@ -569,7 +581,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     locate();
     // Fit the full width of the entrance or bench pair on portrait screens.
     const framed=near>=0 && !standing && !path.length && Math.hypot(walk.pos.x-stops[near].x,walk.pos.z-stops[near].z)<.12;
-    const zoom=framed?Math.min(1,Math.tan(deg(walkFov/2))*Math.min(1.35,camera.aspect)*.91):1;
+    if(framedRoom && (floor!==framedRoom.floor || path.length || Math.hypot(walk.pos.x-core.x-stopX(framedRoom),walk.pos.z-core.z-framedRoom.z)>.1))framedRoom=undefined;
+    const zoom=framed||framedRoom?Math.min(1,Math.tan(deg(walkFov/2))*Math.min(1.35,camera.aspect)*(framedRoom?1.28:.91)):1;
     if(camera.zoom!==zoom){camera.zoom=zoom;camera.updateProjectionMatrix();}
     camera.userData.walker = walk.pos;
     camera.position.set(walk.pos.x, standing || wheeled() ? 1.15 : EYE_HEIGHT_M + bob, walk.pos.z);
@@ -672,8 +685,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     const dz = (fwdZ * nf + rightZ * ns) * speed * dt;
 
     if(floor>1){
-      walk.pos.x=clamp(walk.pos.x+dx,core.x-4.65,core.x+4.65);
-      walk.pos.z=clamp(walk.pos.z+dz,core.z+2.5,core.z+9.65);
+      walk.pos=wingStep(floor,walk.pos,dx,dz);
     } else if (collideWalk) {
       const steps = Math.ceil(Math.hypot(dx, dz) / MAX_COLLISION_STEP_M);
       for (let i = 0; i < steps; i++) {
@@ -859,7 +871,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     if (path.length) return;
     if (!drag.active) {
       // Ignore transitions across a HUD, tab or mode. Never capture a hovering mouse.
-      if (e.pointerType !== "mouse" || e.buttons || container.dataset.look !== "follow" || document.hidden) {
+      if ((near===0 && Math.cos(deg(walk.yawDeg))>.72) || e.pointerType !== "mouse" || e.buttons || container.dataset.look !== "follow" || document.hidden) {
         resetMouse();
         return;
       }
@@ -1092,6 +1104,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       container.addEventListener("clinic-view", refreshView);
       container.addEventListener('clinic-approach',approach);
       container.addEventListener('clinic-level',changeFloor);
+      container.addEventListener('clinic-ward',visitWing);
       container.addEventListener("clinic-guide", guide);
       container.addEventListener("clinic-autostart", autostart);
       window.addEventListener('ql:room-moved', roomMoved);
@@ -1135,6 +1148,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       container.removeEventListener("clinic-view", refreshView);
       container.removeEventListener('clinic-approach',approach);
       container.removeEventListener('clinic-level',changeFloor);
+      container.removeEventListener('clinic-ward',visitWing);
       container.removeEventListener("clinic-guide", guide);
       container.removeEventListener("clinic-autostart", autostart);
       window.removeEventListener('ql:room-moved', roomMoved);

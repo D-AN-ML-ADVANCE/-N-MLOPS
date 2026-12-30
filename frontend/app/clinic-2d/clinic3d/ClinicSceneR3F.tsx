@@ -49,7 +49,7 @@ import { createDoorStates } from "./Doors";
 import { CameraRig } from "./cameraRig";
 import {GARDENS,toWorld as gardenPoint} from './sceneSpec';
 import CoreModel from './CoreModel';
-import Landing from './Landing';
+import Wings from './Wings';
 import {core,elevation} from './levels';
 import { SparkLayer } from "./sparkLayer";
 import { ClinicScenery } from "./scenery";
@@ -639,8 +639,8 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               }}><boxGeometry args={[3.8,.55,2]}/><meshBasicMaterial transparent opacity={0} depthWrite={false}/></mesh>;
             })}
             <group position={[core.x,elevation(props.level.floor),core.z]}>
-              <CoreModel floor={props.level.floor} open={props.mode==='walk'&&props.level.near===0} onChoose={props.mode==='walk'?kind=>props.wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-transit',{detail:kind==='lift'?0:-1})):undefined}/>
-              {props.level.floor>1 && <Landing floor={props.level.floor} night={props.night}/>}
+              <CoreModel floor={props.level.floor} open={props.mode==='walk'&&props.level.near===0} onChoose={props.mode==='walk'?kind=>props.wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:kind==='lift'?0:-1})):undefined}/>
+              {props.level.floor>1 && <Wings floor={props.level.floor} night={props.night} onRoom={code=>props.wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-ward',{detail:code}))}/>}
             </group>
             <Building mode={props.mode} exterior={props.exterior} night={props.night}/>
             <SceneBoundary onError={reportErrorOnce}>

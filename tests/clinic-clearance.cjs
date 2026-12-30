@@ -105,6 +105,23 @@ const {stops,core}=load('./levels');
 assert(!planWalk(entrances[0],core,boxes,radius).length);
 for(const origin of entrances) for(const stop of stops) assert(planWalk(origin,stop,boxes,radius).length);
 assert.equal(furniture.filter(o=>o.garden).length,4);
+const { wards, wingPath, wingStep, inside }=load('./wards');
+assert.equal(new Set(wards.map(w=>w.code)).size,16);
+for(const floor of [2,3]){
+  let pos=stops[0];
+  for(const ward of [...wards.filter(w=>w.floor===floor), undefined]){
+    for(const dest of wingPath(pos,ward).slice(1)){
+      pos=wingStep(floor,pos,dest.x-pos.x,dest.z-pos.z);
+      assert(Math.hypot(pos.x-dest.x,pos.z-dest.z)<.01,ward?.code);
+    }
+    if(ward){
+      assert.equal(inside(floor,pos.x,pos.z),ward.restricted?'':ward.code);
+      const beyond=wingStep(floor,pos,Math.sign(ward.x)*12,0);
+      assert(Math.abs(beyond.x-core.x)<(ward.restricted?1.6:6));
+    }else assert(Math.hypot(pos.x-stops[0].x,pos.z-stops[0].z)<.01);
+  }
+}
+console.log('16 upper rooms, access boundaries and returns OK');
 let reached = 0;
 for (const [index, origin] of entrances.entries()) {
   for (const { id } of rooms) {

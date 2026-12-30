@@ -7,7 +7,9 @@ Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch v�
 Ở chế độ **Đi bộ**, chọn **Thang máy** hoặc **Thang bộ** dưới khung nhìn để đi đến sảnh thang. Khi ở gần có thể bấm trực tiếp vào mô hình. Chọn tầng, hoặc Hủy để ở lại. Thang bộ chỉ tới tầng liền kề; thang máy đi thẳng 1–3 và dùng được với xe lăn. Mô phỏng đổi cao độ sau thời gian di chuyển, không điều khiển thiết bị thật hay mô phỏng từng bước chân trên bậc.
 
 - **Tầng 1**: bản đồ khám hiện hữu. **Vườn 1** và **Vườn 2** có hai ghế mỗi vườn. Chọn vườn để tự đi tới, hoặc nhấn bồn cây gần đó. Chọn ghế rồi Đứng lên để trở lại điểm đứng. Không qua hàng cây hoặc xuyên thân thang.
-- **Tầng 2**: sảnh đọc sách. **Tầng 3**: vườn trong nhà. Có thể đi trong từng sảnh bằng phím hoặc cần điều khiển, sau đó chọn lại thang để quay về. Đây là các sảnh mô phỏng, không phải vị trí phòng khám đã được xác minh.
+- Khi ở gần, chạm trực tiếp vào cửa thang hoặc các bậc thang để mở bảng, hoặc dùng nút ↕ trong khung nhìn. Enter mở bảng thang máy khi khung đi bộ có tiêu điểm. Escape đóng bảng. Trong sảnh tầng trên, chọn mã trong **Sơ đồ tầng → Đi đến** hoặc bấm biển phòng; chọn thang để quay về.
+- **Tầng 2 – khám và dự phòng:** B01 Nội tổng hợp, B02 Tim mạch, B03 Nhi khoa, B04 Cơ xương khớp, B05 Lấy mẫu, B06 Siêu âm, B07 Phục hồi chức năng, B08 Phòng đọc. B01–B07 là không gian dự phòng trong mô hình, không phải phòng đang nhận bệnh. Chưa có lịch trực hoặc phân công trên hệ thống hàng đợi; không thay thế địa điểm được bệnh viện chỉ định.
+- **Tầng 3 – nội bộ và kỹ thuật:** C01 Giao ban, C02 Đào tạo, C03 Điều phối trực, C04 Thư viện y khoa, C05–C06 Ký túc xá bác sĩ nội trú, C07 Kỹ thuật tòa nhà, C08 Vườn trong nhà. Tuyến công cộng dừng trước cửa C01–C07, không mở khu nội bộ. Đây là giới hạn di chuyển của mô hình, không phải xác thực nhân sự.
 - Đổi tầng không ghi nhận khám hoặc thay đổi hàng đợi. Đi tới tiện ích dừng tuyến tự động hiện tại; về tầng 1 để tiếp tục chỉ đường phòng khám. Tổng quan trở về bản đồ chính.
 
 ## Chỗ chờ, thời tiết và giao lưu
