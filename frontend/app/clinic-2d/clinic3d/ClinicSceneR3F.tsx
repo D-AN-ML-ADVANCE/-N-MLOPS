@@ -49,6 +49,8 @@ import { createDoorStates } from "./Doors";
 import { CameraRig } from "./cameraRig";
 import {GARDENS,toWorld as gardenPoint} from './sceneSpec';
 import CoreModel from './CoreModel';
+import UpperDoors from './UpperDoors';
+import {wards} from './wards';
 import Wings from './Wings';
 import {core,elevation} from './levels';
 import { SparkLayer } from "./sparkLayer";
@@ -488,7 +490,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       if (station === 'chair') return {pos:toWorld(300,914),yawDeg:0,pitchDeg:-39};
       if (station === 'ambulance') return {pos:toWorld(1192,431),yawDeg:129,pitchDeg:-9};
       if (station === 'locker') return {pos:toWorld(815,869),yawDeg:0,pitchDeg:-19};
-      if (station === 'bed') return {pos:toWorld(1124,349),yawDeg:90,pitchDeg:-32};
+
       const [x, y] = {
         kiosk: [narrow ? 798 : 814.5, 948],
         counter: [919, 902],
@@ -640,7 +642,10 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             })}
             <group position={[core.x,elevation(props.level.floor),core.z]}>
               <CoreModel floor={props.level.floor} open={props.mode==='walk'&&props.level.near===0} onChoose={props.mode==='walk'?kind=>props.wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:kind==='lift'?0:-1})):undefined}/>
-              {props.level.floor>1 && <Wings floor={props.level.floor} night={props.night} onRoom={code=>props.wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-ward',{detail:code}))}/>}
+              {props.level.floor>1 && <>
+                <Wings floor={props.level.floor} night={props.night} onRoom={props.onWing} zone={props.allowed(props.level.zone)?props.level.zone:''} values={props.values} onItem={props.onItem}/>
+                <UpperDoors rooms={wards.filter(w=>w.floor===props.level.floor)} calls={Object.fromEntries(props.calls.map(c=>[c.code,c.token]))} open={props.wingOpen} ready={props.wingReady} onDoor={props.onWing} reduced={props.reducedMotion||prefs.steady}/>
+              </>}
             </group>
             <Building mode={props.mode} exterior={props.exterior} night={props.night}/>
             <SceneBoundary onError={reportErrorOnce}>
@@ -664,9 +669,9 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 doorStates={doorStates}
                 calls={props.calls}
                 busyRooms={props.busyRooms}
-                onDoor={props.onDoor}
+                onClear={props.onClear} allowed={props.allowed} onDoor={props.onDoor}
                 reducedMotion={props.reducedMotion}
-                openDoorId={props.preview?.station === "outside" && props.doorOpen ? props.preview.roomId : null}
+                openDoorId={(props.preview?.station === "outside" || props.preview?.station === "inside") && props.doorOpen ? props.preview.roomId : null}
                 closedDoorId={props.preview?.station === "outside" && !props.doorOpen ? props.preview.roomId : null}
                 selectedId={props.selectedId}
                 matchIds={props.matchIds}

@@ -2,10 +2,10 @@
 
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { CanvasTexture, Color, InstancedMesh, Matrix4, MeshBasicMaterial, SRGBColorSpace } from 'three';
-import { wards } from './wards';
+import { wards, slab, itemsFor, byCode } from './wards';
 
 type Ward = (typeof wards)[number];
-type Props = { floor: number; night: boolean; onRoom: (code: string) => void };
+type Props = { zone:string; values:Record<string,boolean>; onItem:(id:string)=>void; floor: number; night: boolean; onRoom: (code: string) => void };
 type Block = [x: number, y: number, z: number, width: number, height: number, depth: number, color: string];
 const frame = '#345365', white = '#fafbf7', oak = '#c8915c';
 const accent = (floor: number) => floor === 2 ? '#126590' : '#176751';
@@ -113,7 +113,7 @@ function furnish(kind: string, color: string, box: (...block: Block) => void) {
       box(7.53, 1.06, -1.1, .1, .32, .12, frame);
       box(7.5, 1.35, -1.1, .09, .53, .91, frame);
       box(7.44, 1.35, -1.1, .04, .45, .82, '#93d4df');
-      if (kind === 'consult') bed(1.24);
+      if (kind === 'consult'||kind==='rest') bed(1.24);
       else bench(1.2, 1.9);
   }
 }
@@ -122,17 +122,14 @@ function layout(rooms: Ward[], floor: number, night: boolean) {
   const solid: Block[] = [], lit: Block[] = [];
   const color = accent(floor), wall = floor === 2 ? '#e2eef2' : '#eff1e4';
   const lamp = night ? '#ffe7c2' : '#fffefa';
-  solid.push([0, -.05, 12, 16, .1, 20, '#d8e3e1'], [0, 3.1, 12, 16, .1, 20, white],
-    [0, 1.525, 21.95, 16, 3.05, .1, wall], [0, 1.65, 21.86, 2.4, 2.1, .07, color]);
-  lit.push([0, 1.65, 21.8, .31, 1.33, .06, lamp], [0, 1.65, 21.79, 1.33, .31, .06, lamp]);
-  for (const side of [-1, 1]) {
-    solid.push([side * 7.95, 1.525, 12, .1, 3.05, 19.8, wall], [side * 1.27, .003, 12, .08, .006, 20, color]);
-    for (const z of [2.05, 7, 12, 17]) solid.push([side * 5, 1.525, z, 6, 3.05, .1, wall]);
-  }
+  const {x,z:cz,w,d}=slab;
+  solid.push([x,-.05,cz,w,.1,d,'#d8e3e1'],[x,3.1,cz,w,.1,d,white]);
+  for(const side of [-1,1])solid.push([x+side*w/2,1.525,cz,.2,3.05,d,wall],[x,1.525,cz+side*d/2,w,3.05,.2,wall]);
+  for(const aisle of [-18,0,18])for(const dir of [-1,1])solid.push([aisle+dir*1.27,.003,cz,.08,.006,d,color]);
   for (const room of rooms) {
-    const s = Math.sign(room.x), z = room.z;
+    const s = room.side, z = room.z;
     function box(x: number, y: number, dz: number, w: number, h: number, d: number, tint: string) {
-      solid.push([s * x, y, z + dz, w, h, d, tint]);
+      solid.push([room.aisle+s * x, y, z + dz, w, h, d, tint]);
     }
     box(5, .002, 0, 5.8, .004, 4.9, floor === 2 ? '#c5dde3' : '#ead8bf');
     for (const end of [-1, 1]) {
@@ -141,16 +138,13 @@ function layout(rooms: Ward[], floor: number, night: boolean) {
       box(2.02, .12, end * 1.8, .04, .24, 1.4, frame);
       box(2.02, 1.01, end * 1.8, .04, .11, 1.4, oak);
     }
-    if(room.restricted){
-      box(2.09,1.16,0,.09,2.32,2.02,frame);
-      for (const offset of [-.49,.49]) box(2.03,1.16,offset,.06,2.24,.94,'#95aeb6');
-      box(1.96,1.12,.32,.1,.28,.17,'#a12535');
-    }
+    for(const dz of [-2.45,2.45])box(5,1.525,dz,6,3.05,.1,wall);
+    box(7.95,1.525,0,.1,3.05,5,wall);
     box(2.06, 2.695, 0, .12, .71, 2.2, wall);
     box(2.04, 2.65, 0, .22, .62, 3.08, frame);
     box(7.86, 1.89, 0, .07, 1.57, 3.84, frame);
-    for (const offset of [-1.24, 0, 1.24]) lit.push([s * 7.81, 1.89, z + offset, .04, 1.43, 1.18, night ? '#223859' : '#b9e3ed']);
-    lit.push([s * 5, 3.02, z, 2.7, .06, .35, lamp], [s * .84, 3.02, z, .2, .06, 3.6, lamp]);
+    for (const offset of [-1.24, 0, 1.24]) lit.push([room.aisle+s * 7.81, 1.89, z + offset, .04, 1.43, 1.18, night ? '#223859' : '#b9e3ed']);
+    lit.push([room.aisle+s * 5, 3.02, z, 2.7, .06, .35, lamp], [room.aisle+s * .84, 3.02, z, .2, .06, 3.6, lamp]);
     furnish(room.kind, color, box);
   }
   return { solid, lit };
@@ -158,7 +152,7 @@ function layout(rooms: Ward[], floor: number, night: boolean) {
 
 function Sign({ room, onRoom }: { room: Ward; onRoom: Props['onRoom'] }) {
   const material = useRef<MeshBasicMaterial>(null!);
-  const side = Math.sign(room.x);
+  const side = room.side;
   useLayoutEffect(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 1200; canvas.height = 224;
@@ -174,17 +168,24 @@ function Sign({ room, onRoom }: { room: Ward; onRoom: Props['onRoom'] }) {
     material.current.map = texture; material.current.needsUpdate = true;
     return () => texture.dispose();
   }, [room]);
-  return <mesh position={[side * 1.92, 2.65, room.z]} rotation={[0, -side * Math.PI / 2, 0]}
+  return <mesh position={[room.aisle+side * 1.92, 2.65, room.z]} rotation={[0, -side * Math.PI / 2, 0]}
     onClick={event => { event.stopPropagation(); onRoom(room.code); }}>
     <planeGeometry args={[3, .56]} />
     <meshBasicMaterial ref={material} toneMapped={false} />
   </mesh>;
 }
 
-export default function Wings({ floor, night, onRoom }: Props) {
+export default function Wings({ floor, night, onRoom, zone, values, onItem }: Props) {
   const rooms = useMemo(() => wards.filter(room => room.floor === floor), [floor]);
   const { solid, lit } = useMemo(() => layout(rooms, floor, night), [rooms, floor, night]);
+  const current=byCode(zone);
   return <group>
+    {current && <group position={[current.aisle,0,current.z]} scale={[current.side,1,1]}>
+      {itemsFor(current).map(id=>{
+        const [x,y,z,w,h,d,color]=id==='window'?[7.74,1.89,0,.05,1.5,3.8,'#25516a'] as const:id==='bed'?[7.12,.78,1.24,1.26,.15,2,'#88d7cf'] as const:id==='book'?[7.05,1.05,-1,.42,.18,.6,'#de993e'] as const:[7.39,1.35,-1.1,.05,.48,.86,'#116268'] as const;
+        return <mesh key={id} position={[x,y,z]} onClick={e=>{e.stopPropagation();onItem(id)}}><boxGeometry args={[w,h,d]}/><meshBasicMaterial color={values[id]&&id!=='window'?'#fff3ca':color} transparent opacity={id==='window'&&!values[id]?0.06:1}/></mesh>;
+      })}
+    </group>}
     <Batch blocks={solid} /><Batch blocks={lit} lit />
     {rooms.map(room => <Sign key={room.code} room={room} onRoom={onRoom} />)}
     {[7, 17].map(z => <pointLight key={z} position={[0, 2.78, z]} distance={10} intensity={night ? 16 : 10} color="#fff1db" />)}

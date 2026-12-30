@@ -37,6 +37,8 @@ export interface ClinicSceneryProps {
   exterior:boolean;
   doorStates: import("./doorPhysics").SlidingDoor[];
   onDoor(id: string, exiting: boolean): void;
+  onClear:(id:string)=>void;
+  allowed:(id:string)=>boolean;
   closedDoorId: string | null;
   openDoorId: string | null;
   reducedMotion?: boolean;
@@ -1567,7 +1569,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {/* Door leaves: P1-B one InstancedMesh from hinge jamb, matrices set
           in useLayoutEffect from hinge/angleRad/wallHeightScale */}
       {labelCulling ? (
-        <Doors
+        <Doors onClear={props.onClear} allowed={props.allowed}
           states={props.doorStates}
           onDoor={props.onDoor}
           openDoorId={props.openDoorId}

@@ -1,5 +1,7 @@
 // Virtual annexes; never send these codes to the queue or room-assignment APIs.
-import {core} from './levels';
+import {planWalk} from './walkPlanner';
+import {resolveMove,type AABB} from './sceneSpec';
+import {core,stops} from './levels';
 const spec=[
  ['consult','Nội tổng hợp','General medicine'],['consult','Tim mạch','Cardiology'],
  ['consult','Nhi khoa','Pediatrics'],['consult','Cơ xương khớp','Orthopedics'],
@@ -10,29 +12,56 @@ const spec=[
  ['dorm','KTX bác sĩ nội trú A','Resident quarters A'],['dorm','KTX bác sĩ nội trú B','Resident quarters B'],
  ['plant','Kỹ thuật tòa nhà','Building services'],['garden','Vườn trong nhà','Indoor garden'],
 ];
-export const wards=spec.map(([kind,vi,en],i)=>({kind,vi,en,floor:i<8?2:3,code:(i<8?'B':'C')+'0'+(i%8+1),
-  x:i%2?5:-5,z:4.5+5*Math.floor((i%8)/2),reserve:i<7,restricted:i>=8&&kind!=='garden'}));
+export type Access='clinical'|'staff'|'public';
+export const slab={x:1.4,z:4.3,w:58,d:37.8}; // world centre (0,-6.1), exactly the ground footprint
+const rows=[4.5,9.5,15.7,20.7,-12,-7];
+const amenities=[['reading','Góc đọc sách','Reading room'],['garden','Vườn nghỉ','Garden'],['info','Máy tra cứu','Information kiosk'],['rest','Phòng nghỉ','Rest room']];
+const extras=[['consult','Phòng khám','Consultation'],['lab','Lấy mẫu','Sampling'],['imaging','Chẩn đoán hình ảnh','Imaging'],['rehab','Phục hồi chức năng','Rehabilitation']];
+const internal=[['meeting','Giao ban','Briefing'],['training','Đào tạo','Training'],['plant','Kỹ thuật','Facilities'],['dorm','Khu lưu trú','Resident quarters']];
+export const wards=[2,3].flatMap(floor=>Array.from({length:36},(_,i)=>{
+ const aisle=[0,-18,18][Math.floor(i/12)],side=i%2?1:-1;
+ const [kind,vi,en]=i<8?spec[(floor-2)*8+i]:i%8<4?amenities[i%4]:(floor===2?extras:internal)[i%4];
+ const access:Access=['reading','garden','info','rest'].includes(kind)?'public':floor===2?'clinical':'staff';
+ const code=(floor===2?'B':'C')+String(i+1).padStart(2,'0');
+ return {kind,vi,en,floor,code,aisle,side,x:aisle+side*5,z:rows[Math.floor(i%12/2)],access,reserve:access==='clinical',restricted:access==='staff'};
+}));
 export type Ward=typeof wards[number];
 export const byCode=(code:string)=>wards.find(w=>w.code===code);
+export const itemsFor=(w:Ward)=>['window',...(['rest','dorm','consult','imaging'].includes(w.kind)?['bed']:[]),...(['info','consult','office','rest'].includes(w.kind)?['computer']:[]),...(['reading','library'].includes(w.kind)?['book']:[])];
 export function inside(floor:number,x:number,z:number){
-  return wards.find(w=>w.floor===floor && Math.abs(x-core.x-w.x)<3 && Math.abs(z-core.z-w.z)<2.5)?.code??'';
+ return wards.find(w=>w.floor===floor && Math.abs(x-core.x-w.x)<3 && Math.abs(z-core.z-w.z)<2.5)?.code??'';
 }
-// Swept step, widened jambs for chairs. Staff-only suites stop at the door.
-export function wingStep(floor:number,point:{x:number;z:number},dx:number,dz:number){
- let x=point.x-core.x,z=point.z-core.z;
- const valid=(a:number,b:number)=>Math.abs(a)<=1.58 ? b>=2.45&&b<=21.45 : wards.some(w=>w.floor===floor&& !w.restricted && Math.sign(a)===Math.sign(w.x)&&Math.abs(a)<=5.85&&Math.abs(b-w.z)<(Math.abs(a)<2.55?.54:1.08));
- const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.08));
- for(let i=0;i<steps;i++){
-   if(valid(x+dx/steps,z))x+=dx/steps;
-   if(valid(x,z+dz/steps))z+=dz/steps;
+export const stopX=(w:Ward,enter=false)=>w.aisle+w.side*(enter?3.15:-.65);
+const solids:AABB[]=[];
+function box(x:number,z:number,w:number,d:number,tag='structure'){
+ solids.push({minX:core.x+x-w/2,maxX:core.x+x+w/2,minZ:core.z+z-d/2,maxZ:core.z+z+d/2,tag});
+}
+for(const side of [-1,1]){
+ box(slab.x+side*slab.w/2,slab.z,.2,slab.d);box(slab.x,slab.z+side*slab.d/2,slab.w,.2);
+}
+box(0,0,4,4);
+for(const w of wards.filter(w=>w.floor===2)){
+ for(const end of [-1,1]){
+  box(w.x,w.z+end*2.45,6,.1);
+  box(w.aisle+w.side*2.05,w.z+end*1.75,.2,1.5);
  }
- return {x:x+core.x,z:z+core.z};
+ box(w.aisle+w.side*7.2,w.z,1.9,5);
+ box(w.aisle+w.side*2,w.z,.14,2,'door'+w.code.slice(1));
 }
-export const stopX=(w:Ward)=>Math.sign(w.x)*(w.restricted?-.65:3.15);
-export function wingPath(start:{x:number;z:number},ward?:Ward){
- const from=wards.find(w=>Math.abs(start.z-core.z-w.z)<1.2 && Math.sign(start.x-core.x)===Math.sign(w.x));
- const z=core.z+(ward?.z??3.7);
- return [start,...(from&&Math.abs(start.x-core.x)>1.58?[{x:start.x,z:core.z+from.z}]:[]),
-   {x:core.x,z:from&&Math.abs(start.x-core.x)>1.58?core.z+from.z:start.z},{x:core.x,z},
-   ...(ward?[{x:core.x+stopX(ward),z}]:[])];
+const maps=new Map<string,AABB[]>();
+function blockers(open:string){
+ const key=open.slice(1);
+ if(!maps.has(key))maps.set(key,solids.filter(b=>b.tag!=='door'+key));
+ return maps.get(key)!;
+}
+export function wingStep(floor:number,point:{x:number;z:number},dx:number,dz:number,open=''){
+ const boxes=blockers(byCode(open)?.floor===floor?open:'');
+ const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.08));
+ let p=point;
+ for(let i=0;i<steps;i++)p=resolveMove(p,dx/steps,dz/steps,.34,boxes);
+ return p;
+}
+export function wingPath(start:{x:number;z:number},ward?:Ward,open='',enter=false){
+ const dest=ward?{x:core.x+stopX(ward,enter),z:core.z+ward.z}:stops[0];
+ return planWalk(start,dest,blockers(open),.33999);
 }

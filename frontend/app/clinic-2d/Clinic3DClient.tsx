@@ -10,7 +10,8 @@ import Presence from './Presence';
 import WeatherBar, {climate,useCityWeather} from './WeatherBar';
 import {flushSync} from 'react-dom';
 import {actions} from './interactions';
-import {byCode} from './clinic3d/wards';
+import WardObjects from './WardObjects';
+import {byCode,itemsFor} from './clinic3d/wards';
 import Transit,{floorLabel,placeLabel} from './Transit';
 import WalkActions from './WalkActions';
 import MapSettings, { defaults, readSettings, settingsKey, settingsText, type Preferences } from "./MapSettings";
@@ -26,7 +27,7 @@ import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
   ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
-  Ambulance, Bed, LockKeyhole, Armchair, ChevronsUp, Settings, Lock, LockOpen, Mouse, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
+  Ambulance, LockKeyhole, Armchair, ChevronsUp, Settings, Lock, LockOpen, Mouse, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
 } from "lucide-react";
 import {
   CLINIC_ROOMS, isForecourt,
@@ -215,6 +216,7 @@ export default function Clinic3DClient() {
   const bookingPath = visit ? "/queue/" + visit.id : patient ? "/register" : "/verify";
   const board = useRoomBoard();
   const boardState = board.failed ? 'failed' : board.queues ? 'ready' : 'loading';
+  const [clearDoor,onClear]=useState('');
   const [doorOpen, setDoorOpen] = useState(false);
   const [preview, setPreview] = useState<ClinicSceneProps["preview"]>();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -280,13 +282,49 @@ export default function Clinic3DClient() {
   const [target,setTarget] = useState<FurnitureObject|null>(null);
   const [seated,setSeated] = useState(false);
   const [wheelchair,setWheelchair] = useState(false);
-  const [level,setLevel]=useState({floor:1,near:-1,zone:''});
+  const [level,setLevel]=useState({floor:1,near:-1,zone:'',at:''});
   const upstairs=level.floor>1;
   const suite=byCode(level.zone);
+  const [requested,requestWing]=useState('');
+  const [ready,wingReady]=useState('');
+  const [item,setItem]=useState('');
+  const [values,setValues]=useState<Record<string,boolean>>({});
+  const access=useCallback((id:string)=>{
+    const key=id.toUpperCase();
+    if(['P004','P005','P203','P204','P303','P404','P405','P604'].includes(key))return 'public';
+    if(['P006','P106','P601','P602','P603','P605','P606','P701','P702','P703','P705'].includes(key))return 'staff';
+    return byCode(key)?.access??'clinical';
+  },[]);
+  const allowed=useCallback((id:string)=>access(id)==='public'||(access(id)==='clinical'&&!!id&&id.toUpperCase()===visit?.grant),[access,visit?.grant]);
+  const calls=useMemo(()=>{
+    const live=board.failed?[]:board.calls;
+    return visit?.grant?[{code:visit.grant,token:visit.token},...live.filter(c=>c.code!==visit.grant)]:live;
+  },[board.failed,board.calls,visit]);
+  const front=level.zone||level.at;
+  const wingOpen=level.zone||((requested===level.at&&allowed(requested))?requested:'');
+  const resting=!!suite&&allowed(suite.code)&&!!values.bed;
+  const label={vi:['Chờ đúng lượt gọi vào phòng này','Chỉ dành cho nhân viên','Vào phòng','Ra hành lang','Đang mở…','Công cộng'],en:['Wait for your call to this room','Staff only','Enter room','Exit room','Opening…','Public'],fr:['Attendez votre appel','Personnel uniquement','Entrer','Sortir','Ouverture…','Public'],es:['Espere su turno','Solo personal','Entrar','Salir','Abriendo…','Público'],zh:['请等待本室叫号','仅限员工','进入','离开','开启中…','公共'],hi:['बुलावे की प्रतीक्षा करें','केवल कर्मचारी','प्रवेश','बाहर जाएँ','खुल रहा है…','सार्वजनिक']}[locale];
+  function onWing(code:string){
+    if(resting||guide==='walking')return;
+    if(code===level.at&&allowed(code)&&!wingOpen){requestWing(code);return;}
+    wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-ward',{detail:code}));
+  }
+  function interact(obj:FurnitureObject){
+    if(obj.roomId==='outdoor'||obj.doorSeat||allowed(obj.roomId))setAsset(obj);
+    else visitDoor(obj.roomId,true);
+  }
+  useLayoutEffect(()=>{wrapperRef.current?.dispatchEvent(new Event('clinic-view'));},[resting]);
+  useEffect(()=>{
+    if(!preview||!('roomId' in preview)||allowed(preview.roomId))return;
+    const id=requestAnimationFrame(()=>{setDoorOpen(false);if(preview.station==='inside')setPreview({station:'outside',roomId:preview.roomId});});
+    return ()=>cancelAnimationFrame(id);
+  },[preview,allowed]);
   const positionLabel=suite?suite.code+' · '+(locale==='vi'?suite.vi:suite.en):upstairs?floorLabel(locale,level.floor):placeLabel(locale,level.near);
   useLayoutEffect(()=>{
     const view=wrapperRef.current;
-    function change(e:Event){setLevel((e as CustomEvent<typeof level>).detail);}
+    function change(e:Event){const next=(e as CustomEvent<typeof level>).detail;setLevel(next);
+      if(!next.zone){setItem('');setValues({});}
+      if(!next.zone&&!next.at)requestWing('');}
     view?.addEventListener('clinic-location',change);
     return ()=>view?.removeEventListener('clinic-location',change);
   },[sceneReady,mode]);
@@ -765,8 +803,7 @@ export default function Clinic3DClient() {
     // Giữ nguyên vị trí cuộn trang: click nút trong list khiến trình duyệt tự
     // cuộn trang để nút vào tầm nhìn (ảnh proof 08/09 canvas ngoài viewport).
     const winY = window.scrollY;
-    setPreview(current => current?.station === "inside" && !isForecourt(id)
-      ? { station: "inside", roomId: id } : undefined);
+    setPreview(undefined);setDoorOpen(false);
     setExterior(false);
     setSelectedId(id);
     setShowRoute(true);
@@ -812,16 +849,19 @@ export default function Clinic3DClient() {
     setJourneyWalkActive(false);
     setExterior(false);
     setMode("walk");
-    setDoorOpen(false);
-    setPreview({ station: outside ? "outside" : "inside", roomId: id });
+    const opening=!outside && allowed(id);
+    const enter=opening && preview?.station==='outside' && preview.roomId===id && doorOpen && clearDoor===id;
+    setDoorOpen(opening);
+    setPreview({ station: enter ? "inside" : "outside", roomId: id });
     wrapperRef.current?.focus({ preventScroll: true });
   }
 
   const stationNames=actions[locale];
-  function visitStation(station: "kiosk" | "counter" | "waiting" | "chair" | "ambulance" | "locker" | "bed") {
+  function visitStation(station: "kiosk" | "counter" | "waiting" | "chair" | "ambulance" | "locker") {
     clearFilters();
     setJourneyWalkActive(false);
-    selectRoom(station === "waiting" || station==='chair' ? "p303" : station==='ambulance'?'p604':station==='bed'?'p603':"p203");
+
+    selectRoom(station === "waiting" || station==='chair' ? "p303" : station==='ambulance'?'p604':"p203");
     setExterior(false);
     setMode("walk");
     setPreview({ station, narrow: (wrapperRef.current?.clientWidth ?? 0) < 600 });
@@ -1385,7 +1425,7 @@ export default function Clinic3DClient() {
           <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
-              data-zone={level.zone} data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
+              data-granted={visit?.grant??''} data-clear={doorOpen?clearDoor:''} data-at={level.at} data-resting={resting} data-unlocked={ready===wingOpen?ready:''} data-zone={level.zone} data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
               data-wheelchair={wheelchair} data-seated={seated}
               data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
               data-paused={!!asset || settingsOpen}
@@ -1404,11 +1444,11 @@ export default function Clinic3DClient() {
               </p>
               <SceneBoundary onError={handleSceneError}>
                 <ClinicScene
-                  level={level} busyRooms={board.busyRooms}
-                  calls={board.calls} boardState={boardState}
+                  onClear={onClear} allowed={allowed} wingOpen={wingOpen} wingReady={wingReady} onWing={onWing} onItem={setItem} values={values} level={level} busyRooms={board.busyRooms}
+                  calls={calls} boardState={boardState}
                   exterior={exterior && mode==='overview'} climate={climate(weather.data)} night={weather.data?.night??false} weather={weather.data?.kind??'clear'}
                   preferences={preferences} reached={reached} seated={seated} wheelchair={wheelchair} onTarget={setTarget}
-                  onAsset={setAsset}
+                  onAsset={interact}
                   onDoor={visitDoor}
                   doorOpen={doorOpen}
                   preview={preview}
@@ -1552,10 +1592,16 @@ export default function Clinic3DClient() {
           </div>
 
           </div>
-          {mode==='walk' && !seated && sceneReady && !graphicsInterrupted && !webglError && <Transit {...level} view={wrapperRef} wheelchair={wheelchair} moving={guide==='walking'} reduced={reducedMotion||preferences.steady} disabled={!!asset||settingsOpen}/>}
+          {mode==='walk' && !seated && sceneReady && !graphicsInterrupted && !webglError && <Transit key={level.floor} {...level} view={wrapperRef} wheelchair={wheelchair} moving={guide==='walking'} reduced={reducedMotion||preferences.steady} disabled={!!asset||settingsOpen||resting}/>}
+          {upstairs&&front&&guide!=='walking'&&<section className="grid gap-2 border-b border-border bg-surface p-3 text-sm text-ink">
+            <div className="flex flex-wrap items-center gap-2"><strong className="mr-auto">{front} · {locale==='vi'?byCode(front)?.vi:byCode(front)?.en}</strong>
+            {!suite&&!allowed(front)?<span role="status">{label[access(front)==='staff'?1:0]}</span>:!wingOpen?<button type="button" data-ward-open className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white" onClick={()=>requestWing(front)}>{t('clinic.openDoor')}</button>:<button type="button" data-ward-enter aria-label={label[suite?3:2]} disabled={ready!==front||resting} className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white disabled:opacity-60" onClick={()=>onWing(front)}>{ready!==front?label[4]:label[suite?3:2]}</button>}
+            {!suite&&wingOpen&&<button type="button" className="min-h-11 px-2" onClick={()=>requestWing('')}>{t('clinic.closeDoor')}</button>}</div>
+            {suite&&allowed(front)&&<WardObjects key={front} code={front} items={itemsFor(suite)} active={item} setActive={setItem} values={values} toggle={id=>{setValues(v=>({...v,[id]:!v[id]}));if(id==='bed')setItem('')}}/>}
+          </section>}
           {!upstairs && mode==='walk' && sceneReady && !graphicsInterrupted && !webglError && <WalkActions
             view={wrapperRef} guide={guide} reached={reached} saved={saved} target={target} selected={selected} paused={!!asset || settingsOpen}
-            seated={seated} wheelchair={wheelchair} third={preferences.third} interact={setAsset}
+            seated={seated} wheelchair={wheelchair} third={preferences.third} interact={interact}
             toggleThird={()=>setPreferences(old=>({...old,third:!old.third}))} toggleWheel={()=>setWheelchair(old=>!old)} />}
           {settingsOpen && <MapSettings initial={{...preferences, floating, gear, follow, locked}}
             close={() => setSettingsOpen(false)} save={savePreferences} />}
@@ -1578,14 +1624,14 @@ export default function Clinic3DClient() {
 
           {!upstairs && !journeyWalkActive && !isForecourt(selected.id) && sceneReady && !webglError && (
             <div className="flex gap-1 border-t border-border bg-white p-1 text-xs font-bold sm:text-sm">
-              <button type="button" aria-label={t(preview?.station === "inside" ? "clinic.exitRoom" : "clinic.previewRoom", { code: selected.code })}
+              {!allowed(selected.id)?<span role="status" data-access={access(selected.id)} className="flex flex-1 items-center px-2 text-slate-800">{label[access(selected.id)==='staff'?1:0]}</span>:preview?.station!=='inside'&&(!doorOpen||clearDoor!==selected.id)?null:<button type="button" aria-label={t(preview?.station === "inside" ? "clinic.exitRoom" : "clinic.previewRoom", { code: selected.code })}
                 className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-700 px-1 text-white hover:bg-emerald-800"
                 onClick={() => visitDoor(selected.id, preview?.station === "inside")}>
                 <DoorOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {preview?.station === "inside" ? t("clinic.exitRoom", { code: selected.code }) : t("clinic.inside")}
-              </button>
-              {preview?.station !== "inside" && <button type="button" className="min-h-11 min-w-0 flex-1 rounded-lg border border-border px-1 hover:bg-emerald-50"
-                onClick={() => preview?.station === "outside" ? setDoorOpen(v => !v) : visitDoor(selected.id, true)}>
+              </button>}
+              {preview?.station !== "inside" && <button disabled={preview?.station==='outside'&&!allowed(selected.id)} type="button" className="min-h-11 min-w-0 flex-1 rounded-lg border border-border px-1 hover:bg-emerald-50"
+                onClick={() => preview?.station === "outside" ? setDoorOpen(v => !v && allowed(selected.id)) : visitDoor(selected.id, true)}>
                 {preview?.station === "outside" ? t(doorOpen ? "clinic.closeDoor" : "clinic.openDoor") : t("clinic.atDoor")}
               </button>}
               <button type="button" className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg border border-border px-1 text-emerald-800 hover:bg-emerald-50"
@@ -1607,8 +1653,8 @@ export default function Clinic3DClient() {
           )}
           {!journeyWalkActive && sceneReady && !webglError && !graphicsInterrupted && !isFullscreen && <details className="border-t border-border bg-surface text-sm text-ink" data-interactions>
             <summary className="cursor-pointer px-4 py-3 font-bold">{stationNames[0]}</summary>
-            <div className="grid grid-cols-2 gap-2 px-3 pb-3 sm:grid-cols-4">
-              {([['ambulance',1,Ambulance],['locker',2,LockKeyhole],['bed',3,Bed],['chair',8,Armchair]] as const).map(([station,index,Icon])=><button type="button" key={station} data-station={station} disabled={guide==='walking'} aria-pressed={preview?.station===station}
+            <div className="grid grid-cols-2 gap-2 px-3 pb-3 sm:grid-cols-3">
+              {([['ambulance',1,Ambulance],['locker',2,LockKeyhole],['chair',8,Armchair]] as const).map(([station,index,Icon])=><button type="button" key={station} data-station={station} disabled={guide==='walking'} aria-pressed={preview?.station===station}
                 className="flex min-h-12 items-center gap-2 rounded-xl border border-border-strong p-2 text-left text-xs font-bold aria-pressed:bg-emerald-700 aria-pressed:text-white disabled:opacity-50"
                 onClick={()=>visitStation(station)}><Icon size={18} className="shrink-0"/>{stationNames[index]}</button>)}
             </div>

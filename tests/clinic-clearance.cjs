@@ -106,22 +106,30 @@ assert(!planWalk(entrances[0],core,boxes,radius).length);
 for(const origin of entrances) for(const stop of stops) assert(planWalk(origin,stop,boxes,radius).length);
 assert.equal(furniture.filter(o=>o.garden).length,4);
 const { wards, wingPath, wingStep, inside }=load('./wards');
-assert.equal(new Set(wards.map(w=>w.code)).size,16);
-for(const floor of [2,3]){
+assert.equal(new Set(wards.map(w=>w.code)).size,72);
+for(const ward of wards){
+  const {floor,code,side}=ward;
   let pos=stops[0];
-  for(const ward of [...wards.filter(w=>w.floor===floor), undefined]){
-    for(const dest of wingPath(pos,ward).slice(1)){
-      pos=wingStep(floor,pos,dest.x-pos.x,dest.z-pos.z);
-      assert(Math.hypot(pos.x-dest.x,pos.z-dest.z)<.01,ward?.code);
+  function follow(dest,open='',enter=false){
+    const route=wingPath(pos,dest,open,enter);
+    assert(route.length,code);
+    for(const p of route.slice(1)){
+      pos=wingStep(floor,pos,p.x-pos.x,p.z-pos.z,open);
+      assert(Math.hypot(pos.x-p.x,pos.z-p.z)<.01,code);
     }
-    if(ward){
-      assert.equal(inside(floor,pos.x,pos.z),ward.restricted?'':ward.code);
-      const beyond=wingStep(floor,pos,Math.sign(ward.x)*12,0);
-      assert(Math.abs(beyond.x-core.x)<(ward.restricted?1.6:6));
-    }else assert(Math.hypot(pos.x-stops[0].x,pos.z-stops[0].z)<.01);
   }
+  follow(ward);
+  for(const key of ['', (floor===2?'C':'B')+code.slice(1)]){
+    const end=wingStep(floor,pos,side*6,0,key);
+    assert.equal(inside(floor,end.x,end.z),'',code);
+  }
+  follow(ward,code,true);
+  assert.equal(inside(floor,pos.x,pos.z),code);
+  follow(ward,code);
+  assert.equal(inside(floor,pos.x,pos.z),'');
+  follow(undefined);
 }
-console.log('16 upper rooms, access boundaries and returns OK');
+console.log('72 upper rooms, shutters and return paths OK');
 let reached = 0;
 for (const [index, origin] of entrances.entries()) {
   for (const { id } of rooms) {

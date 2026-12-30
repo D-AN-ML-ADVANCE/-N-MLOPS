@@ -12,6 +12,7 @@ import type { VisitJourney } from "@/lib/rooms";
 const selectionKey = "queueless.selectedVisit";
 type Active = { id: number; name: string; age: number; token_number: number; status: string };
 type Visit = {
+  grant?:string;
   id: number;
   status: string;
   room: string | null;
@@ -53,8 +54,13 @@ async function currentVisit(owner: PatientSession, signal: AbortSignal, pinned?:
   if (!journey) return choices.length ? snapshot : null;
   const { visit, current_room_code: code, care_target: target } = journey;
   if (visit.patient_id !== id || visit.phone !== owner.phone) return null;
-  const context = {department: visit.service,step:visit.visit_step};
+
   if(selected && visit.token_number!==selected.token_number) return snapshot;
+  const expected=(target||code)?.trim().toUpperCase();
+  const permit=selected && expected && (target || ['called','consulting'].includes(visit.status))
+    ? await read('/rooms/visits/'+id+'/map-access').catch(()=>null):null;
+  const grant=permit?.patient_id===id && permit.token_number===visit.token_number && permit.status===visit.status && typeof permit.room_code==='string' && permit.room_code.toUpperCase()===expected?expected:undefined;
+  const context = {department:visit.service,step:visit.visit_step,grant};
   if (target) {
     if (!selected || !["p202", "p205", "p304"].includes(target)) return snapshot;
     return { ...snapshot, visit: { id, ...context, remaining:journey.care_remaining, status: "care", token: visit.token_number, room: target.toUpperCase(), minutes: null } };
@@ -126,7 +132,7 @@ export function useMapVisit() {
     function move(event: Event) {
       const detail = (event as CustomEvent<{visit:number; target:string}>).detail;
       if (!detail || !Number.isSafeInteger(detail.visit) || typeof detail.target!=='string') return;
-      // Movement notifications invalidate the snapshot; only the API assigns a destination.
+      setVisit(null);
       void refresh();
     }
     window.addEventListener("ql:room-moved", move);

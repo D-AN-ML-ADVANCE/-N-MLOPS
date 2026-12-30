@@ -7,64 +7,43 @@ const source = readFileSync(new URL('../frontend/app/clinic-2d/clinic3d/doorPhys
 const js = ts.transpile(source, { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020 });
 const {makeDoor, stepDoor} = await import('data:text/javascript,' + encodeURIComponent(js));
 
-for (const vertical of [false, true]) for (const side of [-1, 1]) {
-  const door = makeDoor({id: 'p102', x: 0, z: 0, vertical}, .45);
+for (const id of ['p102', 'p702']) for (const vertical of [false, true]) for (const side of [-1, 1]) {
+  const inward = vertical ? {x: side, y: 0} : {x: 0, y: side};
+  const door = makeDoor({id, x: 4, z: -2, vertical, inward}, .45);
   const [a,b] = door.leaves;
   const gap = () => vertical ? b.minZ - a.maxZ : b.minX - a.maxX;
-  const pos = (depth, cross = 0) => vertical ? {x:depth*side,z:cross} : {x:cross,z:depth*side};
-  const tick = (p, preview = 'auto', reduced = false) => stepDoor(door,p,.05,preview,reduced);
-  assert.equal(gap(),0);
-  assert.equal(tick(pos(1.6)),false);
-  assert.equal(tick(pos(1.49)),true);
-  assert.ok(gap() > 0 && gap() < .6);
-  for (let i=0;i<12;i++) tick(pos(.8));
-  assert.equal(gap(),.9);
-  for (let i=0;i<150;i++) assert.equal(tick(pos(0,.56),'closed'),false);
-  assert.equal(gap(),.9);
-  assert.equal(tick(pos(2)),true);
-  assert.equal(gap(),.9);
-  for(let i=0;i<13;i++) tick(pos(2));
-  const closing = gap();
-  assert.ok(closing > 0 && closing < .9);
-  tick(pos(.45),'closed');
-  assert.ok(gap() > closing);
-  assert.equal(tick(pos(1.25),'closed',true),false);
-  assert.equal(gap(),0);
-  assert.equal(tick(pos(1.25),'open',true),false);
-  assert.equal(gap(),.9);
-  for(let i=0;i<24;i++) tick(pos(3));
-  assert.equal(gap(),0);
-  assert.equal(tick(pos(3)),false);
-}
-console.log('Door sensors, leaf geometry, hold, re-open and idle OK: both axes, both directions');
-
-for (const vertical of [false, true]) for (const side of [-1, 1]) {
-  const door = makeDoor({id: 'p702', x: 0, z: 0, vertical}, .45);
-  const [a,b] = door.leaves;
-  const gap = () => vertical ? b.minZ - a.maxZ : b.minX - a.maxX;
-  const tick = (depth, mode = 'auto', reduced = false) => stepDoor(door,
-    vertical ? {x: depth * side, z: 0} : {x: 0, z: depth * side}, .05, mode, reduced);
+  const tick = (depth, mode = 'auto', allowed = true, reduced = false, cross = 0) => stepDoor(door, {
+    x: 4 + (vertical ? side * depth : cross), z: -2 + (vertical ? cross : side * depth),
+  }, .05, mode, reduced, allowed);
   assert.equal(door.rolling, true);
-  assert.equal(tick(2), false);
+  for (const depth of [-1.4, -.4, 0]) {
+    assert.equal(tick(depth), false);
+    assert.equal(tick(depth, 'open', false, true), false);
+    assert.equal(door.progress, 0);
+  }
   for (let i = 0; i < 31; i++) {
-    assert.equal(tick(1), true);
+    assert.equal(tick(-2, 'open'), true);
     assert.ok(door.progress > 0 && door.progress < 1);
     assert.equal(gap(), 0);
   }
-  assert.equal(tick(1), false);
-  assert.equal(gap(), .9);
-  assert.equal(tick(2), true);
-  assert.equal(gap(), .9);
-  assert.equal(tick(1, 'closed'), true);
+  assert.equal(tick(-2, 'open'), false);
+  assert.ok(Math.abs(gap() - .9) < 1e-10);
+  assert.equal(tick(0, 'closed', false), false);
+  assert.equal(door.progress, 1);
+  assert.equal(tick(-1, 'open', false), true);
   assert.equal(gap(), 0);
-  assert.equal(tick(.4, 'closed'), false);
-  assert.equal(gap(), .9);
-  assert.equal(tick(1, 'closed', true), false);
-  assert.equal(gap(), 0);
-  assert.equal(tick(2, 'open', true), false);
-  assert.equal(gap(), .9);
-  for (let i = 0; i < 50; i++) tick(3);
+  assert.equal(tick(-.4, 'closed', false), true);
+  assert.equal(door.progress, 1 - 2 / 32);
+  assert.equal(tick(-1, 'closed', false, true), false);
   assert.equal(door.progress, 0);
-  assert.equal(tick(3), false);
+  assert.equal(tick(.4, 'closed', false, true, 1), false);
+  assert.equal(door.progress, 0);
+  assert.equal(tick(.4, 'closed', false, true), false);
+  assert.equal(door.progress, 1);
+  assert.equal(tick(-.25, 'closed', false), false);
+  assert.equal(door.progress, 1);
+  for (let i = 0; i < 32; i++) tick(-1);
+  assert.equal(door.progress, 0);
+  assert.equal(tick(-1), false);
 }
-console.log('P702 shutter clearance, controls and safety sensor OK');
+console.log('Rolling shutters: explicit access, clearance, revocation, safe egress and idle OK');

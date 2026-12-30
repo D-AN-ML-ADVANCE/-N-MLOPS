@@ -12,28 +12,15 @@ const doors = CLINIC_ROOMS.filter(room => !isForecourt(room.id)).map(room => {
 });
 const half = DOOR_W_PX * S / 2;
 export function createDoorStates() { return doors.map(frame => makeDoor(frame, half)); }
-// Local distances from each leading edge. All trim retracts inside the wall.
-const parts = [
-  { offset: half / 2, width: half, y: DOOR_H_M / 2, height: DOOR_H_M, depth: 0.04, color: "#dbebe9" },
-  { offset: half / 2, width: half - 0.1, y: 1.55, height: 0.76, depth: 0.044, color: "#78b5c1" },
-  { offset: 0.012, width: 0.024, y: DOOR_H_M / 2, height: DOOR_H_M, depth: 0.05, color: "#42616b" },
-  { offset: half / 2, width: half, y: 1, height: 0.09, depth: 0.048, color: "#288d91" },
-];
-const stride = parts.length * 2;
-
 const slats = 24;
 const seal = .065;
 const pitch = (DOOR_H_M - seal) / slats;
 const shutterSize = 6 + slats * 2;
-const sliderSlots = doors.length * stride;
-
 function positionShutter(mesh: THREE.InstancedMesh, matrix: THREE.Matrix4, i: number, progress: number, color?: THREE.Color) {
   const { x, z, vertical } = doors[i];
   let part = 0;
   function box(offset: number, bottom: number, width: number, height: number, depth: number, tint: string) {
-    // Reuse P702's regular slots, then append the extra profiles.
-    const slot = part < stride ? i * stride + part : sliderSlots + part - stride;
-    part++;
+    const slot = i * shutterSize + part++;
     matrix.makeScale(vertical ? depth : width, height, vertical ? width : depth);
     matrix.setPosition(vertical ? x : x + offset, bottom + height / 2, vertical ? z + offset : z);
     mesh.setMatrixAt(slot, matrix);
@@ -58,26 +45,18 @@ function positionShutter(mesh: THREE.InstancedMesh, matrix: THREE.Matrix4, i: nu
   }
 }
 
-function positionPanels(mesh: THREE.InstancedMesh, matrix: THREE.Matrix4, i: number, progress: number) {
-  const { x, z, vertical } = doors[i];
-  for (let j = 0; j < stride; j++) {
-    const p = parts[j % parts.length];
-    const shift = (j < parts.length ? -1 : 1) * (p.offset + half * progress);
-    matrix.makeScale(vertical ? p.depth : p.width, p.height, vertical ? p.width : p.depth);
-    matrix.setPosition(vertical ? x : x + shift, p.y, vertical ? z + shift : z);
-    mesh.setMatrixAt(i * stride + j, matrix);
-  }
-}
-
 interface Props {
   states: SlidingDoor[];
+  onClear:(id:string)=>void;
+  allowed: (id: string) => boolean;
   onDoor(id: string, exiting: boolean): void;
   closedDoorId: string | null;
   openDoorId: string | null;
   reducedMotion?: boolean;
 }
 
-export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion }: Props) {
+export function Doors({ states, allowed, onClear, onDoor, openDoorId, closedDoorId, reducedMotion }: Props) {
+  const lastClear=useRef('');
   const panels = useRef<THREE.InstancedMesh>(null);
   const targets = useRef<THREE.InstancedMesh>(null);
   const matrix = useRef(new THREE.Matrix4());
@@ -89,14 +68,7 @@ export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion 
     const m = matrix.current;
     const color = new THREE.Color();
     doors.forEach(({ x, z, vertical }, i) => {
-      if (states[i].rolling) {
-        positionShutter(mesh, m, i, states[i].progress, color);
-      } else {
-        positionPanels(mesh, m, i, states[i].progress);
-        for (let j = 0; j < stride; j++) {
-          mesh.setColorAt(i * stride + j, color.set(parts[j % parts.length].color));
-        }
-      }
+      positionShutter(mesh, m, i, states[i].progress, color);
       // Extend past the room pick proxy so the doorway wins from either side.
       const depth = WALL_T + 0.04;
       m.makeScale(vertical ? depth : half * 2, DOOR_H_M + 0.65, vertical ? half * 2 : depth);
@@ -106,7 +78,7 @@ export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion 
     mesh.instanceMatrix.needsUpdate = true;
   }, [states]);
 
-  useLayoutEffect(() => { invalidate(); }, [invalidate, openDoorId, closedDoorId, reducedMotion]);
+  useLayoutEffect(() => { invalidate(); }, [invalidate, allowed, openDoorId, closedDoorId, reducedMotion]);
 
   useFrame(({ camera }, delta) => {
     const mesh = panels.current;
@@ -117,13 +89,14 @@ export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion 
       const door = states[i];
       const before = door.progress;
       const preview = door.id === closedDoorId ? "closed" : door.id === openDoorId ? "open" : "auto";
-      if (stepDoor(door, camera.userData.walker ?? camera.position, delta, preview, !!reducedMotion)) moving = true;
+      if (stepDoor(door, camera.userData.walker ?? camera.position, delta, preview, !!reducedMotion, preview === "open" && allowed(door.id))) moving = true;
       if (before === door.progress) continue;
-      if (door.rolling) positionShutter(mesh, matrix.current, i, door.progress);
-      else positionPanels(mesh, matrix.current, i, door.progress);
+      positionShutter(mesh, matrix.current, i, door.progress);
       dirty = true;
     }
     if (dirty) mesh.instanceMatrix.needsUpdate = true;
+    const cleared=openDoorId && states.some(d=>d.id===openDoorId&&d.progress===1)?openDoorId:'';
+    if(cleared!==lastClear.current){lastClear.current=cleared;onClear(cleared);}
     if (moving) invalidate();
   });
 
@@ -137,7 +110,7 @@ export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion 
 
   return (
     <>
-      <instancedMesh ref={panels} args={[undefined, undefined, sliderSlots + shutterSize - stride]} frustumCulled={false} receiveShadow>
+      <instancedMesh ref={panels} args={[undefined, undefined, doors.length * shutterSize]} frustumCulled={false} receiveShadow>
         <boxGeometry />
         <meshStandardMaterial roughness={0.55} />
       </instancedMesh>

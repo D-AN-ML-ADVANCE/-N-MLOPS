@@ -74,7 +74,7 @@
 import {arrival, arrivalYaw, atCheckpoint, boom, walkRadius} from './walkSpace';
 import type { FurnitureObject } from './furnitureSpec';
 import { hiddenByWall } from './lineOfSight';
-import {byCode,inside,stopX,wingPath,wingStep,type Ward} from './wards';
+import {wards,byCode,inside,stopX,wingPath,wingStep,type Ward} from './wards';
 import {core,elevation,stops} from './levels';
 import {planWalk} from './walkPlanner';
 import * as THREE from "three";
@@ -257,14 +257,20 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   let lying: LyingPose | undefined;
   let path: Vec2M[] = [], stalled = 0, attempts = 0, destination = '';
   let floor=1, near=-1, waypoint=-1;
-  let ward:Ward|undefined, framedRoom:Ward|undefined, zone='';
+  let ward:Ward|undefined, framedRoom:Ward|undefined, zone='',at='',entering=false;
+  const unlocked=()=>container.dataset.unlocked||'';
   function locate(force=false){
     const now=floor>1?inside(floor,walk.pos.x,walk.pos.z):'';
-    const place=stops.findIndex((p,i)=> (floor===1||i===0) && Math.abs(p.x-walk.pos.x)<1.6 && walk.pos.z>p.z-1.35 && walk.pos.z<p.z+(i===0?.85:.15));
-    if(force || place!==near || now!==zone){
+    const crossing=byCode(unlocked());
+    const beam=crossing&&crossing.floor===floor&&Math.abs(walk.pos.x-core.x-crossing.aisle-2*crossing.side)<.55&&Math.abs(walk.pos.z-core.z-crossing.z)<1.14;
+    const facing=beam?crossing.side:Math.sign(Math.sin(deg(walk.yawDeg)));
+    const door=floor>1&&!now?wards.find(w=>w.floor===floor && w.side===facing && Math.abs(walk.pos.z-core.z-w.z)<1.15 && Math.abs(walk.pos.x-core.x-w.aisle)<=2)?.code??'':'';
+    const place=door||now?-1:stops.findIndex((p,i)=> (floor===1||i===0) && Math.abs(p.x-walk.pos.x)<1.6 && walk.pos.z>p.z-1.35 && walk.pos.z<p.z+(i===0?.85:.15));
+    if(force || place!==near || now!==zone||at!==door){
+      at=door;
       zone=now;
       near=place;
-      container.dispatchEvent(new CustomEvent('clinic-location',{detail:{floor,near,zone}}));
+      container.dispatchEvent(new CustomEvent('clinic-location',{detail:{floor,near,zone,at}}));
     }
   }
   function changeFloor(e:Event){
@@ -289,7 +295,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     const target=byCode((e as CustomEvent<string>).detail);
     if(mode!=='walk'||standing||!target||target.floor!==floor||container.dataset.paused==='true')return;
     clearTransientInput();
-    ward=target;waypoint=0;attempts=0;route();
+    entering=target.code===unlocked()&&zone!==target.code;ward=target;waypoint=0;attempts=0;route();
   }
   function status(detail: string) {
     container.dispatchEvent(new CustomEvent('clinic-status', {detail}));
@@ -328,7 +334,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     destination = container.dataset.room ?? '';
     const goal = stops[waypoint] ?? arrival(destination);
     stalled = 0;
-    const steps = goal && (floor>1 ? wingPath(walk.pos,ward) : planWalk(walk.pos, goal, boxes, walkRadius(wheeled())));
+    const steps = goal && (floor>1 ? wingPath(walk.pos,ward,unlocked(),!!ward&&entering) : planWalk(walk.pos, goal, boxes, walkRadius(wheeled())));
     if (!steps?.length) return halt('blocked');
     walk.pitchDeg = -6;
     path = steps.slice(1);
@@ -342,8 +348,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   function finishRoute() {
     if(waypoint>=0){
       framedRoom=ward;
-      walk.yawDeg=ward?Math.sign(ward.x)*90:0;
-      walk.pitchDeg=ward?(ward.restricted?3:-7):waypoint===0?0:-29;
+      walk.yawDeg=ward?ward.side*90:0;
+      walk.pitchDeg=ward?(entering?-7:3):waypoint===0?0:-29;
       applyWalkPose();halt();return;
     }
     if (destination!==container.dataset.room || !atCheckpoint(destination,walk.pos)) return halt('blocked');
@@ -386,7 +392,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       rise();
     } else {
       const item = (event as CustomEvent<FurnitureObject | null>).detail;
-      if (!item || wheeled() || container.dataset.paused === 'true') return;
+      if (!item || floor!==1 || wheeled() || container.dataset.paused === 'true') return;
+      if (!item.doorSeat && !['outdoor','p004','p005','p203','p204','p303','p404','p405','p604'].includes(item.roomId) && container.dataset.granted!==item.roomId.toUpperCase())return;
       const recline = item.kind === 'bed' || item.kind === 'exam_table';
       if (!recline && !['seat_bank', 'waiting_chair', 'bench_stone'].includes(item.kind)) return;
       const pos = { x: item.cx + (item.kind === 'seat_bank' ? .295 : 0), z: item.cz };
@@ -581,12 +588,15 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     locate();
     // Fit the full width of the entrance or bench pair on portrait screens.
     const framed=near>=0 && !standing && !path.length && Math.hypot(walk.pos.x-stops[near].x,walk.pos.z-stops[near].z)<.12;
-    if(framedRoom && (floor!==framedRoom.floor || path.length || Math.hypot(walk.pos.x-core.x-stopX(framedRoom),walk.pos.z-core.z-framedRoom.z)>.1))framedRoom=undefined;
+    if(framedRoom && (floor!==framedRoom.floor || path.length || Math.hypot(walk.pos.x-core.x-stopX(framedRoom,!!zone),walk.pos.z-core.z-framedRoom.z)>.1))framedRoom=undefined;
     const zoom=framed||framedRoom?Math.min(1,Math.tan(deg(walkFov/2))*Math.min(1.35,camera.aspect)*(framedRoom?1.28:.91)):1;
     if(camera.zoom!==zoom){camera.zoom=zoom;camera.updateProjectionMatrix();}
     camera.userData.walker = walk.pos;
     camera.position.set(walk.pos.x, standing || wheeled() ? 1.15 : EYE_HEIGHT_M + bob, walk.pos.z);
     camera.position.y+=elevation(floor);
+    const bed=container.dataset.resting==='true'?byCode(zone):null;
+    if(bed){const x=core.x+bed.aisle+bed.side*7.1,z=core.z+bed.z+1.24;
+      camera.position.set(x,elevation(floor)+1.04,z-.72);camera.lookAt(x,elevation(floor)+1.58,z+.9);return;}
     const yaw = deg(-walk.yawDeg);
     const rearX = Math.sin(yaw), rearZ = Math.cos(yaw);
     if (lying) {
@@ -641,7 +651,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     strafe = clamp(strafe + touch.strafe, -1, 1);
     turn = clamp(turn + touch.turn, -1, 1);
 
-    if (standing) forward = strafe = 0;
+    if (standing || container.dataset.resting==='true') forward = strafe = 0;
     let remaining = Infinity;
     if (path.length && (turn || forward || strafe || destination !== container.dataset.room)) halt();
     while (path.length) {
@@ -685,7 +695,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     const dz = (fwdZ * nf + rightZ * ns) * speed * dt;
 
     if(floor>1){
-      walk.pos=wingStep(floor,walk.pos,dx,dz);
+      walk.pos=wingStep(floor,walk.pos,dx,dz,unlocked());
     } else if (collideWalk) {
       const steps = Math.ceil(Math.hypot(dx, dz) / MAX_COLLISION_STEP_M);
       for (let i = 0; i < steps; i++) {

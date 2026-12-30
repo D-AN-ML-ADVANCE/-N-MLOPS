@@ -10,6 +10,8 @@ Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch v�
 - Khi ở gần, chạm trực tiếp vào cửa thang hoặc các bậc thang để mở bảng, hoặc dùng nút ↕ trong khung nhìn. Enter mở bảng thang máy khi khung đi bộ có tiêu điểm. Escape đóng bảng. Trong sảnh tầng trên, chọn mã trong **Sơ đồ tầng → Đi đến** hoặc bấm biển phòng; chọn thang để quay về.
 - **Tầng 2 – khám và dự phòng:** B01 Nội tổng hợp, B02 Tim mạch, B03 Nhi khoa, B04 Cơ xương khớp, B05 Lấy mẫu, B06 Siêu âm, B07 Phục hồi chức năng, B08 Phòng đọc. B01–B07 là không gian dự phòng trong mô hình, không phải phòng đang nhận bệnh. Chưa có lịch trực hoặc phân công trên hệ thống hàng đợi; không thay thế địa điểm được bệnh viện chỉ định.
 - **Tầng 3 – nội bộ và kỹ thuật:** C01 Giao ban, C02 Đào tạo, C03 Điều phối trực, C04 Thư viện y khoa, C05–C06 Ký túc xá bác sĩ nội trú, C07 Kỹ thuật tòa nhà, C08 Vườn trong nhà. Tuyến công cộng dừng trước cửa C01–C07, không mở khu nội bộ. Đây là giới hạn di chuyển của mô hình, không phải xác thực nhân sự.
+- **Cùng mặt sàn 58 × 37,8 m**: tầng 2 và 3 có ba hành lang dọc, mỗi tầng 36 phòng. B09–B36 và C09–C36 xen kẽ tiện ích công cộng với phòng dự phòng hoặc phòng nội bộ. Đây là không gian 3D; việc tạo phòng không tự cấp quyền nhận bệnh.
+- **Đi đến** chỉ đưa tới cửa. Chọn **Mở cửa**, chờ cửa nâng hết rồi chọn **Vào phòng**. B08/B09 có sách, B11 có máy tra cứu, B12 có giường và máy tính. C08 là vườn, C09–C12 có cùng nhóm tiện ích. Chạm vật dụng hoặc chọn nút tương ứng; đứng dậy trước khi ra hành lang.
 - Đổi tầng không ghi nhận khám hoặc thay đổi hàng đợi. Đi tới tiện ích dừng tuyến tự động hiện tại; về tầng 1 để tiếp tục chỉ đường phòng khám. Tổng quan trở về bản đồ chính.
 
 ## Chỗ chờ, thời tiết và giao lưu
@@ -31,7 +33,7 @@ Dưới khung 3D ngoài toàn màn hình, mở **Tương tác 3D**. Chọn đi�
 
 - **Xe chuyển viện**: tại bãi P604, chọn bệnh viện giả định → lên xe → khởi hành → đến nơi → bàn giao. Chuyển động nằm trong bảng mô phỏng, không điều xe thật. Đóng hoặc Esc để thoát.
 - **Tủ đồ**: tủ 01 ở P203 và các tủ đầu giường. Cất ba lô ảo, khóa, mở khóa và lấy lại. Trạng thái riêng theo vị trí trong phiên của tab nếu bộ nhớ trình duyệt hoạt động. Không lưu vật thật hoặc dữ liệu cá nhân. Tủ hồ sơ không phải tủ cá nhân.
-- **Giường bệnh**: điểm thử ở P603. **F** để nằm hoặc đứng dậy; **V** xem tư thế từ trên giường. **Ghế chờ** tại P303 dùng F để ngồi hoặc đứng. Chế độ xe lăn phải tắt trước khi đổi tư thế. Khi đứng dậy, khôi phục điểm và hướng nhìn ban đầu.
+- **Giường**: dùng phòng nghỉ B12 hoặc C12 để thử nằm và đứng dậy. Không có đường tắt tới giường hồi sức P603. Ghế chờ ở P303 dùng F để ngồi hoặc đứng.
 - Chạy `python tests/asset-actions.py URL` bằng Playwright để kiểm thử màn hình 390 và 1280 px.
 
 ## Lối tránh nhau và lựa chọn hành trình
@@ -50,8 +52,8 @@ Dưới khung 3D ngoài toàn màn hình, mở **Tương tác 3D**. Chọn đi�
 
 ## Công trình, cửa cuốn và thời tiết
 
-- **Tòa nhà** chuyển camera ra mặt tiền với mái, hai tầng trên minh họa, cửa kính và đèn đêm. **Mặt bằng** mở lại lớp phòng. Chỉ tầng khám hiện có hỗ trợ điều hướng. Đây là mô hình, không phải bản vẽ thi công.
-- **Cửa cuốn · P702** đưa đến trước kho hồ sơ. Dùng Mở cửa / Đóng cửa để xem nan cuốn lên hộp. Tự động cảm biến khi đi tự do. Cản di chuyển cho đến khi mở hết, không hạ khi có người tại ngưỡng. Các phòng khám vẫn dùng cửa trượt. Không điều khiển cửa thật hay cấp quyền xem hồ sơ.
+- **Tòa nhà** xem mặt tiền, cửa kính và mái; dùng thang trong chế độ Đi bộ để lên tầng.
+- **Cửa cuốn đóng mặc định** ở cả ba tầng. Biển chỉ hiển thị số và thông tin phòng. Không dùng số gọi công khai làm quyền vào. P702 là kho hồ sơ nội bộ; để thử mở cửa, chọn P405 hoặc B08.
 - Chọn thành phố hoặc tắt thời tiết trên bản đồ. Mặc định theo vùng hiển thị, không định vị GPS. Trình duyệt gửi tọa độ thành phố trực tiếp tới [Open-Meteo](https://open-meteo.com/) mà không gửi URL bản đồ hay thông tin bệnh nhân. Nguồn nhận IP kết nối. Điều kiện hiện tại là [dữ liệu mô hình](https://open-meteo.com/en/docs) 15 phút, không phải cảm biến tại viện. Đồng hồ UTC là thời điểm dữ liệu. Khi lỗi, cảnh trung tính và nút thử lại; không dùng dữ liệu này để quyết định lâm sàng.
 - Dữ liệu thời tiết [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) chuyển thành biểu tượng, độ sáng và hiệu ứng ngoài trời. API miễn phí chỉ dùng cho bản demo phi thương mại theo [điều khoản](https://open-meteo.com/en/terms); trước khi triển khai thương mại phải thiết lập dịch vụ có giấy phép phù hợp.
 - Chạy `python tests/environment-browser.py BASE_URL` để kiểm thử dữ liệu mô phỏng hoặc thêm `--live` để kiểm tra API thời tiết thật.
@@ -106,7 +108,7 @@ Nhấp trái hoặc chạm vào thân vật hoặc biển, dịch dưới 6 px. 
 
 - **Sàn và tường:** `sceneSpec.ts` quy đổi 1 px mặt bằng thành 0,05 m. `cameraRig.tsx` giới hạn vị trí trong biên và dùng `resolveMove` trên mặt phẳng XZ với bán kính 0,30 m khi đi bộ hoặc 0,34 m khi bật Xe lăn. Quét lần lượt X rồi Z tới mặt cản gần nhất trên từng bước nhỏ với hộp chữ nhật song song trục (AABB) cho phép trượt dọc tường. Hộp đồ vật đổi chiều rộng và sâu khi xoay 90°, bỏ qua vật không chặn và loại hộp giao vùng xuất phát được bảo vệ. Đây không phải va chạm theo từng tam giác hay mô phỏng trọng lực, đẩy, lăn hoặc leo trèo.
 - **Phòng:** `scenery.tsx` dùng vùng chọn riêng theo chỉ số phòng. Nhấp với độ dịch dưới 6 px để chọn, nhấp đúp để phóng tới phòng. Nhãn, mã cửa, màu trạng thái, viền, nền sáng và cột đánh dấu giúp nhận biết phòng. Tường hạ thấp trong tổng quan chỉ để dễ nhìn. Nền đất, sân, hành lang, khung cửa, vòm trời, ánh sáng và bóng không phải nút dịch vụ.
-- **Cửa:** tổng quan dùng cánh tĩnh. Khi đi bộ, `doorPhysics.ts` dùng cảm biến ở hai phía (1,5 m theo pháp tuyến). Khi xem trước cửa đóng, vùng hiện diện 0,6 m vẫn có quyền mở lại. Khi rời vùng tự động, giữ thêm 0,55 giây trước khi đóng. Mỗi cánh có hộp cản thay đổi theo độ mở của hình vẽ. Thời gian trượt 0,3 giây theo bước mô phỏng, chuyển ngay nếu giảm chuyển động. Nhấp trái trong 6 m, dịch dưới 6 px, không bị tường che để xem trước phía đối diện. Đây là thao tác xem trước, khác với bước qua khe cửa và không cấp quyền vào phòng.
+- **Cửa:** tầng 1 dùng va chạm theo nan cuốn; tầng 2–3 dùng cùng vị trí cửa cho định tuyến và va chạm. Khu công cộng không cần lượt. Khu nhân viên không mở cho bệnh nhân. Phòng lâm sàng cần phản hồi riêng từ GET /rooms/visits/{id}/map-access khớp người bệnh, số, trạng thái và mã phòng. Chỉ lượt được gọi, đang khám hoặc có chỉ định chức năng đang hiệu lực mới được cấp mã. Đổi lượt, mất mạng hay thu hồi quyền không cấp thêm quyền vào; người bên trong có đường thoát. Đây là giới hạn của mô phỏng, không phải hệ thống khóa cửa thật.
 - **Tuyến:** dải đường, mũi tên và mốc A/B không chặn bước hoặc nhận nhấp. Khi ẩn tuyến, có thể còn A nếu có điểm đầu. `WalkLocator` hỗ trợ định hướng, không đảm bảo tuyến thực địa không có chướng ngại hoặc phù hợp xe lăn.
 - **GLB:** trong `frontend/public/clinic3d/models/`, chỉ `kenney-nature/tree_detailed.glb` được ánh xạ cho cây ngoài trời. `tree_default`, `plant_bush` và các tệp `kenney-furniture` (`bedDouble`, `bedSingle`, `bench`, `chairCushion`, `desk`, `lampWall`, `sideTable`) là tài nguyên dự trữ. Mô hình không tự tạo vùng nhấp hay thay đổi hộp va chạm.
 - **Spark:** `ClinicSceneR3F.tsx` đặt `SPARK_ENABLED = false`. `sparkLayer.tsx` không tải thư viện hay `/clinic3d/splats.spz` khi tắt. Đây là lớp hình ảnh Gaussian splat tùy chọn, không phải nguồn dữ liệu phòng, tuyến hoặc va chạm.

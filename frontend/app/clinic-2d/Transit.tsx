@@ -87,7 +87,7 @@ export default function Transit({view,floor,near,zone,wheelchair,moving,reduced,
    const locked=usingStairs&&Math.abs(n-floor)>1;
    return <button type="button" data-to-level={n} key={n} disabled={disabled||n===floor||locked} className={'flex min-h-11 flex-1 items-center gap-2 rounded-xl border px-2 py-1 text-left font-semibold '+(n===floor?'border-border bg-canvas text-ink-muted':'border-border-strong bg-surface text-ink enabled:hover:border-primary disabled:opacity-50')} onClick={()=>{picker.current?.close();go(n);}}>
      <span className={'grid size-7 shrink-0 place-items-center rounded-lg font-bold '+(n===floor?'bg-emerald-700 text-white':'bg-slate-800 text-white')}>{n}</span>
-     <span className="flex-1">{n===1?t[4]:copy[n-2]}{expanded&&<small className="block font-normal text-ink-muted">{n===floor?copy[7]:locked?copy[6]:n===2?'B01 – B08':n===3?'C01 – C08':'P101 – P706'}</small>}</span>
+     <span className="flex-1">{n===1?t[4]:copy[n-2]}{expanded&&<small className="block font-normal text-ink-muted">{n===floor?copy[7]:locked?copy[6]:n===2?'B01 – B36':n===3?'C01 – C36':'P101 – P706'}</small>}</span>
      {expanded&&n!==floor&&(locked?<LockKeyhole size={16}/>:<ChevronRight size={16}/>)}
    </button>})}</div>}
  const btn='inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-border-strong bg-surface px-2 font-bold text-ink disabled:opacity-50 aria-pressed:bg-primary aria-pressed:text-white';
@@ -104,7 +104,7 @@ export default function Transit({view,floor,near,zone,wheelchair,moving,reduced,
     {wheelchair&&<p>{t[11]}</p>}{opened&&floors(true)}<p className="mt-3 text-xs text-ink-muted">{copy[8]}</p>
    </dialog>
    {floor>1&&<div className="mt-1 border-t border-border py-2">
-    <label className="block font-semibold" htmlFor="wing-directory">{copy[2]} · {floor===2?'B01 – B08':'C01 – C08'}</label>
+    <label className="block font-semibold" htmlFor="wing-directory">{copy[2]} · {floor===2?'B01 – B36':'C01 – C36'}</label>
     <div className="my-1 flex gap-2"><select id="wing-directory" data-directory className="min-h-11 min-w-0 flex-1 rounded-xl border border-border-strong bg-surface px-2 text-sm text-ink" value={byCode(selection)?.floor===floor?selection:''} onChange={e=>setSelection(e.target.value)}>
      <option value="">{copy[2]}</option>{wards.filter(w=>w.floor===floor).map(w=><option key={w.code} value={w.code}>{w.code} · {locale==='vi'?w.vi:w.en}</option>)}
     </select><button type="button" data-go-ward disabled={disabled||(!moving&&byCode(selection)?.floor!==floor)} className={btn+' bg-emerald-700! text-white!'} onClick={()=>{

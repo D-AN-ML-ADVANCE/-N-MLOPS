@@ -117,7 +117,7 @@ export function useRoomBoard() {
       if (row.room_calls!==undefined) {
         if (!Array.isArray(row.room_calls)) continue;
         for (const call of row.room_calls) {
-          if (typeof call?.room!=='string' || !roomById(call.room.toLowerCase()) || !Number.isSafeInteger(call.token) || call.token<=0) continue;
+          if (typeof call?.room!=='string' || (!roomById(call.room.toLowerCase()) && !/^[BC](0[1-9]|[12]\d|3[0-6])$/i.test(call.room)) || !Number.isSafeInteger(call.token) || call.token<=0) continue;
           result.push({code:call.room.toUpperCase(),token:call.token,department});
         }
       } else if (token !== null) result.push({ code, token,department });

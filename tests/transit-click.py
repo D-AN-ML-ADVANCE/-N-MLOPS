@@ -46,16 +46,40 @@ with sync_playwright() as pw:
     def room(code, public=True):
         p.locator('[data-directory]').select_option(code)
         p.locator('[data-go-ward]').click()
-        expect(view).to_have_attribute('data-guide', 'idle', timeout=50000)
+        expect(view).to_have_attribute('data-at',code,timeout=95000)
+        expect(view).to_have_attribute('data-guide','idle',timeout=20000)
+        expect(view).to_have_attribute('data-zone','')
+        if public:
+            p.locator('[data-ward-open]').click()
+            p.locator('[data-ward-enter]').click(timeout=20000)
+            expect(view).to_have_attribute('data-zone',code,timeout=30000)
+            expect(view).to_have_attribute('data-guide','idle',timeout=20000)
+            for item in {'B08':['book'],'B12':['computer','bed'],'C08':['window']}[code]:
+                for _ in range(2):
+                    p.locator(f'[data-ward-item="{item}"]').click()
+                    p.locator(f'[data-ward-toggle="{item}"]').click()
+                    if item=='bed':
+                        expect(view).to_have_attribute('data-resting','true' if _==0 else 'false')
+                    else:
+                        p.keyboard.press('Escape')
+                print(code,item,'toggled twice')
+        else:
+            expect(p.locator('[data-ward-open]')).to_have_count(0)
         expect(view).to_have_attribute('data-zone', code if public else '')
         assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
         if os.getenv('JCODE_SCRATCH_DIR'):
             view.screenshot(path=f"{os.environ['JCODE_SCRATCH_DIR']}/{code}{width}.jpg")
         print(code, 'inside' if public else 'outside')
-    room('B01')
-    room('B06')
+        if public:
+            p.locator('[data-ward-enter]').click()
+            expect(view).to_have_attribute('data-zone','',timeout=30000)
+            expect(view).to_have_attribute('data-guide','idle',timeout=20000)
+    room('B01',False)
+    room('B06',False)
+    room('B08')
+    room('B12')
     p.locator('[data-transit="0"]').click()
-    expect(view).to_have_attribute('data-near','0',timeout=40000)
+    expect(view).to_have_attribute('data-near','0',timeout=110000)
     p.locator('[data-to-level="3"]').click()
     expect(view).to_have_attribute('data-floor','3',timeout=12000)
     room('C05',False)
