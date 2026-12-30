@@ -79,6 +79,7 @@ from auth import (
     optional_access_token,
     record_login_failure,
     reset_login_attempts,
+    sign_out,
     require_patient_or_role,
     require_patient_token,
     require_role,
@@ -791,6 +792,7 @@ app.include_router(aftercare.router)
 app.include_router(appointments.router)
 app.include_router(presence.router)
 app.include_router(accounts.router)
+app.post('/auth/logout')(sign_out)
 
 
 # --------------------------------------------------

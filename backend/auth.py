@@ -18,6 +18,9 @@ from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 import jwt
+from sqlalchemy import Column, Integer, String
+from sqlalchemy.exc import IntegrityError
+from database import Base
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -118,6 +121,49 @@ def verify_pin(pin: str, stored: str) -> bool:
 # TOKENS
 # --------------------------------------------------
 
+class RevokedSession(Base):
+    __tablename__ = 'revoked_sessions'
+    session_id = Column(String(80), primary_key=True)
+    expires = Column(Integer, nullable=False, index=True)
+
+
+def _session_id(token, claims):
+    # Tokens issued before per-login IDs were added remain individually revocable.
+    return claims.get('jti') or hashlib.sha256(token.encode()).hexdigest()
+
+
+def _verified(token):
+    claims = jwt.decode(token, _SECRET, algorithms=[ALGORITHM])
+    with SessionLocal() as db:
+        if db.get(RevokedSession, _session_id(token, claims)) is not None:
+            raise jwt.InvalidTokenError('Signed out')
+    return claims
+
+
+def sign_out(credentials: HTTPAuthorizationCredentials | None = Depends(_bearer)):
+    if credentials is None:
+        raise HTTPException(401, 'Sign in first')
+    token = credentials.credentials
+    try:
+        claims = jwt.decode(token, _SECRET, algorithms=[ALGORITHM], options={'require': ['exp','sub','kind']})
+        if claims['kind'] not in ('staff','patient'):
+            raise jwt.InvalidTokenError()
+    except jwt.InvalidTokenError:
+        raise HTTPException(401, 'Invalid or expired session') from None
+    key = _session_id(token, claims)
+    with SessionLocal() as db:
+        db.query(RevokedSession).filter(RevokedSession.expires <= int(time.time())).delete(synchronize_session=False)
+        if not db.get(RevokedSession, key):
+            db.add(RevokedSession(session_id=key, expires=int(claims['exp'])))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            if not db.get(RevokedSession, key):
+                raise
+    return {'signed_out': True}
+
+
 def create_token(
     *,
     kind: str,
@@ -145,6 +191,7 @@ def create_token(
     now = datetime.now(timezone.utc)
     payload: dict = {
         "kind": kind,
+        "jti": secrets.token_hex(16),
         "sub": subject,
         "iat": now,
         "exp": now + timedelta(minutes=minutes),
@@ -163,7 +210,7 @@ def create_token(
 def decode_token(token: str, expected_kind: str) -> dict:
     """Decode a JWT, raising 401 unless it is valid and of the right kind."""
     try:
-        claims = jwt.decode(token, _SECRET, algorithms=[ALGORITHM])
+        claims = _verified(token)
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Your session has expired. Please sign in again.")
     except jwt.InvalidTokenError:
@@ -245,7 +292,7 @@ def optional_access_token(
     if credentials is None:
         return None
     try:
-        decoded = jwt.decode(credentials.credentials, _SECRET, algorithms=[ALGORITHM])
+        decoded = _verified(credentials.credentials)
     except jwt.InvalidTokenError:
         return None
     if decoded.get("kind") not in {"staff", "patient"}:
@@ -278,7 +325,7 @@ def require_patient_or_role(*roles: str):
                 headers={"WWW-Authenticate": "Bearer"},
             )
         try:
-            claims = jwt.decode(credentials.credentials, _SECRET, algorithms=[ALGORITHM])
+            claims = _verified(credentials.credentials)
         except jwt.ExpiredSignatureError:
             raise HTTPException(status_code=401, detail="Your session has expired. Please sign in again.")
         except jwt.InvalidTokenError:

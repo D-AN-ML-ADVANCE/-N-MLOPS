@@ -31,7 +31,7 @@ from sqlalchemy import Float, case, cast, func, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload as _selectinload
 
-from auth import _secret_is_valid, claims_may_access, require_patient_or_role, require_role
+from auth import decode_token, _active_employee, _secret_is_valid, claims_may_access, require_patient_or_role, require_role
 from database import get_db
 from database import ist_day_of as _ist_day_of_created, is_token_unique_violation as _is_token_violation, phone_intake_lock as _phone_intake_lock
 from models.department import Department
@@ -2411,6 +2411,14 @@ async def snapshot_stream(service: str, max_frames: int, request=None):
                     break
             except Exception:  # noqa: BLE001 - disconnect check must not kill stream on odd transports
                 logger.exception("snapshot_stream: is_disconnected check failed")
+        if count and isinstance(request, Request):
+            try:
+                token = request.headers.get('authorization', '').partition(' ')[2]
+                claims = await asyncio.to_thread(decode_token, token, 'staff')
+                if not await asyncio.to_thread(_active_employee, claims):
+                    return
+            except HTTPException:
+                return
         db = next(get_db())
         try:
             payload = _snapshot_payload(db, _normalize_service(service), _utcnow())
