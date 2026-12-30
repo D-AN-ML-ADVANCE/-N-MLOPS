@@ -2,7 +2,8 @@ import {useEffect,type RefObject} from 'react';
 import {actions,canRest,isBed} from './interactions';
 import {CircleCheck,MapPin,Undo2,Bed,Accessibility,Armchair,Camera,Hand,Navigation,Square,PersonStanding} from 'lucide-react';
 import {useI18n} from '@/lib/i18n';
-import type {FurnitureObject} from './clinic3d/furnitureSpec';
+import type {ClinicRoom} from '@/lib/clinic2d-data';
+import {doorSeats,type FurnitureObject} from './clinic3d/furnitureSpec';
 
 export const words = {
   vi:['Tự đi','Dừng','Đổi góc nhìn','Xe lăn','Tương tác','Ngồi','Đứng lên','Đã đến','Không tìm thấy đường trống'],
@@ -12,8 +13,8 @@ export const words = {
   es:['Ir solo','Parar','Cambiar vista','Silla de ruedas','Interactuar','Sentarse','Levantarse','Llegaste','Sin ruta libre'],
   zh:['自动行走','停止','切换视角','轮椅','互动','坐下','起身','已到达','通道受阻'],
 };
-type Props={reached:boolean;saved:boolean;view:RefObject<HTMLDivElement|null>;target:FurnitureObject|null;seated:boolean;wheelchair:boolean;third:boolean;guide:string;paused:boolean;room:string;toggleThird:()=>void;toggleWheel:()=>void;interact:(item:FurnitureObject)=>void};
-export default function WalkActions({reached,saved,view,target,seated,wheelchair,third,guide,paused,room,toggleThird,toggleWheel,interact}:Props){
+type Props={reached:boolean;saved:boolean;view:RefObject<HTMLDivElement|null>;target:FurnitureObject|null;seated:boolean;wheelchair:boolean;third:boolean;guide:string;paused:boolean;selected:ClinicRoom;toggleThird:()=>void;toggleWheel:()=>void;interact:(item:FurnitureObject)=>void};
+export default function WalkActions({reached,saved,view,target,seated,wheelchair,third,guide,paused,selected,toggleThird,toggleWheel,interact}:Props){
   const {locale}=useI18n();
   const w=words[locale];
   const [savedText,back]={
@@ -22,6 +23,7 @@ export default function WalkActions({reached,saved,view,target,seated,wheelchair
     zh:['已保存 3D 位置','返回标记'],hi:['3D स्थान सहेजा','वापस जाएँ'],
   }[locale];
   const moving=guide==='walking';
+  const room=selected.code;
   const canSit=seated || (!wheelchair && target && canRest(target.kind));
   const bed=!seated && target && isBed(target.kind);
   const rest=bed?actions[locale][4]:w[seated?6:5];
@@ -61,6 +63,12 @@ export default function WalkActions({reached,saved,view,target,seated,wheelchair
       {saved && !moving && !seated && <div className="flex flex-wrap items-center justify-center gap-2 border-t border-border bg-success-surface px-2 py-1.5 text-ink">
         {reached?<CircleCheck size={18}/>:<MapPin size={16}/>}
         <span>{reached?w[7]+' · ':''}{room} · {savedText}</span>
+        {reached && !wheelchair && doorSeats(selected).map(seat=>(
+          <button type="button" key={seat.doorSeat} data-door-seat={seat.doorSeat} disabled={paused} className={cls} onClick={()=>{
+            view.current?.dispatchEvent(new CustomEvent('clinic-seat',{detail:seat}));
+            view.current?.focus({preventScroll:true});
+          }}><Armchair size={17}/>{actions[locale][8]} 0{seat.doorSeat}</button>
+        ))}
         {!reached && <button type="button" data-return-checkpoint disabled={paused} className={cls+' bg-emerald-700 text-white'} onClick={()=>{
           view.current?.dispatchEvent(new Event('clinic-return-checkpoint'));
           view.current?.focus({preventScroll:true});

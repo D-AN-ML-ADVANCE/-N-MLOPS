@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
-import {Building2, Layers, Cloud, CloudRain, CloudLightning, CloudFog, Snowflake, Moon, Sun, RefreshCw} from 'lucide-react';
-import {useRegion} from '@/lib/region';
+import {Building2, Layers, Cloud, CloudRain, CloudLightning, CloudFog, Snowflake, Moon, Sun, RefreshCw, Play, Pause, RotateCcw} from 'lucide-react';
+import {REGIONS,useRegion} from '@/lib/region';
 import {useI18n} from '@/lib/i18n';
 
 // Representative city per display region, NOT device location or hospital address.
@@ -21,11 +21,19 @@ const labels={
   fr:['Bâtiment','Plan','Météo par ville','Sans météo','Indisponible','Réessayer','Clair','Nuages','Brume','Pluie','Neige','Orage','Nuit'],
   es:['Edificio','Plano','Clima por ciudad','Sin clima','Sin datos','Reintentar','Despejado','Nubes','Niebla','Lluvia','Nieve','Tormenta','Noche'],
 };
+const timelineLabels={
+  vi:['Dự báo 24 giờ tới','Phát','Tạm dừng','Về hiện tại','Bây giờ'],
+  en:['Next 24 hours','Play','Pause','Reset to now','Now'],
+  hi:['अगले 24 घंटे','चलाएँ','रोकें','वर्तमान पर लौटें','अभी'],
+  zh:['未来24小时','播放','暂停','回到现在','现在'],
+  fr:['Prochaines 24 heures','Lire','Pause','Revenir au présent','Maintenant'],
+  es:['Próximas 24 horas','Reproducir','Pausar','Volver al presente','Ahora'],
+};
 const kinds=['clear','cloud','fog','rain','snow','storm'] as const;
 export type WeatherKind=typeof kinds[number];
 type Observation={city:string;kind:WeatherKind;night:boolean;temperature:number;time:number};
 const key='ql.map.weather.city';
-const cache=new Map<string,Observation>();
+const cache=new Map<string,Observation[]>();
 const interval=900000;
 function classify(code:number):WeatherKind {
   if([95,96,99].includes(code)) return 'storm';
@@ -36,10 +44,42 @@ function classify(code:number):WeatherKind {
   if(code===0 || code===1) return 'clear';
   throw Error('weather code');
 }
+type Hourly={time:number[];temperature_2m:number[];is_day:number[];weather_code:number[]};
+function timeline(current:Observation,h?:Hourly){
+  const rows=[current];
+  if(!h || !Array.isArray(h.time)) return rows;
+  for(let i=0;i<h.time.length && rows.length<=24;i++){
+    const time=h.time[i]*1000;
+    const temperature=h.temperature_2m?.[i], day=h.is_day?.[i];
+    if(!Number.isFinite(h.time[i]) || time<=rows[rows.length-1].time || time>current.time+86400000 ||
+       !Number.isFinite(temperature) || (day!==0 && day!==1)) continue;
+    try {
+      rows.push({city:current.city,time,temperature:Math.round(temperature),night:day===0,kind:classify(h.weather_code?.[i])});
+    } catch { /* Unknown hourly codes must not invalidate current weather. */ }
+  }
+  return rows;
+}
+// Visual simulation thresholds, not control signals for a real building.
+export function climate(data?:Observation){
+  const cooling=!!data && data.temperature>=28;
+  const heating=!!data && data.temperature<16;
+  const boost=!!data && (data.temperature>=35 || data.kind==='storm' || data.kind==='snow');
+  return {cooling,heating,boost,shield:boost||cooling||heating||data?.kind==='rain'};
+}
+const systems={
+  vi:['Tiện nghi mô phỏng','Làm mát','Sưởi ấm','Thông gió','Tăng cường','Kính bảo vệ','Kính tự động'],
+  en:['Simulated climate','Cooling','Heating','Ventilation','Boost','Weather shield','Auto glass'],
+  fr:['Simulation','Climatisation','Chauffage','Ventilation','Renforcé','Vitrage protégé','Vitrage auto'],
+  es:['Simulación','Refrigeración','Calefacción','Ventilación','Refuerzo','Cristal protector','Cristal automático'],
+  zh:['环境模拟','制冷','供暖','通风','增强','防护玻璃','自动玻璃'],
+  hi:['सिमुलेशन','ठंडा','गर्म','वेंटिलेशन','तेज़','सुरक्षा काँच','स्वचालित काँच'],
+};
 export function useCityWeather(){
   const {region}=useRegion();
   const [choice,setChoice]=useState<string>();
-  const [reading,setReading]=useState<Observation>();
+  const [reading,setReading]=useState<Observation[]>();
+  const [selected,setSelected]=useState(0);
+  const [playing,setPlaying]=useState(false);
   const [error,setError]=useState('');
   const [attempt,retry]=useState(0);
   useEffect(()=>{
@@ -57,25 +97,25 @@ export function useCityWeather(){
     async function refresh(){
       if(document.hidden || controller) return;
       const cached=cache.get(city);
-      if(cached && Date.now()-cached.time<interval){
+      if(cached && Date.now()-cached[0].time<interval){
         setReading(cached); setError('');
-        timer=window.setTimeout(refresh,Math.max(30000,cached.time+interval-Date.now()));
+        timer=window.setTimeout(refresh,Math.max(30000,cached[0].time+interval-Date.now()));
         return;
       }
       const [,lat,lon]=cities[city];
       controller=new AbortController();
       const timeout=setTimeout(()=>controller?.abort(),8000);
       try{
-        const url='https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,is_day,weather_code&timeformat=unixtime';
+        const url='https://api.open-meteo.com/v1/forecast?latitude='+lat+'&longitude='+lon+'&current=temperature_2m,is_day,weather_code&hourly=temperature_2m,is_day,weather_code&forecast_hours=25&timeformat=unixtime';
         const response=await fetch(url,{signal:controller.signal,credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store'});
         if(!response.ok) throw Error('weather');
-        const {current:c}=await response.json();
+        const {current:c,hourly}=await response.json();
         if(disposed) return;
         if(!Number.isFinite(c.temperature_2m) || ![0,1].includes(c.is_day) || !Number.isFinite(c.time) || Math.abs(Date.now()-c.time*1000)>2*interval) throw Error('invalid');
-        const data={city,kind:classify(c.weather_code),night:c.is_day===0,temperature:Math.round(c.temperature_2m),time:c.time*1000};
+        const data=timeline({city,kind:classify(c.weather_code),night:c.is_day===0,temperature:Math.round(c.temperature_2m),time:c.time*1000},hourly);
         cache.set(city,data); setReading(data); setError('');
       } catch {
-        if(!disposed){setError(city);setReading(undefined);}
+        if(!disposed){setPlaying(false);setSelected(0);setError(city);setReading(undefined);}
       } finally {
         clearTimeout(timeout);controller=undefined;
         if(!disposed) timer=window.setTimeout(refresh,interval);
@@ -87,13 +127,37 @@ export function useCityWeather(){
     window.addEventListener('online',resume);
     return ()=>{disposed=true;controller?.abort();window.clearTimeout(timer);document.removeEventListener('visibilitychange',resume);window.removeEventListener('online',resume);};
   },[choice,city,attempt]);
-  return {city, data:reading?.city===city?reading:undefined, failed:city===error,
-    retry:()=>{setError('');retry(n=>n+1);}, choose:(value:string)=>{setChoice(value);setError('');setReading(undefined);try{localStorage.setItem(key,value);}catch{}}};
+  const rows=reading?.[0].city===city?reading:undefined;
+  const index=Math.max(0,rows?.findIndex(row=>row.time===selected)??0);
+  const last=(rows?.length??1)-1;
+  useEffect(()=>{
+    if(!playing || !rows || index>=last) return;
+    const timer=window.setTimeout(()=>{
+      setSelected(rows[index+1].time);
+      if(index+1===last) setPlaying(false);
+    },1200);
+    return ()=>window.clearTimeout(timer);
+  },[playing,rows,index,last]);
+  function seek(position:number){
+    setPlaying(false);
+    setSelected(position?rows?.[position]?.time??0:0);
+  }
+  function togglePlay(){
+    if(index===last) setSelected(0);
+    setPlaying(!playing);
+  }
+  return {city,data:rows?.[index],index,last,playing,seek,togglePlay,failed:city===error,
+    retry:()=>{setError('');retry(n=>n+1);}, choose:(value:string)=>{seek(0);setChoice(value);setError('');setReading(undefined);try{localStorage.setItem(key,value);}catch{}}};
 }
 export default function WeatherBar({weather,exterior,toggle,shutter,ready}:{ready:boolean;weather:ReturnType<typeof useCityWeather>;exterior:boolean;toggle:()=>void;shutter?:()=>void}){
   const {locale}=useI18n();
   const t=labels[locale];
-  const {city,data,failed}=weather;
+  const {city,data,failed,index,last,playing}=weather;
+  const [forecast,play,pause,reset,now]=timelineLabels[locale];
+  const Playback=playing?Pause:Play;
+  const sys=systems[locale], {cooling,heating,boost,shield}=climate(data);
+  const timeZone=REGIONS.find(r=>r.code===city)?.zone??'Asia/Ho_Chi_Minh';
+  const stamp=index && data?new Date(data.time).toLocaleDateString(locale,{weekday:'short',timeZone}):now;
   const i=kinds.indexOf(data?.kind??'clear');
   const Icon=[data?.night?Moon:Sun,Cloud,CloudFog,CloudRain,Snowflake,CloudLightning][i];
   const View=exterior?Layers:Building2;
@@ -107,8 +171,18 @@ export default function WeatherBar({weather,exterior,toggle,shutter,ready}:{read
     </select>
     {city!=='off' && <div data-weather={data?.kind??(failed?'failed':'loading')} data-night={data?.night} className="flex min-h-10 flex-wrap items-center gap-2 text-ink-muted">
       {data?<><Icon aria-hidden size={17}/><strong className="text-ink">{data.temperature}°C</strong>{data.night?t[12]+(i?' · '+t[i+6]:''):t[i+6]}
-      <time dateTime={new Date(data.time).toISOString()}>{new Date(data.time).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit',timeZone:'UTC',hour12:false})} UTC</time></>:failed?<>{t[4]}<button type="button" className="inline-flex min-h-11 items-center gap-1 font-bold underline" onClick={weather.retry}><RefreshCw size={14}/>{t[5]}</button></>:'…'}
+      <time dateTime={new Date(data.time).toISOString()}>{last>0 && (index?forecast+' · ':'')+stamp+' · '}{new Date(data.time).toLocaleTimeString(locale,{hour:'2-digit',minute:'2-digit',timeZone,hour12:false})} · {cities[city][0]}</time></>:failed?<>{t[4]}<button type="button" className="inline-flex min-h-11 items-center gap-1 font-bold underline" onClick={weather.retry}><RefreshCw size={14}/>{t[5]}</button></>:'…'}
       <a className="inline-flex min-h-11 items-center underline" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a>
     </div>}
+    {data && last>0 && <div role="group" aria-label={forecast} className="flex min-w-0 grow basis-60 items-center gap-1">
+      <button type="button" aria-label={playing?pause:play} title={playing?pause:play} onClick={weather.togglePlay} className="grid size-11 shrink-0 place-items-center rounded-lg border border-border-strong"><Playback aria-hidden size={16}/></button>
+      <input data-hour-slider type="range" min={0} max={last} step={1} value={index} aria-label={forecast}
+        aria-valuetext={index?stamp+' '+new Date(data.time).toLocaleTimeString(locale,{timeZone,hour:'2-digit',minute:'2-digit',hour12:false}):now}
+        onChange={e=>weather.seek(e.currentTarget.valueAsNumber)} className="h-11 min-w-0 flex-1 cursor-pointer accent-primary"/>
+      <button type="button" aria-label={reset} title={reset} onClick={()=>weather.seek(0)} className="grid size-11 shrink-0 place-items-center rounded-lg border border-border-strong"><RotateCcw aria-hidden size={16}/></button>
+    </div>}
+    <div data-hvac={cooling?'cooling':heating?'heating':'fan'} data-shield={shield} className="flex basis-full flex-wrap items-center gap-1 py-1 text-ink-muted">
+      <strong>{sys[0]}</strong> · {sys[shield?5:6]} · {cooling?sys[1]+' · ':heating?sys[2]+' · ':''}{sys[3]}{boost?' ↑ '+sys[4]:''}
+    </div>
   </div>;
 }

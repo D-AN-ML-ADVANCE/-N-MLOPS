@@ -332,6 +332,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     lying = undefined;
     standing = null;
     status('standing');
+    if(savedRoom && savedRoom===container.dataset.room && atCheckpoint(savedRoom,walk.pos)) checkpoint(savedRoom,true);
   }
   function seat(event: Event) {
     if (mode !== 'walk') return;
@@ -346,18 +347,21 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       const pos = { x: item.cx + (item.kind === 'seat_bank' ? .295 : 0), z: item.cz };
       const delta = new THREE.Vector3(pos.x - walk.pos.x, 0, pos.z - walk.pos.z);
       const distance = delta.length();
-      if (!(distance <= 2.2)) return;
+      if (!(distance <= (item.doorSeat ? 2.4 : 2.2))) return;
       const origin = new THREE.Vector3(walk.pos.x, 1, walk.pos.z);
       if (distance && hiddenByWall(new THREE.Ray(origin, delta.normalize()), distance)) return;
       clearTransientInput();
       if(onPad) checkpoint(savedRoom,false);
       standing = { ...walk, pos: { ...walk.pos } };
       walk.pos = pos;
+      walk.pitchDeg = 0;
       if (recline) {
         lying = { top: item.h, rotated: item.rotDeg === 90, pillow: item.kind === 'bed' };
         walk.yawDeg = lying.rotated ? 180 : 90;
         walk.pitchDeg = 25;
-      } else walk.yawDeg = item.rotDeg;
+      } else walk.yawDeg = item.kind==='waiting_chair'
+        ? (item.rotDeg===0 ? 180 : item.doorSeat && item.cx<0 ? 90 : 270)
+        : item.rotDeg;
       status('seated');
     }
     refreshView();

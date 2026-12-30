@@ -2,6 +2,13 @@
 
 Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch vụ. Một vật có thể **chặn bước nhưng không nhận nhấp**, hoặc nhận nhấp mà không chặn bước. Hình dáng thật của thiết bị không có nghĩa là người dùng có thể vận hành nó.
 
+## Chỗ chờ, thời tiết và giao lưu
+
+- **Chờ ngoài cửa:** 45 phòng có cửa, mỗi phòng hai ghế 01/02 ở một bên lối vào. Đi bộ đến đúng mốc rồi chọn ghế; Đứng lên trả về điểm đã đứng. Không ép người dùng xe lăn chuyển sang ghế. Ba khu mở P203, P303, P404 không có cặp ghế cửa; P303 có các dãy chờ riêng. Ghế chỉ mô phỏng chỗ cho hai người chờ gần cửa, không giữ chỗ, xác nhận đến khám hay thay đổi thứ tự gọi. Thứ tự của khoa không nhất thiết là thứ tự của phòng.
+- **Xem trước:** chọn thành phố, kéo thanh giờ hoặc phát lần lượt tối đa 24 giờ tới, đặt lại để về hiện tại. Ngày/đêm theo giờ và cờ ban ngày của Open-Meteo, không phải vị trí GPS. Khi thiếu dự báo theo giờ chỉ hiện quan sát hiện có.
+- **Tiện nghi mô phỏng:** từ 28°C làm mát, dưới 16°C sưởi, còn lại thông gió; từ 35°C hoặc gặp bão/tuyết thì tăng cường. Kính bao bốn phía tầng trệt (68 tấm), thu hẹp phạm vi mở tự động khi sưởi, làm mát, mưa hoặc tăng cường. Kính không chặn tuyến đường. Không điều khiển thiết bị thật.
+- **Giao lưu ẩn danh:** tự bật khi muốn, hiển thị số người khác và ba cử chỉ chung toàn bản đồ. Không truyền vị trí, phòng, tài khoản hay nội dung tự do. Làm mới khoảng 3 giây/lần, rời khi ẩn trang. Phiên hết hạn sau 15 giây không cập nhật; dữ liệu nằm trong bộ nhớ từng tiến trình API, không đồng bộ giữa các máy chủ.
+
 ## Mốc đến phòng trong 3D
 
 Vòng vàng đánh dấu vị trí cần tới trên sàn và bản đồ nhỏ. Dùng chân nhân vật hoặc xe lăn, không dùng vị trí camera. Với 45 phòng có cửa, đích cách mặt cửa 0,8 m ra phía ngoài, bán kính 0,55 m. P203, P303 và P404 dùng điểm tập trung trong sảnh bán kính 0,85 m. Mở xem trước, đổi phòng, xoay camera hoặc nhấp vào biển không đủ để xác nhận. Đi bộ vào vùng đích hoặc để Auto đi hết chặng.

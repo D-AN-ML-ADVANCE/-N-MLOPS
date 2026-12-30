@@ -71,7 +71,7 @@ function drops(count: number, snow: boolean) {
     const x = random() * 1800 - 300;
     const z = random() * (FLOOR_H + 300) - 200;
     // sceneSpec slab spans [10,1190] x [40,796]. Keep a gutter around it.
-    if (x >= 0 && x <= FLOOR_W && z >= 30 && z <= 806) continue;
+    if (x >= 0 && x <= FLOOR_W && z >= 30 && z <= 818) continue;
     const wx = (x - FLOOR_W / 2) * S;
     const wz = (z - FLOOR_H / 2) * S;
     const y = random() * 8;

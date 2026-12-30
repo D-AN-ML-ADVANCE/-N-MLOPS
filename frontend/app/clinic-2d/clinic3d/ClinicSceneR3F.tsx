@@ -31,6 +31,8 @@ import {
 import * as THREE from "three";
 import Atmosphere from './Atmosphere';
 import CallDisplays from './CallDisplays';
+import Glass from './Glass';
+import Hvac from './Hvac';
 import Building from './Building';
 import Target from './Target';
 import People from './People';
@@ -622,6 +624,8 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             }}
           >
             <Atmosphere kind={props.weather} night={props.night} reducedMotion={props.reducedMotion || prefs.steady} low={prefs.quality==='low'} mode={props.mode}/>
+            {(props.exterior||props.mode==='walk') && <Glass shield={props.climate.shield} night={props.night} walk={props.mode==='walk'} reduced={props.reducedMotion || prefs.steady}/>}
+            <Hvac mode={props.mode} exterior={props.exterior} night={props.night} {...props.climate} low={prefs.quality==='low'} reducedMotion={props.reducedMotion || prefs.steady}/>
             <Building mode={props.mode} exterior={props.exterior} night={props.night}/>
             <SceneBoundary onError={reportErrorOnce}>
               <CameraRig

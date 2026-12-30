@@ -24,6 +24,7 @@ export interface ClinicSceneProps {
   preferences: import('../MapSettings').Preferences;
   exterior:boolean;
   night:boolean;
+  climate:ReturnType<typeof import('../WeatherBar').climate>;
   weather:import('../WeatherBar').WeatherKind;
   reached: boolean;
   seated: boolean;

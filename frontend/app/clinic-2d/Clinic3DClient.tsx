@@ -6,7 +6,8 @@ import Link from "next/link";
 import CallTicker from './CallTicker';
 import {sampleCatalog} from './sampleCatalog';
 import AutoRoute from './AutoRoute';
-import WeatherBar, {useCityWeather} from './WeatherBar';
+import Presence from './Presence';
+import WeatherBar, {climate,useCityWeather} from './WeatherBar';
 import {flushSync} from 'react-dom';
 import {actions} from './interactions';
 import WalkActions from './WalkActions';
@@ -1293,6 +1294,7 @@ export default function Clinic3DClient() {
               selectRoom(id); setMode('walk'); setShowRoute(true);
               wrapperRef.current?.focus({preventScroll:true});
             }}/>
+          {!isFullscreen && <Presence/>}
           <WeatherBar ready={sceneReady && !graphicsInterrupted && !webglError} weather={weather} exterior={exterior} toggle={()=>{
             sceneRef.current?.goHomeOverview(!exterior);
             setExterior(!exterior);
@@ -1392,7 +1394,7 @@ export default function Clinic3DClient() {
                 <ClinicScene
                   busyRooms={board.busyRooms}
                   calls={board.calls} boardState={boardState}
-                  exterior={exterior && mode==='overview'} night={weather.data?.night??false} weather={weather.data?.kind??'clear'}
+                  exterior={exterior && mode==='overview'} climate={climate(weather.data)} night={weather.data?.night??false} weather={weather.data?.kind??'clear'}
                   preferences={preferences} reached={reached} seated={seated} wheelchair={wheelchair} onTarget={setTarget}
                   onAsset={setAsset}
                   onDoor={visitDoor}
@@ -1538,7 +1540,7 @@ export default function Clinic3DClient() {
 
           </div>
           {mode==='walk' && sceneReady && !graphicsInterrupted && !webglError && <WalkActions
-            view={wrapperRef} guide={guide} reached={reached} saved={saved} target={target} room={selected.code} paused={!!asset || settingsOpen}
+            view={wrapperRef} guide={guide} reached={reached} saved={saved} target={target} selected={selected} paused={!!asset || settingsOpen}
             seated={seated} wheelchair={wheelchair} third={preferences.third} interact={setAsset}
             toggleThird={()=>setPreferences(old=>({...old,third:!old.third}))} toggleWheel={()=>setWheelchair(old=>!old)} />}
           {settingsOpen && <MapSettings initial={{...preferences, floating, gear, follow, locked}}

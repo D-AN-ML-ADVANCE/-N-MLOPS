@@ -24,7 +24,16 @@ const walls = buildColliders(rooms).filter(b => b.tag.startsWith('wall:'));
 assert(walls.length > 0);
 for (const id of Object.keys(FORECOURT)) assert(rooms.some(r => r.id === id), `Missing ${id}`);
 const { buildAllFurniture, furnitureColliders } = load('./furnitureSpec');
-const objects = furnitureColliders(buildAllFurniture(rooms));
+const furniture = buildAllFurniture(rooms);
+const seats = furniture.filter(item => item.doorSeat);
+assert.equal(seats.length, 90);
+for (const room of rooms.filter(r => !FORECOURT[r.id])) {
+  const pair = seats.filter(item => item.roomId === room.id);
+  assert.deepEqual(pair.map(s => s.doorSeat), [1,2], room.id);
+  assert(pair.every(s => s.collider && s.kind === 'waiting_chair'));
+  assert(Math.hypot(pair[0].cx-pair[1].cx, pair[0].cz-pair[1].cz) >= pair[0].w);
+}
+const objects = furnitureColliders(furniture);
 const radius = .34;
 const errors = [];
 // Include wall thickness only where an actual ground-level wall faces the aisle.

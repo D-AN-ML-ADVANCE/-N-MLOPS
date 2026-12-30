@@ -120,6 +120,8 @@ export const FURNITURE_KINDS: Record<FurnitureKind, FurnitureKindDef> = {
 /** One furniture object in world metres. rotDeg ∈ {0, 90} only (AABB-exact). */
 export interface FurnitureObject {
   station?: number;
+  // Numbered pair outside a consulting room, never a patient assignment.
+  doorSeat?: 1 | 2;
   kind: FurnitureKind;
   /** Room id, or "outdoor" for yard/street objects. */
   roomId: string;
@@ -529,9 +531,26 @@ export function buildOutdoorFurniture(): FurnitureObject[] {
 /** Indoor (all rooms, input order) + outdoor objects. */
 export function buildAllFurniture(rooms: ClinicRoom[]): FurnitureObject[] {
   const out: FurnitureObject[] = [];
-  for (const r of rooms) out.push(...buildFurnitureForRoom(r));
+  for (const r of rooms) {
+    out.push(...buildFurnitureForRoom(r));
+    out.push(...doorSeats(r));
+  }
   out.push(...buildOutdoorFurniture());
   return out;
+}
+
+export function doorSeats(r: ClinicRoom): FurnitureObject[] {
+    const out: FurnitureObject[]=[];
+    if(['p203','p303','p404'].includes(r.id)) return out;
+    const {center,inward}=doorwayForRoom(r);
+    for(const doorSeat of [1,2] as const){
+      const along=doorSeat===1?1.03:1.65;
+      out.push({...fixedObject('waiting_chair',0,0,inward.x?90:0),
+        roomId:r.id,doorSeat,station:doorSeat,collider:true,w:.55,d:.275,h:.88,
+        cx:center.x-inward.x*.202+(inward.x?0:along),
+        cz:center.z-inward.y*.202+(inward.x?along:0)});
+    }
+    return out;
 }
 
 /**

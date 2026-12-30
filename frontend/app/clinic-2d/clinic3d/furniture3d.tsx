@@ -544,6 +544,12 @@ const parts: Partial<Record<FurnitureKind, Part[]>> = {
   iv_pole: [[0, 0, 0, 1, .035, 1, rubber], [0, .035, 0, .24, .945, .24, steel],
     [0, .98, 0, 1, .02, .24, steel]],
 };
+const doorChair:Part[]=[
+  [0,.39,0,1,.09,.91,steel],[0,.48,.04,.96,.09,.90,teal],
+  [0,.49,-.44,.96,.51,.11,teal],[0,.89,-.375,.64,.035,.025,enamel],
+  ...[-1,1].flatMap((s):Part[]=>[[s*.42,0,0,.07,.42,.16,steel],[s*.42,0,0,.1,.05,.86,rubber],
+    [s*.48,.46,0,.04,.24,.12,steel],[s*.48,.7,0,.045,.05,.68,rubber]]),
+];
 const solid: Part[] = [[0, 0, 0, 1, 1, 1]];
 type BoxInstance = { item: FurnitureObject; part: Part };
 
@@ -619,7 +625,8 @@ function FurnitureInstances({
     items.forEach(({ item: o, part }, i) => {
       const [x, bottom, z, w, h, d, color = FURNITURE_KINDS[o.kind].color] = part;
       const height = o.h - o.y0;
-      euler.set(0, -THREE.MathUtils.degToRad(o.rotDeg), 0);
+      const mirror=o.doorSeat && o.rotDeg===90 && o.cx<0;
+      euler.set(0, THREE.MathUtils.degToRad(mirror?90:-o.rotDeg), 0);
       quaternion.setFromEuler(euler);
       position.set(x * o.w, o.y0 + (bottom + h / 2) * height, z * o.d).applyQuaternion(quaternion);
       position.x += o.cx;
@@ -773,7 +780,7 @@ export function ClinicFurniture({ visible = true, objects, calls, onAsset, local
     let carIndex = 0;
     for (const item of [...base, ...deriveVisualExtras(base)]) {
       if (ASSET_MODELS[item.kind]) continue;
-      const body = item.kind === "car" ? sedans[carIndex++ % sedans.length] : parts[item.kind];
+      const body = item.doorSeat ? doorChair : item.kind === "car" ? sedans[carIndex++ % sedans.length] : parts[item.kind];
       for (const part of body ?? solid) boxItems.push({ item, part });
       for (const part of wheelParts[item.kind] ?? []) wheelItems.push({ item, part });
     }
