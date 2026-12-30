@@ -3,6 +3,8 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import CallTicker from './CallTicker';
+import AutoRoute from './AutoRoute';
 import WeatherBar, {useCityWeather} from './WeatherBar';
 import WalkActions from './WalkActions';
 import MapSettings, { defaults, readSettings, settingsKey, settingsText, type Preferences } from "./MapSettings";
@@ -206,6 +208,7 @@ export default function Clinic3DClient() {
   const visit = visitModel?.visit;
   const bookingPath = visit ? "/queue/" + visit.id : patient ? "/register" : "/verify";
   const board = useRoomBoard();
+  const boardState = board.failed ? 'failed' : board.queues ? 'ready' : 'loading';
   const [doorOpen, setDoorOpen] = useState(false);
   const [preview, setPreview] = useState<ClinicSceneProps["preview"]>();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1254,6 +1257,15 @@ export default function Clinic3DClient() {
             wrapperRef.current?.focus({ preventScroll: true });
             wrapperRef.current?.scrollIntoView({ block: "center", behavior: reducedMotion ? "instant" : "smooth" });
           }} />
+          <CallTicker standby={board.standby} reduced={reducedMotion} calls={board.calls} state={boardState} paused={!preferences.ticker || reducedMotion}
+            toggle={()=>savePreferences({...preferences,gear,floating,follow,locked,ticker:!preferences.ticker})}
+            locate={id=>{ clearFilters(); handleModeChange('overview'); selectRoom(id); sceneRef.current?.flyToRoom(id); }}/>
+          <AutoRoute view={wrapperRef} ready={sceneReady && !webglError && !graphicsInterrupted && !asset && !settingsOpen && !seated}
+            selected={selectedId} walk={mode==='walk'} visit={visit} steps={standardJourney.steps} go={id=>{
+              clearFilters(); setJourneyWalkActive(false); setPreview(undefined); setExterior(false);
+              selectRoom(id); setMode('walk'); setShowRoute(true);
+              wrapperRef.current?.focus({preventScroll:true});
+            }}/>
           <WeatherBar ready={sceneReady && !graphicsInterrupted && !webglError} weather={weather} exterior={exterior} toggle={()=>{
             sceneRef.current?.goHomeOverview(!exterior);
             setExterior(!exterior);
@@ -1352,7 +1364,7 @@ export default function Clinic3DClient() {
               <SceneBoundary onError={handleSceneError}>
                 <ClinicScene
                   busyRooms={board.busyRooms}
-                  calls={board.calls}
+                  calls={board.calls} boardState={boardState}
                   exterior={exterior && mode==='overview'} night={weather.data?.night??false} weather={weather.data?.kind??'clear'}
                   preferences={preferences} seated={seated} wheelchair={wheelchair} onTarget={setTarget}
                   onAsset={setAsset}

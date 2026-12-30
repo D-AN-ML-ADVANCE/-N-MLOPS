@@ -37,7 +37,8 @@ export interface ClinicSceneProps {
   speed: 1 | 3 | 5;
   preview?: { narrow: boolean; station: "kiosk" | "counter" | "waiting" } | { station: "inside" | "outside"; roomId: string };
   busyRooms: ReadonlySet<string>;
-  calls: readonly { code: string; token: number }[];
+  boardState:'loading'|'failed'|'ready';
+  calls: readonly { code: string; token: number; department?:string }[];
   doorOpen: boolean;
   onDoor(id: string, exiting: boolean): void;
   onAsset(item: import("./furnitureSpec").FurnitureObject): void;

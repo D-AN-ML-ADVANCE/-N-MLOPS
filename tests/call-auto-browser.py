@@ -1,0 +1,80 @@
+"""python tests/call-auto-browser.py BASE_URL [--tour]. All API responses simulated."""
+from playwright.sync_api import sync_playwright, expect
+from urllib.parse import urlsplit
+import sys, os
+from pathlib import Path
+base=sys.argv[1].rstrip('/')
+tour='--tour' in sys.argv
+with sync_playwright() as pw:
+    b=pw.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
+    p=b.new_page(viewport={'width':390,'height':900},is_mobile=True,has_touch=True)
+    p.set_default_timeout(15000)
+    errors=[]
+    p.on('pageerror',lambda e:errors.append(str(e)))
+    phase='waiting'
+    room='P404'
+    phone='9000000001'
+    def api(r):
+        if r.request.url.startswith(base+'/'): return r.continue_()
+        path=urlsplit(r.request.url).path
+        assert r.request.method in ('GET','OPTIONS')
+        data=[]
+        status='completed' if phase in ('pending','dispensed') else phase
+        if path=='/opds':
+            data=[dict(room='Room 202',code='general',current_token=9,waiting=4,wait_minutes=32,room_calls=[dict(room='P101',token=8),dict(room='P102',token=9)])]
+        if path=='/patients/mine/active' and status!='completed':
+            data=[dict(id=7,age=40,name='Fixture',status=status,token_number=9)]
+        if path.endswith('/journey'):
+            data=dict(visit=dict(patient_id=7,phone=phone,token_number=9,status=status),current_room_code=room,care_target='p202' if phase=='care' else None)
+        if path.endswith('/queue-status'): data=dict(patient_id=7,status=status)
+        if path=='/aftercare/visits/7': data=dict(patient_id=7,token_number=9,rx_ref='fixture',pharmacy_status=phase)
+        r.fulfill(json=data,headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type'})
+    p.route('**/*',api)
+    p.add_init_script('''localStorage.setItem('ql.map.weather.city','off');localStorage.setItem('queueless.clinic.settings.v1',JSON.stringify({gear:5,quality:'low'}))''')
+    if not tour: p.add_init_script('''localStorage.setItem('queueless.patient',JSON.stringify({phone:'9000000001',token:'fixture'}))''')
+    p.goto(base+'/clinic-2d',wait_until='domcontentloaded')
+    view=p.locator('[data-look]'); auto=p.locator('[data-automation]'); board=p.locator('[data-ticker]')
+    expect(board).to_contain_text('P101');expect(board).to_contain_text('P102');expect(board).not_to_contain_text('Fixture')
+    if tour:
+        p.locator('[data-auto-sample]').click()
+        for stop in ['P404','P203','P204','P303','P101','P202','P405']:
+            expect(view).to_have_attribute('data-room',stop.lower(),timeout=115000)
+            expect(auto).to_have_attribute('data-automation','wait',timeout=115000)
+            print('arrived',stop)
+        expect(auto).to_contain_text('Finished',timeout=9000)
+    else:
+        board.get_by_role('button',name='Pause').click()
+        expect(board.get_by_role('list')).to_be_visible()
+        board.get_by_role('button',name='Resume').click()
+        p.locator('[data-map-settings]').click()
+        p.locator('[data-manual-toggle]').click()
+        expect(p.locator('[data-manual]')).to_be_visible()
+        assert p.locator('[data-manual] tr').count()>=9
+        p.keyboard.press('Escape')
+        p.locator('[data-auto-patient]').click()
+        expect(auto).to_have_attribute('data-automation','wait',timeout=30000)
+        phase='awaiting_assignment'
+        p.evaluate('window.dispatchEvent(new Event("online"))')
+        expect(auto).to_have_attribute('data-automation','pending')
+        phase='waiting'
+        room='P101'
+        p.evaluate('window.dispatchEvent(new CustomEvent("ql:room-moved",{detail:{visit:7,target:"P101"}}))')
+        expect(auto).to_have_attribute('data-automation','confirm')
+        expect(view).to_have_attribute('data-room','p404')
+        p.locator('[data-confirm-room]').click()
+        expect(view).to_have_attribute('data-room','p101')
+        expect(auto).to_have_attribute('data-automation','moving')
+        print('ticker, manual, wait and confirmation OK')
+        for phase,code in [('care','p202'),('waiting','p101'),('pending','p405')]:
+            p.evaluate('window.dispatchEvent(new Event("online"))')
+            expect(view).to_have_attribute('data-room',code,timeout=25000)
+            expect(auto).to_have_attribute('data-automation','moving')
+            print(phase,code)
+        phase='dispensed'
+        p.evaluate('window.dispatchEvent(new Event("online"))')
+        expect(auto).to_contain_text('Finished',timeout=25000)
+        expect(auto).to_have_attribute('data-automation','off')
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        print('verified end')
+    assert not errors,errors
+    b.close()

@@ -15,6 +15,7 @@ type Queue = {
   waiting: number;
   wait_minutes: number;
   current_token: number | null;
+  room_calls?: {room:string;token:number}[];
   status_code?: string;
   status?: string;
 };
@@ -24,6 +25,11 @@ function verifiedQueues(rows: Queue[]) {
   for (const row of rows) {
     if (typeof row?.room !== "string") continue;
     const room = row.room.trim().toLowerCase();
+    if (Array.isArray(row.room_calls) && typeof row.code==='string' && Object.hasOwn(DEPARTMENT_KEYS,row.code)) {
+      const key='dept:'+row.code;
+      unique.set(key, unique.has(key)?null:{...row,room});
+      continue;
+    }
     // The seeded OPDs use "Room 204" etc. These are display labels, not map IDs.
     if (!/^room [0-9]{1,4}$/.test(room) && roomById(room)?.category !== "kham") continue;
     const expected = clinicDepartment.get(room);
@@ -46,6 +52,7 @@ function onBreak(queue: Queue) {
 }
 
 export function useRoomBoard() {
+  const {t}=useI18n();
   const [queues, setQueues] = useState<Queue[] | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -101,18 +108,26 @@ export function useRoomBoard() {
   }, []);
 
   const calls = useMemo(() => {
-    const result: { code: string; token: number }[] = [];
+    const result: { code: string; token: number; department?:string }[] = [];
     if (!queues || failed) return result;
     for (const row of queues) {
       const code = row.room.toUpperCase();
       const token = servingToken(row);
-      if (token !== null) result.push({ code, token });
+      const department=Object.hasOwn(DEPARTMENT_KEYS,row.code)?t(DEPARTMENT_KEYS[row.code]):undefined;
+      if (row.room_calls!==undefined) {
+        if (!Array.isArray(row.room_calls)) continue;
+        for (const call of row.room_calls) {
+          if (typeof call?.room!=='string' || !roomById(call.room.toLowerCase()) || !Number.isSafeInteger(call.token) || call.token<=0) continue;
+          result.push({code:call.room.toUpperCase(),token:call.token,department});
+        }
+      } else if (token !== null) result.push({ code, token,department });
     }
-    return result;
-  }, [failed, queues]);
+    return [...new Map(result.map(item=>[JSON.stringify([item.department,item.code,item.token]),item])).values()];
+  }, [failed, queues,t]);
   const busyKey = failed ? "" : queues?.filter(q => !onBreak(q) && q.waiting > 0 && q.wait_minutes >= 20).map(q => q.room).sort().join(",") ?? "";
   const busyRooms = useMemo(() => new Set(busyKey ? busyKey.split(",") : []), [busyKey]);
-  return { calls, queues, failed, busyRooms };
+  const standby = failed ? [] : (queues ?? []).flatMap(row=>Object.hasOwn(DEPARTMENT_KEYS,row.code) && !onBreak(row) && Number.isSafeInteger(row.waiting) && row.waiting>=0 ? [{department:t(DEPARTMENT_KEYS[row.code]),count:row.waiting}] : []);
+  return { calls, queues, failed, busyRooms, standby };
 }
 
 type Props = { roomId: string; board: ReturnType<typeof useRoomBoard> };
@@ -134,12 +149,12 @@ export default function RoomBoard({ roomId, board }: Props) {
   const code = suggested ?? queue?.code;
   const label = code && Object.hasOwn(DEPARTMENT_KEYS, code) ? t(DEPARTMENT_KEYS[code]) : queue?.department;
   if (!label) return null;
-  const token = queue && servingToken(queue);
+  const token = board.calls.find(c=>c.code===roomId.toUpperCase())?.token ?? (queue && queue.room_calls===undefined ? servingToken(queue) : null);
   let message = unavailable;
   if (failed && queues) message = updateFailed;
   else if (!failed && !queues) message = checking;
   else if (!failed && queue && onBreak(queue)) message = t("status.onBreak");
-  else if (!failed && queue?.current_token === null) message = idle;
+  else if (!failed && !token && (queue?.current_token === null || queue?.room_calls)) message = idle;
   else if (!failed && token) {
     message = `${serving} #${token}`;
   }

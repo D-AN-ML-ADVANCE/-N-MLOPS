@@ -279,6 +279,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     applyWalkPose();
     halt('arrived');
   }
+  function autostart() {
+    if(!path.length) guide();
+  }
   function guide() {
     if (path.length) return halt();
     if (mode !== 'walk' || standing || container.dataset.paused === 'true') return;
@@ -978,6 +981,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       container.addEventListener("clinic-look", resetMouse);
       container.addEventListener("clinic-view", refreshView);
       container.addEventListener("clinic-guide", guide);
+      container.addEventListener("clinic-autostart", autostart);
       window.addEventListener('ql:room-moved', roomMoved);
       container.addEventListener("clinic-seat", seat);
       canvas.addEventListener("pointerup", onPointerEnd);
@@ -1016,6 +1020,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       container.removeEventListener("clinic-look", resetMouse);
       container.removeEventListener("clinic-view", refreshView);
       container.removeEventListener("clinic-guide", guide);
+      container.removeEventListener("clinic-autostart", autostart);
       window.removeEventListener('ql:room-moved', roomMoved);
       container.removeEventListener("clinic-seat", seat);
       canvas.removeEventListener("pointerup", onPointerEnd);

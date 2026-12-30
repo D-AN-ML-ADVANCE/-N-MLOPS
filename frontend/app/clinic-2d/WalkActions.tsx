@@ -3,7 +3,7 @@ import {Accessibility,Armchair,Camera,Hand,Navigation,Square,PersonStanding} fro
 import {useI18n} from '@/lib/i18n';
 import type {FurnitureObject} from './clinic3d/furnitureSpec';
 
-const words = {
+export const words = {
   vi:['Tự đi','Dừng','Đổi góc nhìn','Xe lăn','Tương tác','Ngồi','Đứng lên','Đã đến','Không tìm thấy đường trống'],
   en:['Auto walk','Stop','Switch view','Wheelchair','Interact','Sit','Stand','Arrived','No clear path'],
   hi:['अपने आप चलें','रुकें','दृश्य बदलें','व्हीलचेयर','देखें','बैठें','उठें','पहुँचे','रास्ता नहीं मिला'],

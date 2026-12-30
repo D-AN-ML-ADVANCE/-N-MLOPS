@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { RotateCcw, X } from "lucide-react";
+import { BookOpen, Building2, ChevronDown, CloudSun, DoorOpen, Hand, Keyboard, Monitor, Navigation, RotateCcw, Route, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import { lookLabels, lockLabels } from "./AssetDialog";
 
@@ -14,7 +14,7 @@ export const defaults = {
   minimap: true, floating: true, steady: false, invert: false,
   fov: 0, third: false, quality: "auto" as typeof qualities[number], shadows: true,
   fps: 0 as typeof frameRates[number], showFps: false,
-  density: 1 as typeof densities[number], hints: true,
+  density: 1 as typeof densities[number], hints: true, ticker: true,
 };
 export type Preferences = typeof defaults;
 
@@ -23,7 +23,7 @@ export function readSettings(): Preferences {
   try {
     const stored = JSON.parse(localStorage.getItem(settingsKey) || "{}");
     if (stored && typeof stored === "object") {
-      for (const key of ["follow", "locked", "minimap", "floating", "steady", "invert", "third", "shadows", "showFps", "hints"] as const) {
+      for (const key of ["follow", "locked", "minimap", "floating", "steady", "invert", "third", "shadows", "showFps", "hints", "ticker"] as const) {
         if (typeof stored[key] === "boolean") next[key] = stored[key];
       }
       if (stored.fov === 0 || (Number.isFinite(stored.fov) && stored.fov >= 60 && stored.fov <= 100)) next.fov = stored.fov;
@@ -57,10 +57,102 @@ const advancedText = {
   hi: ["दृश्य और मार्गदर्शन", "दृष्टि कोण", "तीसरे व्यक्ति का दृश्य", "सुझाव दिखाएँ", "ग्राफ़िक्स और प्रदर्शन", "गुणवत्ता", "स्वचालित", "कम (बैटरी बचत)", "मध्यम", "उच्च", "अति उच्च", "छायाएँ", "FPS सीमा", "असीमित", "FPS दिखाएँ", "भीड़ का घनत्व", "कोई नहीं", "कम"],
 };
 
+import {words as walkWords} from './WalkActions';
+const manualIcons = [Keyboard, Hand, DoorOpen, CloudSun, Building2, Monitor, Route, Navigation, X] as const;
+const manuals = {
+  en: {
+    title: "Illustrated map guide", ticker: "Scroll the live board",
+    rows: [
+      ["Shortcuts", "1 overview, 2 walk, WASD move, Q/E turn, Shift run, L lock mouse, / search, F full screen."],
+      ["Touch", "Drag the joystick to walk. Swipe the scene to look around."],
+      ["P702", "In overview, select Shutter · P702, then open or close the shutter."],
+      ["Weather", "Choose a city to see its weather or turn weather off."],
+      ["Exterior", "Select Building to see the outside and Floor plan to return."],
+      ["Live board", "Uncheck “Scroll the live board” and save to pause scrolling."],
+      ["Sample Auto", "Auto follows every stop on the sample route."],
+      ["Patient Auto", "Auto goes to your assigned room and waits for the next assignment. You must confirm transfers. Auto takes no medical actions."],
+      ["Cancel", "Stop Auto to end guidance without cancelling your visit."],
+    ],
+  },
+  vi: {
+    title: "Hướng dẫn bản đồ có hình minh họa", ticker: "Cuộn bảng tin trực tiếp",
+    rows: [
+      ["Phím tắt", "1 tổng quan, 2 đi bộ, WASD di chuyển, Q/E xoay, Shift chạy, L khóa chuột, / tìm kiếm, F toàn màn hình."],
+      ["Cảm ứng", "Kéo cần điều khiển để đi. Vuốt trên cảnh để nhìn quanh."],
+      ["P702", "Ở chế độ tổng quan, chọn Cửa cuốn · P702 rồi mở hoặc đóng cửa."],
+      ["Thời tiết", "Chọn thành phố để xem thời tiết hoặc tắt thời tiết."],
+      ["Ngoại cảnh", "Chọn tòa nhà để xem bên ngoài, chọn mặt bằng để quay lại."],
+      ["Bảng tin", "Bỏ chọn “Cuộn bảng tin trực tiếp” và lưu để tạm dừng cuộn."],
+      ["Auto mẫu", "Auto đi qua tất cả các điểm dừng của lộ trình mẫu."],
+      ["Auto cho người bệnh", "Auto đến phòng được chỉ định và chờ chỉ định tiếp theo. Bạn phải xác nhận chuyển phòng. Auto không thực hiện thao tác y tế."],
+      ["Hủy", "Dừng Auto để kết thúc dẫn đường mà không hủy lượt khám."],
+    ],
+  },
+  es: {
+    title: "Guía ilustrada del mapa", ticker: "Desplazar el panel en directo",
+    rows: [
+      ["Atajos", "1 vista general, 2 caminar, WASD moverse, Q/E girar, Shift correr, L bloquear el ratón, / buscar, F pantalla completa."],
+      ["Táctil", "Arrastra la palanca para caminar. Desliza el dedo por la escena para mirar alrededor."],
+      ["P702", "En la vista general, elige Persiana · P702 y abre o cierra la persiana."],
+      ["Tiempo", "Elige una ciudad para ver el tiempo o desactiva esta opción."],
+      ["Exterior", "Elige el edificio para ver el exterior y el plano para volver."],
+      ["Panel en directo", "Desmarca “Desplazar el panel en directo” y guarda para pausar el desplazamiento."],
+      ["Auto de ejemplo", "Auto recorre todas las paradas de la ruta de ejemplo."],
+      ["Auto para pacientes", "Auto va a la sala asignada y espera la siguiente asignación. Debes confirmar los traslados. Auto no realiza acciones médicas."],
+      ["Cancelar", "Detén Auto para finalizar la guía sin cancelar tu visita."],
+    ],
+  },
+  fr: {
+    title: "Guide illustré du plan", ticker: "Faire défiler le tableau en direct",
+    rows: [
+      ["Raccourcis", "1 vue générale, 2 marche, WASD se déplacer, Q/E tourner, Maj courir, L verrouiller la souris, / chercher, F plein écran."],
+      ["Tactile", "Déplacez le joystick pour marcher. Balayez la scène pour regarder autour de vous."],
+      ["P702", "En vue générale, choisissez Rideau · P702 puis ouvrez ou fermez le rideau."],
+      ["Météo", "Choisissez une ville pour voir la météo ou désactivez la météo."],
+      ["Extérieur", "Choisissez le bâtiment pour voir l’extérieur et le plan pour revenir."],
+      ["Tableau en direct", "Décochez « Faire défiler le tableau en direct » et enregistrez pour suspendre le défilement."],
+      ["Auto démo", "Auto passe par chaque arrêt du parcours de démonstration."],
+      ["Auto patient", "Auto rejoint la salle attribuée et attend la prochaine affectation. Vous devez confirmer les transferts. Auto n’effectue aucun acte médical."],
+      ["Annuler", "Arrêtez Auto pour terminer le guidage sans annuler votre visite."],
+    ],
+  },
+  zh: {
+    title: "地图图解指南", ticker: "滚动显示实时看板",
+    rows: [
+      ["快捷键", "1 总览，2 步行，WASD 移动，Q/E 转向，Shift 跑步，L 锁定鼠标，/ 搜索，F 全屏。"],
+      ["触控", "拖动摇杆行走，在场景上滑动以环顾四周。"],
+      ["P702", "在总览中选择“卷帘门 · P702”，然后打开或关闭卷帘门。"],
+      ["天气", "选择城市查看当地天气，也可以关闭天气显示。"],
+      ["外景", "选择建筑查看外景，选择平面图返回。"],
+      ["实时看板", "取消勾选“滚动显示实时看板”并保存即可暂停滚动。"],
+      ["示例 Auto", "Auto 会依次经过示例路线的所有站点。"],
+      ["患者 Auto", "Auto 会前往分配的诊室并等待下一次分配。转诊室须由您确认。Auto 不执行任何医疗操作。"],
+      ["取消", "停止 Auto 即可结束导航，不会取消就诊。"],
+    ],
+  },
+  hi: {
+    title: "नक्शे की सचित्र मार्गदर्शिका", ticker: "लाइव बोर्ड स्क्रॉल करें",
+    rows: [
+      ["शॉर्टकट", "1 अवलोकन, 2 पैदल मोड, WASD चलें, Q/E मुड़ें, Shift दौड़ें, L माउस लॉक करें, / खोजें, F पूरी स्क्रीन।"],
+      ["स्पर्श", "चलने के लिए जॉयस्टिक खींचें। आसपास देखने के लिए दृश्य पर स्वाइप करें।"],
+      ["P702", "अवलोकन में शटर · P702 चुनें, फिर शटर खोलें या बंद करें।"],
+      ["मौसम", "मौसम देखने के लिए शहर चुनें या मौसम बंद करें।"],
+      ["बाहरी दृश्य", "बाहर से देखने के लिए इमारत चुनें। लौटने के लिए फ़्लोर प्लान चुनें।"],
+      ["लाइव बोर्ड", "स्क्रॉल रोकने के लिए “लाइव बोर्ड स्क्रॉल करें” का चयन हटाकर सहेजें।"],
+      ["नमूना Auto", "Auto नमूना मार्ग के हर पड़ाव पर जाता है।"],
+      ["मरीज़ का Auto", "Auto तय कमरे में जाकर अगला कमरा मिलने तक इंतज़ार करता है। कमरा बदलने की पुष्टि आपको करनी होगी। Auto कोई चिकित्सा कार्य नहीं करता।"],
+      ["रद्द करें", "मार्गदर्शन बंद करने के लिए Auto रोकें। इससे आपकी मुलाकात रद्द नहीं होगी।"],
+    ],
+  },
+} as const;
+
 type Props = { initial: Preferences; close(): void; save(value: Preferences): void };
 
 export default function MapSettings({initial, close, save}: Props) {
   const {locale, t} = useI18n();
+  const manual = manuals[locale];
+  const keys = walkWords[locale];
+  const [expanded, setExpanded] = useState(false);
   const labels = settingsText[locale];
   const [view, field, third, hints, graphics, quality, auto, saver, medium, high, ultra,
     shadows, limit, unlimited, showFps, density, none, low] = advancedText[locale];
@@ -71,7 +163,7 @@ export default function MapSettings({initial, close, save}: Props) {
     el.showModal();
     return () => el.close();
   }, []);
-  const check = (key: "steady" | "minimap" | "floating" | "invert" | "third" | "hints" | "shadows" | "showFps", label: string) => (
+  const check = (key: "steady" | "minimap" | "floating" | "invert" | "third" | "hints" | "shadows" | "showFps" | "ticker", label: string) => (
     <label className="flex min-h-12 cursor-pointer items-center justify-between gap-4 border-b border-border py-2 font-medium">
       {label}<input type="checkbox" name={key} checked={draft[key]} className="size-5 shrink-0 accent-emerald-700"
         onChange={e => set({...draft, [key]:e.target.checked})} />
@@ -99,6 +191,22 @@ export default function MapSettings({initial, close, save}: Props) {
         </header>
         <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-3">
           <p className="mb-4 text-ink-muted">{labels[10]}</p>
+          <button type="button" data-manual-toggle aria-expanded={expanded} aria-controls="map-manual"
+            className="mb-3 flex min-h-11 w-full items-center gap-2 rounded-xl bg-surface-muted px-3 text-left font-bold"
+            onClick={() => setExpanded(!expanded)}>
+            <BookOpen aria-hidden size={18}/>{manual.title}
+            <ChevronDown aria-hidden size={18} className={`ml-auto shrink-0 ${expanded ? "rotate-180" : ""}`}/>
+          </button>
+          <table id="map-manual" data-manual hidden={!expanded} aria-label={manual.title}
+            className="mb-4 w-full table-fixed text-left leading-5 [overflow-wrap:anywhere]">
+            <tbody>{manualIcons.map((Icon, i) => {
+              const [topic, instruction] = manual.rows[i];
+              return <tr key={topic} className="border-b border-border align-top">
+                <th scope="row" className="w-1/3 py-3 pr-2"><Icon aria-hidden size={20} className="mb-1 text-primary"/>{topic}</th>
+                <td className="py-3">{instruction}</td>
+              </tr>;
+            })}<tr className="border-t border-border"><th scope="row" className="p-2 text-left">G · V · E · F</th><td className="p-2">G: {keys[0]} / {keys[1]} · V: {keys[2]} · E: {keys[4]} · F: {keys[5]} / {keys[6]}</td></tr></tbody>
+          </table>
           <fieldset>
             <legend className="mb-2 font-bold">{labels[1]}</legend>
             <div className="grid grid-cols-3 gap-2">
@@ -120,6 +228,7 @@ export default function MapSettings({initial, close, save}: Props) {
             </select>
           </label>
           {check("invert",labels[3])}{check("steady",labels[4])}{check("minimap",labels[5])}{check("floating",labels[6])}
+          {check("ticker", manual.ticker)}
           <details className="border-b border-border">
             <summary className="cursor-pointer py-4 font-bold">{view}</summary>
             {select("fov", field, angles, angles.map(angle => angle ? `${angle}°` : auto))}

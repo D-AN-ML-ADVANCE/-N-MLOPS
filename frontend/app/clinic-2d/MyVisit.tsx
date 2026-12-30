@@ -20,7 +20,7 @@ type Visit = {
 
 type Snapshot = { owner: PatientSession; choices: Active[]; selected?: Active; visit?: Visit };
 
-async function currentVisit(owner: PatientSession, signal: AbortSignal): Promise<Snapshot | null> {
+async function currentVisit(owner: PatientSession, signal: AbortSignal, pinned?: Active): Promise<Snapshot | null> {
   // Pin credentials for the whole lookup. A late 401 must not clear a newer login.
   const headers = patientHeaders();
   async function read(path: string) {
@@ -31,22 +31,40 @@ async function currentVisit(owner: PatientSession, signal: AbortSignal): Promise
   }
 
   const choices: Active[] = await read("/patients/mine/active");
-  if (!choices.length) return null;
+  if (!Array.isArray(choices)) return null;
   const explicit = new URLSearchParams(window.location.search).get("visit");
   let stored: string | null = null;
   try { stored = sessionStorage.getItem(selectionKey); } catch { /* Storage disabled */ }
-  const selected = choices.find(row => String(row.id) === explicit)
-    ?? choices.find(row => String(row.id) === stored)
-    ?? (choices.length === 1 ? choices[0] : undefined);
+  // A sibling becoming the only active visit is not a change of selection.
+  const key = explicit ?? (pinned ? String(pinned.id) : stored);
+  const selected = key === null ? (choices.length === 1 ? choices[0] : undefined)
+    : choices.find(row => String(row.id) === key);
   const snapshot = { owner, choices, selected };
-  if (!selected) return snapshot;
-  const { id } = selected;
-  const journey: (VisitJourney & { care_target?: string | null }) | null = await read(`/rooms/visits/${id}/journey?events_limit=0`).catch(() => null);
-  if (!journey) return snapshot;
+  const id = selected?.id ?? Number(key);
+  if (!Number.isSafeInteger(id) || id <= 0 || (key !== null && String(id) !== key)) {
+    return choices.length ? snapshot : null;
+  }
+  const journey: VisitJourney | null = await read(`/rooms/visits/${id}/journey?events_limit=0`).catch(() => null);
+  if (!journey) return choices.length ? snapshot : null;
   const { visit, current_room_code: code, care_target: target } = journey;
   if (visit.patient_id !== id || visit.phone !== owner.phone) return null;
-  if (target && ["p202", "p205", "p304"].includes(target)) {
+  if (target) {
+    if (!selected || !["p202", "p205", "p304"].includes(target)) return snapshot;
     return { ...snapshot, visit: { id, status: "care", token: visit.token_number, room: target.toUpperCase(), minutes: null } };
+  }
+  if (!selected) {
+    if (visit.status !== "completed") return choices.length ? snapshot : null;
+    const plan = await read(`/aftercare/visits/${id}`);
+    // Only a successful JSON null means no plan. Never default a failed read to null.
+    if (plan !== null && (plan?.patient_id !== id || plan.token_number !== visit.token_number)) return null;
+    const rx = typeof plan?.rx_ref === "string" && plan.rx_ref.trim().length > 0;
+    const pending = rx && plan.pharmacy_status === "pending";
+    if (plan !== null && !pending && !(rx && plan.pharmacy_status === "dispensed") &&
+        !(plan.rx_ref === null && plan.pharmacy_status === null)) return null;
+    const completed = pinned?.id === id ? { ...pinned, status: "completed", token_number: visit.token_number } : undefined;
+    return { owner, choices: completed ? [...choices, completed] : choices, selected: completed,
+      visit: { id, status: pending ? "pharmacy" : "finished", room: pending ? "P405" : null,
+        token: visit.token_number, minutes: null } };
   }
   const queue = await read(`/patients/${id}/queue-status`).catch(() => null);
   if (queue?.patient_id !== id || queue.status !== visit.status || visit.status !== selected.status) return snapshot;
@@ -78,6 +96,7 @@ export function useMapVisit() {
 
   useEffect(() => {
     if (!owner) return;
+    let pinned: Active | undefined;
     let timer: number | undefined;
     function stop() {
       window.clearTimeout(timer);
@@ -91,20 +110,21 @@ export function useMapVisit() {
       }
       request.current = new AbortController();
       const { signal } = request.current;
-      const next = await currentVisit(owner, signal).catch(() => null);
+      const next = await currentVisit(owner, signal, pinned).catch(() => null);
       if (signal.aborted) return;
+      if (next?.selected) pinned = next.selected;
       setVisit(getPatientSession() === owner ? next : null);
       timer = window.setTimeout(refresh, 15000);
     }
     function move(event: Event) {
-      const { visit, target } = (event as CustomEvent<{visit:number; target:string}>).detail;
-      setVisit(data => data?.visit?.id === visit
-        ? { ...data, visit: { ...data.visit, room: target, minutes: null } } : data);
+      const detail = (event as CustomEvent<{visit:number; target:string}>).detail;
+      if (!detail || !Number.isSafeInteger(detail.visit) || typeof detail.target!=='string') return;
+      // Movement notifications invalidate the snapshot; only the API assigns a destination.
       void refresh();
     }
     window.addEventListener("ql:room-moved", move);
     function offline() { stop(); setVisit(null); }
-    function navigate() { setVisit(null); void refresh(); }
+    function navigate() { pinned = undefined; setVisit(null); void refresh(); }
     window.addEventListener("popstate", navigate);
     void refresh();
     window.addEventListener("offline", offline);
@@ -124,8 +144,10 @@ export function useMapVisit() {
 }
 
 export default function MyVisit({ model, hours, onLocate }: { model: ReturnType<typeof useMapVisit>; hours?: string; onLocate: (id: string) => void }) {
-  const { locale } = useI18n();
-  if (!model || (!model.visit && model.choices.length < 2)) return null;
+  const { locale, t } = useI18n();
+  if (!model) return null;
+  const canChoose = model.choices.length > 1 || (!model.selected && model.choices.length > 0);
+  if (!model.visit && !canChoose) return null;
   const { visit, choices, selected, choose } = model;
   const pick = {
     en: "Choose a visit", vi: "Chọn lượt khám", es: "Elegir visita",
@@ -142,7 +164,7 @@ export default function MyVisit({ model, hours, onLocate }: { model: ReturnType<
   const destination = CLINIC_ROOMS.find(room => room.code === visit?.room?.toUpperCase());
   return (
     <section aria-label={title} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-emerald-200 bg-success-surface px-3 py-1 text-sm text-ink">
-      {choices.length > 1 && (
+      {canChoose && (
         <select aria-label={pick} value={selected?.id ?? ""} onChange={event => choose(event.target.value)}
           className="min-h-11 min-w-0 max-w-full truncate rounded-lg border border-emerald-700 bg-surface px-2 font-bold focus-visible:ring-2 focus-visible:ring-emerald-800">
           <option disabled value="">{pick}</option>
@@ -150,7 +172,7 @@ export default function MyVisit({ model, hours, onLocate }: { model: ReturnType<
         </select>
       )}
       {visit && <>
-      <strong className="break-all">{Number.isSafeInteger(visit.token) && visit.token > 0 && "#" + visit.token + " · "}{visit.room ? `${room} ${visit.room}` : pending}</strong>
+      <strong className="break-all">{Number.isSafeInteger(visit.token) && visit.token > 0 && "#" + visit.token + " · "}{visit.status === "finished" ? t("queue.completedTitle") : visit.room ? `${room} ${visit.room}` : pending}</strong>
       {typeof hours === "string" && hours.trim() && <span className="break-words">{hoursLabel}: {hours}</span>}
       {visit.minutes !== null && <span>{`${waiting}: ${visit.minutes} ${minutes}`}</span>}
       {visit.status === "called" && <strong role="alert">{turn}<span className="sr-only"> {visit.room}</span></strong>}

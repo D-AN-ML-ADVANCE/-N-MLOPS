@@ -2,6 +2,13 @@
 
 Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch vụ. Một vật có thể **chặn bước nhưng không nhận nhấp**, hoặc nhận nhấp mà không chặn bước. Hình dáng thật của thiết bị không có nghĩa là người dùng có thể vận hành nó.
 
+## Gọi số và tự dẫn theo lượt khám
+
+- Dải số chạy trên bản đồ và màn hình 3D tại P203, P303, P404, các dãy khoa và trước phòng khám (khi đi bộ) dùng chung dữ liệu công khai từ /opds. Chỉ hiện tên khoa, số thứ tự và mã phòng; không ghép tên, số điện thoại hoặc mã hồ sơ. Không suy đoán mã phòng từ tên hiển thị. Khi chưa có lượt gọi, dải chạy có thể hiện số người chờ theo khoa.
+- Bảng hỏi lại sau 15 giây khi tab đang hiện, ngừng dùng dữ liệu sau 30 giây không làm mới hoặc khi lỗi. Màn hình có nhiều số luân phiên mỗi 3,5 giây. Dùng nút tạm dừng để đọc danh sách tĩnh; trong Cài đặt 3D có tùy chọn chuyển động và bảng hướng dẫn. Tôn trọng chế độ giảm chuyển động.
+- **Auto mẫu** đi qua bảy điểm minh họa, không gắn vào hồ sơ. **Auto theo vé** dùng lượt đã chọn của tài khoản đã xác minh. Đến nơi thì chờ chỉ định; không tự xác nhận đã đến, đã khám, đã xét nghiệm hoặc nhận thuốc. Đổi phòng khám cần xác nhận. Sự kiện điều phối chỉ kích hoạt tải lại; đích phải được máy chủ xác nhận.
+- Có thể đi tiếp đến P202, P205 hoặc P304 theo chỉ định, quay lại phòng đã phân, rồi đến P405 nếu còn đơn chờ nhận. Chỉ kết thúc khi kiểm tra được trạng thái hoàn tất. Dừng khi đổi lượt, mất kết nối, chuyển tab hoặc người dùng tự điều khiển. Không có đường hợp lệ thì không dịch chuyển xuyên tường.
+
 ## Công trình, cửa cuốn và thời tiết
 
 - **Tòa nhà** chuyển camera ra mặt tiền với mái, hai tầng trên minh họa, cửa kính và đèn đêm. **Mặt bằng** mở lại lớp phòng. Chỉ tầng khám hiện có hỗ trợ điều hướng. Đây là mô hình, không phải bản vẽ thi công.

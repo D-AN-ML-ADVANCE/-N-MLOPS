@@ -30,6 +30,7 @@ import {
 } from "react";
 import * as THREE from "three";
 import Atmosphere from './Atmosphere';
+import CallDisplays from './CallDisplays';
 import Building from './Building';
 import Target from './Target';
 import People from './People';
@@ -644,6 +645,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 longWaitLabel={props.longWaitLabel}
                 locale={props.locale}
               />
+              {!props.exterior && <CallDisplays calls={props.calls} state={props.boardState} locale={props.locale??'vi'} mode={props.mode} paused={props.reducedMotion || !prefs.ticker}/>}
               <ClinicFurniture locale={props.locale} calls={props.calls} onAsset={props.mode === "walk" ? props.onAsset : undefined} />
               {props.mode === "walk" && <WalkLocator marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
                 locale={props.locale} points={props.showRoute && !props.preview ? props.route?.points : undefined} />}
