@@ -30,12 +30,16 @@ export const wards=[2,3].flatMap(floor=>Array.from({length:36},(_,i)=>{
 }));
 export type Ward=typeof wards[number];
 export const byCode=(code:string)=>wards.find(w=>w.code===code);
-export const itemsFor=(w:Ward)=>['window',...(['rest','dorm','consult','imaging'].includes(w.kind)?['bed']:[]),...(['info','consult','office','rest'].includes(w.kind)?['computer']:[]),...(['reading','library'].includes(w.kind)?['book']:[])];
+// Local bed centres in the 5 m room model. The renderer and camera scale by depth.
+export const bedOffsets=(kind:string)=>kind==='dorm'?[-1.14,1.14]:kind==='imaging'?[1.2]:['rest','consult'].includes(kind)?[1.24]:[];
+export const itemsFor=(w:Ward)=>['window',...bedOffsets(w.kind).map((_,i)=>i?'bed2':'bed'),...(['info','consult','office','rest'].includes(w.kind)?['computer']:[]),...(['reading','library'].includes(w.kind)?['book']:[])];
 export function inside(floor:number,x:number,z:number){
  return wards.find(w=>w.floor===floor && Math.abs(x-core.x-w.x)<3 && Math.abs(z-core.z-w.z)<w.depth/2)?.code??'';
 }
 export const stopX=(w:Ward,enter=false)=>w.aisle+w.side*(enter?3.15:-.65);
-export const seats=[1.36,1.98];
+// Four and three seats against the wall, leaving a 1.12 m clear entrance.
+export const seats=[1.46,2.02,.9,-.67,-1.14,-1.61,-2.08];
+export const seatWidth=.45;
 export const solids:AABB[]=[];
 function box(x:number,z:number,w:number,d:number,tag='structure'){
  solids.push({minX:core.x+x-w/2,maxX:core.x+x+w/2,minZ:core.z+z-d/2,maxZ:core.z+z+d/2,tag});
@@ -49,7 +53,7 @@ for(const w of wards.filter(w=>w.floor===2)){
   box(w.x,w.z+end*(w.depth/2-.05),6,.1);
   box(w.aisle+w.side*2.05,w.z+end*(w.depth/4+.5),.2,w.depth/2-1);
  }
- for(const dz of seats)box(w.aisle+w.side*1.69,w.z+dz,.54,.56,'bench');
+ for(const dz of seats)box(w.aisle+w.side*1.69,w.z+dz,.54,seatWidth,'bench');
  box(w.aisle+w.side*7.125,w.z,1.75,w.depth);
  box(w.aisle+w.side*2,w.z,.14,2,'door'+w.code.slice(1));
 }

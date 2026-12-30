@@ -64,7 +64,11 @@ with sync_playwright() as pw:
                         p.keyboard.press('Escape')
                 print(code,item,'toggled twice')
         else:
-            expect(p.locator('[data-ward-open]')).to_have_count(0)
+            expect(p.locator('[data-ward-seat]')).to_have_count(7)
+            p.locator('[data-ward-open]').click()
+            expect(p.locator('[data-door-card]')).to_be_visible()
+            p.keyboard.press('Escape')
+            expect(view).to_have_attribute('data-unlocked','')
         expect(view).to_have_attribute('data-zone', code if public else '')
         assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
         if os.getenv('JCODE_SCRATCH_DIR'):

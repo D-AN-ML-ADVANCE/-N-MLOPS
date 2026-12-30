@@ -12,7 +12,7 @@ import WeatherBar, {climate,useCityWeather} from './WeatherBar';
 import {flushSync} from 'react-dom';
 import {actions} from './interactions';
 import WardObjects from './WardObjects';
-import {byCode,itemsFor} from './clinic3d/wards';
+import {byCode,itemsFor,seats} from './clinic3d/wards';
 import Transit,{chooseFloorLabel,floorLabel,placeLabel} from './Transit';
 import WalkActions,{words as walkWords} from './WalkActions';
 import MapSettings, { defaults, readSettings, settingsKey, settingsText, type Preferences } from "./MapSettings";
@@ -319,7 +319,14 @@ export default function Clinic3DClient() {
   const front=level.zone||level.at;
   const wingOpen=level.zone||((requested===level.at&&allowed(requested))?requested:'');
   const [bench,setBench]=useState(0);
-  const resting=!!bench||!!suite&&allowed(suite.code)&&!!values.bed;
+  const bedIndex=suite&&allowed(suite.code)?(values.bed?1:values.bed2?2:0):0;
+  const resting=!!bench||!!bedIndex;
+  function toggleWardItem(id:string){
+    if(id==='bed'||id==='bed2'){
+      setValues(v=>({...v,bed:false,bed2:false,[id]:!v[id]}));
+      setItem('');
+    } else setValues(v=>({...v,[id]:!v[id]}));
+  }
   const label={vi:['Chờ đúng lượt gọi vào phòng này','Chỉ dành cho nhân viên','Vào phòng','Ra hành lang','Đang mở…','Công cộng'],en:['Wait for your call to this room','Staff only','Enter room','Exit room','Opening…','Public'],fr:['Attendez votre appel','Personnel uniquement','Entrer','Sortir','Ouverture…','Public'],es:['Espere su turno','Solo personal','Entrar','Salir','Abriendo…','Público'],zh:['请等待本室叫号','仅限员工','进入','离开','开启中…','公共'],hi:['बुलावे की प्रतीक्षा करें','केवल कर्मचारी','प्रवेश','बाहर जाएँ','खुल रहा है…','सार्वजनिक']}[locale];
   function onWing(code:string){
     if(resting||guide==='walking')return;
@@ -339,7 +346,7 @@ export default function Clinic3DClient() {
     if(obj.roomId==='outdoor'||obj.doorSeat||allowed(obj.roomId))setAsset(obj);
     else visitDoor(obj.roomId);
   }
-  useLayoutEffect(()=>{wrapperRef.current?.dispatchEvent(new Event('clinic-view'));},[resting]);
+  useLayoutEffect(()=>{wrapperRef.current?.dispatchEvent(new Event('clinic-view'));},[resting,bedIndex,bench]);
   useEffect(()=>{
     if(!preview||!('roomId' in preview)||allowed(preview.roomId))return;
     const id=requestAnimationFrame(()=>{setDoorOpen(false);if(preview.station==='inside')setPreview({station:'outside',roomId:preview.roomId});});
@@ -1477,7 +1484,7 @@ export default function Clinic3DClient() {
           <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
-              data-granted={visit?.grant??''} data-room-permitted={allowed(front||selected.id)} data-clear={doorOpen?clearDoor:''} data-at={level.at} data-bench={bench||''} data-resting={resting} data-unlocked={ready===wingOpen?ready:''} data-zone={level.zone} data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
+              data-granted={visit?.grant??''} data-room-permitted={allowed(front||selected.id)} data-clear={doorOpen?clearDoor:''} data-at={level.at} data-bench={bench||''} data-resting={resting} data-bed={bedIndex||''} data-unlocked={ready===wingOpen?ready:''} data-zone={level.zone} data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
               data-wheelchair={wheelchair} data-seated={seated}
               data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
               data-paused={!!asset || settingsOpen || !!pendingDoor}
@@ -1649,8 +1656,8 @@ export default function Clinic3DClient() {
             <div className="flex flex-wrap items-center gap-2"><strong className="mr-auto">{front} · {locale==='vi'?byCode(front)?.vi:byCode(front)?.en}</strong>
             {bench?<button type="button" data-rise-ward className="min-h-11 rounded-lg bg-emerald-700 px-4 text-white" onClick={()=>setBench(0)}>{walkWords[locale][6]}</button>:!wingOpen?<button type="button" data-ward-open className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white" onClick={()=>openAt(front)}>{t('clinic.openDoor')}</button>:<button type="button" data-ward-enter aria-label={label[suite?3:2]} disabled={ready!==front||resting} className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white disabled:opacity-60" onClick={()=>onWing(front)}>{ready!==front?label[4]:label[suite?3:2]}</button>}
             {!suite&&wingOpen&&<button type="button" className="min-h-11 px-2" onClick={()=>requestWing('')}>{t('clinic.closeDoor')}</button>}</div>
-            {!suite&&!bench&&!wheelchair&&!wingOpen&&<div className="flex gap-2">{[1,2].map(n=><button key={n} type="button" data-ward-seat={n} className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border-strong bg-canvas font-semibold" onClick={()=>setBench(n)}><Armchair size={17}/>{walkWords[locale][5]} · 0{n}</button>)}</div>}
-            {suite&&allowed(front)&&<WardObjects key={front} code={front} items={itemsFor(suite)} active={item} setActive={setItem} values={values} toggle={id=>{setValues(v=>({...v,[id]:!v[id]}));if(id==='bed')setItem('')}}/>}
+            {!suite&&!bench&&!wingOpen&&<div className="grid grid-cols-3 gap-1 sm:grid-cols-4 lg:grid-cols-7">{seats.map((_,i)=>i+1).map(n=><button key={n} type="button" data-ward-seat={n} className="flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-1 rounded-xl border border-border-strong bg-canvas font-semibold" onClick={()=>setBench(n)}><Armchair size={17}/>{walkWords[locale][5]} · 0{n}</button>)}</div>}
+            {suite&&allowed(front)&&<WardObjects key={front} code={front} items={itemsFor(suite)} active={item} setActive={setItem} values={values} toggle={toggleWardItem}/>}
           </section>}
           {!upstairs && mode==='walk' && sceneReady && !graphicsInterrupted && !webglError && <WalkActions
             view={wrapperRef} guide={guide} reached={reached} saved={saved} target={target} selected={selected} paused={!!asset || settingsOpen}

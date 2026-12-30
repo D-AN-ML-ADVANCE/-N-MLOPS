@@ -111,7 +111,20 @@ const { wards, wingPath, wingStep, inside }=load('./wards');
 {
 const {aisles,solids,slab}=load('./wards');
 const edges=[slab.x-slab.w/2+.1,...[...aisles].sort((a,b)=>a-b).flatMap(x=>[x-8,x-1.42,x+1.42,x+8]),slab.x+slab.w/2-.1];
-assert.equal(solids.filter(b=>b.tag==='bench').length,72);
+const {seats,seatWidth,itemsFor,bedOffsets}=load('./wards');
+assert.equal(seats.length,7);
+assert.equal(solids.filter(b=>b.tag==='bench').length,36*7); // floors share blockers
+for(const w of wards){
+  for(const dz of seats){
+    assert(Math.abs(dz)+seatWidth/2<w.depth/2);
+    assert(Math.abs(dz)-seatWidth/2>.4);
+    for(const other of seats)if(other!==dz)assert(Math.abs(other-dz)>seatWidth);
+  }
+  const beds=itemsFor(w).filter(id=>id.startsWith('bed'));
+  assert.equal(beds.length,w.kind==='dorm'?2:['imaging','rest','consult'].includes(w.kind)?1:0);
+  for(const z of bedOffsets(w.kind))assert(Math.abs(z)+1.01<2.4);
+}
+console.log('Upper seats',wards.length*seats.length,'beds',wards.flatMap(w=>bedOffsets(w.kind)).length);
 const passages=[];
 for(let i=0;i<edges.length;i+=2){
   const a=edges[i], b=edges[i+1];

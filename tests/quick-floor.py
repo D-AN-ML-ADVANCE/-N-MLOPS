@@ -57,9 +57,12 @@ with sync_playwright() as pw:
     expect(view).to_have_attribute('data-at','B01',timeout=60000)
     expect(view).to_have_attribute('data-guide','idle',timeout=20000)
     shot('walk58')
-    for seat in ('1','2'):
+    expect(p.locator('[data-ward-seat]')).to_have_count(7)
+    for seat in '1234567':
         p.locator('[data-ward-seat="'+seat+'"]').click()
         expect(view).to_have_attribute('data-bench',seat)
+        expect(view).to_have_attribute('data-resting','true')
+        expect(view).to_have_attribute('data-zone','')
         p.locator('[data-rise-ward]').click()
         expect(view).to_have_attribute('data-bench','')
     quick.click()

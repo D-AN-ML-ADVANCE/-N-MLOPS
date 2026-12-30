@@ -74,7 +74,7 @@
 import {arrival, arrivalYaw, atCheckpoint, boom, walkRadius} from './walkSpace';
 import type { FurnitureObject } from './furnitureSpec';
 import { hiddenByWall } from './lineOfSight';
-import {aisles,seats,wards,byCode,inside,stopX,wingPath,wingStep,type Ward} from './wards';
+import {aisles,seats,bedOffsets,wards,byCode,inside,stopX,wingPath,wingStep,type Ward} from './wards';
 import {core,elevation,stops} from './levels';
 import {planWalk} from './walkPlanner';
 import * as THREE from "three";
@@ -604,9 +604,16 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       camera.userData.walker={x,z};camera.position.set(x,elevation(floor)+1.15,z);
       camera.lookAt(x-sitting.side*2,elevation(floor)+1.38,z-1.1);return;
     }
-    const bed=container.dataset.resting==='true'?byCode(zone):null;
-    if(bed){const x=core.x+bed.aisle+bed.side*7.1,z=core.z+bed.z+1.24;
-      camera.position.set(x,elevation(floor)+1.04,z-.72);camera.lookAt(x,elevation(floor)+1.58,z+.9);return;}
+    const bed=container.dataset.bed?byCode(zone):null;
+    if(bed){
+      const offset=bedOffsets(bed.kind)[Number(container.dataset.bed)-1];
+      if(offset!==undefined){
+        const x=core.x+bed.aisle+bed.side*7.14,z=core.z+bed.z+offset*bed.depth/5;
+        camera.userData.walker={x,z};
+        camera.position.set(x,elevation(floor)+1.1,z-.7*bed.depth/5);
+        camera.lookAt(x,elevation(floor)+1.58,z+.9);return;
+      }
+    }
     const yaw = deg(-walk.yawDeg);
     const rearX = Math.sin(yaw), rearZ = Math.cos(yaw);
     if (lying) {

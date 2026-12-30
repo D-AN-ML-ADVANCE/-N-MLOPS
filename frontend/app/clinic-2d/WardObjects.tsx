@@ -15,7 +15,7 @@ type Props = {
   toggle: (id: string) => void;
 };
 
-const icons = { bed: Bed, window: Sun, computer: Monitor, book: BookOpen };
+const icons = { bed: Bed, bed2: Bed, window: Sun, computer: Monitor, book: BookOpen };
 type Item = keyof typeof icons;
 const isItem = (id: string): id is Item => Object.hasOwn(icons, id);
 
@@ -67,7 +67,8 @@ const copy = {
 
 export default function WardObjects({ code, items, active, setActive, values, toggle }: Props) {
   const { locale } = useI18n();
-  const labels = copy[locale];
+  const labels = { ...copy[locale], bed2: copy[locale].bed };
+  const title = (id: Item) => labels[id][0] + (items.includes('bed2') && id.startsWith('bed') ? id === 'bed2' ? ' 02' : ' 01' : '');
   const dialog = useRef<HTMLDialogElement>(null);
   const selected = items.includes(active) && isItem(active) ? active : null;
   const on = !!values[active];
@@ -86,16 +87,16 @@ export default function WardObjects({ code, items, active, setActive, values, to
         return <button key={id} type="button" data-ward-item={id} aria-haspopup="dialog"
           className={`inline-flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${values[id] ? 'border-teal-600 bg-teal-50 text-teal-900' : 'border-slate-300 bg-white text-slate-800'}`}
           onClick={() => setActive(id)}>
-          <Icon size={17} aria-hidden />{labels[id][0]}
+          <Icon size={17} aria-hidden />{title(id)}
         </button>;
       })}
     </div>
-    <dialog ref={dialog} aria-label={selected ? labels[selected][0] : undefined}
+    <dialog ref={dialog} aria-label={selected ? title(selected) : undefined}
       onCancel={() => setActive("")} onKeyDown={event => event.stopPropagation()}
       className="m-auto w-[min(92vw,24rem)] rounded-2xl bg-white p-5 text-slate-900 shadow-xl backdrop:bg-slate-950/50">
       {selected && <>
         <header className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-bold">{labels[selected][0]}</h2>
+          <h2 className="text-lg font-bold">{title(selected)}</h2>
           <button type="button" aria-label={labels.close} className="rounded-lg p-3 hover:bg-slate-100" onClick={() => setActive("")}><X size={20} aria-hidden /></button>
         </header>
         <div className={`my-4 rounded-xl p-4 ${selected === 'computer' ? 'bg-slate-950 font-mono text-sm text-emerald-200' : selected === 'book' ? 'border-l-4 border-amber-300 bg-amber-50 font-serif' : 'bg-slate-100'}`}>
