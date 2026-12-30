@@ -106,10 +106,38 @@ assert(!planWalk(entrances[0],core,boxes,radius).length);
 for(const origin of entrances) for(const stop of stops) assert(planWalk(origin,stop,boxes,radius).length);
 assert.equal(furniture.filter(o=>o.garden).length,4);
 const { wards, wingPath, wingStep, inside }=load('./wards');
+// Probe entire upper hallways, including the two transverse routes around
+// the lift. Two 68 cm avatars each travel their own lane in opposite directions.
+{
+const {aisles,solids,slab}=load('./wards');
+const edges=[slab.x-slab.w/2+.1,...[...aisles].sort((a,b)=>a-b).flatMap(x=>[x-8,x-1.42,x+1.42,x+8]),slab.x+slab.w/2-.1];
+assert.equal(solids.filter(b=>b.tag==='bench').length,72);
+const passages=[];
+for(let i=0;i<edges.length;i+=2){
+  const a=edges[i], b=edges[i+1];
+  for(const [start,end] of [[-14.4,-2.01],[2.01,23]])passages.push([a,b,start,end,false]);
+}
+for(const [a,b] of [[-4.5,-2],[2,4.5]])passages.push([a,b,-27.4,30.2,true]);
+for(const [a,b,start,end,cross] of passages){
+  assert(b-a>=2.13);
+  for(const box of solids){
+    const [x,y,z,t]=cross?[box.minZ-core.z,box.maxZ-core.z,box.minX-core.x,box.maxX-core.x]:[box.minX-core.x,box.maxX-core.x,box.minZ-core.z,box.maxZ-core.z];
+    assert(x>=b-1e-6||y<=a+1e-6||z>=end-1e-6||t<=start+1e-6,JSON.stringify({a,b,box}));
+  }
+  for(const dir of [-1,1]){
+    const lane=(a+b)/2+.48*dir;
+    const from=dir===1?start+.4:end-.4,delta=dir*(end-start-.8);
+    const pos={x:core.x+(cross?from:lane),z:core.z+(cross?lane:from)};
+    const out=wingStep(2,pos,cross?delta:0,cross?0:delta);
+    assert(Math.abs(Math.hypot(out.x-pos.x,out.z-pos.z)-Math.abs(delta))<.001);
+  }
+}
+console.log('Upper aisles',passages.length,'minimum',Math.min(...passages.map(([a,b])=>b-a)).toFixed(2));
+}
 assert.equal(new Set(wards.map(w=>w.code)).size,72);
 for(const ward of wards){
   const {floor,code,side}=ward;
-  let pos=stops[0];
+  let pos={...stops[0],x:core.x+load('./wards').aisles[0]};
   function follow(dest,open='',enter=false){
     const route=wingPath(pos,dest,open,enter);
     assert(route.length,code);

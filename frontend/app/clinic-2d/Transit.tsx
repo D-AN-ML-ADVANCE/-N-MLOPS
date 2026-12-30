@@ -21,6 +21,7 @@ const labels={
  hi:['क्लिनिक और अतिरिक्त कक्ष','कर्मचारी और रखरखाव','निर्देशिका','केवल आवंटन पर','केवल स्टाफ · बाहर रुकें','जाएँ','एक बार में एक मंज़िल','आप यहाँ हैं','सिमुलेशन · कक्ष नहीं बदला है'],
  zh:['专科与备用诊室','职工与设备','楼层索引','备用 · 需分配','仅员工 · 门口止步','前往','每次一层','当前位置','模拟 · 不改变分配的诊室']
 };
+export function chooseFloorLabel(locale:keyof typeof words){return words[locale][7];}
 export function placeLabel(locale:keyof typeof words,near:number){const w=words[locale];return near===0?w[1]+' · '+w[2]:w[3]+' '+near;}
 export function floorLabel(locale:keyof typeof words,n:number){return words[locale][0]+' '+n+' · '+(n===1?words[locale][4]:labels[locale][n-2]);}
 const benches=buildOutdoorFurniture().filter(o=>o.garden);
@@ -30,7 +31,10 @@ export default function Transit({view,floor,near,zone,wheelchair,moving,reduced,
  const [stairs,choose]=useState(false), [ride,go]=useState(0);
  const copy=labels[locale], picker=useRef<HTMLDialogElement>(null);
  const [opened,setOpened]=useState(false);
- const pending=useRef(false);
+ const [destination,setDestination]=useState(0);
+ const requested=useRef(0);
+ const [blocked,setBlocked]=useState(false);
+ const hints={vi:['Tự đi tới thang rồi chuyển tầng','Đã dừng. Chọn lại tầng để tiếp tục.','Chọn cách di chuyển'],en:['Walk to the lift or stairs and change floors automatically','Stopped. Choose a floor to try again.','Travel by'],fr:['Trajet automatique jusqu’au niveau choisi','Arrêt. Sélectionnez à nouveau un niveau.','Accès'],es:['Ruta automática hasta la planta elegida','Parada. Vuelva a elegir planta.','Acceso'],zh:['自动前往电梯或楼梯并换层','已停止，请重新选择楼层。','出行方式'],hi:['अपने आप चुनी मंज़िल तक जाएँ','रुक गए। मंज़िल फिर चुनें।','माध्यम']}[locale];
  const [selection,setSelection]=useState('');
  const active=byCode(zone);
  const dialog=useRef<HTMLDialogElement>(null);
@@ -48,28 +52,33 @@ export default function Transit({view,floor,near,zone,wheelchair,moving,reduced,
    function direct(e:Event){
      if(disabled||ride||moving)return;
      choose(!wheelchair&&(e as CustomEvent<number>).detail===-1);
-     if(near!==0){pending.current=true;el?.dispatchEvent(new CustomEvent('clinic-approach',{detail:0}));return;}
+     setBlocked(false);
      el?.dispatchEvent(new Event('clinic-pause'));setOpened(true);picker.current?.showModal();
+   }
+   function landed(){
+     const next=requested.current;
+     requested.current=0;setDestination(0);
+     if(next&&!disabled)go(next);
    }
    function cancel(e:Event){
      const status=(e as CustomEvent).detail;
-     if(status==='blocked')pending.current=false;
-     if(status==='idle')requestAnimationFrame(()=>{if(el?.dataset.near!=='0')pending.current=false;});
+     if(!requested.current||!['idle','blocked'].includes(status))return;
+     queueMicrotask(()=>{if(requested.current){requested.current=0;setDestination(0);setBlocked(true);}});
    }
    function key(e:KeyboardEvent){
-     if(near!==0||e.code!=='Enter'||e.repeat||document.activeElement!==el)return;
+     if((e.code!=='KeyT'&&(near!==0||e.code!=='Enter'))||e.ctrlKey||e.altKey||e.metaKey||e.repeat||document.activeElement!==el)return;
      e.preventDefault();direct(new CustomEvent('clinic-use-core',{detail:0}));
    }
+   el?.addEventListener('clinic-landed',landed);
    el?.addEventListener('clinic-transit',select);
    el?.addEventListener('clinic-use-core',direct);
    el?.addEventListener('clinic-status',cancel);
    el?.addEventListener('keydown',key);
-   return ()=>{el?.removeEventListener('clinic-transit',select);el?.removeEventListener('clinic-use-core',direct);el?.removeEventListener('clinic-status',cancel);el?.removeEventListener('keydown',key);};
+   return ()=>{el?.removeEventListener('clinic-landed',landed);el?.removeEventListener('clinic-transit',select);el?.removeEventListener('clinic-use-core',direct);el?.removeEventListener('clinic-status',cancel);el?.removeEventListener('keydown',key);};
  },[view,near,disabled,moving,ride,wheelchair]);
  useEffect(()=>{
-   if(core&&pending.current&&!disabled){pending.current=false;requestAnimationFrame(()=>{if(picker.current){setOpened(true);picker.current.showModal();}});}
-   if(!core||disabled)picker.current?.close();
- },[core,disabled]);
+   if(disabled){requested.current=0;picker.current?.close();dialog.current?.close();}
+ },[disabled]);
  useEffect(()=>{
    if(!ride||!core||disabled)return;
    const el=view.current, modal=dialog.current;
@@ -82,26 +91,44 @@ export default function Transit({view,floor,near,zone,wheelchair,moving,reduced,
    },reduced?100:usingStairs?2300:1200+Math.abs(ride-floor)*450);
    return ()=>{clearTimeout(timer);modal?.close();};
  },[ride,core,disabled,view,usingStairs,reduced,floor]);
+ function travel(n:number){
+   picker.current?.close();
+   if(core){go(n);return;}
+   const el=view.current;
+   if(!el||disabled||moving)return;
+   el.focus({preventScroll:true});
+   setDestination(n);requested.current=n;
+   el.dispatchEvent(new CustomEvent('clinic-approach',{detail:0}));
+ }
  const method=usingStairs?'stairs':'lift';
  function floors(expanded:boolean){return <div className={expanded?'grid gap-2':'flex flex-wrap gap-1'}>{[1,2,3].map(n=>{
    const locked=usingStairs&&Math.abs(n-floor)>1;
-   return <button type="button" data-to-level={n} key={n} disabled={disabled||n===floor||locked} className={'flex min-h-11 flex-1 items-center gap-2 rounded-xl border px-2 py-1 text-left font-semibold '+(n===floor?'border-border bg-canvas text-ink-muted':'border-border-strong bg-surface text-ink enabled:hover:border-primary disabled:opacity-50')} onClick={()=>{picker.current?.close();go(n);}}>
+   return <button type="button" data-to-level={n} key={n} disabled={disabled||n===floor||locked} className={'flex min-h-11 flex-1 items-center gap-2 rounded-xl border px-2 py-1 text-left font-semibold '+(n===floor?'border-border bg-canvas text-ink-muted':'border-border-strong bg-surface text-ink enabled:hover:border-primary disabled:opacity-50')} onClick={e=>travel(Number(e.currentTarget.dataset.toLevel))}>
      <span className={'grid size-7 shrink-0 place-items-center rounded-lg font-bold '+(n===floor?'bg-emerald-700 text-white':'bg-slate-800 text-white')}>{n}</span>
-     <span className="flex-1">{n===1?t[4]:copy[n-2]}{expanded&&<small className="block font-normal text-ink-muted">{n===floor?copy[7]:locked?copy[6]:n===2?'B01 – B36':n===3?'C01 – C36':'P101 – P706'}</small>}</span>
+     <span className="flex-1">{n===1?t[4]:copy[n-2]}{expanded&&<small className="block font-normal text-ink-muted">{n===floor?copy[7]:locked?copy[6]:n===2?'B01 – B36':n===3?'C01 – C36':'P001 – P706'}</small>}</span>
      {expanded&&n!==floor&&(locked?<LockKeyhole size={16}/>:<ChevronRight size={16}/>)}
    </button>})}</div>}
  const btn='inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-border-strong bg-surface px-2 font-bold text-ink disabled:opacity-50 aria-pressed:bg-primary aria-pressed:text-white';
  return <section data-level={floor} className="border-y border-border bg-canvas px-2 py-1 text-xs text-ink">
+   <div className="flex items-center gap-2 py-1">
+     <strong className="flex-1 text-sm">{floorLabel(locale,floor)}</strong>
+     <button type="button" data-quick-floor aria-haspopup="dialog" aria-keyshortcuts="T" aria-label={t[7]} title={t[7]+' · T'} disabled={disabled||moving||!!ride} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3 text-sm font-bold text-white disabled:opacity-60" onClick={()=>view.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:0}))}><ArrowUpDown size={16}/>{t[7]}<kbd aria-hidden="true" className="hidden rounded border border-white/50 px-1 text-xs sm:inline">T</kbd></button>
+   </div>
+   {destination>0&&moving?<div className="flex items-center gap-2 border-t border-border py-1" role="status"><span className="flex-1">{t[10]} {t[usingStairs?2:1]} → <b>{floorLabel(locale,destination)}</b></span><button type="button" data-stop-transfer className={btn} onClick={()=>{requested.current=0;setDestination(0);view.current?.dispatchEvent(new Event('clinic-pause'))}}>{t[8]}</button></div>:null}
+   {blocked&&<p role="status">{hints[1]}</p>}
    <div className="flex flex-wrap items-center gap-1">
-    <strong className="mr-auto py-1">{floorLabel(locale,floor)}</strong>
-    {([0,-1,1,2] as const).map(id=>floor>1&&id>0?null:<button key={id} type="button" data-transit={id} className={btn} disabled={disabled||moving||(wheelchair&&id===-1)} aria-pressed={id>0?near===id:core&&usingStairs===(id===-1)} onClick={()=>view.current?.dispatchEvent(new CustomEvent('clinic-transit',{detail:id}))}>
+    {([0,-1,1,2] as const).map(id=>floor>1&&id>0?null:<button key={id} type="button" data-transit={id} className={btn+' flex-1'} disabled={disabled||moving||(wheelchair&&id===-1)} aria-pressed={id>0?near===id:core&&usingStairs===(id===-1)} onClick={()=>view.current?.dispatchEvent(new CustomEvent('clinic-transit',{detail:id}))}>
       {id>0?<Trees size={16}/>:id===0?<ArrowUpDown size={16}/>:<Footprints size={16}/>}{id>0?t[3]+' '+id:t[1-id]}</button>)}
    </div>
    {wheelchair&&<p>{t[11]}</p>}
    {core&&!opened&&<div className="my-2 grid gap-2"><span className="font-semibold">{t[usingStairs?2:1]} · {t[7]} {usingStairs&&'· '+copy[6]}</span>{floors(false)}</div>}
-   <dialog ref={picker} onKeyDown={e=>e.stopPropagation()} onClose={()=>setOpened(false)} data-floor-picker data-method={method} aria-label={t[7]} className="fixed inset-0 m-auto w-[min(92vw,390px)] rounded-2xl bg-surface p-4 text-sm text-ink backdrop:bg-slate-950/65">
-    <header className="mb-3 flex items-center gap-2 text-lg font-bold">{usingStairs?<Footprints/>:<ArrowUpDown/>}{t[usingStairs?2:1]} · {t[7]}<button type="button" className={btn+' ml-auto'} aria-label={t[8]} onClick={()=>picker.current?.close()}><X size={18}/></button></header>
-    {wheelchair&&<p>{t[11]}</p>}{opened&&floors(true)}<p className="mt-3 text-xs text-ink-muted">{copy[8]}</p>
+   <dialog ref={picker} onKeyDown={e=>{e.stopPropagation();const n=Number(e.key);if(!e.repeat&&[1,2,3].includes(n)&&n!==floor&&(!usingStairs||Math.abs(n-floor)===1)){e.preventDefault();travel(n)}}} onClose={()=>setOpened(false)} data-floor-picker data-method={method} aria-label={t[7]} className="fixed inset-0 m-auto max-h-[92dvh] w-[min(94vw,410px)] overflow-y-auto rounded-2xl bg-surface p-4 text-sm text-ink backdrop:bg-slate-950/65">
+    <header className="mb-3 flex items-center gap-2 text-lg font-bold">{t[7]} · {t[0]} {floor}<button type="button" className={btn+' ml-auto'} aria-label={t[8]} onClick={()=>picker.current?.close()}><X size={18}/></button></header>
+    <div role="group" aria-label={hints[2]} className="mb-3 flex gap-1 rounded-xl bg-canvas p-1">
+      {[false,true].map(stair=><button key={String(stair)} data-method-tab={stair?'stairs':'lift'} type="button" disabled={wheelchair&&stair} aria-pressed={stair===usingStairs} onClick={()=>choose(stair)} className={btn+' flex-1'}>{stair?<Footprints size={17}/>:<ArrowUpDown size={17}/>}{t[stair?2:1]}</button>)}
+    </div>
+    <p className="mb-2 text-xs leading-5 text-ink-muted">{wheelchair?t[11]:usingStairs?copy[6]:!core?hints[0]:floorLabel(locale,floor)}</p>
+    {opened&&floors(true)}<p className="mt-3 text-xs text-ink-muted">{copy[8]}</p>
    </dialog>
    {floor>1&&<div className="mt-1 border-t border-border py-2">
     <label className="block font-semibold" htmlFor="wing-directory">{copy[2]} · {floor===2?'B01 – B36':'C01 – C36'}</label>

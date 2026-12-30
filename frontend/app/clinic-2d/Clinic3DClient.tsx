@@ -12,8 +12,8 @@ import {flushSync} from 'react-dom';
 import {actions} from './interactions';
 import WardObjects from './WardObjects';
 import {byCode,itemsFor} from './clinic3d/wards';
-import Transit,{floorLabel,placeLabel} from './Transit';
-import WalkActions from './WalkActions';
+import Transit,{chooseFloorLabel,floorLabel,placeLabel} from './Transit';
+import WalkActions,{words as walkWords} from './WalkActions';
 import MapSettings, { defaults, readSettings, settingsKey, settingsText, type Preferences } from "./MapSettings";
 import AssetDialog, { lockLabels, lookLabels } from "./AssetDialog";
 import type { FurnitureObject } from "./clinic3d/furnitureSpec";
@@ -302,7 +302,8 @@ export default function Clinic3DClient() {
   },[board.failed,board.calls,visit]);
   const front=level.zone||level.at;
   const wingOpen=level.zone||((requested===level.at&&allowed(requested))?requested:'');
-  const resting=!!suite&&allowed(suite.code)&&!!values.bed;
+  const [bench,setBench]=useState(0);
+  const resting=!!bench||!!suite&&allowed(suite.code)&&!!values.bed;
   const label={vi:['Chờ đúng lượt gọi vào phòng này','Chỉ dành cho nhân viên','Vào phòng','Ra hành lang','Đang mở…','Công cộng'],en:['Wait for your call to this room','Staff only','Enter room','Exit room','Opening…','Public'],fr:['Attendez votre appel','Personnel uniquement','Entrer','Sortir','Ouverture…','Public'],es:['Espere su turno','Solo personal','Entrar','Salir','Abriendo…','Público'],zh:['请等待本室叫号','仅限员工','进入','离开','开启中…','公共'],hi:['बुलावे की प्रतीक्षा करें','केवल कर्मचारी','प्रवेश','बाहर जाएँ','खुल रहा है…','सार्वजनिक']}[locale];
   function onWing(code:string){
     if(resting||guide==='walking')return;
@@ -319,10 +320,12 @@ export default function Clinic3DClient() {
     const id=requestAnimationFrame(()=>{setDoorOpen(false);if(preview.station==='inside')setPreview({station:'outside',roomId:preview.roomId});});
     return ()=>cancelAnimationFrame(id);
   },[preview,allowed]);
-  const positionLabel=suite?suite.code+' · '+(locale==='vi'?suite.vi:suite.en):upstairs?floorLabel(locale,level.floor):placeLabel(locale,level.near);
+  const nearby=byCode(front);
+  const positionLabel=nearby?nearby.code+' · '+(locale==='vi'?nearby.vi:nearby.en):upstairs?floorLabel(locale,level.floor):placeLabel(locale,level.near);
   useLayoutEffect(()=>{
     const view=wrapperRef.current;
     function change(e:Event){const next=(e as CustomEvent<typeof level>).detail;setLevel(next);
+      if(!next.at)setBench(0);
       if(!next.zone){setItem('');setValues({});}
       if(!next.zone&&!next.at)requestWing('');}
     view?.addEventListener('clinic-location',change);
@@ -1425,7 +1428,7 @@ export default function Clinic3DClient() {
           <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
-              data-granted={visit?.grant??''} data-clear={doorOpen?clearDoor:''} data-at={level.at} data-resting={resting} data-unlocked={ready===wingOpen?ready:''} data-zone={level.zone} data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
+              data-granted={visit?.grant??''} data-clear={doorOpen?clearDoor:''} data-at={level.at} data-bench={bench||''} data-resting={resting} data-unlocked={ready===wingOpen?ready:''} data-zone={level.zone} data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
               data-wheelchair={wheelchair} data-seated={seated}
               data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
               data-paused={!!asset || settingsOpen}
@@ -1476,7 +1479,7 @@ export default function Clinic3DClient() {
                   onContextRestored={handleContextRestored}
                 />
               </SceneBoundary>
-              {mode==='walk' && !seated && level.near===0 && guide!=='walking' && <button type="button" data-call-panel className="absolute left-1/2 top-2 z-20 min-h-11 -translate-x-1/2 rounded-xl border border-white/60 bg-slate-950/95 px-3 text-xs font-bold text-white shadow-lg" onClick={()=>wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:0}))}>↕ {floorLabel(locale,level.floor).split(' · ')[0]} · 1 / 2 / 3</button>}
+              {mode==='walk' && !seated && level.near===0 && guide!=='walking' && <button type="button" data-call-panel className="absolute left-1/2 top-2 z-20 min-h-11 -translate-x-1/2 rounded-xl border border-white/60 bg-slate-950/95 px-3 text-xs font-bold text-white shadow-lg" onClick={()=>wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:0}))}>↕ {chooseFloorLabel(locale)}</button>}
               {mode==='walk' && !seated && preferences.hints && sceneReady && !webglError && <span aria-hidden="true" className={'pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-900 shadow '+(target?'size-3 bg-teal-300':'size-1.5 bg-white')}/>}
               {webglError ? (
                 <div role="alert" className="absolute inset-x-3 flex flex-col items-start gap-2 top-3 z-40 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-900 shadow">
@@ -1595,8 +1598,9 @@ export default function Clinic3DClient() {
           {mode==='walk' && !seated && sceneReady && !graphicsInterrupted && !webglError && <Transit key={level.floor} {...level} view={wrapperRef} wheelchair={wheelchair} moving={guide==='walking'} reduced={reducedMotion||preferences.steady} disabled={!!asset||settingsOpen||resting}/>}
           {upstairs&&front&&guide!=='walking'&&<section className="grid gap-2 border-b border-border bg-surface p-3 text-sm text-ink">
             <div className="flex flex-wrap items-center gap-2"><strong className="mr-auto">{front} · {locale==='vi'?byCode(front)?.vi:byCode(front)?.en}</strong>
-            {!suite&&!allowed(front)?<span role="status">{label[access(front)==='staff'?1:0]}</span>:!wingOpen?<button type="button" data-ward-open className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white" onClick={()=>requestWing(front)}>{t('clinic.openDoor')}</button>:<button type="button" data-ward-enter aria-label={label[suite?3:2]} disabled={ready!==front||resting} className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white disabled:opacity-60" onClick={()=>onWing(front)}>{ready!==front?label[4]:label[suite?3:2]}</button>}
+            {bench?<button type="button" data-rise-ward className="min-h-11 rounded-lg bg-emerald-700 px-4 text-white" onClick={()=>setBench(0)}>{walkWords[locale][6]}</button>:!suite&&!allowed(front)?<span role="status">{label[access(front)==='staff'?1:0]}</span>:!wingOpen?<button type="button" data-ward-open className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white" onClick={()=>requestWing(front)}>{t('clinic.openDoor')}</button>:<button type="button" data-ward-enter aria-label={label[suite?3:2]} disabled={ready!==front||resting} className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white disabled:opacity-60" onClick={()=>onWing(front)}>{ready!==front?label[4]:label[suite?3:2]}</button>}
             {!suite&&wingOpen&&<button type="button" className="min-h-11 px-2" onClick={()=>requestWing('')}>{t('clinic.closeDoor')}</button>}</div>
+            {!suite&&!bench&&!wheelchair&&!wingOpen&&<div className="flex gap-2">{[1,2].map(n=><button key={n} type="button" data-ward-seat={n} className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-border-strong bg-canvas font-semibold" onClick={()=>setBench(n)}><Armchair size={17}/>{walkWords[locale][5]} · 0{n}</button>)}</div>}
             {suite&&allowed(front)&&<WardObjects key={front} code={front} items={itemsFor(suite)} active={item} setActive={setItem} values={values} toggle={id=>{setValues(v=>({...v,[id]:!v[id]}));if(id==='bed')setItem('')}}/>}
           </section>}
           {!upstairs && mode==='walk' && sceneReady && !graphicsInterrupted && !webglError && <WalkActions

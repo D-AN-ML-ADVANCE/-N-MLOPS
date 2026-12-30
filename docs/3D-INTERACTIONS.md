@@ -4,12 +4,16 @@ Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch v�
 
 ## Đi liên tầng và nghỉ ở vườn
 
-Ở chế độ **Đi bộ**, chọn **Thang máy** hoặc **Thang bộ** dưới khung nhìn để đi đến sảnh thang. Khi ở gần có thể bấm trực tiếp vào mô hình. Chọn tầng, hoặc Hủy để ở lại. Thang bộ chỉ tới tầng liền kề; thang máy đi thẳng 1–3 và dùng được với xe lăn. Mô phỏng đổi cao độ sau thời gian di chuyển, không điều khiển thiết bị thật hay mô phỏng từng bước chân trên bậc.
+**Đổi tầng nhanh:** trong chế độ Đi bộ, bấm **Chọn tầng** ở thanh dưới hoặc nhấn **T** khi khung 3D có tiêu điểm. Chọn thang máy hoặc thang bộ, rồi bấm số tầng hoặc phím **1**, **2**, **3** trong hộp thoại. Nếu ở xa, hệ thống sẽ đi bộ đến sảnh trước khi đổi tầng. Có thể hủy lúc đang đi hoặc trong lúc chuyển tầng. Không dùng thang bộ với xe lăn. Phím **G** vẫn là tự đi tới phòng khám ở tầng 1.
+
+Để tự khám phá, chọn **Thang máy** hoặc **Thang bộ** dưới khung nhìn để đi đến sảnh thang. Khi ở gần có thể bấm trực tiếp vào mô hình. Chọn tầng, hoặc Hủy để ở lại. Thang bộ chỉ tới tầng liền kề; thang máy đi thẳng 1–3 và dùng được với xe lăn. Mô phỏng đổi cao độ sau thời gian di chuyển, không điều khiển thiết bị thật hay mô phỏng từng bước chân trên bậc.
 
 - **Tầng 1**: bản đồ khám hiện hữu. **Vườn 1** và **Vườn 2** có hai ghế mỗi vườn. Chọn vườn để tự đi tới, hoặc nhấn bồn cây gần đó. Chọn ghế rồi Đứng lên để trở lại điểm đứng. Không qua hàng cây hoặc xuyên thân thang.
 - Khi ở gần, chạm trực tiếp vào cửa thang hoặc các bậc thang để mở bảng, hoặc dùng nút ↕ trong khung nhìn. Enter mở bảng thang máy khi khung đi bộ có tiêu điểm. Escape đóng bảng. Trong sảnh tầng trên, chọn mã trong **Sơ đồ tầng → Đi đến** hoặc bấm biển phòng; chọn thang để quay về.
 - **Tầng 2 – khám và dự phòng:** B01 Nội tổng hợp, B02 Tim mạch, B03 Nhi khoa, B04 Cơ xương khớp, B05 Lấy mẫu, B06 Siêu âm, B07 Phục hồi chức năng, B08 Phòng đọc. B01–B07 là không gian dự phòng trong mô hình, không phải phòng đang nhận bệnh. Chưa có lịch trực hoặc phân công trên hệ thống hàng đợi; không thay thế địa điểm được bệnh viện chỉ định.
 - **Tầng 3 – nội bộ và kỹ thuật:** C01 Giao ban, C02 Đào tạo, C03 Điều phối trực, C04 Thư viện y khoa, C05–C06 Ký túc xá bác sĩ nội trú, C07 Kỹ thuật tòa nhà, C08 Vườn trong nhà. Tuyến công cộng dừng trước cửa C01–C07, không mở khu nội bộ. Đây là giới hạn di chuyển của mô hình, không phải xác thực nhân sự.
+- **Tầng trên** có bản đồ nhỏ theo vị trí thật của nhân vật, đường tự đi màu xanh ngọc và điểm thang màu vàng. Mỗi cửa có hai ghế, dùng nút Ngồi 01/02 rồi Đứng lên để quay lại. Chỗ ngồi là mô phỏng, không thay đổi thứ tự khám.
+- **Lối hai chiều trong mô hình:** hai lối ngang ở sảnh rộng 2,5 m; hành lang giữa hai hàng ghế còn 2,84 m; lối hẹp nhất ở mép sàn trên rộng 2,25 m. Kiểm thử cả hai chiều bằng `node tests/clinic-clearance.cjs`. Không dùng kích thước mô phỏng để chứng nhận công trình.
 - **Cùng mặt sàn 58 × 37,8 m**: tầng 2 và 3 có ba hành lang dọc, mỗi tầng 36 phòng. B09–B36 và C09–C36 xen kẽ tiện ích công cộng với phòng dự phòng hoặc phòng nội bộ. Đây là không gian 3D; việc tạo phòng không tự cấp quyền nhận bệnh.
 - **Đi đến** chỉ đưa tới cửa. Chọn **Mở cửa**, chờ cửa nâng hết rồi chọn **Vào phòng**. B08/B09 có sách, B11 có máy tra cứu, B12 có giường và máy tính. C08 là vườn, C09–C12 có cùng nhóm tiện ích. Chạm vật dụng hoặc chọn nút tương ứng; đứng dậy trước khi ra hành lang.
 - Đổi tầng không ghi nhận khám hoặc thay đổi hàng đợi. Đi tới tiện ích dừng tuyến tự động hiện tại; về tầng 1 để tiếp tục chỉ đường phòng khám. Tổng quan trở về bản đồ chính.

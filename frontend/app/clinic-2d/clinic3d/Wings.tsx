@@ -2,7 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { CanvasTexture, Color, InstancedMesh, Matrix4, MeshBasicMaterial, SRGBColorSpace } from 'three';
-import { wards, slab, itemsFor, byCode } from './wards';
+import { wards, seats, aisles, slab, itemsFor, byCode } from './wards';
 
 type Ward = (typeof wards)[number];
 type Props = { zone:string; values:Record<string,boolean>; onItem:(id:string)=>void; floor: number; night: boolean; onRoom: (code: string) => void };
@@ -121,20 +121,28 @@ function furnish(kind: string, color: string, box: (...block: Block) => void) {
 function layout(rooms: Ward[], floor: number, night: boolean) {
   const solid: Block[] = [], lit: Block[] = [];
   const color = accent(floor), wall = floor === 2 ? '#e2eef2' : '#eff1e4';
+  const tealSeat=night?'#438d94':'#167877';
   const lamp = night ? '#ffe7c2' : '#fffefa';
   const {x,z:cz,w,d}=slab;
   solid.push([x,-.05,cz,w,.1,d,'#d8e3e1'],[x,3.1,cz,w,.1,d,white]);
   for(const side of [-1,1])solid.push([x+side*w/2,1.525,cz,.2,3.05,d,wall],[x,1.525,cz+side*d/2,w,3.05,.2,wall]);
-  for(const aisle of [-18,0,18])for(const dir of [-1,1])solid.push([aisle+dir*1.27,.003,cz,.08,.006,d,color]);
+  for(const aisle of aisles)for(const dir of [-1,1]){
+    solid.push([aisle+dir*1.27,.003,cz,.08,.006,d,color]);
+    for(const z of [-9,13])lit.push([aisle,3,z,.26,.05,6,lamp]);
+  }
+  for(const z of [-3.25,3.25]){
+    solid.push([x,.005,z,w-.3,.006,.13,color]);
+    for(const dx of [-12,0,12])lit.push([x+dx,3,z,4,.05,.26,lamp]);
+  }
   for (const room of rooms) {
     const s = room.side, z = room.z;
     function box(x: number, y: number, dz: number, w: number, h: number, d: number, tint: string) {
-      solid.push([room.aisle+s * x, y, z + dz, w, h, d, tint]);
+      solid.push([room.aisle+s * x, y, z + dz*room.depth/5, w, h, d*room.depth/5, tint]);
     }
     box(5, .002, 0, 5.8, .004, 4.9, floor === 2 ? '#c5dde3' : '#ead8bf');
     for (const end of [-1, 1]) {
-      box(2.07, 1.525, end * 1.8, .10, 3.05, 1.4, wall);
-      box(2.095, 1.17, end * 1.05, .19, 2.34, .1, color);
+      box(2.07, 1.525, end * (1.25+2.5/room.depth), .10, 3.05, 2.5-5/room.depth, wall);
+      box(2.095, 1.17, end * 1.05*5/room.depth, .19, 2.34, .1, color);
       box(2.02, .12, end * 1.8, .04, .24, 1.4, frame);
       box(2.02, 1.01, end * 1.8, .04, .11, 1.4, oak);
     }
@@ -143,8 +151,14 @@ function layout(rooms: Ward[], floor: number, night: boolean) {
     box(2.06, 2.695, 0, .12, .71, 2.2, wall);
     box(2.04, 2.65, 0, .22, .62, 3.08, frame);
     box(7.86, 1.89, 0, .07, 1.57, 3.84, frame);
-    for (const offset of [-1.24, 0, 1.24]) lit.push([room.aisle+s * 7.81, 1.89, z + offset, .04, 1.43, 1.18, night ? '#223859' : '#b9e3ed']);
+    for (const offset of [-1.24, 0, 1.24]) lit.push([room.aisle+s * 7.81, 1.89, z + offset*room.depth/5, .04, 1.43, 1.18*room.depth/5, night ? '#223859' : '#b9e3ed']);
     lit.push([room.aisle+s * 5, 3.02, z, 2.7, .06, .35, lamp], [room.aisle+s * .84, 3.02, z, .2, .06, 3.6, lamp]);
+    for(const seat of seats){
+      const dz=seat*5/room.depth;
+      box(1.7,.23,dz,.14,.46,.34,frame);
+      box(1.69,.49,dz,.52,.1,.52,tealSeat);
+      box(1.91,.78,dz,.09,.54,.52,tealSeat);
+    }
     furnish(room.kind, color, box);
   }
   return { solid, lit };
@@ -180,7 +194,7 @@ export default function Wings({ floor, night, onRoom, zone, values, onItem }: Pr
   const { solid, lit } = useMemo(() => layout(rooms, floor, night), [rooms, floor, night]);
   const current=byCode(zone);
   return <group>
-    {current && <group position={[current.aisle,0,current.z]} scale={[current.side,1,1]}>
+    {current && <group position={[current.aisle,0,current.z]} scale={[current.side,1,current.depth/5]}>
       {itemsFor(current).map(id=>{
         const [x,y,z,w,h,d,color]=id==='window'?[7.74,1.89,0,.05,1.5,3.8,'#25516a'] as const:id==='bed'?[7.12,.78,1.24,1.26,.15,2,'#88d7cf'] as const:id==='book'?[7.05,1.05,-1,.42,.18,.6,'#de993e'] as const:[7.39,1.35,-1.1,.05,.48,.86,'#116268'] as const;
         return <mesh key={id} position={[x,y,z]} onClick={e=>{e.stopPropagation();onItem(id)}}><boxGeometry args={[w,h,d]}/><meshBasicMaterial color={values[id]&&id!=='window'?'#fff3ca':color} transparent opacity={id==='window'&&!values[id]?0.06:1}/></mesh>;

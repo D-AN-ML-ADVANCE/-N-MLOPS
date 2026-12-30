@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { CanvasTexture, Color, InstancedMesh, MeshBasicMaterial, Object3D, SRGBColorSpace } from 'three';
 
-type Props = { floor: number; open: boolean; onChoose?: (kind: 'lift' | 'stairs') => void };
+type Props = { locale?:string; floor: number; open: boolean; onChoose?: (kind: 'lift' | 'stairs') => void };
 type Part = [x: number, y: number, z: number, width: number, height: number, depth: number, color: string, pitch?: number];
 
 const steel = '#8aa4b3';
@@ -67,14 +67,18 @@ function Sign({ x, z, text, background }: { x: number; z: number; text: string; 
 
 function elevator(open: boolean): Part[] {
   const parts: Part[] = [
+    [-1, .036, 1.59, 1.62, .025, .25, '#1c60a0'],
+    [-1, 2.34, -.1, 1.23, .035, 1.8, '#f8fafc'],
+    [-1, 1.55, -1.735, 1.2, .94, .055, '#7eabbc'],
     [-1, 1.47, -1.88, 2, 2.94, 0.24, wall],
     [-1, 2.65, -0.2, 2, 0.58, 3.12, wall],
     [-1, 0.025, -0.16, 1.98, 0.05, 3.2, steel],
     [-1, 1, -1.7, 1.65, 0.065, 0.08, trim],
     [-1, 2.32, 1.37, 1.66, 0.1, 0.14, trim],
     [-1, 2.94, -0.26, 2, 0.06, 3.24, teal],
-    [-0.105, 1.15, 1.39, 0.15, 0.36, 0.05, trim],
-    [-0.105, 1.19, 1.425, 0.085, 0.085, 0.025, open ? '#55f9bb' : '#ffd173'],
+    [-0.12, 1.15, 1.45, 0.21, 0.49, 0.06, '#10213a'],
+    [-0.12, 1.24, 1.49, .12, .12, .025, open ? '#55f9bb' : '#ffd173'],
+    [-0.12, 1.05, 1.49, .12, .12, .025, '#c9ddfa'],
   ];
   for (const side of [-1, 1]) {
     const width = open ? 0.105 : 0.725;
@@ -95,7 +99,7 @@ const run = 0.3;
 for (let i = 0; i < 12; i++) {
   const top = (i + 1) * rise;
   const z = 1.65 - i * run;
-  stairs.push([1, top / 2, z, 1.87, top, run, wall], [1, top, z + 0.12, 1.87, 0.022, 0.06, steel]);
+  stairs.push([1, top / 2, z, 1.87, top, run, wall], [1, top, z + 0.11, 1.87, 0.022, 0.08, i===0||i===11?'#f7ba37':'#45596a']);
 }
 for (const x of [0.15, 1.85]) {
   for (const i of [0, 3, 6, 9, 11]) {
@@ -106,7 +110,9 @@ for (const x of [0.15, 1.85]) {
 const closedLift = elevator(false);
 const openLift = elevator(true);
 
-export default function CoreModel({ floor, open, onChoose }: Props) {
+const signs:Record<string,string[]>={vi:['THANG MÁY','THANG BỘ'],en:['LIFT','STAIRS'],fr:['ASCENSEUR','ESCALIER'],es:['ASCENSOR','ESCALERAS'],hi:['लिफ़्ट','सीढ़ियाँ'],zh:['电梯','楼梯']};
+export default function CoreModel({ locale='vi',floor, open, onChoose }: Props) {
+  const [lift,steps]=signs[locale]??signs.en;
   const start=useRef<{id:number;x:number;y:number}|null>(null);
   return (
     <group>
@@ -126,11 +132,11 @@ export default function CoreModel({ floor, open, onChoose }: Props) {
         </mesh>))}
       <group>
         <Parts parts={open ? openLift : closedLift} />
-        <Sign x={-1} z={1.365} text={`↕  THANG MÁY   ${floor}`} background={open ? teal : '#174760'} />
+        <Sign x={-1} z={1.365} text={`↕  ${lift}   ${floor}`} background="#154a92" />
       </group>
       <group>
         <Parts parts={stairs} />
-        <Sign x={1} z={1.62} text="↗  THANG BỘ" background={teal} />
+        <Sign x={1} z={1.62} text={`${floor===1?'↗':floor===3?'↘':'↕'}  ${steps}`} background={teal} />
       </group>
     </group>
   );

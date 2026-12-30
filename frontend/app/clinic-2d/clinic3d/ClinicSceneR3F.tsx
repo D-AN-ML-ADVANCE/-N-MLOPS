@@ -50,7 +50,7 @@ import { CameraRig } from "./cameraRig";
 import {GARDENS,toWorld as gardenPoint} from './sceneSpec';
 import CoreModel from './CoreModel';
 import UpperDoors from './UpperDoors';
-import {wards} from './wards';
+import {wards,slab} from './wards';
 import Wings from './Wings';
 import {core,elevation} from './levels';
 import { SparkLayer } from "./sparkLayer";
@@ -154,10 +154,12 @@ function corridorGuide(points: PathPoints, x: number, y: number, previous: numbe
   return { target, remaining, segment };
 }
 
-function WalkLocator({ reached,marker, bearing, distance, roomId, points, locale }: {
+function WalkLocator({ upper,trail,reached,marker, bearing, distance, roomId, points, locale }: {
   points?: PathPoints;
   locale?: string;
   reached:boolean;
+  upper:boolean;
+  trail:RefObject<SVGPolylineElement|null>;
   marker: RefObject<SVGGElement | null>;
   bearing: RefObject<SVGSVGElement | null>;
   distance: RefObject<HTMLSpanElement | null>;
@@ -176,6 +178,13 @@ function WalkLocator({ reached,marker, bearing, distance, roomId, points, locale
     const y = player.z / S + FLOOR_H / 2;
     camera.getWorldDirection(facing);
     const angle = Math.atan2(facing.x, -facing.z) * 180 / Math.PI;
+    if(upper){
+      const path=camera.userData.guide as {x:number;z:number}[]|undefined;
+      const u=player.x-core.x, v=player.z-core.z;
+      marker.current.setAttribute('transform', 'translate('+u+' '+v+') rotate('+angle+')');
+      trail.current?.setAttribute('points',path?.length?[player,...path].map(p=>(p.x-core.x)+','+(p.z-core.z)).join(' '):'');
+      return;
+    }
     if (door && bearing.current && distance.current) {
       const previous = last.current.points === points ? last.current.segment : -1;
       const path = camera.userData.guide as {x:number;z:number}[]|undefined;
@@ -197,7 +206,7 @@ function WalkLocator({ reached,marker, bearing, distance, roomId, points, locale
     }
     marker.current.setAttribute("transform", `translate(${x} ${y}) rotate(${angle})`);
   });
-  if(!goal) return null;
+  if(upper||!goal) return null;
   const radius=checkpointRadius(roomId);
   return <mesh raycast={()=>{}} position={[goal.x,.074,goal.z]} rotation={[-Math.PI/2,0,0]}>
     <ringGeometry args={[radius-.085,radius,48]}/>
@@ -336,6 +345,7 @@ export function applyWebglContextRestored(
 const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
   function ClinicSceneR3F(props, ref) {
     const checkpointGoal=useMemo(()=>arrival(props.selectedId),[props.selectedId]);
+    const trail=useRef<SVGPolylineElement>(null);
     const locator = useRef<SVGGElement>(null);
     const bearing = useRef<SVGSVGElement>(null);
     const distance = useRef<HTMLSpanElement>(null);
@@ -641,7 +651,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               }}><boxGeometry args={[3.8,.55,2]}/><meshBasicMaterial transparent opacity={0} depthWrite={false}/></mesh>;
             })}
             <group position={[core.x,elevation(props.level.floor),core.z]}>
-              <CoreModel floor={props.level.floor} open={props.mode==='walk'&&props.level.near===0} onChoose={props.mode==='walk'?kind=>props.wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:kind==='lift'?0:-1})):undefined}/>
+              <CoreModel locale={props.locale} floor={props.level.floor} open={props.mode==='walk'&&props.level.near===0} onChoose={props.mode==='walk'?kind=>props.wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:kind==='lift'?0:-1})):undefined}/>
               {props.level.floor>1 && <>
                 <Wings floor={props.level.floor} night={props.night} onRoom={props.onWing} zone={props.allowed(props.level.zone)?props.level.zone:''} values={props.values} onItem={props.onItem}/>
                 <UpperDoors rooms={wards.filter(w=>w.floor===props.level.floor)} calls={Object.fromEntries(props.calls.map(c=>[c.code,c.token]))} open={props.wingOpen} ready={props.wingReady} onDoor={props.onWing} reduced={props.reducedMotion||prefs.steady}/>
@@ -687,7 +697,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               />
               {!props.exterior && <CallDisplays calls={props.calls} state={props.boardState} locale={props.locale??'vi'} mode={props.mode} paused={props.reducedMotion || !prefs.ticker}/>}
               <ClinicFurniture locale={props.locale} calls={props.calls} onAsset={props.mode === "walk" && props.level.floor===1 ? props.onAsset : undefined} />
-              {props.level.floor===1 && props.mode === "walk" && <WalkLocator reached={props.reached} marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
+              {props.mode === "walk" && <WalkLocator upper={props.level.floor>1} trail={trail} reached={props.reached} marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
                 locale={props.locale} points={props.showRoute && !props.preview ? props.route?.points : undefined} />}
               {SPARK_ENABLED ? (
                 <SparkLayer
@@ -722,6 +732,12 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             <span className="whitespace-nowrap" ref={distance} />
           </div>
         )}
+        {props.level.floor>1 && props.mode==='walk' && <svg aria-hidden="true" data-upper-map={props.level.floor} viewBox={[(slab.x-slab.w/2-1),(slab.z-slab.d/2-1),slab.w+2,slab.d+2].join(' ')} className="clinic-minimap pointer-events-none absolute left-2 top-2 z-10 w-[min(24%,144px)] rounded-lg border border-white/80 bg-slate-950/90 shadow">
+          {wards.filter(w=>w.floor===props.level.floor).map(w=><rect key={w.code} x={w.x-2.85} y={w.z-w.depth/2+.25} width={5.7} height={w.depth-.5} rx={.45} fill={w.code===(props.level.zone||props.level.at)?'#fbbf24':w.access==='public'?'#0d9488':'#64748b'}/>)}
+          <rect x="-2" y="-2" width="4" height="4" fill="#fbbf24" rx=".5"/>
+          <polyline ref={trail} fill="none" stroke="#5eead4" strokeWidth="1.05" strokeLinejoin="round"/>
+          <g ref={locator}><path d="M0 -3 2 2 0 1 -2 2Z" fill="#2563eb" stroke="white" strokeWidth=".7"/></g>
+        </svg>}
         {props.level.floor===1 && props.mode === "walk" && (
           <svg aria-hidden="true" viewBox={`-80 -50 1400 ${FLOOR_H + 150}`} className={`clinic-minimap pointer-events-none absolute left-3 z-10 rounded-lg border border-white/80 bg-slate-900/90 shadow ${props.preview ? "bottom-3 w-[17%] sm:w-24" : "top-3 w-[min(23%,136px)]"}`}>
             {CLINIC_ROOMS.map(({ id, rect }) => (
