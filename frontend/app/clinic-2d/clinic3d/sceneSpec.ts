@@ -538,20 +538,26 @@ export function buildColliders(rooms: ClinicRoom[]): AABB[] {
 
 /**
  * Axis-separated movement with wall sliding (no physics engine):
- * try X, then Z; a component is cancelled if the player circle (radius)
- * would overlap any AABB. Pure function — root feeds per-frame input.
+ * Sweep X, then Z against radius-expanded boxes. Stop at the nearest
+ * face even when a long step would land beyond the opposite face.
+ * Controls also subdivide diagonal motion to track corners closely.
  */
 export function resolveMove(
   pos: { x: number; z: number }, dx: number, dz: number,
   radius: number, colliders: AABB[],
 ): { x: number; z: number; hitX: boolean; hitZ: boolean } {
-  const hits = (x: number, z: number) =>
-    colliders.some((c) => x + radius > c.minX && x - radius < c.maxX && z + radius > c.minZ && z - radius < c.maxZ);
-  let { x, z } = pos;
-  let hitX = false, hitZ = false;
-  if (!hits(x + dx, z)) x += dx; else hitX = true;
-  if (!hits(x, z + dz)) z += dz; else hitZ = true;
-  return { x, z, hitX, hitZ };
+  let x = pos.x + dx, z = pos.z + dz;
+  for (const c of colliders) {
+    if (pos.z <= c.minZ - radius || pos.z >= c.maxZ + radius) continue;
+    if (pos.x <= c.minX - radius) x = Math.min(x, c.minX - radius);
+    else if (pos.x >= c.maxX + radius) x = Math.max(x, c.maxX + radius);
+  }
+  for (const c of colliders) {
+    if (x <= c.minX - radius || x >= c.maxX + radius) continue;
+    if (pos.z <= c.minZ - radius) z = Math.min(z, c.minZ - radius);
+    else if (pos.z >= c.maxZ + radius) z = Math.max(z, c.maxZ + radius);
+  }
+  return { x, z, hitX: x !== pos.x + dx, hitZ: z !== pos.z + dz };
 }
 
 // ------------------------------------------------------------- whole scene

@@ -3,7 +3,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import AssetDialog, { lookLabels } from "./AssetDialog";
+import type { FurnitureObject } from "./clinic3d/furnitureSpec";
 import { usePatientSession } from "@/lib/auth";
 import RoomAlerts from "@/components/RoomAlerts";
 import MyVisit, { useMapVisit } from "./MyVisit";
@@ -14,7 +15,7 @@ import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
   ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
-  ChevronsUp, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
+  ChevronsUp, Mouse, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
 } from "lucide-react";
 import {
   CLINIC_ROOMS, isForecourt,
@@ -194,7 +195,7 @@ export default function Clinic3DClient() {
     queueGuardedScrollRestore();
   };
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const router = useRouter();
+
   const patient = usePatientSession();
   const visitModel = useMapVisit();
   const visit = visitModel?.visit;
@@ -234,11 +235,26 @@ export default function Clinic3DClient() {
   const [reducedMotion, setReducedMotion] = useState(false);
   const [initialRoomId, setInitialRoomId] = useState<string | null>(null);
   const [isCoarse, setIsCoarse] = useState(false);
+  const [follow, setFollow] = useState(true);
+  const [asset, setAsset] = useState<FurnitureObject | null>(null);
+  const look = lookLabels[locale];
   const touchWalk = mode === "walk" && isCoarse;
   const [joy, setJoy] = useState({ x: 0, y: 0 });
   const sceneRef = useRef<ClinicSceneHandle | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const stick = useRef<number | null>(null);
+  useEffect(() => {
+    const view = wrapperRef.current;
+    view?.dispatchEvent(new Event(asset ? "clinic-pause" : "clinic-look"));
+    if (asset || mode !== "walk" || !view) return;
+    function toggle(e: KeyboardEvent) {
+      if (e.code !== "KeyM" || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      if ((e.target as HTMLElement)?.closest?.("input,textarea,select,dialog,[contenteditable]")) return;
+      if (view?.matches(":hover, :focus-within")) setFollow(value => !value);
+    }
+    window.addEventListener("keydown", toggle);
+    return () => window.removeEventListener("keydown", toggle);
+  }, [mode, asset, follow]);
   const releaseStick = useCallback(() => {
     stick.current = null;
     setJoy({ x: 0, y: 0 });
@@ -377,6 +393,7 @@ export default function Clinic3DClient() {
   // "/" or Ctrl/Cmd+K jumps to the search box (unless typing in a field).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement | null)?.closest?.("dialog")) return;
       const target = e.target as HTMLElement | null;
       const typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable);
       if (e.key === "Tab") tabFocusRef.current = true; // before typing guard: Tab out of search/select must still arm one-shot so guard keeps focus ring visible
@@ -1209,6 +1226,13 @@ export default function Clinic3DClient() {
                 </button>
               )}
             </div>
+            {mode === "walk" && !isCoarse && (
+              <button type="button" data-look-toggle aria-pressed={follow} aria-label={look[0]} aria-keyshortcuts="M"
+                title={look.join(" / ") + " (M)"} onClick={() => { setFollow(value => !value); wrapperRef.current?.focus({ preventScroll: true }); }}
+                className={`hidden min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border px-2 text-sm font-bold sm:flex ${follow ? "border-emerald-700 bg-emerald-700 text-white" : "border-border bg-surface text-ink"}`}>
+                <Mouse size={18} aria-hidden="true" /><span className="hidden lg:inline">{look[follow ? 0 : 1]} · M</span>
+              </button>
+            )}
             <button type="button" onClick={toggleLayout}
               aria-label={t(floating ? "clinic.dockControls" : "clinic.floatControls")}
               title={t(floating ? "clinic.dockControls" : "clinic.floatControls")}
@@ -1230,6 +1254,8 @@ export default function Clinic3DClient() {
           <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
+              data-look={mode === "walk" && follow && !asset ? "follow" : "drag"}
+              data-paused={!!asset}
               tabIndex={0}
               role="group"
               aria-label={`${t("clinic.viewportAria")} ${mode === "walk" ? t("clinic.modeAriaWalk") : t("clinic.modeAriaOverview")}`}
@@ -1243,11 +1269,7 @@ export default function Clinic3DClient() {
                 <ClinicScene
                   busyRooms={board.busyRooms}
                   calls={board.calls}
-                  onStation={(station) => {
-                    if (station === "kiosk") router.push(bookingPath);
-                    else if (station === "waiting") router.push("/opds");
-                    else visitStation(station);
-                  }}
+                  onAsset={setAsset}
                   onDoor={visitDoor}
                   doorOpen={doorOpen}
                   preview={preview}
@@ -1389,7 +1411,11 @@ export default function Clinic3DClient() {
           </div>
 
           </div>
+          {asset && <AssetDialog item={asset} calls={board.calls} bookingPath={bookingPath}
+            onClose={() => { setAsset(null); requestAnimationFrame(() => wrapperRef.current?.focus({preventScroll: true})); }}
+            locate={id => { setAsset(null); clearFilters(); chooseSuggestion(id); }} />}
           <p id="clinic3d-kb-help" className="sr-only">
+            {mode === "walk" && !isCoarse && (look.join(" / ") + " (M). ")}
             {mode === "walk" ? t("clinic.kbHelpWalk") : t("clinic.kbHelpOverview")}
           </p>
 

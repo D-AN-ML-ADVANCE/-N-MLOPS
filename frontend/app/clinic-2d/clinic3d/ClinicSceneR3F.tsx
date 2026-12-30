@@ -627,7 +627,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 longWaitLabel={props.longWaitLabel}
                 locale={props.locale}
               />
-              <ClinicFurniture calls={props.calls} onStation={props.mode === "walk" ? props.onStation : undefined} />
+              <ClinicFurniture calls={props.calls} onAsset={props.mode === "walk" ? props.onAsset : undefined} />
               {props.mode === "walk" && <WalkLocator marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
                 locale={props.locale} points={props.showRoute && !props.preview ? props.route?.points : undefined} />}
               {SPARK_ENABLED ? (

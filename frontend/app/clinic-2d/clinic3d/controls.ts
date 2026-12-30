@@ -269,6 +269,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   const _flyPose: OrbitPose = { target: { x: 0, z: 0 }, azimuthDeg: 0, polarDeg: 0, distance: 0 };
   const hurt = (k: string) => keys.has(k);
   // Drag-look / overview-drag theo dõi trên canvas.
+  let lastMouse: {x: number; y: number} | null = null;
+  function resetMouse() { lastMouse = null; }
   const drag = { active: false, pointerId: -1, lastX: 0, lastY: 0, movedPx: 0 };
   // Double-tap zoom overview (touch): pinch 2 ngón do OrbitControls (TOUCH.DOLLY_PAN,
   // attach) đảm nhận — ở đây CHỈ nhận diện cặp tap đơn sạch để gọi dollyBy sẵn có.
@@ -507,6 +509,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   }
 
   function clearTransientInput() {
+    resetMouse();
     keys.clear();
     pace = stride = bob = 0;
     if (mode === "walk") {
@@ -524,7 +527,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
   // --- Event handlers --------------------------------------------------------
   function onKeyDown(e: KeyboardEvent) {
-    if (isTypingTarget(e.target)) return; // typing guard dùng chung (UX §2 mở đầu)
+    if (container.dataset.paused === "true" || isTypingTarget(e.target)) return; // typing guard dùng chung (UX §2 mở đầu)
     const code = e.code;
     const movementKeys = ["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
     if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -595,6 +598,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   function onVisibility() { if (document.hidden) clearTransientInput(); }
 
   function onPointerDown(e: PointerEvent) {
+    resetMouse();
     cancelFly(); // §4.4: pointerdown trên canvas huỷ chuyến bay
     // Double-tap ứng viên (overview+touch): ngón 2 chạm xuống = pinch (OrbitControls)
     // -> huỷ ứng viên và lastTap, KHÔNG tự pinch ở đây. Ngón 1 ghi mốc tap.
@@ -624,7 +628,19 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
         Math.hypot(e.clientX - tapCandidate.x, e.clientY - tapCandidate.y) >= TAP_MAX_MOVE_PX) {
       tapCandidate = null;
     }
-    if (mode !== "walk" || !drag.active || e.pointerId !== drag.pointerId) return;
+    if (mode !== "walk" || container.dataset.paused === "true") return;
+    if (!drag.active) {
+      // Ignore transitions across a HUD, tab or mode. Never capture a hovering mouse.
+      if (e.pointerType !== "mouse" || e.buttons || container.dataset.look !== "follow" || document.hidden) {
+        resetMouse();
+        return;
+      }
+      const prev = lastMouse;
+      lastMouse = {x: e.clientX, y: e.clientY};
+      if (prev) turnView(e.clientX - prev.x, e.clientY - prev.y, 1);
+      return;
+    }
+    if (e.pointerId !== drag.pointerId) return;
     let dx = 0, dy = 0;
     if (opts.pointerLockOnDrag && document.pointerLockElement === canvas) {
       dx = e.movementX; dy = e.movementY;
@@ -633,7 +649,11 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       drag.lastX = e.clientX; drag.lastY = e.clientY;
     }
     drag.movedPx += Math.hypot(dx, dy);
-    const sensitivity = e.pointerType === "touch" ? 2 : 1;
+    turnView(dx, dy, e.pointerType === "touch" ? 2 : 1);
+  }
+
+  function turnView(dx: number, dy: number, sensitivity: number) {
+    if (!dx && !dy) return;
     walk.yawDeg = ((walk.yawDeg + dx * DRAG_YAW_DEG_PER_PX * sensitivity) % 360 + 360) % 360;
     // Kéo lên (dy<0) -> nhìn lên: pitch cộng theo -dy.
     walk.pitchDeg = clamp(walk.pitchDeg - dy * DRAG_PITCH_DEG_PER_PX * sensitivity, -WALK_PITCH_CLAMP_DEG, WALK_PITCH_CLAMP_DEG);
@@ -836,6 +856,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       document.addEventListener("visibilitychange", onVisibility);
       canvas.addEventListener("pointerdown", onPointerDown);
       canvas.addEventListener("pointermove", onPointerMove);
+      canvas.addEventListener("pointerleave", resetMouse);
+      container.addEventListener("clinic-pause", clearTransientInput);
+      container.addEventListener("clinic-look", resetMouse);
       canvas.addEventListener("pointerup", onPointerEnd);
       canvas.addEventListener("pointercancel", onPointerEnd);
       canvas.addEventListener("wheel", onWheel, { capture: true, passive: false });
@@ -867,6 +890,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerleave", resetMouse);
+      container.removeEventListener("clinic-pause", clearTransientInput);
+      container.removeEventListener("clinic-look", resetMouse);
       canvas.removeEventListener("pointerup", onPointerEnd);
       canvas.removeEventListener("pointercancel", onPointerEnd);
       canvas.removeEventListener("wheel", onWheel, true);

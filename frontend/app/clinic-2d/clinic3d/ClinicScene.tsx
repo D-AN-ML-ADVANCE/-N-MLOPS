@@ -33,7 +33,7 @@ export interface ClinicSceneProps {
   calls: readonly { code: string; token: number }[];
   doorOpen: boolean;
   onDoor(id: string, exiting: boolean): void;
-  onStation(station: "kiosk" | "counter" | "waiting"): void;
+  onAsset(item: import("./furnitureSpec").FurnitureObject): void;
   reducedMotion: boolean;
   initialRoomId: string | null;
   journeyWalkActive: boolean;

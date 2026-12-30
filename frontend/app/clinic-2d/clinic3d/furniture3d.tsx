@@ -22,7 +22,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, Suspense } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { useGLTF } from "@react-three/drei";
-import { useThree } from "@react-three/fiber";
+import { wallBoxesForRoom } from "./sceneSpec";
+import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { CLINIC_ROOMS, ROOM_FURNITURE } from "@/lib/clinic2d-data";
 import {
   buildAllFurniture,
@@ -313,7 +314,7 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
 
 export interface ClinicFurnitureProps {
   calls?: readonly { code: string; token: number }[];
-  onStation?: (station: "kiosk" | "counter" | "waiting") => void;
+  onAsset?: (item: FurnitureObject) => void;
   /** Default true. `false` renders nothing (empty group). */
   visible?: boolean;
   /**
@@ -534,10 +535,32 @@ const solid: Part[] = [[0, 0, 0, 1, 1, 1]];
 type BoxInstance = { item: FurnitureObject; part: Part };
 
 // All parts share one instanced draw and one shadow draw.
+const walls = CLINIC_ROOMS.flatMap(room => wallBoxesForRoom(room)).map(({cx, cz, w, d, h, y0}) =>
+  new THREE.Box3(new THREE.Vector3(cx-w/2, y0, cz-d/2), new THREE.Vector3(cx+w/2, y0+h, cz+d/2)));
+const interactive = new Set<FurnitureKind>([
+  "checkin", "ticket", "calls", "waiting_chair", "seat_bank", "bench_stone", "wheelchair", "ambulance",
+  "drug_shelf", "reception_counter", "desk", "lab_bench", "exam_table", "bed", "ecg_monitor", "ventilator",
+  "dental_chair", "oxygen_tank", "records_cabinet", "cart", "fridge", "wall_screen", "projector",
+]);
+
+// Only resolve a pick on click, never for each mouse-look frame. Even a
+// passive foreground object must occlude stations behind it.
+function pick(event: ThreeEvent<MouseEvent>, item: FurnitureObject | undefined, open: NonNullable<ClinicFurnitureProps["onAsset"]>) {
+  event.stopPropagation();
+  if (!item || !interactive.has(item.kind) || event.delta >= 6 || event.button !== 0) return;
+  const reach = item.kind === "calls" ? 10 : item.kind === "ticket" || item.kind === "checkin" ? 5 : 4;
+  if (event.distance > reach) return;
+  const hit = new THREE.Vector3();
+  if (walls.some(box => event.ray.intersectBox(box, hit) && hit.distanceTo(event.ray.origin) < event.distance - .01)) return;
+  open(item);
+}
+
 function FurnitureInstances({
   items,
   geometry,
+  onAsset,
 }: {
+  onAsset?: ClinicFurnitureProps["onAsset"];
   items: BoxInstance[];
   geometry: THREE.BufferGeometry;
 }) {
@@ -634,15 +657,13 @@ function FurnitureInstances({
       frustumCulled={false}
       castShadow
       receiveShadow
-      // Room picking/highlighting is owned by ClinicScenery; furniture
-      // must never intercept pointer events meant for the floor/rooms.
-      raycast={() => null}
+      onClick={onAsset && (event => pick(event, items[event.instanceId ?? -1]?.item, onAsset))}
     />
   );
 }
 
 // One atlas and one draw for all south-facing signs, including the kiosks.
-function HallSigns({ items, calls, onStation }: { items: FurnitureObject[] } & Pick<ClinicFurnitureProps, "calls" | "onStation">) {
+function HallSigns({ items, calls, onAsset }: { items: FurnitureObject[] } & Pick<ClinicFurnitureProps, "calls" | "onAsset">) {
   const signs = useMemo(() => {
     if (typeof document === "undefined") return null;
     const canvas = document.createElement("canvas");
@@ -685,7 +706,7 @@ function HallSigns({ items, calls, onStation }: { items: FurnitureObject[] } & P
     label("← P303  SẢNH CHỜ", 497, 41, 15, "#a4f5e6");
     label("P203  QR • TIẾP ĐÓN →", 497, 122, 13, "#ffdc91");
     const planes: THREE.PlaneGeometry[] = [];
-    const targets: FurnitureKind[] = [];
+    const targets: FurnitureObject[] = [];
     for (const item of items) {
       const index = (item.station ?? 1) - 1;
       function panel(x: number, y: number, z: number, w: number, h: number,
@@ -697,7 +718,7 @@ function HallSigns({ items, calls, onStation }: { items: FurnitureObject[] } & P
           uv.setXY(i, (left + width * uv.getX(i)) / 1024, 1 - (top + height * (1 - uv.getY(i))) / 1024);
         }
         planes.push(plane);
-        targets.push(item.kind);
+        targets.push(item);
       }
       if (item.kind === "gate_beam") {
         panel(-2.1, 3.48, .405, 3.8, .39, 415, 31, 164, 20);
@@ -720,19 +741,15 @@ function HallSigns({ items, calls, onStation }: { items: FurnitureObject[] } & P
   }, [signs]);
   if (!signs) return null;
   return (
-    <mesh geometry={signs.geometry} onClick={onStation && ((event) => {
-      if (event.faceIndex == null || event.delta > 5 || event.distance > 7) return;
-      const kind = signs.targets[Math.floor(event.faceIndex / 2)];
-      if (kind === "gate_beam") return;
-      event.stopPropagation();
-      onStation(kind === "ticket" ? "kiosk" : kind === "calls" ? "waiting" : "counter");
+    <mesh geometry={signs.geometry} onClick={onAsset && ((event) => {
+      if (event.faceIndex != null) pick(event, signs.targets[Math.floor(event.faceIndex / 2)], onAsset);
     })}>
       <meshBasicMaterial map={signs.map} toneMapped={false} />
     </mesh>
   );
 }
 
-export function ClinicFurniture({ visible = true, objects, calls, onStation }: ClinicFurnitureProps) {
+export function ClinicFurniture({ visible = true, objects, calls, onAsset }: ClinicFurnitureProps) {
   // PERF v93: one flat list (item + catalogue colour) for the single
   // instanced mesh; tree asset kinds stay on the GLB path below.
   const base = useMemo(() => objects ?? buildAllFurniture(CLINIC_ROOMS), [objects]);
@@ -792,9 +809,9 @@ export function ClinicFurniture({ visible = true, objects, calls, onStation }: C
 
   return (
     <group name="clinic-furniture">
-      <HallSigns items={base} calls={calls} onStation={onStation} />
-      {boxItems.length > 0 ? <FurnitureInstances items={boxItems} geometry={unitBox} /> : null}
-      {wheelItems.length > 0 ? <FurnitureInstances items={wheelItems} geometry={wheel} /> : null}
+      <HallSigns items={base} calls={calls} onAsset={onAsset} />
+      {boxItems.length > 0 ? <FurnitureInstances onAsset={onAsset} items={boxItems} geometry={unitBox} /> : null}
+      {wheelItems.length > 0 ? <FurnitureInstances onAsset={onAsset} items={wheelItems} geometry={wheel} /> : null}
       {[...groupedByAssetKind.entries()].map(([kind, items]) => (
         <Suspense key={kind} fallback={null}>
           <AssetInstances kind={kind} items={items} />

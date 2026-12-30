@@ -1,0 +1,47 @@
+# Tương tác trên bản đồ phòng khám 3D
+
+Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch vụ. Một vật có thể **chặn bước nhưng không nhận nhấp**, hoặc nhận nhấp mà không chặn bước. Hình dáng thật của thiết bị không có nghĩa là người dùng có thể vận hành nó.
+
+## Hiện trạng và danh mục
+
+Đối chiếu `frontend/app/clinic-2d/Clinic3DClient.tsx` và thư mục `clinic3d/` cùng cấp. `furnitureSpec.ts` định nghĩa 37 loại, không phải 37 vật luôn có mặt. Số lượng phụ thuộc phòng, chỗ trống và các chi tiết bổ sung của `furniture3d.tsx`. Cột **Chặn** ghi cờ `collider` mặc định khi đi bộ. Cột cuối mô tả hành động trong chế độ Đi bộ.
+
+| Loại (`FurnitureKind`) | Chặn | Vai trò hiện tại | Khi chọn |
+|---|---|---|---|
+| `ticket` | Có | Máy lấy số | Chọn lấy số hoặc tra cứu, không tự cấp số |
+| `checkin` | Có | Thân quầy và biển số 01–04 | Lấy số, tra cứu hoặc xem P203 |
+| `calls` | Có | Bảng gọi số dẫn tới `/opds` | Mở bảng chờ, không gọi lượt |
+| `queue`, `gate_post` | Có | Dây phân luồng, trụ cổng | Không nhận nhấp riêng |
+| `gate_beam` | Không | Dầm và biển trên cao | Để người dùng đi bên dưới |
+| `seat_bank` | Có | Dãy ghế chờ | Xem bảng gọi số, không đặt chỗ |
+| `waiting_chair`, `doctor_chair` | Không | Ghế rời | Ghế chờ mở bảng gọi số, ghế bác sĩ không nhận nhấp |
+| `reception_counter`, `desk` | Có | Quầy trong phòng và bàn làm việc, khác `checkin` | Xem thông tin phòng nếu có liên kết dịch vụ |
+| `records_cabinet`, `drug_shelf`, `fridge` | Có | Tủ hồ sơ, kệ thuốc, tủ lạnh | Xem dịch vụ phòng. P405 có mục sau khám cho người đã xác minh; không cấp thuốc |
+| `bed`, `exam_table`, `dental_chair`, `lab_bench` | Có | Giường, bàn khám, ghế nha, bàn xét nghiệm | Chỉ giới thiệu chức năng phòng |
+| `oxygen_tank`, `ventilator`, `cart` | Có | Bình ôxy, máy thở, xe đẩy đứng yên | Xem dịch vụ phòng, không điều chỉnh hoặc di chuyển |
+| `ecg_monitor`, `iv_pole`, `iv_bag`, `bed_pillow` | Không | Màn hình và chi tiết cạnh giường | ECG mở thông tin phòng; gối, cọc và túi không nhận nhấp |
+| `wheelchair` | Không | Xe lăn minh họa | Xem quầy P203 để hỏi hỗ trợ, không đặt xe |
+| `bedside_table`, `cafe_table` | Có | Bàn đầu giường và bàn cà phê | Không nhận nhấp riêng |
+| `projector`, `wall_screen`, `indoor_plant` | Không | Máy chiếu, màn treo, cây cảnh | Máy chiếu và màn treo mở thông tin phòng; cây cảnh không nhận nhấp |
+| `tree_outdoor`, `street_light`, `bench_stone` | Có | Cây, đèn và ghế đá ngoài trời | Ghế đá mở bảng chờ; cây, đèn là mốc tĩnh |
+| `car`, `ambulance` | Có | Xe đỗ tĩnh | Xe cấp cứu giới thiệu P604; không lái hay điều xe |
+| `motorcycle` | Không | Xe máy minh họa | Không nhận nhấp riêng |
+
+Trong chế độ Đi bộ, rê chuột trên cảnh để nhìn quanh. Phím **M** khi trỏ vào hoặc đặt tiêu điểm trên cảnh, hoặc nút chuột trên thanh công cụ máy tính, chuyển sang kéo để nhìn. Cảm ứng vẫn vuốt để xoay. Mở bảng thì dừng di chuyển; Esc hoặc nút đóng trả lại bản đồ. Tổng quan vẫn dùng kéo để xoay.
+
+Nhấp trái hoặc chạm vào thân vật hoặc biển, dịch dưới 6 px. Tầm chọn tính từ camera đến điểm giao: 10 m cho bảng gọi, 5 m cho máy và quầy đăng ký, 4 m cho các vật còn lại. Kiểm tra tường bằng hộp 3D và dùng vật thể được bắt gần nhất. Cây GLB không tham gia bắt tia. Không tự đăng ký hoặc gọi số khi rê chuột.
+
+### Không gian, cửa và đường đi
+
+- **Sàn và tường:** `sceneSpec.ts` quy đổi 1 px mặt bằng thành 0,05 m. `cameraRig.tsx` giới hạn vị trí trong biên và dùng `resolveMove` trên mặt phẳng XZ với bán kính 0,30 m. Quét lần lượt X rồi Z tới mặt cản gần nhất trên từng bước nhỏ với hộp chữ nhật song song trục (AABB) cho phép trượt dọc tường. Hộp đồ vật đổi chiều rộng và sâu khi xoay 90°, bỏ qua vật không chặn và loại hộp giao vùng xuất phát được bảo vệ. Đây không phải va chạm theo từng tam giác hay mô phỏng trọng lực, đẩy, lăn hoặc leo trèo.
+- **Phòng:** `scenery.tsx` dùng vùng chọn riêng theo chỉ số phòng. Nhấp với độ dịch dưới 6 px để chọn, nhấp đúp để phóng tới phòng. Nhãn, mã cửa, màu trạng thái, viền, nền sáng và cột đánh dấu giúp nhận biết phòng. Tường hạ thấp trong tổng quan chỉ để dễ nhìn. Nền đất, sân, hành lang, khung cửa, vòm trời, ánh sáng và bóng không phải nút dịch vụ.
+- **Cửa:** tổng quan dùng cánh tĩnh. Khi đi bộ, `Doors.tsx` trượt hai cánh theo khoảng cách ngang tới tâm cửa. Ngưỡng thường 1,25 m, khi xem trước từ ngoài là 1,50 m nếu mở và 0,50 m nếu đóng. Chuyển động khoảng 0,3 giây, đổi ngay khi giảm chuyển động. Nhấp trái vào vùng cửa trong 6 m, dịch dưới 6 px, chuyển xem trước sang phía đối diện. Tường đã chừa lỗ cửa, cánh không phải vật cản động. Trạng thái đóng không khóa lối đi hay phân quyền vào phòng.
+- **Tuyến:** dải đường, mũi tên và mốc A/B không chặn bước hoặc nhận nhấp. Khi ẩn tuyến, có thể còn A nếu có điểm đầu. `WalkLocator` hỗ trợ định hướng, không đảm bảo tuyến thực địa không có chướng ngại hoặc phù hợp xe lăn.
+- **GLB:** trong `frontend/public/clinic3d/models/`, chỉ `kenney-nature/tree_detailed.glb` được ánh xạ cho cây ngoài trời. `tree_default`, `plant_bush` và các tệp `kenney-furniture` (`bedDouble`, `bedSingle`, `bench`, `chairCushion`, `desk`, `lampWall`, `sideTable`) là tài nguyên dự trữ. Mô hình không tự tạo vùng nhấp hay thay đổi hộp va chạm.
+- **Spark:** `ClinicSceneR3F.tsx` đặt `SPARK_ENABLED = false`. `sparkLayer.tsx` không tải thư viện hay `/clinic3d/splats.spz` khi tắt. Đây là lớp hình ảnh Gaussian splat tùy chọn, không phải nguồn dữ liệu phòng, tuyến hoặc va chạm.
+
+## Kế hoạch và kiểm tra hồi quy
+
+1. Tách xoay nhìn, kéo và chạm. Chạy `python tests/walk-speed-browser.py 8794` trên bản dựng cục bộ để kiểm tra tốc độ, Shift, joystick và độ rộng màn hình.
+2. Kiểm tra quầy → máy → bảng gọi → ghế, đóng bảng, khóa di chuyển và chạm trên điện thoại bằng `python tests/walk-look-browser.py http://127.0.0.1:8794`.
+3. Khi thêm thiết bị: khai báo kích thước, cờ chặn và hành động trong danh mục; kiểm tra tầm với, tường và đường ra cửa. Chỉ dùng dữ liệu và quyền có sẵn. Không dùng vị trí trong cảnh để cấp quyền nghiệp vụ.
