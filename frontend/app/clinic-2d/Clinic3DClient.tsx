@@ -316,9 +316,16 @@ export default function Clinic3DClient() {
     const live=board.failed?[]:board.calls;
     return visit?.grant?[{code:visit.grant,token:visit.token},...live.filter(c=>c.code!==visit.grant)]:live;
   },[board.failed,board.calls,visit]);
-  const front=level.zone||level.at;
+  const [chair,setChair]=useState<{code:string; number:number}>();
+  const bench=chair?.number ?? 0;
+  const front=chair?.code||level.zone||level.at;
   const wingOpen=level.zone||((requested===level.at&&allowed(requested))?requested:'');
-  const [bench,setBench]=useState(0);
+  function sitOutside(code:string, number:number){
+    if(mode!=='walk'||level.zone||guide==='walking'||resting||pendingDoor||settingsOpen||asset) return;
+    if(byCode(code)?.floor!==level.floor || seats[number-1]===undefined) return;
+    requestWing('');
+    setChair({code,number});
+  }
   const bedIndex=suite&&allowed(suite.code)?(values.bed?1:values.bed2?2:0):0;
   const resting=!!bench||!!bedIndex;
   function toggleWardItem(id:string){
@@ -357,7 +364,7 @@ export default function Clinic3DClient() {
   useLayoutEffect(()=>{
     const view=wrapperRef.current;
     function change(e:Event){const next=(e as CustomEvent<typeof level>).detail;setLevel(next);
-      if(!next.at)setBench(0);
+      if(next.zone||next.floor===1)setChair(undefined);
       if(!next.zone){setItem('');setValues({});}
       if(!next.zone&&!next.at)requestWing('');}
     view?.addEventListener('clinic-location',change);
@@ -1484,8 +1491,8 @@ export default function Clinic3DClient() {
           <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
-              data-granted={visit?.grant??''} data-room-permitted={allowed(front||selected.id)} data-clear={doorOpen?clearDoor:''} data-at={level.at} data-bench={bench||''} data-resting={resting} data-bed={bedIndex||''} data-unlocked={ready===wingOpen?ready:''} data-zone={level.zone} data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
-              data-wheelchair={wheelchair} data-seated={seated}
+              data-granted={visit?.grant??''} data-room-permitted={allowed(front||selected.id)} data-clear={doorOpen?clearDoor:''} data-at={level.at} data-bench={bench||''} data-bench-room={chair?.code||''} data-resting={resting} data-bed={bedIndex||''} data-unlocked={ready===wingOpen?ready:''} data-zone={level.zone} data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
+              data-wheelchair={wheelchair} data-seated={seated||!!bench}
               data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
               data-paused={!!asset || settingsOpen || !!pendingDoor}
               data-sensitivity={preferences.sensitivity}
@@ -1503,7 +1510,7 @@ export default function Clinic3DClient() {
               </p>
               <SceneBoundary onError={handleSceneError}>
                 <ClinicScene
-                  onClear={onClear} allowed={allowed} wingOpen={wingOpen} wingReady={wingReady} onWing={onWing} onItem={setItem} values={values} level={level} busyRooms={board.busyRooms}
+                  onClear={onClear} allowed={allowed} wingOpen={wingOpen} wingReady={wingReady} onWing={onWing} onWardSeat={sitOutside} onItem={setItem} values={values} level={level} busyRooms={board.busyRooms}
                   calls={calls} boardState={boardState}
                   exterior={exterior && mode==='overview'} climate={climate(weather.data)} night={weather.data?.night??false} weather={weather.data?.kind??'clear'}
                   preferences={preferences} reached={reached} seated={seated} wheelchair={wheelchair} onTarget={setTarget}
@@ -1535,7 +1542,10 @@ export default function Clinic3DClient() {
                   onContextRestored={handleContextRestored}
                 />
               </SceneBoundary>
-              {mode==='walk' && !seated && level.near===0 && guide!=='walking' && <button type="button" data-call-panel className="absolute left-1/2 top-2 z-20 min-h-11 -translate-x-1/2 rounded-xl border border-white/60 bg-slate-950/95 px-3 text-xs font-bold text-white shadow-lg" onClick={()=>wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:0}))}>↕ {chooseFloorLabel(locale)}</button>}
+              {chair && <button type="button" data-rise-in-view onClick={()=>setChair(undefined)} className="absolute left-1/2 top-3 z-20 min-h-11 -translate-x-1/2 rounded-xl bg-emerald-800 px-3 text-sm font-bold text-white shadow-lg">
+                {chair.code} · 0{chair.number} · {walkWords[locale][6]}
+              </button>}
+              {mode==='walk' && !seated && !chair && level.near===0 && guide!=='walking' && <button type="button" data-call-panel className="absolute left-1/2 top-2 z-20 min-h-11 -translate-x-1/2 rounded-xl border border-white/60 bg-slate-950/95 px-3 text-xs font-bold text-white shadow-lg" onClick={()=>wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:0}))}>↕ {chooseFloorLabel(locale)}</button>}
               {mode==='walk' && !seated && preferences.hints && sceneReady && !webglError && <span aria-hidden="true" className={'pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-900 shadow '+(target?'size-3 bg-teal-300':'size-1.5 bg-white')}/>}
               {webglError ? (
                 <div role="alert" className="absolute inset-x-3 flex flex-col items-start gap-2 top-3 z-40 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-900 shadow">
@@ -1559,7 +1569,7 @@ export default function Clinic3DClient() {
               {announcement}
             </div>
             <div className="clinic-controls flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-2 py-1.5">
-              {touchWalk && !seated && (
+              {touchWalk && !seated && !chair && (
                 <div className="clinic-pad grid w-full select-none grid-cols-[92px_minmax(92px,1fr)_56px] gap-1 sm:max-w-[272px]">
                   <div
                     aria-hidden="true"
@@ -1634,7 +1644,7 @@ export default function Clinic3DClient() {
                 <span className="min-w-0 truncate">{roomNameFor(selected, locale)}</span>
               </div>}
               <div className="clinic-tools ml-auto flex select-none gap-1">
-                {!touchWalk && !seated && turnButtons}
+                {!touchWalk && !seated && !chair && turnButtons}
                 {mode === "walk" ? (
                   <button
                     type="button"
@@ -1654,9 +1664,9 @@ export default function Clinic3DClient() {
           {mode==='walk' && !seated && sceneReady && !graphicsInterrupted && !webglError && <Transit key={level.floor} {...level} view={wrapperRef} wheelchair={wheelchair} moving={guide==='walking'} reduced={reducedMotion||preferences.steady} disabled={!!asset||settingsOpen||resting}/>}
           {upstairs&&front&&guide!=='walking'&&<section className="grid gap-2 border-b border-border bg-surface p-3 text-sm text-ink">
             <div className="flex flex-wrap items-center gap-2"><strong className="mr-auto">{front} · {locale==='vi'?byCode(front)?.vi:byCode(front)?.en}</strong>
-            {bench?<button type="button" data-rise-ward className="min-h-11 rounded-lg bg-emerald-700 px-4 text-white" onClick={()=>setBench(0)}>{walkWords[locale][6]}</button>:!wingOpen?<button type="button" data-ward-open className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white" onClick={()=>openAt(front)}>{t('clinic.openDoor')}</button>:<button type="button" data-ward-enter aria-label={label[suite?3:2]} disabled={ready!==front||resting} className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white disabled:opacity-60" onClick={()=>onWing(front)}>{ready!==front?label[4]:label[suite?3:2]}</button>}
+            {bench?<button type="button" data-rise-ward className="min-h-11 rounded-lg bg-emerald-700 px-4 text-white" onClick={()=>setChair(undefined)}>{walkWords[locale][6]}</button>:!wingOpen?<button type="button" data-ward-open className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white" onClick={()=>openAt(front)}>{t('clinic.openDoor')}</button>:<button type="button" data-ward-enter aria-label={label[suite?3:2]} disabled={ready!==front||resting} className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white disabled:opacity-60" onClick={()=>onWing(front)}>{ready!==front?label[4]:label[suite?3:2]}</button>}
             {!suite&&wingOpen&&<button type="button" className="min-h-11 px-2" onClick={()=>requestWing('')}>{t('clinic.closeDoor')}</button>}</div>
-            {!suite&&!bench&&!wingOpen&&<div className="grid grid-cols-3 gap-1 sm:grid-cols-4 lg:grid-cols-7">{seats.map((_,i)=>i+1).map(n=><button key={n} type="button" data-ward-seat={n} className="flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-1 rounded-xl border border-border-strong bg-canvas font-semibold" onClick={()=>setBench(n)}><Armchair size={17}/>{walkWords[locale][5]} · 0{n}</button>)}</div>}
+            {!suite&&!bench&&!wingOpen&&<div className="grid grid-cols-3 gap-1 sm:grid-cols-4 lg:grid-cols-7">{seats.map((_,i)=>i+1).map(n=><button key={n} type="button" data-ward-seat={n} className="flex min-h-11 min-w-0 flex-wrap items-center justify-center gap-1 rounded-xl border border-border-strong bg-canvas font-semibold" onClick={()=>sitOutside(front,n)}><Armchair size={17}/>{walkWords[locale][5]} · 0{n}</button>)}</div>}
             {suite&&allowed(front)&&<WardObjects key={front} code={front} items={itemsFor(suite)} active={item} setActive={setItem} values={values} toggle={toggleWardItem}/>}
           </section>}
           {!upstairs && mode==='walk' && sceneReady && !graphicsInterrupted && !webglError && <WalkActions

@@ -27,6 +27,17 @@ with sync_playwright() as pw:
     expect(view).to_have_attribute('data-at','C05',timeout=120000)
     expect(view).to_have_attribute('data-guide','idle',timeout=30000)
     expect(view).to_have_attribute('data-room-permitted','false')
+    canvas = view.locator('canvas').first
+    box = canvas.bounding_box()
+    p.wait_for_timeout(500)
+    canvas.click(position=dict(x=box['width']*.31,y=box['height']*.66))
+    expect(view).to_have_attribute('data-bench-room','C05')
+    expect(view).to_have_attribute('data-bench','3')
+    expect(view).to_have_attribute('data-seated','true')
+    expect(p.locator('[data-door-card]')).to_have_count(0)
+    p.locator('[data-rise-in-view]').click()
+    expect(view).to_have_attribute('data-seated','false')
+    print('C05 direct canvas click and rise OK')
     for n in '1234567':
         p.locator(f'[data-ward-seat="{n}"]').click()
         expect(view).to_have_attribute('data-bench',n)

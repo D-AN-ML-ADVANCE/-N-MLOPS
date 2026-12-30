@@ -48,6 +48,7 @@ export interface ClinicSceneProps {
   wingOpen:string;
   wingReady:(code:string)=>void;
   onWing:(code:string)=>void;
+  onWardSeat:(code:string, number:number)=>void;
   values:Record<string,boolean>;
   onItem:(id:string)=>void;
   onDoor(id: string, exiting: boolean): void;

@@ -593,13 +593,13 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     // Fit the full width of the entrance or bench pair on portrait screens.
     const framed=near>=0 && !standing && !path.length && Math.hypot(walk.pos.x-stops[near].x,walk.pos.z-stops[near].z)<.12;
     if(framedRoom && (floor!==framedRoom.floor || path.length || Math.hypot(walk.pos.x-core.x-stopX(framedRoom,!!zone),walk.pos.z-core.z-framedRoom.z)>.1))framedRoom=undefined;
-    const zoom=framed||framedRoom?Math.min(1,Math.tan(deg(walkFov/2))*Math.min(1.35,camera.aspect)*(framedRoom?1.28:.91)):1;
+    const zoom=framed||framedRoom?Math.min(1,Math.tan(deg(walkFov/2))*Math.min(1.35,camera.aspect)*(framedRoom && !zone ? 1.01 : framedRoom ? 1.28 : .91)):1;
     if(camera.zoom!==zoom){camera.zoom=zoom;camera.updateProjectionMatrix();}
     camera.userData.walker = walk.pos;
     camera.position.set(walk.pos.x, standing || wheeled() ? 1.15 : EYE_HEIGHT_M + bob, walk.pos.z);
     camera.position.y+=elevation(floor);
-    const sitting=container.dataset.bench?byCode(at):null;
-    if(sitting){
+    const sitting=byCode(container.dataset.benchRoom||'');
+    if(sitting && sitting.floor===floor && !zone){
       const x=core.x+sitting.aisle+sitting.side*1.65,z=core.z+sitting.z+seats[Number(container.dataset.bench)-1];
       camera.userData.walker={x,z};camera.position.set(x,elevation(floor)+1.15,z);
       camera.lookAt(x-sitting.side*2,elevation(floor)+1.38,z-1.1);return;

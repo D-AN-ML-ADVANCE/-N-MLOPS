@@ -57,6 +57,23 @@ with sync_playwright() as pw:
     expect(view).to_have_attribute('data-at','B01',timeout=60000)
     expect(view).to_have_attribute('data-guide','idle',timeout=20000)
     shot('walk58')
+    # Hit the visible chair back, not a numbered HTML shortcut.
+    canvas = view.locator('canvas').first
+    box = canvas.bounding_box()
+    before = canvas.screenshot()
+    hit = canvas.tap if width < 500 else canvas.click
+    hit(position=dict(x=box['width']*.31, y=box['height']*.66))
+    expect(view).to_have_attribute('data-bench','3')
+    expect(view).to_have_attribute('data-bench-room','B01')
+    expect(view).to_have_attribute('data-seated','true')
+    expect(p.locator('[data-door-card]')).to_have_count(0)
+    expect(view).to_have_attribute('data-zone','')
+    p.wait_for_timeout(400)
+    assert canvas.screenshot() != before
+    shot('B01-seated')
+    p.locator('[data-rise-in-view]').click()
+    expect(view).to_have_attribute('data-seated','false')
+    print('B01 canvas chair tap and rise OK')
     expect(p.locator('[data-ward-seat]')).to_have_count(7)
     for seat in '1234567':
         p.locator('[data-ward-seat="'+seat+'"]').click()

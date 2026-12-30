@@ -5,12 +5,12 @@ import { CanvasTexture, Color, InstancedMesh, Matrix4, MeshBasicMaterial, SRGBCo
 import { wards, seats, seatWidth, bedOffsets, aisles, slab, itemsFor, byCode } from './wards';
 
 type Ward = (typeof wards)[number];
-type Props = { zone:string; values:Record<string,boolean>; onItem:(id:string)=>void; floor: number; night: boolean; onRoom: (code: string) => void };
+type Props = { onSeat:(code:string, number:number)=>void; zone:string; values:Record<string,boolean>; onItem:(id:string)=>void; floor: number; night: boolean; onRoom: (code: string) => void };
 type Block = [x: number, y: number, z: number, width: number, height: number, depth: number, color: string];
 const frame = '#345365', white = '#fafbf7', oak = '#c8915c';
 const accent = (floor: number) => floor === 2 ? '#126590' : '#176751';
 
-function Batch({ blocks, lit = false }: { blocks: Block[]; lit?: boolean }) {
+function Batch({ blocks, lit = false, chairs, pick }: { blocks: Block[]; lit?: boolean; chairs?: {room:Ward; number:number}[]; pick?:Props['onSeat'] }) {
   const ref = useRef<InstancedMesh>(null!);
   useLayoutEffect(() => {
     const mesh = ref.current, matrix = new Matrix4(), tint = new Color();
@@ -22,7 +22,14 @@ function Batch({ blocks, lit = false }: { blocks: Block[]; lit?: boolean }) {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.computeBoundingSphere();
   }, [blocks]);
-  return <instancedMesh ref={ref} args={[undefined, undefined, blocks.length]} raycast={() => null} receiveShadow={!lit}>
+  return <instancedMesh ref={ref} args={[undefined, undefined, blocks.length]} raycast={chairs ? InstancedMesh.prototype.raycast : () => null} receiveShadow={!lit}
+    onClick={chairs ? event => {
+      if (event.instanceId === undefined || event.delta > 5) return;
+      const seat = chairs[event.instanceId];
+      if (!seat || event.distance > 4.5) return;
+      event.stopPropagation();
+      pick?.(seat.room.code, seat.number);
+    } : undefined}>
     <boxGeometry />
     {lit ? <meshBasicMaterial toneMapped={false} /> : <meshStandardMaterial roughness={0.72} />}
   </instancedMesh>;
@@ -118,7 +125,8 @@ function furnish(kind: string, color: string, box: (...block: Block) => void) {
 }
 
 function layout(rooms: Ward[], floor: number, night: boolean) {
-  const solid: Block[] = [], lit: Block[] = [];
+  const solid: Block[] = [], lit: Block[] = [], chairs: Block[] = [];
+  const targets: {room:Ward;number:number}[] = [];
   const color = accent(floor), wall = floor === 2 ? '#e2eef2' : '#eff1e4';
   const tealSeat=night?'#438d94':'#167877';
   const lamp = night ? '#ffe7c2' : '#fffefa';
@@ -152,15 +160,20 @@ function layout(rooms: Ward[], floor: number, night: boolean) {
     box(7.86, 1.89, 0, .07, 1.57, 3.84, frame);
     for (const offset of [-1.24, 0, 1.24]) lit.push([room.aisle+s * 7.81, 1.89, z + offset*room.depth/5, .04, 1.43, 1.18*room.depth/5, night ? '#223859' : '#b9e3ed']);
     lit.push([room.aisle+s * 5, 3.02, z, 2.7, .06, .35, lamp], [room.aisle+s * .84, 3.02, z, .2, .06, 3.6, lamp]);
-    for(const seat of seats){
-      const dz=seat*5/room.depth, width=(seatWidth-.015)*5/room.depth;
-      box(1.7,.23,dz,.14,.46,.34,frame);
-      box(1.69,.49,dz,.52,.1,width,tealSeat);
-      box(1.89,.78,dz,.09,.54,width,tealSeat);
+    for(const [i,seat] of seats.entries()){
+      // Keep each visible part pickable without enabling raycasts on the entire building.
+      const width=seatWidth-.015;
+      function part(x:number,y:number,w:number,h:number,d:number,tint:string){
+        chairs.push([room.aisle+s*x,y,z+seat,w,h,d,tint]);
+        targets.push({room,number:i+1});
+      }
+      part(1.7,.23,.14,.46,.34*room.depth/5,frame);
+      part(1.69,.49,.52,.1,width,tealSeat);
+      part(1.89,.78,.09,.54,width,tealSeat);
     }
     furnish(room.kind, color, box);
   }
-  return { solid, lit };
+  return { solid, lit, chairs, targets };
 }
 
 function Sign({ room, onRoom }: { room: Ward; onRoom: Props['onRoom'] }) {
@@ -188,9 +201,9 @@ function Sign({ room, onRoom }: { room: Ward; onRoom: Props['onRoom'] }) {
   </mesh>;
 }
 
-export default function Wings({ floor, night, onRoom, zone, values, onItem }: Props) {
+export default function Wings({ floor, night, onRoom, zone, values, onItem, onSeat }: Props) {
   const rooms = useMemo(() => wards.filter(room => room.floor === floor), [floor]);
-  const { solid, lit } = useMemo(() => layout(rooms, floor, night), [rooms, floor, night]);
+  const { solid, lit, chairs, targets } = useMemo(() => layout(rooms, floor, night), [rooms, floor, night]);
   const current=byCode(zone);
   return <group>
     {current && <group position={[current.aisle,0,current.z]} scale={[current.side,1,current.depth/5]}>
@@ -199,6 +212,7 @@ export default function Wings({ floor, night, onRoom, zone, values, onItem }: Pr
         return <mesh key={id} position={[x,y,z]} onClick={e=>{e.stopPropagation();onItem(id)}}><boxGeometry args={[w,h,d]}/><meshBasicMaterial color={values[id]&&id!=='window'?'#fff3ca':color} transparent opacity={id==='window'&&!values[id]?0.06:1}/></mesh>;
       })}
     </group>}
+    <Batch blocks={chairs} chairs={targets} pick={onSeat} />
     <Batch blocks={solid} /><Batch blocks={lit} lit />
     {rooms.map(room => <Sign key={room.code} room={room} onRoom={onRoom} />)}
     {[7, 17].map(z => <pointLight key={z} position={[0, 2.78, z]} distance={10} intensity={night ? 16 : 10} color="#fff1db" />)}

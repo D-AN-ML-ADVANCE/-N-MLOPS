@@ -653,7 +653,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             <group position={[core.x,elevation(props.level.floor),core.z]}>
               <CoreModel locale={props.locale} floor={props.level.floor} open={props.mode==='walk'&&props.level.near===0} onChoose={props.mode==='walk'?kind=>props.wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:kind==='lift'?0:-1})):undefined}/>
               {props.level.floor>1 && <>
-                <Wings floor={props.level.floor} night={props.night} onRoom={props.onWing} zone={props.allowed(props.level.zone)?props.level.zone:''} values={props.values} onItem={props.onItem}/>
+                <Wings onSeat={props.onWardSeat} floor={props.level.floor} night={props.night} onRoom={props.onWing} zone={props.allowed(props.level.zone)?props.level.zone:''} values={props.values} onItem={props.onItem}/>
                 <UpperDoors rooms={wards.filter(w=>w.floor===props.level.floor)} calls={Object.fromEntries(props.calls.map(c=>[c.code,c.token]))} open={props.wingOpen} ready={props.wingReady} onDoor={props.onWing} reduced={props.reducedMotion||prefs.steady}/>
               </>}
             </group>
