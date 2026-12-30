@@ -342,7 +342,7 @@ export const es = {
   "clinic.counterView": "Mostradores de recepción",
   "clinic.waitingView": "Sala de espera",
   "clinic.gateHelp": "De frente a la clínica, gire a la derecha para solicitar turnos y llegar a recepción (P203) o a la izquierda para sentarse (P303).",
-  "clinic.deskHelp": "Los dos quioscos QR están a la izquierda de los mostradores 01 a 04. Obtenga su turno en los quioscos, no en este plano.",
+  "clinic.deskHelp": "Hay dos quioscos a la izquierda de los mostradores 01–04. Toca uno para pedir turno o escanea el QR con el móvil.",
   "clinic.waitHelp": "Busque su número de turno y su mostrador en las pantallas.",
   "clinic.viewDetails": "Ver detalles de {code}",
   "clinic.legendTitle": "Leyenda de zonas",

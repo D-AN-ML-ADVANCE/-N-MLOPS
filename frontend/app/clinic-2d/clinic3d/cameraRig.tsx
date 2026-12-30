@@ -54,6 +54,7 @@ export type CameraModeRequestReason = "key1" | "key2" | "escape" | "home";
 export type ZoomLimits = { atMin: boolean; atMax: boolean };
 
 export interface CameraRigProps {
+  doorStates: import("./doorPhysics").SlidingDoor[];
   mode: ClinicMode;
   reducedMotion: boolean;
   /** Tâm phòng đã chọn (mét, world). Bay tới phòng ở overview, xoay về phòng khi đi tự do. */
@@ -130,6 +131,7 @@ export function CameraRig(props: CameraRigProps) {
         (s) => c.minX < s.maxX && c.maxX > s.minX && c.minZ < s.maxZ && c.maxZ > s.minZ,
       );
     const colliders = [
+      ...props.doorStates.flatMap(door => door.leaves),
       ...buildColliders(CLINIC_ROOMS).filter((c) => !c.tag.startsWith("furniture:")),
       ...furnitureColliders(buildAllFurniture(CLINIC_ROOMS)).filter((c) => !hitsSpawn(c)),
     ];

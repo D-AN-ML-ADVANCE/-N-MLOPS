@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import * as THREE from "three";
+import { makeDoor, stepDoor, type SlidingDoor } from "./doorPhysics";
+import { hiddenByWall } from "./lineOfSight";
 import { CLINIC_ROOMS, isForecourt } from "@/lib/clinic2d-data";
 import { doorwayForRoom, DOOR_H_M, DOOR_W_PX, S, WALL_T } from "./sceneSpec";
 
@@ -9,6 +11,7 @@ const doors = CLINIC_ROOMS.filter(room => !isForecourt(room.id)).map(room => {
   return { id: room.id, inward, x: center.x, z: center.z, vertical: side !== "bottom" };
 });
 const half = DOOR_W_PX * S / 2;
+export function createDoorStates() { return doors.map(frame => makeDoor(frame, half)); }
 // Local distances from each leading edge. All trim retracts inside the wall.
 const parts = [
   { offset: half / 2, width: half, y: DOOR_H_M / 2, height: DOOR_H_M, depth: 0.04, color: "#dbebe9" },
@@ -30,16 +33,16 @@ function positionPanels(mesh: THREE.InstancedMesh, matrix: THREE.Matrix4, i: num
 }
 
 interface Props {
+  states: SlidingDoor[];
   onDoor(id: string, exiting: boolean): void;
   closedDoorId: string | null;
   openDoorId: string | null;
   reducedMotion?: boolean;
 }
 
-export function Doors({ onDoor, openDoorId, closedDoorId, reducedMotion }: Props) {
+export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion }: Props) {
   const panels = useRef<THREE.InstancedMesh>(null);
   const targets = useRef<THREE.InstancedMesh>(null);
-  const progress = useRef<number[]>([]);
   const matrix = useRef(new THREE.Matrix4());
   const invalidate = useThree(state => state.invalidate);
 
@@ -49,8 +52,7 @@ export function Doors({ onDoor, openDoorId, closedDoorId, reducedMotion }: Props
     const m = matrix.current;
     const color = new THREE.Color();
     doors.forEach(({ x, z, vertical }, i) => {
-      progress.current[i] = 0;
-      positionPanels(mesh, m, i, 0);
+      positionPanels(mesh, m, i, states[i].progress);
       for (let j = 0; j < stride; j++) {
         mesh.setColorAt(i * stride + j, color.set(parts[j % parts.length].color));
       }
@@ -61,28 +63,23 @@ export function Doors({ onDoor, openDoorId, closedDoorId, reducedMotion }: Props
     });
     hit.computeBoundingSphere();
     mesh.instanceMatrix.needsUpdate = true;
-  }, []);
+  }, [states]);
 
   useLayoutEffect(() => { invalidate(); }, [invalidate, openDoorId, closedDoorId, reducedMotion]);
 
   useFrame(({ camera }, delta) => {
     const mesh = panels.current;
     if (!mesh) return;
-    const step = reducedMotion ? 1 : Math.min(delta, 0.05) / 0.3;
     let moving = false;
     let dirty = false;
     for (let i = 0; i < doors.length; i++) {
-      const { x, z, id } = doors[i];
-      const distanceSq = (camera.position.x - x) ** 2 + (camera.position.z - z) ** 2;
-      const current = progress.current[i];
-      const radius = id === closedDoorId ? 0.5 : 1.25;
-      const target = distanceSq <= (id === openDoorId ? 2.25 : radius ** 2) ? 1 : 0;
-      if (current === target) continue;
-      const next = target ? Math.min(1, current + step) : Math.max(0, current - step);
-      progress.current[i] = next;
-      positionPanels(mesh, matrix.current, i, next);
+      const door = states[i];
+      const before = door.progress;
+      const preview = door.id === closedDoorId ? "closed" : door.id === openDoorId ? "open" : "auto";
+      if (stepDoor(door, camera.position, delta, preview, !!reducedMotion)) moving = true;
+      if (before === door.progress) continue;
+      positionPanels(mesh, matrix.current, i, door.progress);
       dirty = true;
-      if (next !== target) moving = true;
     }
     if (dirty) mesh.instanceMatrix.needsUpdate = true;
     if (moving) invalidate();
@@ -90,7 +87,7 @@ export function Doors({ onDoor, openDoorId, closedDoorId, reducedMotion }: Props
 
   function enter(event: ThreeEvent<MouseEvent>) {
     event.stopPropagation();
-    if (event.instanceId == null || event.delta >= 6 || event.button !== 0 || event.distance > 6) return;
+    if (event.instanceId == null || event.delta >= 6 || event.button !== 0 || event.distance > 6 || hiddenByWall(event.ray, event.distance)) return;
     const { id, x, z, inward } = doors[event.instanceId];
     const camera = event.camera.position;
     onDoor(id, (camera.x - x) * inward.x + (camera.z - z) * inward.y > 0);

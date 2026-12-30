@@ -36,6 +36,7 @@ import {
   ER_ENTRANCE_POINT,
   roomById,
 } from "@/lib/clinic2d-data";
+import { createDoorStates } from "./Doors";
 import { CameraRig } from "./cameraRig";
 import { SparkLayer } from "./sparkLayer";
 import { ClinicScenery } from "./scenery";
@@ -438,6 +439,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       // eslint-disable-next-line react-hooks/exhaustive-deps
       [props.selectedId, props.route],
     );
+    const doorStates = useMemo(() => createDoorStates(), []);
     const previewSpawn = useMemo<WalkSpawn | undefined>(() => {
       if (!props.preview) return;
       if ("roomId" in props.preview) {
@@ -594,6 +596,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             <fog attach="fog" args={["#e8f1fa", 85, 220]} />
             <SceneBoundary onError={reportErrorOnce}>
               <CameraRig
+                doorStates={doorStates}
                 previewSpawn={previewSpawn}
                 mode={props.mode}
                 speed={props.speed}
@@ -609,6 +612,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 containerEl={props.wrapperRef}
               />
               <ClinicScenery
+                doorStates={doorStates}
                 calls={props.calls}
                 busyRooms={props.busyRooms}
                 onDoor={props.onDoor}
@@ -627,7 +631,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 longWaitLabel={props.longWaitLabel}
                 locale={props.locale}
               />
-              <ClinicFurniture calls={props.calls} onAsset={props.mode === "walk" ? props.onAsset : undefined} />
+              <ClinicFurniture locale={props.locale} calls={props.calls} onAsset={props.mode === "walk" ? props.onAsset : undefined} />
               {props.mode === "walk" && <WalkLocator marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
                 locale={props.locale} points={props.showRoute && !props.preview ? props.route?.points : undefined} />}
               {SPARK_ENABLED ? (

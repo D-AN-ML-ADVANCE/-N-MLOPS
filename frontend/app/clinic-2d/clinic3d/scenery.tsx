@@ -32,6 +32,7 @@ import { roomNameFor } from "@/lib/clinic2d-i18n";
 import { Doors } from "./Doors";
 
 export interface ClinicSceneryProps {
+  doorStates: import("./doorPhysics").SlidingDoor[];
   onDoor(id: string, exiting: boolean): void;
   closedDoorId: string | null;
   openDoorId: string | null;
@@ -1602,6 +1603,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           in useLayoutEffect from hinge/angleRad/wallHeightScale */}
       {labelCulling ? (
         <Doors
+          states={props.doorStates}
           onDoor={props.onDoor}
           openDoorId={props.openDoorId}
           closedDoorId={props.closedDoorId}

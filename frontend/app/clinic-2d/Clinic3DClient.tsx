@@ -1423,7 +1423,7 @@ export default function Clinic3DClient() {
           </div>
 
           </div>
-          {asset && <AssetDialog item={asset} calls={board.calls} bookingPath={bookingPath}
+          {asset && <AssetDialog boardState={board.failed ? "failed" : board.queues ? "ready" : "loading"} item={asset} calls={board.calls} bookingPath={bookingPath}
             onClose={() => { setAsset(null); requestAnimationFrame(() => wrapperRef.current?.focus({preventScroll: true})); }}
             locate={id => { setAsset(null); clearFilters(); chooseSuggestion(id); }} />}
           <p id="clinic3d-kb-help" className="sr-only">

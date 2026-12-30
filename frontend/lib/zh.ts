@@ -342,7 +342,7 @@ export const zh = {
   "clinic.counterView": "接待台",
   "clinic.waitingView": "候诊大厅",
   "clinic.gateHelp": "面向门诊楼，右转前往取号处和接待台（P203），左转前往座位区（P303）。",
-  "clinic.deskHelp": "两台扫码取号机位于 01 至 04 号窗口左侧。请到取号机取号，地图不提供取号服务。",
+  "clinic.deskHelp": "01–04 号柜台左侧有两台取号机。点击取号或用手机扫描二维码。",
   "clinic.waitHelp": "请查看显示屏上的排队号和窗口号。",
   "clinic.viewDetails": "查看 {code} 详情",
   "clinic.legendTitle": "区域图例",

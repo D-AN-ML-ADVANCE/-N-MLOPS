@@ -1,9 +1,10 @@
 import { useEffect, useRef } from "react";
 import Link from "next/link";
+import { QRCodeSVG } from "qrcode.react";
 import { X } from "lucide-react";
 import MyAftercare from "@/components/MyAftercare";
 import { useI18n } from "@/lib/i18n";
-import { roomById } from "@/lib/clinic2d-data";
+import { CLINIC_ROOMS, roomById } from "@/lib/clinic2d-data";
 import { roomNameFor, servicesFor, textFor } from "@/lib/clinic2d-i18n";
 import type { FurnitureObject } from "./clinic3d/furnitureSpec";
 
@@ -21,14 +22,31 @@ export const lookLabels = {
 
 type Props = {
   item: FurnitureObject;
+  boardState: "loading" | "failed" | "ready";
   calls: readonly { code: string; token: number }[];
   bookingPath: string;
   onClose(): void;
   locate(id: string): void;
 };
 
-export default function AssetDialog({item, calls, bookingPath, onClose, locate}: Props) {
+export default function AssetDialog({item, calls, boardState, bookingPath, onClose, locate}: Props) {
   const {t, locale} = useI18n();
+  const [failed, empty, live] = {
+    en: ["Queue unavailable", "No numbers are being called", "Now calling"],
+    vi: ["Không tải được hàng chờ", "Chưa gọi số", "Đang gọi số"],
+    es: ["Cola no disponible", "No se está llamando a nadie", "Turnos actuales"],
+    fr: ["File indisponible", "Aucun appel en cours", "Numéros appelés"],
+    zh: ["排队信息暂不可用", "暂无叫号", "正在叫号"],
+    hi: ["कतार की जानकारी उपलब्ध नहीं है", "अभी कोई टोकन नहीं बुलाया जा रहा है", "अभी बुलाए जा रहे टोकन"],
+  }[locale];
+  const scan = {
+    en: "Scan to start on your phone. This is not a visit ticket.",
+    vi: "Quét để lấy số trên điện thoại. Đây không phải vé khám.",
+    fr: "Scannez pour commencer sur mobile. Ce code n’est pas un ticket.",
+    es: "Escanea para empezar en tu móvil. Este código no es un turno.",
+    zh: "扫码在手机上开始办理。此码不是就诊凭证。",
+    hi: "फ़ोन पर शुरू करने के लिए स्कैन करें। यह आपका टोकन नहीं है।",
+  }[locale];
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const dialog = ref.current!;
@@ -50,13 +68,28 @@ export default function AssetDialog({item, calls, bookingPath, onClose, locate}:
       <div className="grid gap-3">
         {waiting && <>
           <p>{t("clinic.waitHelp")}</p>
-          {calls.map(({code, token}) => <div key={code} className="flex justify-between rounded-lg bg-surface-muted p-3 font-bold"><span>{code}</span><span>#{token}</span></div>)}
+          <p role="status" className="font-bold">
+            {boardState === "loading" ? t("common.loading") : boardState === "failed" ? failed : calls.length ? live : empty}
+          </p>
+          {boardState === "ready" && calls.map(({code, token}) => {
+            const target = CLINIC_ROOMS.find(r => r.code === code);
+            return (
+              <button key={code} type="button" disabled={!target} onClick={() => target && locate(target.id)}
+                className="flex min-h-11 items-center justify-between rounded-lg bg-surface-muted p-3 font-bold enabled:underline enabled:hover:bg-emerald-700 enabled:hover:text-white">
+                <span>{code}</span><span>#{token}</span>
+              </button>
+            );
+          })}
           <Link className={action} href="/opds">{t("clinic.opdQueue")}</Link>
         </>}
         {desk && <>
           <Link className={action} href={bookingPath}>{t(bookingPath.startsWith("/queue/") ? "nav.checkToken" : "landing.primaryCta")}</Link>
           <Link className="grid min-h-11 place-items-center underline" href="/check-token">{t("nav.checkToken")}</Link>
         </>}
+        {item.kind === "ticket" && <figure className="grid justify-items-center gap-2 border-t border-border pt-3 text-center">
+          <QRCodeSVG size={185} marginSize={4} level="M" value={new URL("/verify", window.location.origin).href} title={scan} />
+          <figcaption className="text-ink-muted">{scan}</figcaption>
+        </figure>}
         {room && !waiting && !desk && <>
           <p className="font-bold">{room.code} · {textFor(room.hours, locale)}</p>
           <ul className="list-disc space-y-1 pl-5">{servicesFor(room.services, locale).map(s => <li key={s}>{s}</li>)}</ul>

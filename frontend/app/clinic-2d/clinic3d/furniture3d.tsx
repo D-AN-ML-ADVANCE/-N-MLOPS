@@ -22,7 +22,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, Suspense } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { useGLTF } from "@react-three/drei";
-import { wallBoxesForRoom } from "./sceneSpec";
+import { hiddenByWall } from "./lineOfSight";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { CLINIC_ROOMS, ROOM_FURNITURE } from "@/lib/clinic2d-data";
 import {
@@ -313,6 +313,7 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
 }
 
 export interface ClinicFurnitureProps {
+  locale?: string;
   calls?: readonly { code: string; token: number }[];
   onAsset?: (item: FurnitureObject) => void;
   /** Default true. `false` renders nothing (empty group). */
@@ -535,8 +536,6 @@ const solid: Part[] = [[0, 0, 0, 1, 1, 1]];
 type BoxInstance = { item: FurnitureObject; part: Part };
 
 // All parts share one instanced draw and one shadow draw.
-const walls = CLINIC_ROOMS.flatMap(room => wallBoxesForRoom(room)).map(({cx, cz, w, d, h, y0}) =>
-  new THREE.Box3(new THREE.Vector3(cx-w/2, y0, cz-d/2), new THREE.Vector3(cx+w/2, y0+h, cz+d/2)));
 const interactive = new Set<FurnitureKind>([
   "checkin", "ticket", "calls", "waiting_chair", "seat_bank", "bench_stone", "wheelchair", "ambulance",
   "drug_shelf", "reception_counter", "desk", "lab_bench", "exam_table", "bed", "ecg_monitor", "ventilator",
@@ -550,8 +549,7 @@ function pick(event: ThreeEvent<MouseEvent>, item: FurnitureObject | undefined, 
   if (!item || !interactive.has(item.kind) || event.delta >= 6 || event.button !== 0) return;
   const reach = item.kind === "calls" ? 10 : item.kind === "ticket" || item.kind === "checkin" ? 5 : 4;
   if (event.distance > reach) return;
-  const hit = new THREE.Vector3();
-  if (walls.some(box => event.ray.intersectBox(box, hit) && hit.distanceTo(event.ray.origin) < event.distance - .01)) return;
+  if (hiddenByWall(event.ray, event.distance)) return;
   open(item);
 }
 
@@ -663,7 +661,15 @@ function FurnitureInstances({
 }
 
 // One atlas and one draw for all south-facing signs, including the kiosks.
-function HallSigns({ items, calls, onAsset }: { items: FurnitureObject[] } & Pick<ClinicFurnitureProps, "calls" | "onAsset">) {
+const signWords: Record<string, string[]> = {
+  vi: ["LẤY SỐ", "CHẠM ĐỂ CHỌN", "SẢNH CHỜ", "TIẾP ĐÓN"],
+  en: ["TICKETS", "TAP TO START", "WAITING", "RECEPTION"],
+  fr: ["TICKETS", "TOUCHER ICI", "ATTENTE", "ACCUEIL"],
+  es: ["TURNOS", "TOCA AQUÍ", "ESPERA", "RECEPCIÓN"],
+  zh: ["取号", "点击开始", "等候区", "接待处"],
+  hi: ["टोकन", "यहाँ छुएँ", "प्रतीक्षा", "स्वागत"],
+};
+function HallSigns({ items, calls, onAsset, locale = "en" }: { items: FurnitureObject[] } & Pick<ClinicFurnitureProps, "calls" | "onAsset" | "locale">) {
   const signs = useMemo(() => {
     if (typeof document === "undefined") return null;
     const canvas = document.createElement("canvas");
@@ -680,21 +686,17 @@ function HallSigns({ items, calls, onAsset }: { items: FurnitureObject[] } & Pic
       ctx.font = `bold ${size}px Arial, sans-serif`;
       ctx.fillText(text, x, y);
     }
-    label("LẤY SỐ", 200, 58, 75);
-    label("CHẠM ĐỂ CHỌN", 200, 451, 40, "#73f0de");
+    const [ticket, tap, waiting, reception] = signWords[locale] ?? signWords.en;
+    label(ticket, 200, 60, 70);
+    label(tap, 200, 450, 38, "#73f0de");
+    // A ticket glyph, not a fake scan target. The full-size public QR opens on tap.
     ctx.fillStyle = "white";
-    ctx.fillRect(52, 102, 296, 296);
-    // Decorative 13×13 motif, not an encoded ticket or a scan target.
+    ctx.fillRect(56, 145, 288, 200);
     ctx.fillStyle = ink;
-    for (let row = 0; row < 13; row++) {
-      for (let col = 0; col < 13; col++) {
-        const corner = (row < 6 && col !== 6) || (row > 6 && col < 6);
-        const r = Math.max(Math.abs(Math.min(row, 12 - row) - 2), Math.abs(Math.min(col, 12 - col) - 2));
-        if (corner ? r === 2 || r === 0 : (row * 7 + col * 3 + row * col) % 11 < 5) {
-          ctx.fillRect(70 + col * 20, 120 + row * 20, 20, 20);
-        }
-      }
+    for (const x of [56, 344]) {
+      ctx.beginPath(); ctx.arc(x, 245, 26, 0, 2 * Math.PI); ctx.fill();
     }
+    label("#", 200, 256, 170, ink);
     for (let i = 0; i < 4; i++) {
       label(`0${i + 1}`, 712, 64 + i * 128, 112, "#ffdc91");
       const y = 512 + Math.floor(i / 2) * 256;
@@ -703,8 +705,8 @@ function HallSigns({ items, calls, onAsset }: { items: FurnitureObject[] } & Pic
       label(call?.code ?? "OPD", x, y + 60, call && call.code.length > 6 ? 54 : 70);
       label(call ? "#" + call.token : "—", x, y + 180, call && call.token > 9999 ? 90 : 120, "#73f0de");
     }
-    label("← P303  SẢNH CHỜ", 497, 41, 15, "#a4f5e6");
-    label("P203  QR • TIẾP ĐÓN →", 497, 122, 13, "#ffdc91");
+    label("← P303  " + waiting, 497, 41, 15, "#a4f5e6");
+    label("P203  " + reception + " →", 497, 122, 13, "#ffdc91");
     const planes: THREE.PlaneGeometry[] = [];
     const targets: FurnitureObject[] = [];
     for (const item of items) {
@@ -734,7 +736,7 @@ function HallSigns({ items, calls, onAsset }: { items: FurnitureObject[] } & Pic
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     return { geometry, map, targets };
-  }, [items, calls]);
+  }, [items, calls, locale]);
   useEffect(() => () => {
     signs?.geometry.dispose();
     signs?.map.dispose();
@@ -749,7 +751,7 @@ function HallSigns({ items, calls, onAsset }: { items: FurnitureObject[] } & Pic
   );
 }
 
-export function ClinicFurniture({ visible = true, objects, calls, onAsset }: ClinicFurnitureProps) {
+export function ClinicFurniture({ visible = true, objects, calls, onAsset, locale }: ClinicFurnitureProps) {
   // PERF v93: one flat list (item + catalogue colour) for the single
   // instanced mesh; tree asset kinds stay on the GLB path below.
   const base = useMemo(() => objects ?? buildAllFurniture(CLINIC_ROOMS), [objects]);
@@ -809,7 +811,7 @@ export function ClinicFurniture({ visible = true, objects, calls, onAsset }: Cli
 
   return (
     <group name="clinic-furniture">
-      <HallSigns items={base} calls={calls} onAsset={onAsset} />
+      <HallSigns locale={locale} items={base} calls={calls} onAsset={onAsset} />
       {boxItems.length > 0 ? <FurnitureInstances onAsset={onAsset} items={boxItems} geometry={unitBox} /> : null}
       {wheelItems.length > 0 ? <FurnitureInstances onAsset={onAsset} items={wheelItems} geometry={wheel} /> : null}
       {[...groupedByAssetKind.entries()].map(([kind, items]) => (

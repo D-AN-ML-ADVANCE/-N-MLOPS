@@ -342,7 +342,7 @@ export const fr = {
   "clinic.counterView": "Guichets d’accueil",
   "clinic.waitingView": "Salle d’attente",
   "clinic.gateHelp": "Face à la clinique, tournez à droite pour les tickets et l’accueil (P203) ou à gauche pour vous asseoir (P303).",
-  "clinic.deskHelp": "Les deux bornes QR se trouvent à gauche des guichets 01 à 04. Retirez votre ticket aux bornes, pas sur ce plan.",
+  "clinic.deskHelp": "Deux bornes à gauche des guichets 01–04. Touchez une borne pour prendre un ticket ou scannez le QR avec votre téléphone.",
   "clinic.waitHelp": "Repérez votre numéro de ticket et votre guichet sur les écrans.",
   "clinic.viewDetails": "Voir les détails de {code}",
   "clinic.legendTitle": "Légende des zones",

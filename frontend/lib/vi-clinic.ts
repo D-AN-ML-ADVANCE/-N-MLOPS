@@ -55,7 +55,7 @@ export const viClinic = {
   "clinic.counterView": "Quầy tiếp đón",
   "clinic.waitingView": "Sảnh chờ",
   "clinic.gateHelp": "Khi nhìn về phía khu khám bệnh, rẽ phải để lấy số và đăng ký (P203) hoặc rẽ trái để đến khu ghế chờ (P303).",
-  "clinic.deskHelp": "Hai máy lấy số bằng mã QR nằm bên trái các quầy 01–04. Hãy lấy số tại máy, không phải trên bản đồ này.",
+  "clinic.deskHelp": "Hai máy lấy số ở bên trái quầy 01–04. Chọn máy để lấy số hoặc quét QR bằng điện thoại.",
   "clinic.waitHelp": "Theo dõi màn hình để biết số thứ tự của bạn và quầy cần đến.",
   "clinic.viewDetails": "Xem chi tiết phòng {code}",
   "clinic.legendTitle": "Chú giải khu vực",

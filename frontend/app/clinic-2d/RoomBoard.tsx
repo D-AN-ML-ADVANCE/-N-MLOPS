@@ -60,14 +60,15 @@ export function useRoomBoard() {
     let pending = false;
     let retryAfter = 0;
     async function refresh() {
-      if (document.hidden || pending || !navigator.onLine) return;
+      if (!navigator.onLine) { invalidate(); return; }
+      if (document.hidden || pending) return;
       pending = true;
       try {
         const response = await fetchWithTimeout(apiUrl("/opds"), { signal, cache: "no-store" });
         if (!response.ok) throw new Error("OPD unavailable");
         const rows: unknown = await response.json();
         if (!Array.isArray(rows)) throw new Error("Invalid OPD response");
-        if (!signal.aborted) {
+        if (!signal.aborted && navigator.onLine) {
           window.clearTimeout(expiry);
           expiry = window.setTimeout(invalidate, 30000);
           const next = verifiedQueues(rows);
