@@ -21,7 +21,7 @@ import jwt
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from models.user import User  # noqa: F401  (ensures the table is registered)
+from models.user import User, PortalAccess  # noqa: F401  (ensures the table is registered)
 from database import SessionLocal, resolve_app_env  # noqa: E402
 
 ALGORITHM = "HS256"
@@ -126,6 +126,7 @@ def create_token(
     name: str | None = None,
     phone: str | None = None,
     minutes: int | None = None,
+    revision: int = 0,
 ) -> str:
     if kind not in {"staff", "patient"}:
         raise ValueError(f"unknown token kind: {kind!r}")
@@ -148,6 +149,8 @@ def create_token(
         "iat": now,
         "exp": now + timedelta(minutes=minutes),
     }
+    if revision:
+        payload['revision'] = revision
     if role is not None:
         payload["role"] = role
     if name is not None:
@@ -191,7 +194,10 @@ def _active_employee(claims: dict) -> bool:
     if not 0 < employee_id <= 2147483647:
         return False
     with SessionLocal() as session:
-        return session.query(User.id).filter_by(id=employee_id, role=claims.get('role'), is_active=True).first() is not None
+        row = (session.query(User.id, PortalAccess.revision)
+               .outerjoin(PortalAccess, PortalAccess.user_id == User.id)
+               .filter(User.id == employee_id, User.role == claims.get('role'), User.is_active.is_(True)).first())
+        return row is not None and claims.get('revision', 0) == (row.revision or 0)
 
 
 def require_role(*roles: str):

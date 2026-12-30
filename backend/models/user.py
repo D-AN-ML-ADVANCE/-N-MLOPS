@@ -21,3 +21,11 @@ class User(Base):
     department_id = Column(Integer, ForeignKey("departments.id"), nullable=True)
     # DB-DEEP2: NOT NULL for new DBs (backfill covers old DBs in ensure path).
     is_active = Column(Boolean, default=True, nullable=False)
+
+
+class PortalAccess(Base):
+    """Additional 3D permissions only; never confer clinical API authority."""
+    __tablename__ = 'portal_access'
+    user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
+    rooms = Column(String, nullable=False, default='')
+    revision = Column(Integer, nullable=False, default=0)

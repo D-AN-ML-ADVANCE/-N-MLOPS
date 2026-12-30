@@ -65,6 +65,7 @@ import care
 import aftercare
 import presence
 import appointments
+import accounts
 from phone_numbers import PatientPhone
 from sms_delivery import send_sms, sms_prefixes, provider as sms_provider
 from schemas.patient import PatientCreate, PriorityUpdate
@@ -729,7 +730,7 @@ class SecurityHeadersMiddleware:
                 message = dict(message)
                 kept = [(k, v) for k, v in message.get("headers") or []
                         if k.lower() not in self._strip]
-                if scope.get('path', '').startswith('/aftercare/'):
+                if scope.get('path', '').startswith(('/aftercare/', '/auth/')) and scope['path'] != '/auth/otp-options':
                     kept = [(k, v) for k, v in kept if k.lower() != b'cache-control']
                     kept.append((b'cache-control', b'private, no-store'))
                 message["headers"] = kept + list(self._headers)
@@ -789,6 +790,7 @@ app.include_router(care.router)
 app.include_router(aftercare.router)
 app.include_router(appointments.router)
 app.include_router(presence.router)
+app.include_router(accounts.router)
 
 
 # --------------------------------------------------
@@ -1362,6 +1364,7 @@ def _patient_session(phone: str):
 
 
 class StaffLoginRequest(BaseModel):
+    portal: Literal['admin', 'staff', 'hospital'] | None = None
     employee_code: str = Field(..., min_length=4, max_length=40)
     pin: str = Field(..., pattern=r"^[0-9]{4,8}$")
 
@@ -1372,19 +1375,20 @@ def staff_login(payload: StaffLoginRequest, db: Session = Depends(get_db)):
     code = payload.employee_code.strip().upper()
     check_login_rate_limit(code)
 
-    user = (
-        db.query(User)
-        .filter(User.employee_code == code, User.is_active == True)
-        .first()
-    )
+    row = (db.query(User, accounts.PortalAccess.revision)
+           .outerjoin(accounts.PortalAccess, accounts.PortalAccess.user_id == User.id)
+           .filter(User.employee_code == code, User.is_active.is_(True)).first())
+    user, revision = row if row else (None, 0)
 
     if not user or not verify_pin(payload.pin, user.pin_hash):
         record_login_failure(code)
         raise HTTPException(status_code=401, detail="Invalid employee code or PIN.")
 
     reset_login_attempts(code)
+    if payload.portal and payload.portal != user.role:
+        return JSONResponse({'role': user.role}, status_code=403)
     token = create_token(
-        kind="staff", subject=str(user.id), role=user.role, name=user.name
+        kind="staff", subject=str(user.id), role=user.role, name=user.name, revision=revision or 0
     )
     return {
         "access_token": token,
