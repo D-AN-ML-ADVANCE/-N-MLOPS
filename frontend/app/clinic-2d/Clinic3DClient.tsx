@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import MapSettings, { defaults, readSettings, settingsKey, settingsText, type Preferences } from "./MapSettings";
 import AssetDialog, { lockLabels, lookLabels } from "./AssetDialog";
 import type { FurnitureObject } from "./clinic3d/furnitureSpec";
 import { usePatientSession } from "@/lib/auth";
@@ -15,7 +16,7 @@ import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
   ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
-  ChevronsUp, Lock, LockOpen, Mouse, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
+  ChevronsUp, Settings, Lock, LockOpen, Mouse, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
 } from "lucide-react";
 import {
   CLINIC_ROOMS, isForecourt,
@@ -203,6 +204,9 @@ export default function Clinic3DClient() {
   const board = useRoomBoard();
   const [doorOpen, setDoorOpen] = useState(false);
   const [preview, setPreview] = useState<ClinicSceneProps["preview"]>();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [preferences, setPreferences] = useState(defaults);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [floating, setFloating] = useState(true);
   function toggleLayout() {
     setFloating(!floating);
@@ -239,6 +243,22 @@ export default function Clinic3DClient() {
   const [asset, setAsset] = useState<FurnitureObject | null>(null);
   const look = lookLabels[locale];
   const [locked, setLocked] = useState(false);
+  function applyPreferences(value: Preferences) {
+    setPreferences(value);
+    setGear(value.gear);
+    setFollow(value.follow);
+    setLocked(value.locked);
+    setFloating(value.floating);
+  }
+  function savePreferences(value: Preferences) {
+    applyPreferences(value);
+    try {
+      localStorage.setItem(settingsKey, JSON.stringify(value));
+      localStorage.setItem("queueless.clinic.layout", value.floating ? "float" : "dock");
+      setSaveFailed(false);
+    } catch { setSaveFailed(true); }
+    setSettingsOpen(false);
+  }
   const lockAction = lockLabels[locale][locked ? 1 : 0];
   const touchWalk = mode === "walk" && isCoarse;
   const [joy, setJoy] = useState({ x: 0, y: 0 });
@@ -247,8 +267,8 @@ export default function Clinic3DClient() {
   const stick = useRef<number | null>(null);
   useEffect(() => {
     const view = wrapperRef.current;
-    view?.dispatchEvent(new Event(asset ? "clinic-pause" : "clinic-look"));
-    if (asset || mode !== "walk" || !view) return;
+    view?.dispatchEvent(new Event(asset || settingsOpen ? "clinic-pause" : "clinic-look"));
+    if (asset || settingsOpen || mode !== "walk" || !view) return;
     function toggle(e: KeyboardEvent) {
       if ((e.code !== "KeyM" && e.code !== "KeyL") || e.shiftKey || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
       if ((e.target as HTMLElement)?.closest?.("input,textarea,select,dialog,[contenteditable]")) return;
@@ -258,7 +278,7 @@ export default function Clinic3DClient() {
     }
     window.addEventListener("keydown", toggle);
     return () => window.removeEventListener("keydown", toggle);
-  }, [mode, asset, follow, locked]);
+  }, [mode, asset, settingsOpen, follow, locked]);
   const releaseStick = useCallback(() => {
     stick.current = null;
     setJoy({ x: 0, y: 0 });
@@ -471,9 +491,7 @@ export default function Clinic3DClient() {
     const onRm = () => setReducedMotion(rm.matches);
     onRm();
     rm.addEventListener("change", onRm);
-    try {
-      if (localStorage.getItem("queueless.clinic.layout") === "dock") setFloating(false);
-    } catch { /* Storage is optional. */ }
+    applyPreferences(readSettings());
     const coarseMq = window.matchMedia("(pointer: coarse)");
     const onCoarse = () => setIsCoarse(coarseMq.matches);
     onCoarse();
@@ -699,7 +717,7 @@ export default function Clinic3DClient() {
   }, [journeyWalkActive, standardJourney, queueGuardedScrollRestore]);
 
   const handleModeChange = useCallback((next: ClinicMode, reason?: ModeRequestReason) => {
-    if (next === "overview") { setGear(1); setJourneyWalkActive(false); }
+    if (next === "overview") { setGear(preferences.gear); setJourneyWalkActive(false); }
     setPreview(undefined);
     setMode(next);
     // Vào walk bằng nút/phím 2: CHỈ respawn khi đã ở walk (tránh đệ quy
@@ -710,7 +728,7 @@ export default function Clinic3DClient() {
     // trong controls.ts = false và WASD/1/2 không ăn. Đưa focus về wrapper 3D
     // ngay trong handler (đồng bộ, trước re-render) để bàn phím đi bộ được liền.
     if (reason === "button" || reason === "key2") wrapperRef.current?.focus({ preventScroll: true });
-  }, [mode]);
+  }, [mode, preferences.gear]);
 
   const handleSceneSelect = useCallback((id: string) => {
     selectRoom(id);
@@ -776,7 +794,7 @@ export default function Clinic3DClient() {
   function goHome() {
     setPreview(undefined);
     setJourneyWalkActive(false);
-    setGear(1);
+    setGear(preferences.gear);
     setMode("overview");
     sceneRef.current?.goHomeOverview();
   }
@@ -898,6 +916,7 @@ export default function Clinic3DClient() {
           appearance: none;
           display: none;
         }
+        [data-minimap="false"] .clinic-minimap { display: none; }
         .clinic-full-view { display: flex; flex-direction: column; flex: 1 0 auto; }
         @media (min-width: 600px) and (max-height: 540px) {
           :fullscreen .clinic-mode-bar, :fullscreen .clinic-picker-bar { padding-block: 3px; }
@@ -1241,14 +1260,19 @@ export default function Clinic3DClient() {
               <button type="button" data-look-toggle disabled={locked} aria-pressed={!locked && follow} aria-label={look[0]} aria-keyshortcuts="M"
                 title={look.join(" / ") + " (M)"} onClick={() => { setFollow(value => !value); wrapperRef.current?.focus({ preventScroll: true }); }}
                 className={`hidden min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border px-2 text-sm font-bold sm:flex disabled:opacity-50 ${!locked && follow ? "border-emerald-700 bg-emerald-700 text-white" : "border-border bg-surface text-ink"}`}>
-                <Mouse size={18} aria-hidden="true" /><span className="hidden lg:inline">{look[follow ? 0 : 1]} · M</span>
+                <Mouse size={18} aria-hidden="true" /><span className="hidden 2xl:inline">{look[follow ? 0 : 1]} · M</span>
               </button>
               </>
             )}
+            <button type="button" data-map-settings aria-haspopup="dialog" title={settingsText[locale][0]} aria-label={settingsText[locale][0]}
+              onClick={() => { releaseStick(); setShift(false); setSettingsOpen(true); }}
+              className="ml-auto flex h-11 shrink-0 items-center justify-center gap-1 rounded-xl border border-border-strong bg-surface px-3 text-sm font-bold text-ink shadow-sm hover:bg-canvas">
+              <Settings size={19} aria-hidden="true"/><span className="hidden xl:inline">{settingsText[locale][0]}</span>
+            </button>
             <button type="button" onClick={toggleLayout}
               aria-label={t(floating ? "clinic.dockControls" : "clinic.floatControls")}
               title={t(floating ? "clinic.dockControls" : "clinic.floatControls")}
-              className="clinic-layout-toggle ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border-strong bg-surface text-ink shadow-sm hover:bg-canvas focus-visible:ring-2 focus-visible:ring-emerald-500">
+              className="clinic-layout-toggle hidden sm:flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-border-strong bg-surface text-ink shadow-sm hover:bg-canvas focus-visible:ring-2 focus-visible:ring-emerald-500">
               {floating ? <PanelBottom size={20} aria-hidden="true" /> : <Gamepad2 size={20} aria-hidden="true" />}
             </button>
             {isFullscreen && (
@@ -1267,7 +1291,11 @@ export default function Clinic3DClient() {
             <div
               ref={wrapperRef}
               data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
-              data-paused={!!asset}
+              data-paused={!!asset || settingsOpen}
+              data-sensitivity={preferences.sensitivity}
+              data-invert={preferences.invert}
+              data-steady={preferences.steady}
+              data-minimap={preferences.minimap}
               tabIndex={0}
               role="group"
               aria-label={`${t("clinic.viewportAria")} ${mode === "walk" ? t("clinic.modeAriaWalk") : t("clinic.modeAriaOverview")}`}
@@ -1423,6 +1451,9 @@ export default function Clinic3DClient() {
           </div>
 
           </div>
+          {settingsOpen && <MapSettings initial={{...preferences, floating, gear, follow, locked}}
+            close={() => setSettingsOpen(false)} save={savePreferences} />}
+          {saveFailed && <p role="status" className="bg-surface p-2 text-sm text-ink">{settingsText[locale][11]}</p>}
           {asset && <AssetDialog boardState={board.failed ? "failed" : board.queues ? "ready" : "loading"} item={asset} calls={board.calls} bookingPath={bookingPath}
             onClose={() => { setAsset(null); requestAnimationFrame(() => wrapperRef.current?.focus({preventScroll: true})); }}
             locate={id => { setAsset(null); clearFilters(); chooseSuggestion(id); }} />}

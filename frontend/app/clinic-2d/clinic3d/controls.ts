@@ -248,10 +248,11 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     const velocity = distance / dt;
     const effort = Math.min(1, velocity / (WALK_SPEED_MPS * WALK_SPRINT_MULT));
     stride += Math.min(distance * 8, dt * 19);
-    bob = !reducedMotion && distance > 0 ? Math.sin(stride) * (0.008 + effort * 0.012) * Math.min(1, velocity) : 0;
-    const target = walkFov + (reducedMotion ? 0 : Math.max(0, effort - 0.2) * 5);
+    const steady = reducedMotion || container.dataset.steady === "true";
+    bob = !steady && distance > 0 ? Math.sin(stride) * (0.008 + effort * 0.012) * Math.min(1, velocity) : 0;
+    const target = walkFov + (steady ? 0 : Math.max(0, effort - 0.2) * 5);
     if (camera.fov !== target) {
-      camera.fov = reducedMotion || Math.abs(target - camera.fov) < 0.04 ? target
+      camera.fov = steady || Math.abs(target - camera.fov) < 0.04 ? target
         : target + (camera.fov - target) * Math.exp(-14 * dt);
       camera.updateProjectionMatrix();
     }
@@ -662,6 +663,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
   function turnView(dx: number, dy: number, sensitivity: number) {
     if (!dx && !dy) return;
+    sensitivity *= Number(container.dataset.sensitivity) || 1;
+    if (container.dataset.invert === "true") dy = -dy;
     walk.yawDeg = ((walk.yawDeg + dx * DRAG_YAW_DEG_PER_PX * sensitivity) % 360 + 360) % 360;
     // Kéo lên (dy<0) -> nhìn lên: pitch cộng theo -dy.
     walk.pitchDeg = clamp(walk.pitchDeg - dy * DRAG_PITCH_DEG_PER_PX * sensitivity, -WALK_PITCH_CLAMP_DEG, WALK_PITCH_CLAMP_DEG);
