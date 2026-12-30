@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BookOpen, Building2, ChevronDown, CloudSun, DoorOpen, Hand, Keyboard, Monitor, Navigation, RotateCcw, Route, X } from "lucide-react";
+import {actions} from './interactions';
 import { useI18n } from "@/lib/i18n";
 import { lookLabels, lockLabels } from "./AssetDialog";
 
@@ -205,7 +206,8 @@ export default function MapSettings({initial, close, save}: Props) {
                 <th scope="row" className="w-1/3 py-3 pr-2"><Icon aria-hidden size={20} className="mb-1 text-primary"/>{topic}</th>
                 <td className="py-3">{instruction}</td>
               </tr>;
-            })}<tr className="border-t border-border"><th scope="row" className="p-2 text-left">G · V · E · F</th><td className="p-2">G: {keys[0]} / {keys[1]} · V: {keys[2]} · E: {keys[4]} · F: {keys[5]} / {keys[6]}</td></tr></tbody>
+            })}<tr className="border-t border-border"><th scope="row" className="p-2 text-left">G · V · E · F</th><td className="p-2">G: {keys[0]} / {keys[1]} · V: {keys[2]} · E: {keys[4]} · F: {keys[5]} / {actions[locale][4]} / {keys[6]}</td></tr>
+            <tr className="border-t border-border"><th scope="row" className="p-2">{actions[locale][0]}</th><td className="p-2">P604 · {actions[locale][1]}<br/>P203 · {actions[locale][2]}<br/>P603 · {actions[locale][3]}<br/>P303 · {actions[locale][8]}</td></tr></tbody>
           </table>
           <fieldset>
             <legend className="mb-2 font-bold">{labels[1]}</legend>

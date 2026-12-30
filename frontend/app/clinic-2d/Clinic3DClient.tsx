@@ -7,6 +7,8 @@ import CallTicker from './CallTicker';
 import {sampleCatalog} from './sampleCatalog';
 import AutoRoute from './AutoRoute';
 import WeatherBar, {useCityWeather} from './WeatherBar';
+import {flushSync} from 'react-dom';
+import {actions} from './interactions';
 import WalkActions from './WalkActions';
 import MapSettings, { defaults, readSettings, settingsKey, settingsText, type Preferences } from "./MapSettings";
 import AssetDialog, { lockLabels, lookLabels } from "./AssetDialog";
@@ -21,7 +23,7 @@ import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
   ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
-  ChevronsUp, Settings, Lock, LockOpen, Mouse, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
+  Ambulance, Bed, LockKeyhole, Armchair, ChevronsUp, Settings, Lock, LockOpen, Mouse, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
 } from "lucide-react";
 import {
   CLINIC_ROOMS, isForecourt,
@@ -790,10 +792,11 @@ export default function Clinic3DClient() {
     wrapperRef.current?.focus({ preventScroll: true });
   }
 
-  function visitStation(station: "kiosk" | "counter" | "waiting") {
+  const stationNames=actions[locale];
+  function visitStation(station: "kiosk" | "counter" | "waiting" | "chair" | "ambulance" | "locker" | "bed") {
     clearFilters();
     setJourneyWalkActive(false);
-    selectRoom(station === "waiting" ? "p303" : "p203");
+    selectRoom(station === "waiting" || station==='chair' ? "p303" : station==='ambulance'?'p604':station==='bed'?'p603':"p203");
     setExterior(false);
     setMode("walk");
     setPreview({ station, narrow: (wrapperRef.current?.clientWidth ?? 0) < 600 });
@@ -1407,7 +1410,7 @@ export default function Clinic3DClient() {
                   onContextRestored={handleContextRestored}
                 />
               </SceneBoundary>
-              {mode==='walk' && preferences.hints && sceneReady && !webglError && <span aria-hidden="true" className={'pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-900 shadow '+(target?'size-3 bg-teal-300':'size-1.5 bg-white')}/>}
+              {mode==='walk' && !seated && preferences.hints && sceneReady && !webglError && <span aria-hidden="true" className={'pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-900 shadow '+(target?'size-3 bg-teal-300':'size-1.5 bg-white')}/>}
               {webglError ? (
                 <div role="alert" className="absolute inset-x-3 flex flex-col items-start gap-2 top-3 z-40 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-900 shadow">
                   {t("clinic.webglError")}
@@ -1430,7 +1433,7 @@ export default function Clinic3DClient() {
               {announcement}
             </div>
             <div className="clinic-controls flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border bg-surface px-2 py-1.5">
-              {touchWalk && (
+              {touchWalk && !seated && (
                 <div className="clinic-pad grid w-full select-none grid-cols-[92px_minmax(92px,1fr)_56px] gap-1 sm:max-w-[272px]">
                   <div
                     aria-hidden="true"
@@ -1505,7 +1508,7 @@ export default function Clinic3DClient() {
                 <span className="min-w-0 truncate">{roomNameFor(selected, locale)}</span>
               </div>
               <div className="clinic-tools ml-auto flex select-none gap-1">
-                {!touchWalk && turnButtons}
+                {!touchWalk && !seated && turnButtons}
                 {mode === "walk" ? (
                   <button
                     type="button"
@@ -1530,6 +1533,14 @@ export default function Clinic3DClient() {
             close={() => setSettingsOpen(false)} save={savePreferences} />}
           {saveFailed && <p role="status" className="bg-surface p-2 text-sm text-ink">{settingsText[locale][11]}</p>}
           {asset && <AssetDialog boardState={board.failed ? "failed" : board.queues ? "ready" : "loading"} item={asset} calls={board.calls} bookingPath={bookingPath}
+            seated={seated} wheelchair={wheelchair}
+            canReach={target?.kind===asset.kind && target.cx===asset.cx && target.cz===asset.cz}
+            toggleWheel={()=>{setAsset(null);setWheelchair(v=>!v);}}
+            rest={()=>{
+              flushSync(()=>setAsset(null));
+              wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-seat',{detail:asset}));
+              wrapperRef.current?.focus({preventScroll:true});
+            }}
             onClose={() => setAsset(null)}
             locate={id => { setAsset(null); clearFilters(); chooseSuggestion(id); }} />}
           <p id="clinic3d-kb-help" className="sr-only">
@@ -1566,7 +1577,15 @@ export default function Clinic3DClient() {
               ))}
             </div>
           )}
-          {preview && !("roomId" in preview) && (
+          {!journeyWalkActive && sceneReady && !webglError && !graphicsInterrupted && !isFullscreen && <details className="border-t border-border bg-surface text-sm text-ink" data-interactions>
+            <summary className="cursor-pointer px-4 py-3 font-bold">{stationNames[0]}</summary>
+            <div className="grid grid-cols-2 gap-2 px-3 pb-3 sm:grid-cols-4">
+              {([['ambulance',1,Ambulance],['locker',2,LockKeyhole],['bed',3,Bed],['chair',8,Armchair]] as const).map(([station,index,Icon])=><button type="button" key={station} data-station={station} disabled={guide==='walking'} aria-pressed={preview?.station===station}
+                className="flex min-h-12 items-center gap-2 rounded-xl border border-border-strong p-2 text-left text-xs font-bold aria-pressed:bg-emerald-700 aria-pressed:text-white disabled:opacity-50"
+                onClick={()=>visitStation(station)}><Icon size={18} className="shrink-0"/>{stationNames[index]}</button>)}
+            </div>
+          </details>}
+          {preview && !("roomId" in preview) && ['counter','kiosk','waiting'].includes(preview.station) && (
             <div className="flex items-center justify-around gap-2 border-t border-border bg-white px-2 text-center text-sm font-bold">
               <Link className="inline-flex min-h-11 items-center text-emerald-800 underline" href={bookingPath}>{t(visit ? "nav.checkToken" : "landing.primaryCta")}</Link>
               <Link className="inline-flex min-h-11 items-center text-blue-700 underline" href="/opds">{t("clinic.opdQueue")}</Link>

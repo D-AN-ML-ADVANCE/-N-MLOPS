@@ -449,6 +449,12 @@ const parts: Partial<Record<FurnitureKind, Part[]>> = {
     [-.78, 1.01, 0, 3.54, 1.13, 1.92, enamel], [1.64, 1.01, 0, 1.3, .72, 1.76, glass],
     [1.58, 1.73, 0, 1.23, .13, 1.81, enamel], [1.6, 1.86, 0, .27, .15, 1.32, rescue],
     [1.6, 1.86, -.33, .28, .16, .64, "#278cff"], [2.56, .48, 0, .08, .29, .88, ink],
+    [-2.56, .44, 0, .025, 1.67, .035, rubber],
+    ...[-1,1].flatMap((side): Part[]=>[
+      [-2.56, 1.26, side*.46, .03, .57, .65, glass],
+      [-2.56, .83, side*.46, .03, .13, .9, rescue],
+      [-2.57, 1.02, side*.13, .04, .05, .17, rubber],
+    ]),
     [-.8, 2.14, 0, 1.2, .06, .36, rescue], [-.8, 2.14, 0, .36, .06, 1.2, rescue],
     ...[-1, 1].flatMap((side): Part[] => [
       [0, .78, side * .94, 5.1, .16, .04, rescue], [2.56, .8, side * .68, .08, .16, .36, headlight],
@@ -517,6 +523,12 @@ const parts: Partial<Record<FurnitureKind, Part[]>> = {
   ],
   desk: [[0, .9, 0, 1, .1, 1], [-.43, 0, 0, .05, .9, .87, steel],
     [.43, 0, 0, .05, .9, .87, steel], [0, .4, -.38, .81, .5, .06, enamel]],
+  personal_locker: [
+    [0,0,0,1,1,.94,ink], [0,.04,.47,.93,.93,.06,teal],
+    [.31,.45,.5,.16,.15,.06,rubber], [.31,.53,.535,.08,.02,.01,"#76fbd3"],
+    [0,.76,.5,.48,.1,.03,enamel], [0,.78,.52,.06,.06,.02,ink],
+    ...[.11,.15,.19].map((y):Part=>[0,y,.5,.56,.014,.02,ink]),
+  ],
   bedside_table: [[0, 0, 0, .86, .92, .85, enamel], [0, .92, 0, 1, .08, 1],
     [0, .59, .44, .82, .29, .03], [0, .73, .47, .32, .04, .06, rubber]],
   reception_counter: [[0, 0, 0, .9, .1, .77, rubber], [0, .1, 0, .96, .83, .88],
@@ -537,7 +549,7 @@ type BoxInstance = { item: FurnitureObject; part: Part };
 
 // All parts share one instanced draw and one shadow draw.
 export const interactive = new Set<FurnitureKind>([
-  "checkin", "ticket", "calls", "waiting_chair", "seat_bank", "bench_stone", "wheelchair", "ambulance",
+  "personal_locker", "bedside_table", "checkin", "ticket", "calls", "waiting_chair", "seat_bank", "bench_stone", "wheelchair", "ambulance",
   "drug_shelf", "reception_counter", "desk", "lab_bench", "exam_table", "bed", "ecg_monitor", "ventilator",
   "dental_chair", "oxygen_tank", "records_cabinet", "cart", "fridge", "wall_screen", "projector",
 ]);

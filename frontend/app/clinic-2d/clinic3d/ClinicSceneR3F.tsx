@@ -467,12 +467,17 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
         return { pos, yawDeg: Math.atan2(inward.x, -inward.y) * 180 / Math.PI, pitchDeg: inside ? -16 : east ? 26 : 21, fov: inside ? undefined : east ? 82 : 74 };
       }
       // Frame a single machine or call board on narrow screens, clear of touch controls.
-      const { narrow } = props.preview;
+      const { narrow, station } = props.preview;
+      // Safe standing points by the ER rear doors, P203 locker and P603 recovery bed.
+      if (station === 'chair') return {pos:toWorld(300,914),yawDeg:0,pitchDeg:-39};
+      if (station === 'ambulance') return {pos:toWorld(1192,431),yawDeg:129,pitchDeg:-9};
+      if (station === 'locker') return {pos:toWorld(815,869),yawDeg:0,pitchDeg:-19};
+      if (station === 'bed') return {pos:toWorld(1124,349),yawDeg:90,pitchDeg:-32};
       const [x, y] = {
         kiosk: [narrow ? 798 : 814.5, 948],
         counter: [919, 902],
         waiting: narrow ? [300, 914] : [365, 1006],
-      }[props.preview.station];
+      }[station];
       return { pos: toWorld(x, y), yawDeg: 0, pitchDeg: props.preview.station === "waiting" ? 0 : -8 };
     }, [props.preview]);
     const walkSpawnRef = useRef(walkSpawn);

@@ -23,7 +23,7 @@ export default function Target({controlsRef,onTarget,hints}:{controlsRef:{curren
       const x=item.cx-pose.pos.x,z=item.cz-pose.pos.z;
       if(Math.abs(x)>10 || Math.abs(z)>10) continue;
       const distance=Math.hypot(x,z), along=x*sx+z*sz;
-      const range=item.kind==='calls'?10:['ticket','checkin'].includes(item.kind)?4.5:2.2;
+      const range=item.kind==='ambulance'?4.5:item.kind==='calls'?10:['ticket','checkin'].includes(item.kind)?4.5:2.2;
       if(distance>range || along<.80*distance || distance<.1) continue;
       const cost=distance+8*(1-along/distance);
       if(cost>=score) continue;

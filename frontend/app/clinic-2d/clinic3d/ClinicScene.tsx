@@ -35,7 +35,7 @@ export interface ClinicSceneProps {
   showRoute: boolean;
   mode: ClinicMode;
   speed: 1 | 3 | 5;
-  preview?: { narrow: boolean; station: "kiosk" | "counter" | "waiting" } | { station: "inside" | "outside"; roomId: string };
+  preview?: { narrow: boolean; station: "kiosk" | "counter" | "waiting" | "chair" | "ambulance" | "locker" | "bed" } | { station: "inside" | "outside"; roomId: string };
   busyRooms: ReadonlySet<string>;
   boardState:'loading'|'failed'|'ready';
   calls: readonly { code: string; token: number; department?:string }[];

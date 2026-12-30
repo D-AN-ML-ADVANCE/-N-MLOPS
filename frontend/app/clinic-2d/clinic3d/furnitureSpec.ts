@@ -47,7 +47,7 @@ import {
 
 // ------------------------------------------------------------------- kinds
 export type FurnitureKind =
-  | "checkin" | "ticket" | "queue" | "seat_bank" | "calls" | "gate_post" | "gate_beam"
+  | "personal_locker" | "checkin" | "ticket" | "queue" | "seat_bank" | "calls" | "gate_post" | "gate_beam"
   // trong phòng (theo brief lane25)
   | "bed" | "bedside_table" | "exam_table" | "doctor_chair" | "waiting_chair"
   | "reception_counter" | "records_cabinet" | "drug_shelf" | "ecg_monitor"
@@ -76,6 +76,7 @@ export interface FurnitureKindDef {
 
 /** Catalogue: w/d/h = metres. Colour tags mirror the 2D SVG palette. */
 export const FURNITURE_KINDS: Record<FurnitureKind, FurnitureKindDef> = {
+  personal_locker: { labelVi: "Tủ đồ cá nhân", color: "#147a86", w: .84, d: .54, h: 1.8, collider: true, wallMount: false, y0: 0 },
   checkin: { labelVi: "Quầy đăng ký", color: "#147a86", w: 1.9, d: 1.55, h: 1.45, collider: true, wallMount: false, y0: 0 },
   ticket: { labelVi: "Máy lấy số", color: "#147a86", w: 0.76, d: 0.56, h: 1.86, collider: true, wallMount: false, y0: 0 },
   queue: { labelVi: "Dây phân luồng", color: "#147a86", w: 0.32, d: 3.2, h: 0.98, collider: true, wallMount: false, y0: 0 },
@@ -377,6 +378,7 @@ export function buildFurnitureForRoom(room: ClinicRoom): FurnitureObject[] {
       // Desk depth includes the operator's chair on the north side.
       [881, 919, 957, 995].forEach((x, i) => place("checkin", x, 843, i + 1));
       for (const x of [862, 900, 938, 976, 1014]) place("queue", x, 918);
+      place("personal_locker", 815, 839, 1);
       for (const x of [798, 831]) place("ticket", x, 884);
       return fixtures;
     case "p303":

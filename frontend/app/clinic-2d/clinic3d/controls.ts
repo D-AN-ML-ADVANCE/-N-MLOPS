@@ -72,6 +72,8 @@
  * chính nó xin. Toàn bộ khởi tạo nằm trong attach, không ở module scope.
  */
 import {arrival, arrivalYaw, boom, walkRadius} from './walkSpace';
+import type { FurnitureObject } from './furnitureSpec';
+import { hiddenByWall } from './lineOfSight';
 import {planWalk} from './walkPlanner';
 import * as THREE from "three";
 import { FLOOR_W, FLOOR_H, METRES_PER_UNIT } from "@/lib/clinic2d-data";
@@ -84,6 +86,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 export type ClinicMode = "overview" | "walk";
 
 export interface Vec2M { x: number; z: number } // metres, gốc tại tâm sàn
+
+type LyingPose = { top: number; rotated: boolean; pillow: boolean };
 
 export interface WalkSpawn { pos: Vec2M; yawDeg: number; pitchDeg?: number; fov?: number }
 
@@ -143,7 +147,7 @@ export interface ClinicControls {
   /** Để root tự lái RAF: gọi mỗi frame, tự trả true nếu cần render tiếp. */
   step(dtMs: number): boolean;
   getMode(): ClinicMode;
-  getWalkPose(): { pos: Vec2M; yawDeg: number; pitchDeg: number };
+  getWalkPose(): { pos: Vec2M; yawDeg: number; pitchDeg: number; lying?: LyingPose };
   dispose(): void;
 }
 
@@ -247,7 +251,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   let spawnFov = initialFov, walkFov = initialFov;
   const boxes = opts.colliders ?? [];
   const wheeled = () => container.dataset.wheelchair === 'true';
-  let standing: Vec2M|null = null;
+  let standing: typeof walk | null = null;
+  let lying: LyingPose | undefined;
   let path: Vec2M[] = [], stalled = 0, attempts = 0, destination = '';
   function status(detail: string) {
     container.dispatchEvent(new CustomEvent('clinic-status', {detail}));
@@ -298,19 +303,35 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   }
   function rise() {
     if (!standing) return;
-    walk.pos = standing;
+    Object.assign(walk, standing);
+    lying = undefined;
     standing = null;
     status('standing');
   }
   function seat(event: Event) {
     if (mode !== 'walk') return;
-    clearTransientInput();
-    const item = (event as CustomEvent).detail;
-    if (standing) rise();
-    else if (item && !wheeled() && Math.hypot(walk.pos.x-item.cx, walk.pos.z-item.cz) <= 2.2) {
-      standing = {...walk.pos};
-      walk.pos = {x:item.cx+(item.kind==='seat_bank'?.295:0),z:item.cz};
-      walk.yawDeg = item.rotDeg;
+    if (standing) {
+      clearTransientInput();
+      rise();
+    } else {
+      const item = (event as CustomEvent<FurnitureObject | null>).detail;
+      if (!item || wheeled() || container.dataset.paused === 'true') return;
+      const recline = item.kind === 'bed' || item.kind === 'exam_table';
+      if (!recline && !['seat_bank', 'waiting_chair', 'bench_stone'].includes(item.kind)) return;
+      const pos = { x: item.cx + (item.kind === 'seat_bank' ? .295 : 0), z: item.cz };
+      const delta = new THREE.Vector3(pos.x - walk.pos.x, 0, pos.z - walk.pos.z);
+      const distance = delta.length();
+      if (!(distance <= 2.2)) return;
+      const origin = new THREE.Vector3(walk.pos.x, 1, walk.pos.z);
+      if (distance && hiddenByWall(new THREE.Ray(origin, delta.normalize()), distance)) return;
+      clearTransientInput();
+      standing = { ...walk, pos: { ...walk.pos } };
+      walk.pos = pos;
+      if (recline) {
+        lying = { top: item.h, rotated: item.rotDeg === 90, pillow: item.kind === 'bed' };
+        walk.yawDeg = lying.rotated ? 180 : 90;
+        walk.pitchDeg = 25;
+      } else walk.yawDeg = item.rotDeg;
       status('seated');
     }
     refreshView();
@@ -486,6 +507,17 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     camera.position.set(walk.pos.x, standing || wheeled() ? 1.15 : EYE_HEIGHT_M + bob, walk.pos.z);
     const yaw = deg(-walk.yawDeg);
     const rearX = Math.sin(yaw), rearZ = Math.cos(yaw);
+    if (lying) {
+      const { x, z } = walk.pos;
+      const dx = lying.rotated ? 0 : 1, dz = lying.rotated ? 1 : 0;
+      // Stay over the support footprint even beside walls, looking up the bed.
+      if (container.dataset.third === 'true') {
+        camera.position.set(x + dx * .72, lying.top + 2.18, z + dz * .72);
+        camera.lookAt(x, lying.top + .15, z);
+        return;
+      }
+      camera.position.set(x - dx * .68, lying.top + .38, z - dz * .68);
+    }
     const length = container.dataset.third === 'true' ? boom(walk.pos,rearX,rearZ,boxes,!!standing) : 0;
     camera.position.x += rearX * length;
     camera.position.z += rearZ * length;
@@ -1149,7 +1181,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     },
 
     getMode: () => mode,
-    getWalkPose: () => ({ pos: { ...walk.pos }, yawDeg: walk.yawDeg, pitchDeg: walk.pitchDeg }),
+    getWalkPose: () => ({ pos: { ...walk.pos }, yawDeg: walk.yawDeg, pitchDeg: walk.pitchDeg, lying }),
 
     dispose() { api.detach(); },
   };

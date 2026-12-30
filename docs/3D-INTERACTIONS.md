@@ -2,6 +2,15 @@
 
 Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch vụ. Một vật có thể **chặn bước nhưng không nhận nhấp**, hoặc nhận nhấp mà không chặn bước. Hình dáng thật của thiết bị không có nghĩa là người dùng có thể vận hành nó.
 
+## Tương tác 3D tại điểm xem nhanh
+
+Dưới khung 3D ngoài toàn màn hình, mở **Tương tác 3D**. Chọn điểm để đặt nhân vật cạnh vật thể. Chạm vật trong cảnh hoặc nhấn **E** khi đã nhắm đúng. Không cần tài khoản; không ghi hồ sơ hoặc thay đổi hàng đợi.
+
+- **Xe chuyển viện**: tại bãi P604, chọn bệnh viện giả định → lên xe → khởi hành → đến nơi → bàn giao. Chuyển động nằm trong bảng mô phỏng, không điều xe thật. Đóng hoặc Esc để thoát.
+- **Tủ đồ**: tủ 01 ở P203 và các tủ đầu giường. Cất ba lô ảo, khóa, mở khóa và lấy lại. Trạng thái riêng theo vị trí trong phiên của tab nếu bộ nhớ trình duyệt hoạt động. Không lưu vật thật hoặc dữ liệu cá nhân. Tủ hồ sơ không phải tủ cá nhân.
+- **Giường bệnh**: điểm thử ở P603. **F** để nằm hoặc đứng dậy; **V** xem tư thế từ trên giường. **Ghế chờ** tại P303 dùng F để ngồi hoặc đứng. Chế độ xe lăn phải tắt trước khi đổi tư thế. Khi đứng dậy, khôi phục điểm và hướng nhìn ban đầu.
+- Chạy `python tests/asset-actions.py URL` bằng Playwright để kiểm thử màn hình 390 và 1280 px.
+
 ## Lối tránh nhau và lựa chọn hành trình
 
 - Mặt bằng dùng 0,05 m/đơn vị. Khoảng cách giữa hai trục tường hẹp nhất 45 đơn vị; trừ độ dày tường 0,12 m còn 2,13 m. Các hàng có khoảng trống 46 đơn vị. Đây là kích thước mô phỏng hành lang, không phải bề rộng từng cửa hoặc chứng nhận xây dựng.
@@ -32,7 +41,7 @@ Trỏ chuột vào bản đồ hoặc đặt tiêu điểm trên bản đồ đ�
 |---|---|
 | **V** | Đổi giữa góc nhìn thứ nhất và góc nhìn thứ ba để thấy nhân vật của mình. |
 | **G** | Chọn phòng rồi nhấn **G** để **Tự đi** đến phòng đó. Nhấn **G** lần nữa để **Dừng**. **Esc** hoặc tự điều khiển di chuyển cũng hủy Tự đi. |
-| **F** | Hướng về dãy ghế chờ, ghế chờ rời hoặc ghế đá trong phạm vi 2,2 m để **Ngồi**. Nhấn lại để **Đứng lên**. Không thể ngồi ghế khi bật **Xe lăn**. |
+| **F** | Hướng về dãy ghế chờ, ghế chờ rời hoặc ghế đá trong phạm vi 2,2 m để **Ngồi** hoặc hướng vào giường/bàn khám để **Nằm xuống**. Nhấn lại để **Đứng lên**. Không thể ngồi ghế khi bật **Xe lăn**. |
 | **E** | **Tương tác** với vật đang được nhắm tới. Ví dụ, với ghế chờ, **E** mở bảng gọi số còn **F** cho nhân vật ngồi. |
 
 Dừng Tự đi trước khi ngồi, tương tác hoặc đổi chế độ Xe lăn. Nếu đang ngồi, hãy đứng lên trước khi tự đi, tương tác hoặc bật Xe lăn.
@@ -56,14 +65,14 @@ Trong **Đồ họa và hiệu suất**, có thể chỉnh chất lượng, đ�
 | `waiting_chair`, `doctor_chair` | Không | Ghế rời | Ghế chờ mở bảng gọi số, ghế bác sĩ không nhận nhấp |
 | `reception_counter`, `desk` | Có | Quầy trong phòng và bàn làm việc, khác `checkin` | Xem thông tin phòng nếu có liên kết dịch vụ |
 | `records_cabinet`, `drug_shelf`, `fridge` | Có | Tủ hồ sơ, kệ thuốc, tủ lạnh | Xem dịch vụ phòng. P405 có mục sau khám cho người đã xác minh; không cấp thuốc |
-| `bed`, `exam_table`, `dental_chair`, `lab_bench` | Có | Giường, bàn khám, ghế nha, bàn xét nghiệm | Chỉ giới thiệu chức năng phòng |
+| `bed`, `exam_table`, `dental_chair`, `lab_bench` | Có | Giường, bàn khám, ghế nha, bàn xét nghiệm | Giường và bàn khám hỗ trợ nằm mô phỏng; ghế nha và bàn xét nghiệm chỉ giới thiệu chức năng phòng |
 | `oxygen_tank`, `ventilator`, `cart` | Có | Bình ôxy, máy thở, xe đẩy đứng yên | Xem dịch vụ phòng, không điều chỉnh hoặc di chuyển |
 | `ecg_monitor`, `iv_pole`, `iv_bag`, `bed_pillow` | Không | Màn hình và chi tiết cạnh giường | ECG mở thông tin phòng; gối, cọc và túi không nhận nhấp |
 | `wheelchair` | Không | Xe lăn minh họa | Xem quầy P203 để hỏi hỗ trợ, không đặt xe |
-| `bedside_table`, `cafe_table` | Có | Bàn đầu giường và bàn cà phê | Không nhận nhấp riêng |
+| `bedside_table`, `personal_locker`, `cafe_table` | Có | Tủ đầu giường, tủ cá nhân và bàn cà phê | Hai loại tủ có mô phỏng cất đồ, bàn cà phê không nhận nhấp riêng |
 | `projector`, `wall_screen`, `indoor_plant` | Không | Máy chiếu, màn treo, cây cảnh | Máy chiếu và màn treo mở thông tin phòng; cây cảnh không nhận nhấp |
 | `tree_outdoor`, `street_light`, `bench_stone` | Có | Cây, đèn và ghế đá ngoài trời | Ghế đá mở bảng chờ; cây, đèn là mốc tĩnh |
-| `car`, `ambulance` | Có | Xe đỗ tĩnh | Xe cấp cứu giới thiệu P604; không lái hay điều xe |
+| `car`, `ambulance` | Có | Xe đỗ tĩnh | Xe cấp cứu mở mô phỏng chuyển viện; không lái hay điều xe thật |
 | `motorcycle` | Không | Xe máy minh họa | Không nhận nhấp riêng |
 
 Trong chế độ Đi bộ, rê chuột trên cảnh để nhìn quanh. Phím **M** khi trỏ vào hoặc đặt tiêu điểm trên cảnh, hoặc nút chuột trên thanh công cụ máy tính, chuyển sang kéo để nhìn. Nút **Khóa góc nhìn** hoặc phím **L** trong vùng bản đồ ngăn cả rê lẫn kéo chuột xoay camera. Vẫn có thể nhấp vật thể và di chuyển. Nhấn **L** lần nữa để trở lại chế độ trước khi khóa. Cảm ứng vẫn vuốt để xoay. Mở bảng thì dừng di chuyển; Esc hoặc nút đóng trả lại bản đồ. Tổng quan vẫn dùng kéo để xoay.

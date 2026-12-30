@@ -1,5 +1,6 @@
 import {useEffect,type RefObject} from 'react';
-import {Accessibility,Armchair,Camera,Hand,Navigation,Square,PersonStanding} from 'lucide-react';
+import {actions,canRest,isBed} from './interactions';
+import {Bed,Accessibility,Armchair,Camera,Hand,Navigation,Square,PersonStanding} from 'lucide-react';
 import {useI18n} from '@/lib/i18n';
 import type {FurnitureObject} from './clinic3d/furnitureSpec';
 
@@ -16,7 +17,9 @@ export default function WalkActions({view,target,seated,wheelchair,third,guide,p
   const {locale}=useI18n();
   const w=words[locale];
   const moving=guide==='walking';
-  const canSit=seated || (!wheelchair && target && ['seat_bank','waiting_chair','bench_stone'].includes(target.kind));
+  const canSit=seated || (!wheelchair && target && canRest(target.kind));
+  const bed=!seated && target && isBed(target.kind);
+  const rest=bed?actions[locale][4]:w[seated?6:5];
   function run(code:string){
     if(paused || !view.current) return false;
     if(code==='KeyV') toggleThird();
@@ -41,11 +44,11 @@ export default function WalkActions({view,target,seated,wheelchair,third,guide,p
   });
   const cls='inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-border-strong px-2 font-bold aria-pressed:bg-primary aria-pressed:text-white disabled:opacity-50';
   return <div className="bg-surface text-xs text-ink">
-    <div className="flex items-center gap-1 overflow-x-auto p-1">
-      <button type="button" data-walk-auto disabled={seated} aria-keyshortcuts="G" title={w[+moving]+' · G'} className={cls+' flex-1 whitespace-nowrap '+(moving?'bg-red-700 text-white':'bg-primary text-white')} onClick={()=>run('KeyG')}>{moving?<Square size={16}/>:<Navigation size={16}/>}{w[+moving]} {room}<kbd className="hidden sm:inline">G</kbd></button>
-      {canSit && !moving && <button type="button" data-sit className={cls} title={w[seated?6:5]+' · F'} aria-keyshortcuts="F" onClick={()=>run('KeyF')}>{seated?<PersonStanding size={18}/>:<Armchair size={18}/>}<span className="sr-only sm:not-sr-only">{w[seated?6:5]}</span>F</button>}
-      {target && !moving && !seated && <button type="button" data-interact className={cls} title={w[4]+' · E'} aria-keyshortcuts="E" onClick={()=>run('KeyE')}><Hand size={17}/><span className="sr-only sm:not-sr-only">{w[4]}</span>E</button>}
-      <button type="button" data-camera-toggle className={cls} aria-pressed={third} title={w[2]+' · V'} aria-keyshortcuts="V" onClick={()=>run('KeyV')}><Camera size={18}/><span className="sr-only sm:not-sr-only">{w[2]}</span>V</button>
+    <div className="flex flex-wrap items-center gap-1 p-1">
+      <button type="button" data-walk-auto disabled={seated} aria-keyshortcuts="G" title={w[+moving]+' · G'} className={cls+' flex-auto '+(moving?'bg-red-700 text-white':'bg-primary text-white')} onClick={()=>run('KeyG')}>{moving?<Square size={16}/>:<Navigation size={16}/>}{w[+moving]} {room}<kbd className="hidden sm:inline">G</kbd></button>
+      {canSit && !moving && <button type="button" data-sit className={cls} title={rest+' · F'} aria-keyshortcuts="F" onClick={()=>run('KeyF')}>{seated?<PersonStanding size={18}/>:bed?<Bed size={18}/>:<Armchair size={18}/>}<span>{rest}</span><kbd className="hidden sm:inline">F</kbd></button>}
+      {target && !moving && !seated && <button type="button" data-interact={target.kind} className={cls} title={w[4]+' · E'} aria-keyshortcuts="E" onClick={()=>run('KeyE')}><Hand size={17}/><span>{w[4]}</span><kbd className="hidden sm:inline">E</kbd></button>}
+      <button type="button" data-camera-toggle className={cls} aria-pressed={third} title={w[2]+' · V'} aria-keyshortcuts="V" onClick={()=>run('KeyV')}><Camera size={18}/><span className="sr-only sm:not-sr-only">{w[2]}</span><kbd className="hidden sm:inline">V</kbd></button>
       <button type="button" data-wheel-toggle className={cls} disabled={seated||moving} aria-pressed={wheelchair} title={w[3]} onClick={()=>run('wheel')}><Accessibility size={19}/><span className="sr-only sm:not-sr-only">{w[3]}</span></button>
     </div>
     <div role="status" className="text-center font-bold">{guide==='blocked'?w[8]:guide==='arrived'?w[7]+' · '+room:''}</div>

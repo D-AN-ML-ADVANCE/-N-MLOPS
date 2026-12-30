@@ -1,4 +1,7 @@
 import { useEffect, useRef } from "react";
+import Locker from './Locker';
+import TransferRide from './TransferRide';
+import {actions,isBed,canRest} from './interactions';
 import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { X } from "lucide-react";
@@ -25,11 +28,16 @@ type Props = {
   boardState: "loading" | "failed" | "ready";
   calls: readonly { code: string; token: number }[];
   bookingPath: string;
+  rest():void;
+  canReach:boolean;
+  wheelchair:boolean;
+  seated:boolean;
+  toggleWheel():void;
   onClose(): void;
   locate(id: string): void;
 };
 
-export default function AssetDialog({item, calls, boardState, bookingPath, onClose, locate}: Props) {
+export default function AssetDialog({item, calls, boardState, bookingPath, onClose, locate,rest,canReach,seated,wheelchair,toggleWheel}: Props) {
   const {t, locale} = useI18n();
   const [failed, empty, live] = {
     en: ["Queue unavailable", "No numbers are being called", "Now calling"],
@@ -56,7 +64,10 @@ export default function AssetDialog({item, calls, boardState, bookingPath, onClo
   const waiting = ["calls", "waiting_chair", "seat_bank", "bench_stone"].includes(item.kind);
   const desk = item.kind === "checkin" || item.kind === "ticket";
   const room = roomById(item.kind === "ambulance" ? "p604" : item.kind === "wheelchair" ? "p203" : item.roomId);
-  const title = waiting ? t("clinic.waitingView") : desk ? t(item.kind === "ticket" ? "clinic.kioskView" : "clinic.counterView") : room && roomNameFor(room, locale);
+  const a=actions[locale];
+  const ride=item.kind==='ambulance';
+  const locker=item.kind==='personal_locker'||item.kind==='bedside_table';
+  const title = ride?a[1]:locker?a[2]:isBed(item.kind)?a[3]:item.kind==='wheelchair'?a[9]:waiting ? t("clinic.waitingView") : desk ? t(item.kind === "ticket" ? "clinic.kioskView" : "clinic.counterView") : room && roomNameFor(room, locale);
   const action = "flex min-h-11 items-center justify-center rounded-xl bg-emerald-700 px-3 py-2 text-center font-bold text-white hover:bg-emerald-800";
   return (
     <dialog ref={ref} data-asset={item.kind} aria-labelledby="asset-title" onCancel={e => { e.preventDefault(); onClose(); }}
@@ -66,6 +77,12 @@ export default function AssetDialog({item, calls, boardState, bookingPath, onClo
         <button type="button" className="grid size-11 shrink-0 place-items-center rounded-xl border border-border" aria-label={t("doctor.closeBanner")} onClick={onClose}><X size={20} /></button>
       </div>
       <div className="grid gap-3">
+        {ride && <TransferRide onClose={onClose}/>}
+        {locker && <Locker item={item}/>}
+        {canRest(item.kind) && !wheelchair && <button type="button" data-rest disabled={!seated&&!canReach} className={action+' disabled:opacity-60'} onClick={rest}>
+          {seated?a[6]:!canReach?a[7]:isBed(item.kind)?a[4]:a[5]}
+        </button>}
+        {(item.kind==='wheelchair'||(wheelchair&&canRest(item.kind))) && !seated && <button type="button" aria-pressed={wheelchair} className={action} onClick={toggleWheel}>{wheelchair?a[6]:a[9]}</button>}
         {waiting && <>
           <p>{t("clinic.waitHelp")}</p>
           <p role="status" className="font-bold">
@@ -90,7 +107,7 @@ export default function AssetDialog({item, calls, boardState, bookingPath, onClo
           <QRCodeSVG size={185} marginSize={4} level="M" value={new URL("/verify", window.location.origin).href} title={scan} />
           <figcaption className="text-ink-muted">{scan}</figcaption>
         </figure>}
-        {room && !waiting && !desk && <>
+        {room && !waiting && !desk && !locker && !ride && <>
           <p className="font-bold">{room.code} · {textFor(room.hours, locale)}</p>
           <ul className="list-disc space-y-1 pl-5">{servicesFor(room.services, locale).map(s => <li key={s}>{s}</li>)}</ul>
           {room.id === "p405" && (bookingPath === "/verify" ? <Link className="py-3 underline" href="/verify">{t("nav.checkToken")}</Link> : <MyAftercare />)}
