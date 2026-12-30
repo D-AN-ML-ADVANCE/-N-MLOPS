@@ -629,6 +629,14 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       tapCandidate = null;
     }
     if (mode !== "walk" || container.dataset.paused === "true") return;
+    if (container.dataset.look === "locked" && e.pointerType === "mouse") {
+      resetMouse();
+      // Keep the drag anchor current if L is pressed again before mouseup.
+      if (drag.active && drag.pointerId === e.pointerId) {
+        drag.lastX = e.clientX; drag.lastY = e.clientY;
+      }
+      return;
+    }
     if (!drag.active) {
       // Ignore transitions across a HUD, tab or mode. Never capture a hovering mouse.
       if (e.pointerType !== "mouse" || e.buttons || container.dataset.look !== "follow" || document.hidden) {

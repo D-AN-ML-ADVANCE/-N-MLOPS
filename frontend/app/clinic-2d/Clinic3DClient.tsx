@@ -3,7 +3,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import AssetDialog, { lookLabels } from "./AssetDialog";
+import AssetDialog, { lockLabels, lookLabels } from "./AssetDialog";
 import type { FurnitureObject } from "./clinic3d/furnitureSpec";
 import { usePatientSession } from "@/lib/auth";
 import RoomAlerts from "@/components/RoomAlerts";
@@ -15,7 +15,7 @@ import SkipLink from "@/components/SkipLink";
 import { useI18n } from "@/lib/i18n";
 import {
   ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
-  ChevronsUp, Mouse, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
+  ChevronsUp, Lock, LockOpen, Mouse, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
 } from "lucide-react";
 import {
   CLINIC_ROOMS, isForecourt,
@@ -238,6 +238,8 @@ export default function Clinic3DClient() {
   const [follow, setFollow] = useState(true);
   const [asset, setAsset] = useState<FurnitureObject | null>(null);
   const look = lookLabels[locale];
+  const [locked, setLocked] = useState(false);
+  const lockAction = lockLabels[locale][locked ? 1 : 0];
   const touchWalk = mode === "walk" && isCoarse;
   const [joy, setJoy] = useState({ x: 0, y: 0 });
   const sceneRef = useRef<ClinicSceneHandle | null>(null);
@@ -248,13 +250,15 @@ export default function Clinic3DClient() {
     view?.dispatchEvent(new Event(asset ? "clinic-pause" : "clinic-look"));
     if (asset || mode !== "walk" || !view) return;
     function toggle(e: KeyboardEvent) {
-      if (e.code !== "KeyM" || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+      if ((e.code !== "KeyM" && e.code !== "KeyL") || e.shiftKey || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
       if ((e.target as HTMLElement)?.closest?.("input,textarea,select,dialog,[contenteditable]")) return;
-      if (view?.matches(":hover, :focus-within")) setFollow(value => !value);
+      if (!view?.closest(".clinic-stage")?.matches(":hover, :focus-within")) return;
+      if (e.code === "KeyL") setLocked(value => !value);
+      else if (!locked) setFollow(value => !value);
     }
     window.addEventListener("keydown", toggle);
     return () => window.removeEventListener("keydown", toggle);
-  }, [mode, asset, follow]);
+  }, [mode, asset, follow, locked]);
   const releaseStick = useCallback(() => {
     stick.current = null;
     setJoy({ x: 0, y: 0 });
@@ -1227,11 +1231,19 @@ export default function Clinic3DClient() {
               )}
             </div>
             {mode === "walk" && !isCoarse && (
-              <button type="button" data-look-toggle aria-pressed={follow} aria-label={look[0]} aria-keyshortcuts="M"
+              <>
+              <button type="button" data-view-lock aria-keyshortcuts="L" aria-label={lockAction}
+                title={lockAction + " (L)"} onClick={() => { setLocked(value => !value); wrapperRef.current?.focus({preventScroll: true}); }}
+                className={`flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border px-2 text-sm font-bold ${locked ? "border-amber-500 bg-amber-400 text-slate-950" : "border-border bg-surface text-ink"}`}>
+                {locked ? <Lock size={18} aria-hidden="true" /> : <LockOpen size={18} aria-hidden="true" />}
+                <span className="hidden xl:inline">{lockAction}</span><kbd className="hidden font-sans sm:inline">L</kbd>
+              </button>
+              <button type="button" data-look-toggle disabled={locked} aria-pressed={!locked && follow} aria-label={look[0]} aria-keyshortcuts="M"
                 title={look.join(" / ") + " (M)"} onClick={() => { setFollow(value => !value); wrapperRef.current?.focus({ preventScroll: true }); }}
-                className={`hidden min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border px-2 text-sm font-bold sm:flex ${follow ? "border-emerald-700 bg-emerald-700 text-white" : "border-border bg-surface text-ink"}`}>
+                className={`hidden min-h-11 min-w-11 items-center justify-center gap-2 rounded-xl border px-2 text-sm font-bold sm:flex disabled:opacity-50 ${!locked && follow ? "border-emerald-700 bg-emerald-700 text-white" : "border-border bg-surface text-ink"}`}>
                 <Mouse size={18} aria-hidden="true" /><span className="hidden lg:inline">{look[follow ? 0 : 1]} · M</span>
               </button>
+              </>
             )}
             <button type="button" onClick={toggleLayout}
               aria-label={t(floating ? "clinic.dockControls" : "clinic.floatControls")}
@@ -1254,7 +1266,7 @@ export default function Clinic3DClient() {
           <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
-              data-look={mode === "walk" && follow && !asset ? "follow" : "drag"}
+              data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
               data-paused={!!asset}
               tabIndex={0}
               role="group"
@@ -1415,7 +1427,7 @@ export default function Clinic3DClient() {
             onClose={() => { setAsset(null); requestAnimationFrame(() => wrapperRef.current?.focus({preventScroll: true})); }}
             locate={id => { setAsset(null); clearFilters(); chooseSuggestion(id); }} />}
           <p id="clinic3d-kb-help" className="sr-only">
-            {mode === "walk" && !isCoarse && (look.join(" / ") + " (M). ")}
+            {mode === "walk" && !isCoarse && (lockAction + " (L). " + look.join(" / ") + " (M). ")}
             {mode === "walk" ? t("clinic.kbHelpWalk") : t("clinic.kbHelpOverview")}
           </p>
 

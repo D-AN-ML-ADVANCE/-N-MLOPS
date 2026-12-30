@@ -38,6 +38,23 @@ def check(page, base, touch):
         page.mouse.move(*point(.58, .55), steps=5)
         expect(marker).not_to_have_attribute('transform', start)
         assert start.split('rotate')[0] == pose().split('rotate')[0]
+        lock = stage.locator('[data-view-lock]')
+        page.keyboard.press('l')
+        expect(view).to_have_attribute('data-look', 'locked')
+        expect(toggle).to_be_disabled()
+        page.wait_for_timeout(350)
+        frozen = pose()
+        page.mouse.move(*point(.45, .5), steps=3)
+        page.mouse.down()
+        page.mouse.move(*point(.61, .5), steps=4)
+        page.mouse.up()
+        page.keyboard.press('m')
+        page.wait_for_timeout(300)
+        assert pose() == frozen, 'mouse rotated a locked view'
+        expect(view).to_have_attribute('data-look', 'locked')
+        lock.click()
+        expect(view).to_have_attribute('data-look', 'follow')
+        print('L, hover and drag lock OK')
         page.keyboard.press('m')
         expect(view).to_have_attribute('data-look', 'drag')
         page.wait_for_timeout(350)
@@ -57,6 +74,8 @@ def check(page, base, touch):
         page.wait_for_timeout(300)
         assert paused == pose(), 'jump on re-entry'
         toggle.click()
+        lock.click()
+        expect(view).to_have_attribute('data-look', 'locked')
         for station, kind, x, y, path in [
             ('Reception desks', 'checkin', .49, .73, '/verify'),
             ('QR kiosks', 'ticket', .31, .76, '/check-token'),
@@ -77,8 +96,10 @@ def check(page, base, touch):
             assert pose() == before
             page.keyboard.press('Escape')
             expect(dialog).to_have_count(0)
-            expect(view).to_have_attribute('data-look', 'drag')
+            expect(view).to_have_attribute('data-look', 'locked')
             print(kind, 'OK')
+        page.keyboard.press('l')
+        expect(view).to_have_attribute('data-look', 'drag')
     assert not errors, errors
     print('touch' if touch else 'mouse', 'OK')
 

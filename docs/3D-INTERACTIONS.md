@@ -27,7 +27,7 @@ Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch v�
 | `car`, `ambulance` | Có | Xe đỗ tĩnh | Xe cấp cứu giới thiệu P604; không lái hay điều xe |
 | `motorcycle` | Không | Xe máy minh họa | Không nhận nhấp riêng |
 
-Trong chế độ Đi bộ, rê chuột trên cảnh để nhìn quanh. Phím **M** khi trỏ vào hoặc đặt tiêu điểm trên cảnh, hoặc nút chuột trên thanh công cụ máy tính, chuyển sang kéo để nhìn. Cảm ứng vẫn vuốt để xoay. Mở bảng thì dừng di chuyển; Esc hoặc nút đóng trả lại bản đồ. Tổng quan vẫn dùng kéo để xoay.
+Trong chế độ Đi bộ, rê chuột trên cảnh để nhìn quanh. Phím **M** khi trỏ vào hoặc đặt tiêu điểm trên cảnh, hoặc nút chuột trên thanh công cụ máy tính, chuyển sang kéo để nhìn. Nút **Khóa góc nhìn** hoặc phím **L** trong vùng bản đồ ngăn cả rê lẫn kéo chuột xoay camera. Vẫn có thể nhấp vật thể và di chuyển. Nhấn **L** lần nữa để trở lại chế độ trước khi khóa. Cảm ứng vẫn vuốt để xoay. Mở bảng thì dừng di chuyển; Esc hoặc nút đóng trả lại bản đồ. Tổng quan vẫn dùng kéo để xoay.
 
 Nhấp trái hoặc chạm vào thân vật hoặc biển, dịch dưới 6 px. Tầm chọn tính từ camera đến điểm giao: 10 m cho bảng gọi, 5 m cho máy và quầy đăng ký, 4 m cho các vật còn lại. Kiểm tra tường bằng hộp 3D và dùng vật thể được bắt gần nhất. Cây GLB không tham gia bắt tia. Không tự đăng ký hoặc gọi số khi rê chuột.
 

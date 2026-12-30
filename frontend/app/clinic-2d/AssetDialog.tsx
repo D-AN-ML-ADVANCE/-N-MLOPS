@@ -7,6 +7,12 @@ import { roomById } from "@/lib/clinic2d-data";
 import { roomNameFor, servicesFor, textFor } from "@/lib/clinic2d-i18n";
 import type { FurnitureObject } from "./clinic3d/furnitureSpec";
 
+export const lockLabels = {
+  vi: ["Khóa góc nhìn", "Mở khóa"], en: ["Lock view", "Unlock view"],
+  es: ["Fijar vista", "Liberar vista"], fr: ["Verrouiller", "Déverrouiller"],
+  zh: ["锁定视角", "解锁视角"], hi: ["दृश्य लॉक करें", "लॉक हटाएँ"],
+};
+
 export const lookLabels = {
   vi: ["Theo chuột", "Kéo để xoay"], en: ["Mouse look", "Drag to look"],
   es: ["Seguir ratón", "Arrastrar"], fr: ["Suivre la souris", "Faire glisser"],
