@@ -31,6 +31,39 @@ def https(monkeypatch):
     return factory
 
 
+@pytest.fixture
+def quota(https, monkeypatch):
+    monkeypatch.setenv('INFOBIP_TRIAL_UNTIL', 'quota')
+    monkeypatch.setattr(sms_delivery.infobip_trial, '_quota_until', 0.0)
+    monkeypatch.setattr(sms_delivery.infobip_trial, '_quota_ok', False)
+    return dict(freeMessages={'sms': 13}, balance=0, allowedMinus=0, monthlyLimit=0)
+
+
+def test_quota_mode(client, https, quota):
+    conn = https.return_value
+    raw = json.dumps(quota).encode()
+    conn.getresponse.return_value.read.side_effect = [raw, raw, receipt()]
+    for _ in range(2):
+        assert client.get('/auth/otp-options').json()['prefixes'] == ['+84']
+    assert client.post('/auth/request-otp', json={'phone': OTHER}).status_code == 503
+    assert client.post('/auth/request-otp', json={'phone': PHONE}).status_code == 200
+    assert [c.args[:2] for c in conn.request.call_args_list] == [
+        ('GET', '/account/1/total-balance'), ('GET', '/account/1/total-balance'), ('POST', '/sms/3/messages')]
+
+
+@pytest.mark.parametrize('change', [dict(freeMessages={'sms': 0}), dict(freeMessages={'sms': True}),
+    dict(freeMessages={'voice': 15}), dict(balance=1), dict(monthlyLimit=1), dict(allowedMinus=1),
+    dict(balance=None), None])
+def test_quota_rechecked_before_send(client, https, quota, change):
+    conn = https.return_value
+    conn.getresponse.return_value.read.side_effect = [json.dumps(quota).encode(),
+        json.dumps({**quota, **change}).encode() if change else TimeoutError()]
+    assert client.get('/auth/otp-options').json()['prefixes'] == ['+84']
+    assert client.post('/auth/request-otp', json={'phone': PHONE}).status_code == 503
+    assert client.get('/auth/otp-options').json()['prefixes'] == []
+    assert [c.args[0] for c in conn.request.call_args_list] == ['GET', 'GET']
+
+
 def test_default_route_and_expiry(https, monkeypatch):
     monkeypatch.delenv('OTP_SMS_PROVIDER')
     monkeypatch.setenv('TWILIO_ACCOUNT_SID', 'AC' + 'a' * 32)

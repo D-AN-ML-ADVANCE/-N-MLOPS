@@ -3,30 +3,75 @@ import http.client
 import json
 import os
 import re
+from threading import Lock
+from time import monotonic
 from datetime import datetime, timezone, date
 
 from phone_numbers import canonical_phone
 
 
-def recipients() -> set[str]:
+_quota_lock = Lock()
+_quota_until = 0.0
+_quota_ok = False
+
+
+def _free_sms_available() -> bool:
+    """Quota mode requires a free SMS grant and no paid funds or credit."""
+    conn = http.client.HTTPSConnection('api.infobip.com', timeout=3)
+    try:
+        conn.request('GET', '/account/1/total-balance', headers={
+            'Authorization': 'App ' + os.environ['INFOBIP_API_KEY'].strip(),
+            'Accept': 'application/json',
+        })
+        response = conn.getresponse()
+        if response.status != 200:
+            return False
+        data = json.loads(response.read(65536))
+        if not isinstance(data, dict) or not isinstance(data.get('freeMessages'), dict):
+            return False
+        remaining = data['freeMessages'].get('sms')
+        return (type(remaining) is int and remaining > 0 and
+                all(type(data.get(k)) in (float, int) and data[k] == 0
+                    for k in ('balance', 'allowedMinus', 'monthlyLimit')))
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
+
+
+def _quota(*, refresh: bool) -> bool:
+    # Cache public capabilities only. Recheck before every outbound SMS.
+    global _quota_until, _quota_ok
+    with _quota_lock:
+        if refresh or monotonic() >= _quota_until:
+            _quota_ok = _free_sms_available()
+            _quota_until = monotonic() + 60
+        return _quota_ok
+
+
+def recipients(*, check_quota: bool = True) -> set[str]:
     if not re.fullmatch(r'[!-~]+', os.getenv('INFOBIP_API_KEY', '').strip()):
         return set()
     try:
-        stop = date.fromisoformat(os.getenv('INFOBIP_TRIAL_UNTIL', '').strip())
-        if datetime.now(timezone.utc).date() >= stop:
+        stop = os.getenv('INFOBIP_TRIAL_UNTIL', '').strip()
+        if stop != 'quota' and datetime.now(timezone.utc).date() >= date.fromisoformat(stop):
             return set()
         numbers = {s.strip() for s in os.getenv('INFOBIP_TRIAL_TO', '').split(',')}
         for number in numbers:
             if not number.startswith('+'):
                 return set()
             canonical_phone(number)
+        if stop == 'quota' and check_quota and not _quota(refresh=False):
+            return set()
         return numbers
     except ValueError:
         return set()
 
 
 def send(destination: str, text: str) -> bool:
-    if destination not in recipients():
+    if destination not in recipients(check_quota=False):
+        return False
+    if os.getenv('INFOBIP_TRIAL_UNTIL', '').strip() == 'quota' and not _quota(refresh=True):
         return False
     digits = destination[1:]
     body = json.dumps({'messages': [{'sender': 'ServiceSMS', 'destinations': [{'to': digits}],
