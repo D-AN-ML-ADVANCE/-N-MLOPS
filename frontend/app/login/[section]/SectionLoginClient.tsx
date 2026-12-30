@@ -16,7 +16,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import {
   LOGIN_ROUTES,
   ROLE_ROUTES,
-  clearPatientSession,
+  signOutPatientSession,
   patientLandingRoute,
   setPortalSession,
   useHydrated,
@@ -119,7 +119,7 @@ export default function SectionLoginClient() {
   }
 
   function signOutPatient() {
-    clearPatientSession();
+    signOutPatientSession();
   }
 
   async function handleSubmit(e: React.FormEvent) {

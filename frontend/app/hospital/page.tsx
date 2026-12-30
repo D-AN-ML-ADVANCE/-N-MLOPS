@@ -10,7 +10,7 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import { classifyFailure } from "@/lib/fetch-state";
 import {
-  clearPortalSession,
+  signOutPortalSession,
   portalFetch,
   usePortalSession,
 } from "@/lib/auth";
@@ -293,7 +293,7 @@ function Workspace() {
   }
 
   function signOut() {
-    clearPortalSession();
+    signOutPortalSession();
     router.replace("/login/hospital");
   }
 

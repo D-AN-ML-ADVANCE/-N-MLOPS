@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { API_BASE_URL } from "@/lib/api";
 import { formatClock } from "@/lib/format";
-import { clearPortalSession, portalFetch } from "@/lib/auth";
+import { signOutPortalSession, portalFetch } from "@/lib/auth";
 import { classifyFailure } from "@/lib/fetch-state";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -510,7 +510,7 @@ function Workspace() {
             <button
               type="button"
               onClick={() => {
-                clearPortalSession();
+                signOutPortalSession();
                 router.replace("/login/admin");
               }}
               className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-subtle hover:text-rose-600 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"

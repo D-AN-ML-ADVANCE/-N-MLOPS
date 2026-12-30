@@ -1,3 +1,4 @@
+import SessionBar from "@/components/SessionBar";
 import type { Metadata } from "next";
 import { Geist } from "next/font/google";
 import RoomAlerts from "@/components/RoomAlerts";
@@ -57,7 +58,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${geistSans.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col">
-        <LanguageProvider><RoomAlerts />{children}</LanguageProvider>
+        <LanguageProvider><SessionBar /><RoomAlerts />{children}</LanguageProvider>
       </body>
     </html>
   );

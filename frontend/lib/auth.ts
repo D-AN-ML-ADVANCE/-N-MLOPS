@@ -205,6 +205,24 @@ export function setPortalSession(session: PortalSession): void {
   window.dispatchEvent(new Event(PORTAL_EVENT));
 }
 
+// Explicit user action only. A denied read must not revoke another valid session.
+function revoke(token?: string) {
+  if (!token) return;
+  void fetch(apiUrl("/auth/logout"), {
+    method: "POST", headers: authHeader(token), keepalive: true, cache: "no-store",
+  }).catch(() => { /* Local sign-out must work offline too. */ });
+}
+
+export function signOutPortalSession() {
+  revoke(readPortal()?.token);
+  clearPortalSession();
+}
+
+export function signOutPatientSession() {
+  revoke(readPatient()?.token);
+  clearPatientSession();
+}
+
 export function clearPortalSession(): void {
   try {
     window.localStorage.removeItem(PORTAL_KEY);
@@ -233,10 +251,35 @@ export function clearPatientSession(): void {
     // ignore
   }
   patientCache = null;
-  try {
-    for (const key of ["pendingVerifyPhone", "verifiedPhone", "phoneVerified"]) sessionStorage.removeItem(key);
-  } catch { /* Storage may be disabled. */ }
+  clearVisitState();
   window.dispatchEvent(new Event(PATIENT_EVENT));
+}
+
+function clearVisitState() {
+  try {
+    const keys = ["pendingVerifyPhone", "verifiedPhone", "phoneVerified", "queueless.selectedVisit"];
+    for (const key of Object.keys(sessionStorage)) {
+      if (keys.includes(key) || key.startsWith("ql.room.seen.")) sessionStorage.removeItem(key);
+    }
+  } catch { /* Storage may be disabled. */ }
+}
+
+export function watchOtherTabs() {
+  function changed(event: StorageEvent) {
+    if (event.key !== null && event.key !== PATIENT_KEY && event.key !== PORTAL_KEY) return;
+    if (event.key !== PORTAL_KEY) clearVisitState();
+    // Discard private forms and in-flight responses belonging to the previous user.
+    if (event.oldValue || event.key === null) window.location.reload();
+  }
+  function restored(event: PageTransitionEvent) {
+    if (event.persisted) window.location.reload();
+  }
+  window.addEventListener("storage", changed);
+  window.addEventListener("pageshow", restored);
+  return () => {
+    window.removeEventListener("storage", changed);
+    window.removeEventListener("pageshow", restored);
+  };
 }
 
 export function usePortalSession(): PortalSession | null {

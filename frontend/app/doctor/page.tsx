@@ -8,7 +8,7 @@ import Link from "next/link";
 import { apiUrl, fetchWithTimeout, isAbortError, isTimeoutError } from "@/lib/api";
 import { classifyFailure } from "@/lib/fetch-state";
 import { formatClock } from "@/lib/format";
-import { clearPortalSession, portalFetch, usePortalSession } from "@/lib/auth";
+import { signOutPortalSession, portalFetch, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
@@ -709,7 +709,7 @@ function Workspace() {
 
             <button type="button"
               onClick={() => {
-                clearPortalSession();
+                signOutPortalSession();
                 router.replace("/login/staff");
               }}
               className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-subtle hover:text-rose-600 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"

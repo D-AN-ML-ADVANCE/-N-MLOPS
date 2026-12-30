@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import RoomShifts from "../RoomShifts";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { clearPortalSession } from "@/lib/auth";
+import { signOutPortalSession } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
 /**
@@ -47,7 +47,7 @@ function Workspace() {
               <button
                 type="button"
                 onClick={() => {
-                  clearPortalSession();
+                  signOutPortalSession();
                   router.replace("/login/admin");
                 }}
                 className="inline-flex min-h-11 items-center hover:text-rose-600"

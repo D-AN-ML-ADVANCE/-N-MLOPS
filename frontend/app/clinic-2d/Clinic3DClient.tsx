@@ -1,4 +1,5 @@
 "use client";
+import SessionBar from "@/components/SessionBar";
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
 import dynamic from "next/dynamic";
@@ -1339,6 +1340,7 @@ export default function Clinic3DClient() {
       <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-3 px-3 py-2 sm:gap-4 sm:px-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Map */}
         <section ref={mapSectionRef} aria-label={t("clinic.map3dLabel")} className={`relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dbeafe] shadow-sm lg:self-start ${isFullscreen ? "flex h-full min-h-0 flex-col overflow-y-auto [&>*]:shrink-0" : ""}`}>
+          {isFullscreen && <SessionBar fullscreen />}
           {portal && <div className="border-b border-border bg-surface px-3 py-2 text-sm text-ink" role="status">
             <strong>{patient ? t('sections.patient.title') : t(`login.role.${portal.role}`)}</strong> · {patient ? ({vi:'Đang dùng quyền bệnh nhân. Đăng xuất bệnh nhân để dùng quyền nhân viên.',en:'Patient mode. Sign out of the patient account to use employee access.',fr:'Mode patient. Déconnectez le patient pour accéder au mode personnel.',es:'Modo paciente. Cierra la sesión del paciente para usar la del personal.',zh:'患者模式。退出患者账号后才能使用员工权限。',hi:'मरीज़ मोड। कर्मचारी अधिकारों के लिए मरीज़ खाते से साइन आउट करें।'})[locale] : assigned?.length ? assigned.join(' · ') : label[5]}
           </div>}

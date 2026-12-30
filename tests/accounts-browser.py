@@ -7,7 +7,7 @@ api='http://127.0.0.1:8796'
 with sync_playwright() as pw:
     browser=pw.chromium.launch(args=['--enable-unsafe-swiftshader'])
     def page():
-        p=browser.new_page(viewport=dict(width=390,height=844),service_workers='block')
+        p=browser.new_context(viewport=dict(width=390,height=844),service_workers='block').new_page()
         p.set_default_timeout(10000)
         p.add_init_script("localStorage.setItem('queueless.locale','vi')")
         def route(r):
@@ -19,7 +19,7 @@ with sync_playwright() as pw:
                     response=r.fetch(url=api+'/'+url[len(base):],max_redirects=0)
                     return r.fulfill(response=response,headers={**response.headers,'access-control-allow-origin':origin,'access-control-allow-headers':'*','access-control-allow-methods':'GET, POST, OPTIONS'})
             r.abort()
-        p.route('**/*',route)
+        p.context.route('**/*',route)
         return p
     def login(p,role,code,pin):
         p.goto(origin+'/login/'+role,wait_until='domcontentloaded')
@@ -57,4 +57,29 @@ with sync_playwright() as pw:
     expect(s.locator('[data-room-permitted]').first).to_have_attribute('data-room-permitted','false')
     expect(s.locator('body')).not_to_contain_text(code)
     print('PASS reset and revoke')
+    other=a.context.new_page()
+    other.goto(origin+'/admin')
+    bar='[data-session-bar]'
+    expect(other.locator(bar+' button')).to_be_visible()
+    if os.getenv('QA_PATIENT'):
+        a.evaluate("token => localStorage.setItem('queueless.patient', JSON.stringify({phone:'9000000049',token}))",os.environ['QA_PATIENT'])
+        other.evaluate("sessionStorage.setItem('queueless.selectedVisit','45')")
+        a.goto(origin+'/clinic-2d',wait_until='domcontentloaded')
+        expect(a.locator(bar+' button')).to_have_count(2)
+        a.locator(bar+' button').filter(has_text='049').click()
+        a.wait_for_url(origin+'/sections')
+        other.wait_for_function("sessionStorage.getItem('queueless.selectedVisit') === null")
+        expect(a.locator(bar+' button')).to_have_count(1)
+        print('PASS isolated patient logout and cross-tab cleanup')
+    a.goto(origin+'/opds')
+    token=a.evaluate("JSON.parse(localStorage.getItem('queueless.portal')).token")
+    a.locator(bar+' button').click()
+    a.wait_for_url(origin+'/sections')
+    other.wait_for_url(origin+'/login/admin',timeout=15000)
+    assert a.request.get(api+'/auth/map-access',headers={'Authorization':'Bearer '+token}).status == 401
+    a.goto(origin+'/journey')
+    expect(a.locator(bar+' a')).to_have_text('Đăng nhập')
+    a.locator(bar+' a').click()
+    a.wait_for_url(origin+'/sections')
+    print('PASS guest login link, admin logout, other-tab redirect and server revocation')
     browser.close()

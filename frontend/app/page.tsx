@@ -13,8 +13,8 @@ import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import {
   ROLE_ROUTES,
-  clearPatientSession,
-  clearPortalSession,
+  signOutPatientSession,
+  signOutPortalSession,
   patientLandingRoute,
   useHydrated,
   usePatientSession,
@@ -254,7 +254,7 @@ export default function HomePage() {
                             </button>
                             <button
                               type="button"
-                              onClick={clearPatientSession}
+                              onClick={signOutPatientSession}
                               aria-label={`${t("login.signOut")}: ${t("sections.patient.title")}`}
                               className="flex min-h-11 items-center justify-center rounded-lg border border-border px-3 py-2 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
@@ -279,7 +279,7 @@ export default function HomePage() {
                           </Link>
                           <button
                             type="button"
-                            onClick={clearPortalSession}
+                            onClick={signOutPortalSession}
                             aria-label={`${t("login.signOut")}: ${t(portal.titleKey)}`}
                             className="flex min-h-11 items-center justify-center rounded-lg border border-border px-3 py-2 text-xs font-bold text-ink-muted transition motion-reduce:transition-none hover:border-border-strong hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                           >

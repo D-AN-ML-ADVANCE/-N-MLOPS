@@ -10,8 +10,8 @@ import SkipLink from "@/components/SkipLink";
 import {
   LOGIN_ROUTES,
   ROLE_ROUTES,
-  clearPatientSession,
-  clearPortalSession,
+  signOutPatientSession,
+  signOutPortalSession,
   patientLandingRoute,
   useHydrated,
   usePatientSession,
@@ -101,11 +101,11 @@ export default function SectionsPage() {
   }
 
   function signOutPortal() {
-    clearPortalSession();
+    signOutPortalSession();
   }
 
   function signOutPatient() {
-    clearPatientSession();
+    signOutPatientSession();
   }
 
   return (

@@ -15,7 +15,7 @@ import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
-import { clearPortalSession, usePortalSession } from "@/lib/auth";
+import { signOutPortalSession, usePortalSession } from "@/lib/auth";
 import {
   classifyFailure,
   failureText,
@@ -194,7 +194,7 @@ function Workspace() {
             <button
               type="button"
               onClick={() => {
-                clearPortalSession();
+                signOutPortalSession();
                 router.replace(hospital ? "/login/hospital" : "/login/staff");
               }}
               className="min-h-11 hover:text-rose-600"

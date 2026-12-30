@@ -15,7 +15,7 @@ import { DeskTransfer, TransferReceipt, SourceFilter, verifyWaiting, type Reason
 import { PRIORITY_KEYS, useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { reviewCopy } from "../doctor/PriorityReview";
-import { clearPortalSession, usePortalSession } from "@/lib/auth";
+import { signOutPortalSession, usePortalSession } from "@/lib/auth";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
 import { classifyFailure, failureText } from "@/lib/fetch-state";
 import { formatClock } from "@/lib/format";
@@ -402,7 +402,7 @@ function Workspace() {
             <button
               type="button"
               onClick={() => {
-                clearPortalSession();
+                signOutPortalSession();
                 router.replace("/login/staff");
               }}
               className="min-h-11 hover:text-rose-600"

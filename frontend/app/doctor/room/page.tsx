@@ -14,7 +14,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { clearPortalSession } from "@/lib/auth";
+import { signOutPortalSession } from "@/lib/auth";
 import { formatClock } from "@/lib/format";
 import { PRIORITY_KEYS, useI18n, VISIT_STATUS_KEYS, type TranslationKey } from "@/lib/i18n";
 import {
@@ -275,7 +275,7 @@ function Workspace() {
             <button
               type="button"
               onClick={() => {
-                clearPortalSession();
+                signOutPortalSession();
                 router.replace("/login/staff");
               }}
               className="inline-flex min-h-11 items-center hover:text-rose-600"
