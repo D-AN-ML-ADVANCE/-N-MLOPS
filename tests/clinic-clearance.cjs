@@ -74,7 +74,16 @@ console.log(`${aisles} aisles, minimum clear gap ${minimum.toFixed(3)} m`);
 
 const { MAIN_ORIGIN_PX, ER_ORIGIN_PX } = load('./sceneSpec');
 const { planWalk } = load('./walkPlanner');
-const { arrival } = load('./walkSpace');
+const { arrival, atCheckpoint, checkpointRadius } = load('./walkSpace');
+for (const {id} of rooms) {
+  const p=arrival(id), r=checkpointRadius(id);
+  assert(atCheckpoint(id,p), id);
+  assert(atCheckpoint(id,{...p,x:p.x+r-.001}), id);
+  assert(!atCheckpoint(id,{...p,z:p.z+r+.001}), id);
+  for(const other of rooms) if(id!==other.id) assert(!atCheckpoint(id,arrival(other.id)),id+' vs '+other.id);
+}
+assert(!atCheckpoint('invalid',{x:0,z:0}));
+console.log('48 checkpoint boundaries and 2256 other-room exclusions OK');
 const entrances = [MAIN_ORIGIN_PX, ER_ORIGIN_PX].map(p => toWorld(p.x, p.y));
 // Match cameraRig's spawn exclusions. The planner ignores sliding leaves.
 const fixtures = objects.filter(b => !entrances.some(p =>

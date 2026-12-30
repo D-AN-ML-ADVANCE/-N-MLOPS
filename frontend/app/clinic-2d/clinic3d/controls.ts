@@ -71,7 +71,7 @@
  * gỡ MỌI listener + huỷ RAF + controls.dispose() + thu pointer-lock nếu
  * chính nó xin. Toàn bộ khởi tạo nằm trong attach, không ở module scope.
  */
-import {arrival, arrivalYaw, boom, walkRadius} from './walkSpace';
+import {arrival, arrivalYaw, atCheckpoint, boom, walkRadius} from './walkSpace';
 import type { FurnitureObject } from './furnitureSpec';
 import { hiddenByWall } from './lineOfSight';
 import {planWalk} from './walkPlanner';
@@ -264,6 +264,28 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     status(result);
     requestRender();
   }
+  // A checkpoint is local to this walk, not a clinical check-in. Selection,
+  // camera previews and third-person camera movement never grant one.
+  let savedRoom = '', onPad = false;
+  function checkpoint(room:string, here:boolean) {
+    if(savedRoom===room && here===onPad) return;
+    savedRoom=room;
+    onPad=here;
+    container.dispatchEvent(new CustomEvent('clinic-checkpoint',{detail:{room,here}}));
+    if (!here && room && !path.length) status('idle');
+  }
+  function forgetCheckpoint(){ checkpoint('',false); }
+  function returnToCheckpoint(){
+    if(!savedRoom || savedRoom!==container.dataset.room || standing || path.length ||
+      mode!=='walk' || container.dataset.paused==='true') return;
+    const goal=arrival(savedRoom);
+    if(!goal || !planWalk(goal,goal,boxes,walkRadius(wheeled())).length) return halt('blocked');
+    clearTransientInput();
+    walk.pos={x:goal.x,z:goal.z};
+    walk.pitchDeg=-6;
+    destination=savedRoom;
+    finishRoute();
+  }
   function route() {
     destination = container.dataset.room ?? '';
     const goal = arrival(destination);
@@ -272,6 +294,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     if (!steps?.length) return halt('blocked');
     walk.pitchDeg = -6;
     path = steps.slice(1);
+    if(onPad) checkpoint(savedRoom,false);
     if (!path.length) return finishRoute();
     camera.userData.guide = path;
     status('walking');
@@ -279,6 +302,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     requestRender();
   }
   function finishRoute() {
+    if (destination!==container.dataset.room || !atCheckpoint(destination,walk.pos)) return halt('blocked');
+    checkpoint(destination,true);
     const yaw = arrivalYaw(destination);
     if (yaw !== null) walk.yawDeg = yaw;
     applyWalkPose();
@@ -325,6 +350,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       const origin = new THREE.Vector3(walk.pos.x, 1, walk.pos.z);
       if (distance && hiddenByWall(new THREE.Ray(origin, delta.normalize()), distance)) return;
       clearTransientInput();
+      if(onPad) checkpoint(savedRoom,false);
       standing = { ...walk, pos: { ...walk.pos } };
       walk.pos = pos;
       if (recline) {
@@ -621,6 +647,11 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
         else halt('blocked');
       }
     }
+    if (displacement>0 && !path.length && !standing) {
+      const id=container.dataset.room ?? '';
+      if(atCheckpoint(id,walk.pos)) checkpoint(id,true);
+      else if(onPad) checkpoint(savedRoom,false);
+    }
     gait(displacement, dt);
     applyWalkPose();
     requestRender();
@@ -643,6 +674,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   }
 
   function roomMoved() {
+    forgetCheckpoint();
     if (path.length) halt();
   }
   function clearTransientInput() {
@@ -1016,6 +1048,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       container.addEventListener("clinic-autostart", autostart);
       window.addEventListener('ql:room-moved', roomMoved);
       container.addEventListener("clinic-seat", seat);
+      container.addEventListener('clinic-reset-checkpoint',forgetCheckpoint);
+      container.addEventListener('clinic-return-checkpoint',returnToCheckpoint);
       canvas.addEventListener("pointerup", onPointerEnd);
       canvas.addEventListener("pointercancel", onPointerEnd);
       canvas.addEventListener("wheel", onWheel, { capture: true, passive: false });
@@ -1055,6 +1089,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       container.removeEventListener("clinic-autostart", autostart);
       window.removeEventListener('ql:room-moved', roomMoved);
       container.removeEventListener("clinic-seat", seat);
+      container.removeEventListener('clinic-reset-checkpoint',forgetCheckpoint);
+      container.removeEventListener('clinic-return-checkpoint',returnToCheckpoint);
       canvas.removeEventListener("pointerup", onPointerEnd);
       canvas.removeEventListener("pointercancel", onPointerEnd);
       canvas.removeEventListener("wheel", onWheel, true);
@@ -1072,6 +1108,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       cancelFly();
       clearTransientInput(); // UX §2: xoá key set khi đổi mode
       rise();
+      forgetCheckpoint();
       delete camera.userData.walker;
       spawnFov = setOpts?.spawn?.fov ?? initialFov;
       walkFov = next === 'walk' ? Number(container.dataset.fov) || spawnFov : initialFov;
@@ -1137,6 +1174,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       if (mode !== "walk") return;
       clearTransientInput();
       rise();
+      forgetCheckpoint();
       walk.pos = { ...spawn.pos };
       walk.yawDeg = ((spawn.yawDeg % 360) + 360) % 360;
       walk.pitchDeg = spawn.pitchDeg ?? -12;

@@ -25,6 +25,7 @@ export interface ClinicSceneProps {
   exterior:boolean;
   night:boolean;
   weather:import('../WeatherBar').WeatherKind;
+  reached: boolean;
   seated: boolean;
   wheelchair: boolean;
   onTarget(item:import('./furnitureSpec').FurnitureObject|null):void;

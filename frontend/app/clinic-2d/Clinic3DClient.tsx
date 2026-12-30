@@ -278,6 +278,18 @@ export default function Clinic3DClient() {
   const [seated,setSeated] = useState(false);
   const [wheelchair,setWheelchair] = useState(false);
   const [guide,setGuide] = useState('idle');
+  const [checkpoint,setCheckpoint]=useState({room:'',here:false});
+  const saved=mode==='walk' && checkpoint.room===selectedId;
+  const reached=saved && checkpoint.here;
+  useLayoutEffect(()=>{
+    const el=wrapperRef.current;
+    function changed(e:Event){setCheckpoint((e as CustomEvent<typeof checkpoint>).detail);}
+    el?.addEventListener('clinic-checkpoint',changed);
+    return ()=>el?.removeEventListener('clinic-checkpoint',changed);
+  },[sceneReady,mode]);
+  useLayoutEffect(()=>{
+    wrapperRef.current?.dispatchEvent(new Event('clinic-reset-checkpoint'));
+  },[selectedId,mode,visit?.id,visit?.room,preview,graphicsInterrupted,sceneReady]);
   useEffect(()=>{
     const view = wrapperRef.current;
     function status(event:Event){
@@ -1359,7 +1371,7 @@ export default function Clinic3DClient() {
           <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
-              data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
+              data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
               data-wheelchair={wheelchair} data-seated={seated}
               data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
               data-paused={!!asset || settingsOpen}
@@ -1381,7 +1393,7 @@ export default function Clinic3DClient() {
                   busyRooms={board.busyRooms}
                   calls={board.calls} boardState={boardState}
                   exterior={exterior && mode==='overview'} night={weather.data?.night??false} weather={weather.data?.kind??'clear'}
-                  preferences={preferences} seated={seated} wheelchair={wheelchair} onTarget={setTarget}
+                  preferences={preferences} reached={reached} seated={seated} wheelchair={wheelchair} onTarget={setTarget}
                   onAsset={setAsset}
                   onDoor={visitDoor}
                   doorOpen={doorOpen}
@@ -1526,7 +1538,7 @@ export default function Clinic3DClient() {
 
           </div>
           {mode==='walk' && sceneReady && !graphicsInterrupted && !webglError && <WalkActions
-            view={wrapperRef} guide={guide} target={target} room={selected.code} paused={!!asset || settingsOpen}
+            view={wrapperRef} guide={guide} reached={reached} saved={saved} target={target} room={selected.code} paused={!!asset || settingsOpen}
             seated={seated} wheelchair={wheelchair} third={preferences.third} interact={setAsset}
             toggleThird={()=>setPreferences(old=>({...old,third:!old.third}))} toggleWheel={()=>setWheelchair(old=>!old)} />}
           {settingsOpen && <MapSettings initial={{...preferences, floating, gear, follow, locked}}

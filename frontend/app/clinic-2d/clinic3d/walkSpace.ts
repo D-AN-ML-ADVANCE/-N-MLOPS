@@ -24,6 +24,15 @@ export function arrival(id:string) {
   return {x:center.x-.8*inward.x,z:center.z-.8*inward.y};
 }
 
+// Only the walker's feet count. The door pad stops short of the wall plane (0.8 m).
+export function checkpointRadius(id:string) {
+  return ['p203','p303','p404'].includes(id) ? .85 : .55;
+}
+export function atCheckpoint(id:string,pos:Vec2M) {
+  const goal=arrival(id);
+  return !!goal && Math.hypot(pos.x-goal.x,pos.z-goal.z)<=checkpointRadius(id);
+}
+
 // Sweep a padded horizontal boom. When backed into a wall prefer first person.
 export function boom(pos:Vec2M,x:number,z:number,boxes:AABB[],sitting:boolean) {
   let length=2.6;

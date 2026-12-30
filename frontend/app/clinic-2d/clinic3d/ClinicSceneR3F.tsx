@@ -48,6 +48,7 @@ import { CameraRig } from "./cameraRig";
 import { SparkLayer } from "./sparkLayer";
 import { ClinicScenery } from "./scenery";
 import { ClinicFurniture } from "./furniture3d";
+import {arrival,checkpointRadius} from './walkSpace';
 import { doorwayForRoom, rectToWorld, toWorld, S } from "./sceneSpec";
 import type { ClinicControls, ClinicMode, WalkSpawn } from "./controls";
 import { SceneBoundary } from "./ClinicScene";
@@ -145,9 +146,10 @@ function corridorGuide(points: PathPoints, x: number, y: number, previous: numbe
   return { target, remaining, segment };
 }
 
-function WalkLocator({ marker, bearing, distance, roomId, points, locale }: {
+function WalkLocator({ reached,marker, bearing, distance, roomId, points, locale }: {
   points?: PathPoints;
   locale?: string;
+  reached:boolean;
   marker: RefObject<SVGGElement | null>;
   bearing: RefObject<SVGSVGElement | null>;
   distance: RefObject<HTMLSpanElement | null>;
@@ -155,7 +157,8 @@ function WalkLocator({ marker, bearing, distance, roomId, points, locale }: {
 }) {
   const last = useRef<{ points?: PathPoints; segment: number }>({ segment: -1 });
   const labels = compassLabels[locale ?? "vi"] ?? compassLabels.en;
-  const door = roomById(roomId)?.door;
+  const goal=useMemo(()=>arrival(roomId),[roomId]);
+  const door=goal && {x:goal.x/S+FLOOR_W/2,y:goal.z/S+FLOOR_H/2};
   const facing = useMemo(() => new THREE.Vector3(), []);
   // Follow the demand-rendered camera without scheduling a second frame loop.
   useFrame(({ camera }) => {
@@ -174,18 +177,24 @@ function WalkLocator({ marker, bearing, distance, roomId, points, locale }: {
       } : points && corridorGuide(points, x, y, previous);
       last.current.points = points;
       last.current.segment = guide?.segment ?? -1;
-      const target = guide?.target ?? door;
-      const dx = target.x - x, dy = target.y - y;
       const direct = Math.hypot(door.x - x, door.y - y) * S;
-      const metres = Math.ceil(guide?.remaining ?? direct);
-      const label = direct <= 1 ? roomId.toUpperCase() : labels[guide ? 1 : 0] + " " + metres + " m";
+      const near = !path?.length && direct<4;
+      const target = near ? door : guide?.target ?? door;
+      const dx = target.x - x, dy = target.y - y;
+      const metres = near ? Math.ceil(direct*10)/10 : Math.ceil(guide?.remaining ?? direct);
+      const label = reached ? '✓ '+roomId.toUpperCase() : (near?roomId.toUpperCase():labels[guide ? 1 : 0]) + " " + metres + " m";
       if (distance.current.textContent !== label) distance.current.replaceChildren(label);
       bearing.current.style.setProperty("transform", "rotate(" + (Math.atan2(dx, -dy) * 180 / Math.PI - angle) + "deg)");
-      bearing.current.style.setProperty("display", direct <= 1 ? "none" : "block");
+      bearing.current.style.setProperty("display", reached ? "none" : "block");
     }
     marker.current.setAttribute("transform", `translate(${x} ${y}) rotate(${angle})`);
   });
-  return null;
+  if(!goal) return null;
+  const radius=checkpointRadius(roomId);
+  return <mesh raycast={()=>{}} position={[goal.x,.074,goal.z]} rotation={[-Math.PI/2,0,0]}>
+    <ringGeometry args={[radius-.085,radius,48]}/>
+    <meshBasicMaterial toneMapped={false} color={reached?'#26ff99':'#ffbc21'}/>
+  </mesh>;
 }
 
 function computeWalkSpawn(props: ClinicSceneProps): WalkSpawn {
@@ -318,6 +327,7 @@ export function applyWebglContextRestored(
 
 const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
   function ClinicSceneR3F(props, ref) {
+    const checkpointGoal=useMemo(()=>arrival(props.selectedId),[props.selectedId]);
     const locator = useRef<SVGGElement>(null);
     const bearing = useRef<SVGSVGElement>(null);
     const distance = useRef<HTMLSpanElement>(null);
@@ -652,7 +662,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               />
               {!props.exterior && <CallDisplays calls={props.calls} state={props.boardState} locale={props.locale??'vi'} mode={props.mode} paused={props.reducedMotion || !prefs.ticker}/>}
               <ClinicFurniture locale={props.locale} calls={props.calls} onAsset={props.mode === "walk" ? props.onAsset : undefined} />
-              {props.mode === "walk" && <WalkLocator marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
+              {props.mode === "walk" && <WalkLocator reached={props.reached} marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
                 locale={props.locale} points={props.showRoute && !props.preview ? props.route?.points : undefined} />}
               {SPARK_ENABLED ? (
                 <SparkLayer
@@ -695,6 +705,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             {!props.preview && props.showRoute && props.route && (
               <polyline points={props.route.points.map(({ x, y }) => `${x},${y}`).join(" ")} fill="none" stroke="#5eead4" strokeWidth="23" strokeLinejoin="round" />
             )}
+            {checkpointGoal && <circle cx={checkpointGoal.x/S+FLOOR_W/2} cy={checkpointGoal.z/S+FLOOR_H/2} r={76} fill="none" stroke={props.reached?'#37fca7':'#ffbc21'} strokeWidth={22}/>}
             <g ref={locator}>
               <path d="M0 -90 L60 60 L0 35 L-60 60 Z" fill="#2563eb" stroke="white" strokeWidth="17" strokeLinejoin="round" />
             </g>

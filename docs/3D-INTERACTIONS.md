@@ -2,6 +2,12 @@
 
 Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch vụ. Một vật có thể **chặn bước nhưng không nhận nhấp**, hoặc nhận nhấp mà không chặn bước. Hình dáng thật của thiết bị không có nghĩa là người dùng có thể vận hành nó.
 
+## Mốc đến phòng trong 3D
+
+Vòng vàng đánh dấu vị trí cần tới trên sàn và bản đồ nhỏ. Dùng chân nhân vật hoặc xe lăn, không dùng vị trí camera. Với 45 phòng có cửa, đích cách mặt cửa 0,8 m ra phía ngoài, bán kính 0,55 m. P203, P303 và P404 dùng điểm tập trung trong sảnh bán kính 0,85 m. Mở xem trước, đổi phòng, xoay camera hoặc nhấp vào biển không đủ để xác nhận. Đi bộ vào vùng đích hoặc để Auto đi hết chặng.
+
+Vòng chuyển xanh khi đã tới; nếu đi lạc, dùng **Về mốc** để trở lại điểm chuẩn, hướng về đúng cửa. Chỉ giữ một mốc trong phiên đi bộ hiện tại. Đổi phòng, đổi vé, xem một vị trí khác, trở về tổng quan hoặc tải lại trang sẽ xóa mốc. Không lưu GPS, không xác nhận có mặt tại bệnh viện và không gửi yêu cầu thay đổi lượt khám.
+
 ## Tương tác 3D tại điểm xem nhanh
 
 Dưới khung 3D ngoài toàn màn hình, mở **Tương tác 3D**. Chọn điểm để đặt nhân vật cạnh vật thể. Chạm vật trong cảnh hoặc nhấn **E** khi đã nhắm đúng. Không cần tài khoản; không ghi hồ sơ hoặc thay đổi hàng đợi.
