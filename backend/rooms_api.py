@@ -2201,6 +2201,30 @@ def _ticket_signature(payload, patient):
     return hmac.digest(key, binding.encode(), 'sha256').hex()
 
 
+@router.get('/visits/{patient_id}/map-access')
+def visit_map_access(patient_id: int, claims: dict = Depends(require_patient_token),
+                     db: Session = Depends(get_db)):
+    headers = {'Cache-Control': 'no-store'}
+    patient = db.get(Patient, patient_id) if 0 < patient_id <= 2147483647 else None
+    if not claims_may_access(claims, patient):
+        raise HTTPException(404, 'Visit unavailable', headers=headers)
+
+    code = None
+    if _ticket_live(patient):
+        if patient.status in ('called', 'consulting') and patient.visit_step != care.HOLD:
+            assignment = _active_assignment(db, patient.id)
+            room = db.get(Room, assignment.room_id) if assignment else None
+            code = room.code if room else None
+        elif patient.status == AWAITING and patient.visit_step == care.HOLD:
+            step = (db.query(care.Handoff).filter_by(patient_id=patient.id)
+                    .order_by(care.Handoff.id.desc()).first())
+            if step and step.returned_at is None and step.target in care.FUNCTIONS:
+                code = step.target.upper()
+    return JSONResponse({'patient_id': patient.id, 'room_code': code,
+                         'token_number': patient.token_number, 'status': patient.status},
+                        headers=headers)
+
+
 @router.get('/visits/{patient_id}/ticket')
 def visit_ticket(patient_id: int, claims: dict = Depends(require_patient_token),
                  db: Session = Depends(get_db)):
