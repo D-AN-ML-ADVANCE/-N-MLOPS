@@ -2446,8 +2446,6 @@ mod tests {
     #[tokio::test]
     async fn test_loop9_identifier_control_sweep() {
         let state = setup_test_state().await;
-        let hosp = create_staff_token("2", "hospital", Some("HM"), &state.jwt_secret).expect("ht");
-        let h = bearer_header(&hosp);
         // employee_code with embedded control chars -> 401 credential miss in Python (loop5C: DR\t101 -> 401; \x00 -> 401/422), never 500; length-gate still 422 for tiny codes
         for (code, want) in [("ADM\u{0001}001", StatusCode::UNAUTHORIZED), ("\u{007f}ADM001", StatusCode::UNAUTHORIZED), ("\u{0000}\u{0000}", StatusCode::UNPROCESSABLE_ENTITY)] {
             let r = staff_login(State(state.clone()), ApiJson(StaffLoginRequest { employee_code: code.into(), pin: "123456".into() })).await.into_response();
@@ -2817,10 +2815,9 @@ mod tests {
     #[tokio::test]
     async fn test_loop15_aggregate_reads_under_write_pressure() {
         let state = setup_test_state().await;
-        let hosp = create_staff_token("2", "hospital", Some("HM"), &state.jwt_secret).expect("ht");
         let mut hs = Vec::new();
         for i in 0..48 {
-            let st = state.clone(); let ht = hosp.clone();
+            let st = state.clone();
             hs.push(tokio::spawn(async move {
                 match i % 4 {
                     0 => toggle_doctor_availability(State(st.clone()), staff_headers(&st), Path("1".to_string())).await.into_response().status(),

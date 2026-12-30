@@ -407,7 +407,7 @@ mod loop28_security_headers_tests {
 #[cfg(test)]
 mod loop29_deserialize_baseline_tests {
     use super::*;
-    use axum::{body::Body, http::{Method, Request as HttpRequest, Uri}, routing::{post, put}, Router};
+    use axum::{body::Body, http::{Method, Request as HttpRequest, Uri}, routing::post, Router};
     use tower::ServiceExt;
     // Vòng 4 Chunk A pin MỚI (coordinator-approved minimal contract):
     // every Json deserialize failure -> 422 {"detail":"<serde message>"}.
@@ -483,7 +483,7 @@ mod loop29_deserialize_baseline_tests {
 #[cfg(test)]
 mod loop30_apijson_guard_tests {
     use super::*;
-    use axum::{body::Body, http::{Method, Request as HttpRequest}, routing::{post, put}, Router};
+    use axum::{body::Body, http::{Method, Request as HttpRequest}, Router};
     use tower::ServiceExt;
     // Chunk B guard: EVERY Json route in the REAL route table (build_app) must
     // reject malformed JSON with 422 JSON detail (not axum plain-text, not 400).
@@ -606,10 +606,11 @@ mod loop30_apijson_guard_tests {
         // Vòng 9: Python measured — first value decides in all duplicate shapes;
         // header NAME casing is normalized by HTTP layer on both sides.
         let state = std::sync::Arc::new(handlers::AppState::new(crate::db::init_db("sqlite::memory:").await.expect("db"), "test-secret-key-32-chars-long!!".to_string()));
-        let app = build_app(state.clone());
-        async fn probe_hdrs(_app: Router, hdrs: Vec<(&str, &str)>, phone: &str) -> StatusCode {
-            // fresh state per probe: shared OTP IP-limiter (10/600s unknown bucket) would 429 later valid cells
-            let app = build_app(std::sync::Arc::new(handlers::AppState::new(crate::db::init_db("sqlite::memory:").await.expect("db"), "test-secret-key-32-chars-long!!".to_string())));
+        // This endpoint uses in-memory OTP and rate-limit stores only. Share the
+        // database pool, not those stores: every case still gets an isolated router.
+        let app = state.pool.clone();
+        async fn probe_hdrs(pool: crate::db::DbPool, hdrs: Vec<(&str, &str)>, phone: &str) -> StatusCode {
+            let app = build_app(std::sync::Arc::new(handlers::AppState::new(pool, "test-secret-key-32-chars-long!!".to_string())));
             let body = format!("{{\"phone\":\"{phone}\"}}");
             let mut b = HttpRequest::builder().method(Method::POST).uri("/auth/request-otp");
             for (k, v) in hdrs { b = b.header(k, v); }
@@ -828,9 +829,7 @@ mod loop30_apijson_guard_tests {
         // header NAME casing: layer normalizes, value decides (Python measured 422 text / 200 json for every casing)
         for (i, name) in ["Content-Type", "CONTENT-TYPE", "cOnTeNt-TyPe"].iter().enumerate() {
             assert_eq!(probe_hdrs(app.clone(), vec![(name,"text/plain")], &format!("96400001{:02}", i * 2)).await, StatusCode::UNPROCESSABLE_ENTITY, "name {name} text -> 422");
-            // fresh app per accepted-valid probe: shared state would trip the per-IP OTP limiter (10/600s) after earlier cells
-            let fresh = build_app(std::sync::Arc::new(handlers::AppState::new(crate::db::init_db("sqlite::memory:").await.expect("db"), "test-secret-key-32-chars-long!!".to_string())));
-            assert_eq!(probe_hdrs(fresh, vec![(name,"application/json")], &format!("96400001{:02}", i * 2 + 1)).await, StatusCode::OK, "name {name} json -> 200");
+            assert_eq!(probe_hdrs(app.clone(), vec![(name,"application/json")], &format!("96400001{:02}", i * 2 + 1)).await, StatusCode::OK, "name {name} json -> 200");
         }
     }
 
