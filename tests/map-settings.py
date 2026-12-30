@@ -53,6 +53,14 @@ def check_settings(page, base, mobile):
     for _ in range(5):
         sensitivity.press('ArrowRight')
     expect(sensitivity).to_have_value('1.5')
+    activate(dialog.locator('summary').first)
+    dialog.locator('[name=fov]').select_option('86')
+    activate(dialog.locator('[name=third]'))
+    activate(dialog.locator('summary').last)
+    dialog.locator('[name=quality]').select_option('low')
+    dialog.locator('[name=fps]').select_option('30')
+    dialog.locator('[name=density]').select_option('2')
+    activate(dialog.locator('[name=showFps]'))
     save()
 
     def verify_walk(speed, look, visible):
@@ -64,6 +72,9 @@ def check_settings(page, base, mobile):
         expect(stage.locator('.clinic-minimap')).to_be_visible(visible=visible)
 
     verify_walk('3', '1.5', False)
+    expect(stage.locator('[data-look]')).to_have_attribute('data-third', 'true')
+    expect(stage.locator('[data-look]')).to_have_attribute('data-fov', '86')
+    expect(stage.get_by_text('FPS', exact=False)).to_be_visible()
     page.reload()
     open_settings()
     activate(minimap)
@@ -73,6 +84,9 @@ def check_settings(page, base, mobile):
     expect(dialog).to_be_hidden()
     open_settings()
     expect(gear).to_be_checked()
+    expect(dialog.locator('[name=quality]')).to_have_value('low')
+    expect(dialog.locator('[name=fps]')).to_have_value('30')
+    expect(dialog.locator('[name=density]')).to_have_value('2')
     expect(minimap).not_to_be_checked()
     expect(sensitivity).to_have_value('1.5')
     activate(dialog.locator('[data-reset-settings]'))
@@ -81,6 +95,8 @@ def check_settings(page, base, mobile):
     expect(sensitivity).to_have_value('1')
     save()
     verify_walk('1', '1', True)
+    expect(stage.locator('[data-look]')).to_have_attribute('data-third', 'false')
+    expect(stage.locator('[data-look]')).to_have_attribute('data-fov', '0')
 
 
 def main():

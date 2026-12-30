@@ -47,6 +47,7 @@ import {
   type ClinicMode,
   type WalkSpawn,
 } from "./controls";
+import { walkRadius } from './walkSpace';
 import { buildColliders, resolveMove, toWorld } from "./sceneSpec";
 import { buildAllFurniture, furnitureColliders } from "./furnitureSpec";
 
@@ -139,6 +140,7 @@ export function CameraRig(props: CameraRigProps) {
       container,
       canvas,
       camera,
+      colliders,
       callbacks: {
         onModeRequest: (m, reason) => propsRef.current.onModeRequest(m, reason),
         onRequestRender: () => {
@@ -150,7 +152,7 @@ export function CameraRig(props: CameraRigProps) {
         onAnnounce: (msg) => propsRef.current.onAnnounce?.(msg),
       },
       collideWalk: (pos, dx, dz) => {
-        const moved = resolveMove(pos, dx, dz, 0.3, colliders);
+        const moved = resolveMove(pos, dx, dz, walkRadius(container.dataset.wheelchair === 'true'), colliders);
         // Clamp biên sàn giống ClinicScene.tsx bản imperative hiện tại.
         return {
           x: Math.min(40, Math.max(-34, moved.x)),

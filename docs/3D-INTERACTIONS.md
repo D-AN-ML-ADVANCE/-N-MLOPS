@@ -2,6 +2,23 @@
 
 Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch vụ. Một vật có thể **chặn bước nhưng không nhận nhấp**, hoặc nhận nhấp mà không chặn bước. Hình dáng thật của thiết bị không có nghĩa là người dùng có thể vận hành nó.
 
+## Điều khiển trong chế độ Đi bộ
+
+Trỏ chuột vào bản đồ hoặc đặt tiêu điểm trên bản đồ để dùng phím tắt. Trên màn hình cảm ứng, dùng các nút tương ứng.
+
+| Phím | Thao tác |
+|---|---|
+| **V** | Đổi giữa góc nhìn thứ nhất và góc nhìn thứ ba để thấy nhân vật của mình. |
+| **G** | Chọn phòng rồi nhấn **G** để **Tự đi** đến phòng đó. Nhấn **G** lần nữa để **Dừng**. **Esc** hoặc tự điều khiển di chuyển cũng hủy Tự đi. |
+| **F** | Hướng về dãy ghế chờ, ghế chờ rời hoặc ghế đá trong phạm vi 2,2 m để **Ngồi**. Nhấn lại để **Đứng lên**. Không thể ngồi ghế khi bật **Xe lăn**. |
+| **E** | **Tương tác** với vật đang được nhắm tới. Ví dụ, với ghế chờ, **E** mở bảng gọi số còn **F** cho nhân vật ngồi. |
+
+Dừng Tự đi trước khi ngồi, tương tác hoặc đổi chế độ Xe lăn. Nếu đang ngồi, hãy đứng lên trước khi tự đi, tương tác hoặc bật Xe lăn.
+
+Bật **Hiện gợi ý** để thấy dấu trên mục tiêu. Phím **E** ưu tiên vật gần, ở phía trước và không bị tường che. Tầm tính từ nhân vật đến tâm vật trên mặt sàn: 10 m với bảng gọi số, 4,5 m với máy lấy số và quầy đăng ký, 2,2 m với các vật khác. Nhấp hoặc chạm dùng cách tính riêng bên dưới.
+
+Trong **Đồ họa và hiệu suất**, có thể chỉnh chất lượng, đổ bóng, giới hạn FPS (30, 60 hoặc không giới hạn) và hiện FPS. **Mật độ người** điều chỉnh số nhân vật mô phỏng, không phải số người đang chờ thực tế. Xem [thuật ngữ bản đồ](GLOSSARY.md).
+
 ## Hiện trạng và danh mục
 
 Đối chiếu `frontend/app/clinic-2d/Clinic3DClient.tsx` và thư mục `clinic3d/` cùng cấp. `furnitureSpec.ts` định nghĩa 37 loại, không phải 37 vật luôn có mặt. Số lượng phụ thuộc phòng, chỗ trống và các chi tiết bổ sung của `furniture3d.tsx`. Cột **Chặn** ghi cờ `collider` mặc định khi đi bộ. Cột cuối mô tả hành động trong chế độ Đi bộ.
@@ -33,7 +50,7 @@ Nhấp trái hoặc chạm vào thân vật hoặc biển, dịch dưới 6 px. 
 
 ### Không gian, cửa và đường đi
 
-- **Sàn và tường:** `sceneSpec.ts` quy đổi 1 px mặt bằng thành 0,05 m. `cameraRig.tsx` giới hạn vị trí trong biên và dùng `resolveMove` trên mặt phẳng XZ với bán kính 0,30 m. Quét lần lượt X rồi Z tới mặt cản gần nhất trên từng bước nhỏ với hộp chữ nhật song song trục (AABB) cho phép trượt dọc tường. Hộp đồ vật đổi chiều rộng và sâu khi xoay 90°, bỏ qua vật không chặn và loại hộp giao vùng xuất phát được bảo vệ. Đây không phải va chạm theo từng tam giác hay mô phỏng trọng lực, đẩy, lăn hoặc leo trèo.
+- **Sàn và tường:** `sceneSpec.ts` quy đổi 1 px mặt bằng thành 0,05 m. `cameraRig.tsx` giới hạn vị trí trong biên và dùng `resolveMove` trên mặt phẳng XZ với bán kính 0,30 m khi đi bộ hoặc 0,34 m khi bật Xe lăn. Quét lần lượt X rồi Z tới mặt cản gần nhất trên từng bước nhỏ với hộp chữ nhật song song trục (AABB) cho phép trượt dọc tường. Hộp đồ vật đổi chiều rộng và sâu khi xoay 90°, bỏ qua vật không chặn và loại hộp giao vùng xuất phát được bảo vệ. Đây không phải va chạm theo từng tam giác hay mô phỏng trọng lực, đẩy, lăn hoặc leo trèo.
 - **Phòng:** `scenery.tsx` dùng vùng chọn riêng theo chỉ số phòng. Nhấp với độ dịch dưới 6 px để chọn, nhấp đúp để phóng tới phòng. Nhãn, mã cửa, màu trạng thái, viền, nền sáng và cột đánh dấu giúp nhận biết phòng. Tường hạ thấp trong tổng quan chỉ để dễ nhìn. Nền đất, sân, hành lang, khung cửa, vòm trời, ánh sáng và bóng không phải nút dịch vụ.
 - **Cửa:** tổng quan dùng cánh tĩnh. Khi đi bộ, `doorPhysics.ts` dùng cảm biến ở hai phía (1,5 m theo pháp tuyến). Khi xem trước cửa đóng, vùng hiện diện 0,6 m vẫn có quyền mở lại. Khi rời vùng tự động, giữ thêm 0,55 giây trước khi đóng. Mỗi cánh có hộp cản thay đổi theo độ mở của hình vẽ. Thời gian trượt 0,3 giây theo bước mô phỏng, chuyển ngay nếu giảm chuyển động. Nhấp trái trong 6 m, dịch dưới 6 px, không bị tường che để xem trước phía đối diện. Đây là thao tác xem trước, khác với bước qua khe cửa và không cấp quyền vào phòng.
 - **Tuyến:** dải đường, mũi tên và mốc A/B không chặn bước hoặc nhận nhấp. Khi ẩn tuyến, có thể còn A nếu có điểm đầu. `WalkLocator` hỗ trợ định hướng, không đảm bảo tuyến thực địa không có chướng ngại hoặc phù hợp xe lăn.
@@ -48,7 +65,7 @@ Nhấp trái hoặc chạm vào thân vật hoặc biển, dịch dưới 6 px. 
 
 ## Kế hoạch và kiểm tra hồi quy
 
-Chạy thêm `node tests/door-physics.mjs` và `python tests/clinic-stations.py http://127.0.0.1:8794` (Playwright, Pillow, phụ thuộc frontend). Bài thứ hai dùng Chromium và phản hồi /opds giả lập để kiểm tra mất mạng mà không tác động phiên khám.
+Chạy `node tests/walk-routes.mjs` cho cả hai lối vào, 48 phòng và hai chế độ di chuyển; `python tests/walk-advanced.py http://127.0.0.1:8794` cho thao tác và hủy dẫn đường. Chạy thêm `node tests/door-physics.mjs` và `python tests/clinic-stations.py http://127.0.0.1:8794` (Playwright, Pillow, phụ thuộc frontend). Bài thứ hai dùng Chromium và phản hồi /opds giả lập để kiểm tra mất mạng mà không tác động phiên khám.
 
 1. Tách xoay nhìn, kéo và chạm. Chạy `python tests/walk-speed-browser.py 8794` trên bản dựng cục bộ để kiểm tra tốc độ, Shift, joystick và độ rộng màn hình.
 2. Kiểm tra quầy → máy → bảng gọi → ghế, đóng bảng, khóa di chuyển và chạm trên điện thoại bằng `python tests/walk-look-browser.py http://127.0.0.1:8794`.

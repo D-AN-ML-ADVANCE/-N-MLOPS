@@ -29,6 +29,10 @@ import {
   type RefObject,
 } from "react";
 import * as THREE from "three";
+import Target from './Target';
+import People from './People';
+import Avatar from './Avatar';
+import Graphics from './Graphics';
 import { Canvas, useFrame } from "@react-three/fiber";
 import {
   CLINIC_ROOMS, FLOOR_W, FLOOR_H, isForecourt,
@@ -153,13 +157,18 @@ function WalkLocator({ marker, bearing, distance, roomId, points, locale }: {
   // Follow the demand-rendered camera without scheduling a second frame loop.
   useFrame(({ camera }) => {
     if (!marker.current) return;
-    const x = camera.position.x / S + FLOOR_W / 2;
-    const y = camera.position.z / S + FLOOR_H / 2;
+    const player = camera.userData.walker ?? camera.position;
+    const x = player.x / S + FLOOR_W / 2;
+    const y = player.z / S + FLOOR_H / 2;
     camera.getWorldDirection(facing);
     const angle = Math.atan2(facing.x, -facing.z) * 180 / Math.PI;
     if (door && bearing.current && distance.current) {
       const previous = last.current.points === points ? last.current.segment : -1;
-      const guide = points && corridorGuide(points, x, y, previous);
+      const path = camera.userData.guide as {x:number;z:number}[]|undefined;
+      const guide = path?.length ? { segment:-1,
+        target: {x:path[0].x/S+FLOOR_W/2, y:path[0].z/S+FLOOR_H/2},
+        remaining: path.reduce((sum,p,i)=>{const from=path[i-1]??player; return sum+Math.hypot(p.x-from.x,p.z-from.z);},0)
+      } : points && corridorGuide(points, x, y, previous);
       last.current.points = points;
       last.current.segment = guide?.segment ?? -1;
       const target = guide?.target ?? door;
@@ -312,6 +321,8 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
     const propsRef = useRef(props);
     useEffect(() => { propsRef.current = props; });
 
+    const fpsRef = useRef<HTMLSpanElement>(null);
+    const prefs = props.preferences;
     const controlsRef = useRef<ClinicControls | null>(null);
     const glRef = useRef<WebGLRendererLike | null>(null);
     const mountedRef = useRef(false);
@@ -569,7 +580,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
         <SceneBoundary onError={reportErrorOnce}>
           <Canvas
             shadows
-            dpr={dpr}
+            dpr={prefs.quality==='auto'?dpr:({low:.8,medium:1,high:1.5,ultra:2})[prefs.quality]}
             gl={{ antialias: true, powerPreference: "high-performance" }}
             frameloop="demand" // demand + D1-D5 (PERF-OPT §4): idle 0 frame/giây, chỉ vẽ khi có tương tác/state đổi
             camera={{ fov: 50, position: [0, 34, 44], near: 0.1, far: 500 }}
@@ -644,6 +655,10 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                   }
                 />
               ) : null}
+              <Graphics fps={prefs.fps} counter={fpsRef} showFps={prefs.showFps} shadows={prefs.shadows && prefs.quality!=='low'} />
+              <People density={prefs.quality==='low'?0:prefs.density} busyRooms={props.busyRooms} mode={props.mode} reducedMotion={props.reducedMotion} />
+              {props.mode==='walk' && <Target controlsRef={controlsRef} onTarget={props.onTarget} hints={prefs.hints && !props.seated} />}
+              {props.mode==='walk' && prefs.third && <Avatar controlsRef={controlsRef} seated={props.seated} wheelchair={props.wheelchair} reducedMotion={props.reducedMotion || prefs.steady} />}
               <ReadyGate
                 controlsRef={controlsRef}
                 initialRoomId={initialSnapshot.roomId}
@@ -654,6 +669,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             </SceneBoundary>
           </Canvas>
         </SceneBoundary>
+        {prefs.showFps && <span className="pointer-events-none absolute left-2 top-1/2 z-10 rounded bg-slate-950/90 px-2 text-xs tabular-nums text-white"><span ref={fpsRef}/> FPS</span>}
         {props.mode === "walk" && !props.preview && (
           <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-2 z-10 flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/60 bg-slate-950/90 px-3 text-xs font-bold tabular-nums text-white">
             <svg ref={bearing} width="16" height="16" viewBox="0 0 20 20" fill="#5eead4">

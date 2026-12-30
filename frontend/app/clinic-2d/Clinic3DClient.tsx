@@ -1,8 +1,9 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import WalkActions from './WalkActions';
 import MapSettings, { defaults, readSettings, settingsKey, settingsText, type Preferences } from "./MapSettings";
 import AssetDialog, { lockLabels, lookLabels } from "./AssetDialog";
 import type { FurnitureObject } from "./clinic3d/furnitureSpec";
@@ -264,8 +265,36 @@ export default function Clinic3DClient() {
   const [joy, setJoy] = useState({ x: 0, y: 0 });
   const sceneRef = useRef<ClinicSceneHandle | null>(null);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const [target,setTarget] = useState<FurnitureObject|null>(null);
+  const [seated,setSeated] = useState(false);
+  const [wheelchair,setWheelchair] = useState(false);
+  const [guide,setGuide] = useState('idle');
+  useEffect(()=>{
+    const view = wrapperRef.current;
+    function status(event:Event){
+      const value=(event as CustomEvent<string>).detail;
+      if(value==='seated'||value==='standing') setSeated(value==='seated');
+      else setGuide(value);
+    }
+    view?.addEventListener('clinic-status',status);
+    return ()=>view?.removeEventListener('clinic-status',status);
+  },[mode,sceneReady]);
+  useEffect(()=>{
+    wrapperRef.current?.dispatchEvent(new Event('clinic-view'));
+  },[preferences.third,preferences.fov,wheelchair]);
+  useEffect(()=>{
+    const view=wrapperRef.current;
+    view?.dispatchEvent(new Event('clinic-pause'));
+    const id=requestAnimationFrame(()=>setGuide('idle'));
+    return ()=>cancelAnimationFrame(id);
+  },[selectedId,visit?.room,mode,preview,graphicsInterrupted]);
+  const assetWasOpen = useRef(false);
+  useLayoutEffect(()=>{
+    if (!asset && assetWasOpen.current) wrapperRef.current?.focus({preventScroll:true});
+    assetWasOpen.current = !!asset;
+  },[asset]);
   const stick = useRef<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const view = wrapperRef.current;
     view?.dispatchEvent(new Event(asset || settingsOpen ? "clinic-pause" : "clinic-look"));
     if (asset || settingsOpen || mode !== "walk" || !view) return;
@@ -1290,6 +1319,8 @@ export default function Clinic3DClient() {
           <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
+              data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
+              data-wheelchair={wheelchair} data-seated={seated}
               data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
               data-paused={!!asset || settingsOpen}
               data-sensitivity={preferences.sensitivity}
@@ -1309,6 +1340,7 @@ export default function Clinic3DClient() {
                 <ClinicScene
                   busyRooms={board.busyRooms}
                   calls={board.calls}
+                  preferences={preferences} seated={seated} wheelchair={wheelchair} onTarget={setTarget}
                   onAsset={setAsset}
                   onDoor={visitDoor}
                   doorOpen={doorOpen}
@@ -1337,6 +1369,7 @@ export default function Clinic3DClient() {
                   onContextRestored={handleContextRestored}
                 />
               </SceneBoundary>
+              {mode==='walk' && preferences.hints && sceneReady && !webglError && <span aria-hidden="true" className={'pointer-events-none absolute left-1/2 top-1/2 z-10 -translate-x-1/2 -translate-y-1/2 rounded-full border border-slate-900 shadow '+(target?'size-3 bg-teal-300':'size-1.5 bg-white')}/>}
               {webglError ? (
                 <div role="alert" className="absolute inset-x-3 flex flex-col items-start gap-2 top-3 z-40 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-semibold text-red-900 shadow">
                   {t("clinic.webglError")}
@@ -1451,11 +1484,15 @@ export default function Clinic3DClient() {
           </div>
 
           </div>
+          {mode==='walk' && sceneReady && !graphicsInterrupted && !webglError && <WalkActions
+            view={wrapperRef} guide={guide} target={target} room={selected.code} paused={!!asset || settingsOpen}
+            seated={seated} wheelchair={wheelchair} third={preferences.third} interact={setAsset}
+            toggleThird={()=>setPreferences(old=>({...old,third:!old.third}))} toggleWheel={()=>setWheelchair(old=>!old)} />}
           {settingsOpen && <MapSettings initial={{...preferences, floating, gear, follow, locked}}
             close={() => setSettingsOpen(false)} save={savePreferences} />}
           {saveFailed && <p role="status" className="bg-surface p-2 text-sm text-ink">{settingsText[locale][11]}</p>}
           {asset && <AssetDialog boardState={board.failed ? "failed" : board.queues ? "ready" : "loading"} item={asset} calls={board.calls} bookingPath={bookingPath}
-            onClose={() => { setAsset(null); requestAnimationFrame(() => wrapperRef.current?.focus({preventScroll: true})); }}
+            onClose={() => setAsset(null)}
             locate={id => { setAsset(null); clearFilters(); chooseSuggestion(id); }} />}
           <p id="clinic3d-kb-help" className="sr-only">
             {mode === "walk" && !isCoarse && (lockAction + " (L). " + look.join(" / ") + " (M). ")}

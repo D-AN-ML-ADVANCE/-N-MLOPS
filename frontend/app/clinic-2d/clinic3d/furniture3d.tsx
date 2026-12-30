@@ -536,7 +536,7 @@ const solid: Part[] = [[0, 0, 0, 1, 1, 1]];
 type BoxInstance = { item: FurnitureObject; part: Part };
 
 // All parts share one instanced draw and one shadow draw.
-const interactive = new Set<FurnitureKind>([
+export const interactive = new Set<FurnitureKind>([
   "checkin", "ticket", "calls", "waiting_chair", "seat_bank", "bench_stone", "wheelchair", "ambulance",
   "drug_shelf", "reception_counter", "desk", "lab_bench", "exam_table", "bed", "ecg_monitor", "ventilator",
   "dental_chair", "oxygen_tank", "records_cabinet", "cart", "fridge", "wall_screen", "projector",

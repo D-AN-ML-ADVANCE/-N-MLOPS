@@ -76,7 +76,7 @@ export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion 
       const door = states[i];
       const before = door.progress;
       const preview = door.id === closedDoorId ? "closed" : door.id === openDoorId ? "open" : "auto";
-      if (stepDoor(door, camera.position, delta, preview, !!reducedMotion)) moving = true;
+      if (stepDoor(door, camera.userData.walker ?? camera.position, delta, preview, !!reducedMotion)) moving = true;
       if (before === door.progress) continue;
       positionPanels(mesh, matrix.current, i, door.progress);
       dirty = true;
@@ -89,7 +89,7 @@ export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion 
     event.stopPropagation();
     if (event.instanceId == null || event.delta >= 6 || event.button !== 0 || event.distance > 6 || hiddenByWall(event.ray, event.distance)) return;
     const { id, x, z, inward } = doors[event.instanceId];
-    const camera = event.camera.position;
+    const camera = event.camera.userData.walker ?? event.camera.position;
     onDoor(id, (camera.x - x) * inward.x + (camera.z - z) * inward.y > 0);
   }
 

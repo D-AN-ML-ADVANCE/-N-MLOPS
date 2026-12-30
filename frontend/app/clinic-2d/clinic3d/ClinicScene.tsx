@@ -21,6 +21,10 @@ export interface ClinicSceneHandle {
 }
 
 export interface ClinicSceneProps {
+  preferences: import('../MapSettings').Preferences;
+  seated: boolean;
+  wheelchair: boolean;
+  onTarget(item:import('./furnitureSpec').FurnitureObject|null):void;
   selectedId: string;
   matchIds: ReadonlySet<string>;
   filtering: boolean;

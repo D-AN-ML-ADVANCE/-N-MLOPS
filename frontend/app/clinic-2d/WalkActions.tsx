@@ -1,0 +1,53 @@
+import {useEffect,type RefObject} from 'react';
+import {Accessibility,Armchair,Camera,Hand,Navigation,Square,PersonStanding} from 'lucide-react';
+import {useI18n} from '@/lib/i18n';
+import type {FurnitureObject} from './clinic3d/furnitureSpec';
+
+const words = {
+  vi:['Tự đi','Dừng','Đổi góc nhìn','Xe lăn','Tương tác','Ngồi','Đứng lên','Đã đến','Không tìm thấy đường trống'],
+  en:['Auto walk','Stop','Switch view','Wheelchair','Interact','Sit','Stand','Arrived','No clear path'],
+  hi:['अपने आप चलें','रुकें','दृश्य बदलें','व्हीलचेयर','देखें','बैठें','उठें','पहुँचे','रास्ता नहीं मिला'],
+  fr:['Marche auto','Arrêter','Changer de vue','Fauteuil roulant','Interagir','S’asseoir','Se lever','Arrivée','Passage bloqué'],
+  es:['Ir solo','Parar','Cambiar vista','Silla de ruedas','Interactuar','Sentarse','Levantarse','Llegaste','Sin ruta libre'],
+  zh:['自动行走','停止','切换视角','轮椅','互动','坐下','起身','已到达','通道受阻'],
+};
+type Props={view:RefObject<HTMLDivElement|null>;target:FurnitureObject|null;seated:boolean;wheelchair:boolean;third:boolean;guide:string;paused:boolean;room:string;toggleThird:()=>void;toggleWheel:()=>void;interact:(item:FurnitureObject)=>void};
+export default function WalkActions({view,target,seated,wheelchair,third,guide,paused,room,toggleThird,toggleWheel,interact}:Props){
+  const {locale}=useI18n();
+  const w=words[locale];
+  const moving=guide==='walking';
+  const canSit=seated || (!wheelchair && target && ['seat_bank','waiting_chair','bench_stone'].includes(target.kind));
+  function run(code:string){
+    if(paused || !view.current) return false;
+    if(code==='KeyV') toggleThird();
+    else if(code==='KeyG' && !seated) view.current.dispatchEvent(new Event('clinic-guide'));
+    else if(code==='KeyE' && target && !seated && !moving) interact(target);
+    else if(code==='KeyF' && canSit && !moving) view.current.dispatchEvent(new CustomEvent('clinic-seat',{detail:target}));
+    else if(code==='wheel' && !seated && !moving) toggleWheel();
+    else return false;
+    view.current.focus({preventScroll:true});
+    return true;
+  }
+  useEffect(()=>{
+    function key(e:KeyboardEvent){
+      if(e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || (e.target as HTMLElement)?.closest?.('input,textarea,select,dialog,[contenteditable]')) return;
+      if(!view.current?.closest('.clinic-stage')?.matches(':hover,:focus-within')) return;
+      if(e.repeat ? ['KeyV','KeyG'].includes(e.code) || (e.code==='KeyF' && canSit) || (e.code==='KeyE' && target) : run(e.code)){
+        e.preventDefault(); e.stopImmediatePropagation();
+      }
+    }
+    window.addEventListener('keydown',key,true);
+    return ()=>window.removeEventListener('keydown',key,true);
+  });
+  const cls='inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-border-strong px-2 font-bold aria-pressed:bg-primary aria-pressed:text-white disabled:opacity-50';
+  return <div className="bg-surface text-xs text-ink">
+    <div className="flex items-center gap-1 overflow-x-auto p-1">
+      <button type="button" data-walk-auto disabled={seated} aria-keyshortcuts="G" title={w[+moving]+' · G'} className={cls+' flex-1 whitespace-nowrap '+(moving?'bg-red-700 text-white':'bg-primary text-white')} onClick={()=>run('KeyG')}>{moving?<Square size={16}/>:<Navigation size={16}/>}{w[+moving]} {room}<kbd className="hidden sm:inline">G</kbd></button>
+      {canSit && !moving && <button type="button" data-sit className={cls} title={w[seated?6:5]+' · F'} aria-keyshortcuts="F" onClick={()=>run('KeyF')}>{seated?<PersonStanding size={18}/>:<Armchair size={18}/>}<span className="sr-only sm:not-sr-only">{w[seated?6:5]}</span>F</button>}
+      {target && !moving && !seated && <button type="button" data-interact className={cls} title={w[4]+' · E'} aria-keyshortcuts="E" onClick={()=>run('KeyE')}><Hand size={17}/><span className="sr-only sm:not-sr-only">{w[4]}</span>E</button>}
+      <button type="button" data-camera-toggle className={cls} aria-pressed={third} title={w[2]+' · V'} aria-keyshortcuts="V" onClick={()=>run('KeyV')}><Camera size={18}/><span className="sr-only sm:not-sr-only">{w[2]}</span>V</button>
+      <button type="button" data-wheel-toggle className={cls} disabled={seated||moving} aria-pressed={wheelchair} title={w[3]} onClick={()=>run('wheel')}><Accessibility size={19}/><span className="sr-only sm:not-sr-only">{w[3]}</span></button>
+    </div>
+    <div role="status" className="text-center font-bold">{guide==='blocked'?w[8]:guide==='arrived'?w[7]+' · '+room:''}</div>
+  </div>;
+}
