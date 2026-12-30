@@ -1,0 +1,95 @@
+// Run: node tests/clinic-clearance.cjs (requires frontend dependencies)
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '../frontend');
+const ts = require(require.resolve('typescript', { paths: [root] }));
+const modules = new Map();
+function load(name, base = path.join(root, 'app/clinic-2d/clinic3d')) {
+  const file = (name.startsWith('@/') ? path.join(root, name.slice(2)) : path.resolve(base, name)) + '.ts';
+  if (!modules.has(file)) {
+    const exports = {};
+    modules.set(file, exports);
+    const js = ts.transpile(fs.readFileSync(file, 'utf8'), {
+      module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020,
+    });
+    new Function('exports', 'require', js)(exports, id => load(id, path.dirname(file)));
+  }
+  return modules.get(file);
+}
+
+const { CLINIC_ROOMS: rooms, FORECOURT } = load('@/lib/clinic2d-data');
+const { buildColliders, toWorld, S } = load('./sceneSpec');
+const walls = buildColliders(rooms).filter(b => b.tag.startsWith('wall:'));
+assert(walls.length > 0);
+for (const id of Object.keys(FORECOURT)) assert(rooms.some(r => r.id === id), `Missing ${id}`);
+const { buildAllFurniture, furnitureColliders } = load('./furnitureSpec');
+const objects = furnitureColliders(buildAllFurniture(rooms));
+const radius = .34;
+const errors = [];
+// Include wall thickness only where an actual ground-level wall faces the aisle.
+function face(room, axis, edge, direction, from, to) {
+  const horizontal = axis === 'x';
+  const point = at => horizontal ? toWorld(edge, at) : toWorld(at, edge);
+  const cross = horizontal ? 'X' : 'Z', along = horizontal ? 'Z' : 'X';
+  let value = point(from)[axis === 'x' ? 'x' : 'z'];
+  for (const wall of walls) {
+    if (!wall.tag.startsWith(`wall:${room.id}:`) ||
+        wall['max' + along] <= point(from)[along.toLowerCase()] ||
+        wall['min' + along] >= point(to)[along.toLowerCase()]) continue;
+    value = direction > 0 ? Math.max(value, wall['max' + cross]) : Math.min(value, wall['min' + cross]);
+  }
+  return value;
+}
+let minimum = Infinity, aisles = 0;
+for (const [axis, width, along, length] of [['x','w','y','h'], ['y','h','x','w']]) {
+  const start = r => r.rect[axis];
+  const end = r => start(r) + r.rect[width];
+  const low = r => r.rect[along];
+  const high = r => low(r) + r.rect[length];
+  for (const a of rooms) for (const b of rooms) {
+    if (a === b || start(a) > start(b)) continue;
+    const from = Math.max(low(a), low(b)), to = Math.min(high(a), high(b));
+    if (from >= to) continue;
+    const gap = face(b, axis, start(b), -1, from, to) - face(a, axis, end(a), 1, from, to);
+    minimum = Math.min(minimum, gap);
+    const label = `${a.id}/${b.id} (${axis})`;
+    if (gap < 2 - 1e-9) errors.push(`${label}: ${gap.toFixed(3)} m gap`);
+    // Distant pairs count for spacing but do not bound a single aisle.
+    if (rooms.some(c => start(c) >= end(a) && end(c) <= start(b) && low(c) < to && high(c) > from)) continue;
+    aisles++;
+    // Sweep both expanded footprints continuously over the shared frontage.
+    const point = (cross, at) => axis === 'x' ? toWorld(cross, at) : toWorld(at, cross);
+    for (const side of [-1, 1]) {
+      const cross = (end(a) + start(b)) / 2 + side * (radius + .10) / S;
+      const p = point(cross, from), q = point(cross, to);
+      const hit = [...walls,...objects].find(w => Math.min(p.x,q.x) < w.maxX + radius && Math.max(p.x,q.x) > w.minX - radius &&
+        Math.min(p.z,q.z) < w.maxZ + radius && Math.max(p.z,q.z) > w.minZ - radius);
+      if (hit) errors.push(`${label}: lane ${side} blocked by ${hit.tag}`);
+    }
+  }
+}
+assert(aisles > 0);
+console.log(`${aisles} aisles, minimum clear gap ${minimum.toFixed(3)} m`);
+
+const { MAIN_ORIGIN_PX, ER_ORIGIN_PX } = load('./sceneSpec');
+const { planWalk } = load('./walkPlanner');
+const { arrival } = load('./walkSpace');
+const entrances = [MAIN_ORIGIN_PX, ER_ORIGIN_PX].map(p => toWorld(p.x, p.y));
+// Match cameraRig's spawn exclusions. The planner ignores sliding leaves.
+const fixtures = objects.filter(b => !entrances.some(p =>
+  b.minX < p.x + .35 && b.maxX > p.x - .35 && b.minZ < p.z + .35 && b.maxZ > p.z - .35));
+const boxes = [...walls, ...fixtures];
+let reached = 0;
+for (const [index, origin] of entrances.entries()) {
+  for (const { id } of rooms) {
+    const goal = arrival(id);
+    const route = goal && planWalk(origin, goal, boxes, radius);
+    const last = route?.at(-1);
+    if (!last || last.x !== goal.x || last.z !== goal.z) {
+      errors.push(`${index ? 'ER' : 'Main'} cannot reach ${id}`);
+    } else reached++;
+  }
+}
+console.log(`${reached}/${rooms.length * entrances.length} arrivals reached`);
+assert.equal(errors.length, 0, errors.join('\n'));

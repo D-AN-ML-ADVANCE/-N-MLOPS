@@ -87,21 +87,23 @@ export const ENTRANCE_POINT = { x: 635, y: 1090 };
 // Open pavilions south of the clinic. Door points mark the public aisle.
 export const FORECOURT = {
   p303: { x: 235, y: 820, w: 260, h: 210 },
-  p404: { x: 515, y: 820, w: 240, h: 210 },
+  p404: { x: 540, y: 820, w: 190, h: 210 },
   p203: { x: 775, y: 820, w: 260, h: 210 },
 } as const;
 export function isForecourt(id: string): id is keyof typeof FORECOURT {
   return Object.hasOwn(FORECOURT, id);
 }
 
-// Keep door centres fixed and leave at least 1 m between neighbouring rooms.
-const COL_X = [270, 395, 520, 645, 770, 895];
-const ROOM_W = 104;
-const ROW_Y = [60, 186, 312, 438, 564, 690];
-const ROOM_H = 92;
-/** Horizontal corridor lanes (just below each row of rooms). */
-export const LANE_Y = ROW_Y.map((y) => y + ROOM_H + 12);
-const GAP_X = [250, 385, 510, 635, 760, 885, 1009];
+// Keep door x centres and map scale. The narrowest gap is 45 units:
+// 2.25 m between wall centres, 2.13 m clear after 12 cm walls.
+export const COL_X = [282, 407, 532, 657, 782, 907];
+export const ROOM_W = 80;
+export const ROW_Y = [60, 186, 312, 438, 564, 690];
+export const ROOM_H = 80;
+export const AISLE_H = ROW_Y[1] - ROW_Y[0] - ROOM_H;
+export const EAST_X = 1032;
+export const LANE_Y = ROW_Y.map(y => y + ROOM_H + AISLE_H / 2);
+export const GAP_X = [...COL_X.map(x=>x-(COL_X[1]-COL_X[0]-ROOM_W)/2), (COL_X[5]+ROOM_W+EAST_X)/2];
 
 function mainRect(col: number, row: number) {
   return { x: COL_X[col], y: ROW_Y[row], w: ROOM_W, h: ROOM_H };
@@ -113,13 +115,13 @@ function westRect(row: number) {
   return { x: 20, y: ROW_Y[row], w: 180, h: ROOM_H };
 }
 function westDoor(row: number) {
-  return { x: 210, y: ROW_Y[row] + ROOM_H / 2 };
+  return { x: 222, y: ROW_Y[row] + ROOM_H / 2 };
 }
 function eastRect(row: number) {
-  return { x: 1025, y: ROW_Y[row], w: 155, h: ROOM_H };
+  return { x: EAST_X, y: ROW_Y[row], w: 1180 - EAST_X, h: ROOM_H };
 }
 function eastDoor(row: number) {
-  return { x: 1016, y: ROW_Y[row] + ROOM_H / 2 };
+  return { x: EAST_X - 22, y: ROW_Y[row] + ROOM_H / 2 };
 }
 
 type Raw = [
@@ -371,12 +373,12 @@ function buildGraph() {
   for (let li = 0; li < LANE_Y.length - 1; li++) {
     GAP_X.forEach((_, gi) => addEdge(`g${li}-${gi}`, `g${li + 1}-${gi}`));
   }
-  // West spine x=232 and East spine x=1017 (nodes at lanes + room centers)
+  // West and east spines (nodes at lanes + room centers)
   const roomCys = ROW_Y.map((y) => y + ROOM_H / 2);
   const westYs = [...new Set([...LANE_Y, ...roomCys])].sort((a, b) => a - b);
   const eastYs = [...new Set([...LANE_Y, ...roomCys])].sort((a, b) => a - b);
   westYs.forEach((y) => addNode(`w${y}`, 232, y));
-  eastYs.forEach((y) => addNode(`e${y}`, 1017, y));
+  eastYs.forEach((y) => addNode(`e${y}`, GAP_X[6], y));
   for (let i = 0; i < westYs.length - 1; i++) addEdge(`w${westYs[i]}`, `w${westYs[i + 1]}`);
   for (let i = 0; i < eastYs.length - 1; i++) addEdge(`e${eastYs[i]}`, `e${eastYs[i + 1]}`);
   LANE_Y.forEach((y, li) => {

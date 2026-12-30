@@ -38,8 +38,8 @@ function architecture(fullRoof: boolean, night: boolean) {
   const gate = rectToWorld(FORECOURT.p404);
   // Keep the ceiling above wing signs and land short supports on existing walls.
   const soffit = 5.1, pitch = 3.35, top = soffit + 2 * pitch;
-  for (const x of [20, 200, 270, 520, 749, 999, 1025, 1180]) {
-    for (const y of [60, 312, 564, 782]) {
+  for (const x of [20, 200, 282, 532, 737, 987, 1032, 1180]) {
+    for (const y of [60, 312, 564, 770]) {
       const anchor = rectToWorld({ x, y, w: 0, h: 0 });
       solid.push([anchor.cx, (soffit + WALL_H) / 2, anchor.cz, .36, soffit - WALL_H, .36, porcelain]);
     }

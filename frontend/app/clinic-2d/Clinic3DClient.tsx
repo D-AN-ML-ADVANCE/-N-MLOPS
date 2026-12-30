@@ -29,7 +29,7 @@ import {
 } from "@/lib/clinic2d-data";
 import { LIST_SORTS, sortLabel, sortRooms, type ListSort } from "@/lib/clinic-shared";
 import {
-  categoryLabelFor, categoryLongFor, categoryShortFor, doctorLabelFor, journeyChainFor,
+  categoryLabelFor, categoryLongFor, categoryShortFor, doctorLabelFor,
   reasonFor, roomFunctionFor, roomNameFor,
   routeOriginFor, routeStepFor, textFor, zoneLabelFor, zoneLongFor, zoneShortFor,
 } from "@/lib/clinic2d-i18n";
@@ -628,9 +628,26 @@ export default function Clinic3DClient() {
     openOnly ? t("clinic.onlyOpen") : null,
   ].filter(Boolean).join(" · ");
   // ("/" and Ctrl/Cmd+K focus-search handled by the effect above.)
-  const standardJourney = CLINIC_JOURNEYS.find((j) => j.id === "kham-bhyt") ?? CLINIC_JOURNEYS[0];
+  const [sample,setSample] = useState(0);
+  const [stepCursor,setStepCursor] = useState(0);
+  const [review,...sampleLabels] = {
+    vi:['Quay lại bác sĩ đọc kết quả','BHYT · Xét nghiệm và đơn thuốc','Khám thường · Không có đơn','Chẩn đoán hình ảnh · Không có đơn','Khám thường · Có đơn'],
+    en:['Return for results review','Insurance · Lab and prescription','Consultation · No prescription','Imaging · No prescription','Consultation · Prescription'],
+    fr:['Revoir le médecin','Assurance · Laboratoire et ordonnance','Consultation sans ordonnance','Imagerie sans ordonnance','Consultation avec ordonnance'],
+    es:['Volver para revisar resultados','Seguro · Laboratorio y receta','Consulta sin receta','Imagen sin receta','Consulta con receta'],
+    zh:['返回诊室查看结果','医保 · 化验及取药','普通门诊 · 无处方','影像检查 · 无处方','普通门诊 · 有处方'],
+    hi:['रिपोर्ट लेकर डॉक्टर के पास लौटें','बीमा · जाँच और दवा','परामर्श · बिना दवा','इमेजिंग · बिना दवा','परामर्श · दवा सहित'],
+  }[locale];
+  const standardJourney = useMemo(()=>{
+    const base=CLINIC_JOURNEYS.find(j=>j.id===(sample===0?'kham-bhyt':'kham-thuong'))!;
+    const steps=base.steps.filter(s=>s.roomId!=='p405'||sample===0||sample===3);
+    if(sample===2) steps.push({roomId:'p205',role:'Chẩn đoán hình ảnh'});
+    if(sample===0||sample===2) steps.splice(steps.findIndex(s=>s.roomId==='p101')+2,0,{roomId:'p101',role:review});
+    return {...base,steps};
+  },[sample,review]);
   const baseRoute = useMemo(() => buildRoute(selected.id), [selected.id]);
-  const stopIndex = journeyWalkActive ? standardJourney.steps.findIndex((step) => step.roomId === selectedId) : -1;
+  const selectedStep = standardJourney.steps[stepCursor]?.roomId===selectedId ? stepCursor : standardJourney.steps.findIndex(step=>step.roomId===selectedId);
+  const stopIndex = journeyWalkActive ? selectedStep : -1;
   const previousStop = stopIndex > 0 ? roomById(standardJourney.steps[stopIndex - 1].roomId) : undefined;
   const nextStop = stopIndex >= 0 ? standardJourney.steps[stopIndex + 1] : undefined;
   const activeRoute = useMemo(() => previousStop ? routeBetweenRooms(previousStop.id, selectedId) ?? baseRoute : baseRoute,
@@ -813,6 +830,7 @@ export default function Clinic3DClient() {
     clearFilters();
     setFiltersOpen(false);
     setJourneyNavOpen(false);
+    setStepCursor(0);
     selectRoom(ids[0]);
     setJourneyWalkActive(true);
     if (mode === "walk" && selectedId === ids[0]) sceneRef.current?.respawnAtOrigin();
@@ -1204,21 +1222,25 @@ export default function Clinic3DClient() {
               <ChevronDown className={`h-4 w-4 shrink-0 ${journeyNavOpen ? (reducedMotion ? "rotate-180" : "rotate-180 transition-transform") : (reducedMotion ? "" : "transition-transform")}`} aria-hidden="true" />
               {t("clinic.journeyTitle")}
             </button>
-            <span className="hidden text-xs font-semibold text-ink-muted lg:inline">{journeyChainFor(locale)}</span>
+            <span className="hidden text-xs font-semibold text-ink-muted lg:inline">{standardJourney.steps.map(s=>s.roomId.toUpperCase()).join(' → ')}</span>
             <button type="button" onClick={journeyWalkActive ? goHome : startJourneyWalk} className="ml-auto inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg bg-emerald-700 px-3 text-xs font-bold text-white hover:bg-emerald-800 sm:text-sm">
               <Footprints className="h-4 w-4 shrink-0" aria-hidden="true" /> {journeyWalkActive ? t("clinic.endTour") : t("clinic.journeyCta")}
             </button>
           </div>
+          {journeyNavOpen && <select data-sample-mode aria-label={t('clinic.journeyTitle')} value={sample} className="min-h-11 w-full rounded-xl border border-border bg-surface px-2 text-sm text-ink" onChange={e=>{
+            wrapperRef.current?.dispatchEvent(new Event('clinic-stop-tour'));
+            setJourneyWalkActive(false);setStepCursor(0);setSample(Number(e.target.value));
+          }}>{sampleLabels.map((name,i)=><option key={i} value={i}>{name}</option>)}</select>}
           <ol id="clinic3d-journey-steps" className={`gap-1.5 overflow-x-auto overscroll-x-contain pb-1 ${journeyNavOpen ? "mt-2 flex flex-wrap" : "hidden"}`} aria-label={t("clinic.journeyStepsAria", { title: textFor(standardJourney.title, locale) })}>
             {standardJourney.steps.map((step, i) => {
               const room = roomById(step.roomId);
-              const isCurrent = step.roomId === selected.id;
+              const isCurrent = selectedStep === i;
               const stepAria = t("clinic.journeyStepAria", { n: i + 1, role: textFor(step.role, locale), code: room?.code ?? step.roomId, name: room ? roomNameFor(room, locale) : "" });
               return (
                 <li key={`${step.roomId}-${i}`} className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => { selectRoom(step.roomId); setJourneyNavOpen(false); }}
+                    onClick={() => { setStepCursor(i); selectRoom(step.roomId); setJourneyNavOpen(false); }}
                     aria-current={isCurrent ? "step" : undefined}
                     aria-label={`${stepAria}${step.note ? `. ${textFor(step.note, locale)}` : ""}`}
                     className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-full px-3 py-2 text-xs font-extrabold shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-600 focus-visible:ring-offset-2 ${isCurrent ? "bg-violet-700 text-white" : "border border-violet-300 bg-surface text-violet-900 hover:bg-violet-100 active:bg-violet-200"}`}
@@ -1261,8 +1283,8 @@ export default function Clinic3DClient() {
             toggle={()=>savePreferences({...preferences,gear,floating,follow,locked,ticker:!preferences.ticker})}
             locate={id=>{ clearFilters(); handleModeChange('overview'); selectRoom(id); sceneRef.current?.flyToRoom(id); }}/>
           <AutoRoute view={wrapperRef} ready={sceneReady && !webglError && !graphicsInterrupted && !asset && !settingsOpen && !seated}
-            selected={selectedId} walk={mode==='walk'} visit={visit} steps={standardJourney.steps} go={id=>{
-              clearFilters(); setJourneyWalkActive(false); setPreview(undefined); setExterior(false);
+            selected={selectedId} walk={mode==='walk'} visit={visit} steps={standardJourney.steps} go={(id,index)=>{
+              setStepCursor(index);clearFilters(); setJourneyWalkActive(false); setPreview(undefined); setExterior(false);
               selectRoom(id); setMode('walk'); setShowRoute(true);
               wrapperRef.current?.focus({preventScroll:true});
             }}/>
@@ -1564,7 +1586,7 @@ export default function Clinic3DClient() {
             <div className="flex items-center gap-2 border-t border-border bg-emerald-50 px-2 py-1 text-sm font-bold text-emerald-950">
               <button type="button" disabled={!previousStop} aria-label={t("clinic.pickerPrev")} onClick={() => previousStop && selectRoom(previousStop.id)} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-emerald-200 bg-white disabled:opacity-50"><ChevronLeft aria-hidden="true" /></button>
               <span className="min-w-0 flex-1" aria-live="polite">{stopIndex + 1}/{standardJourney.steps.length} · {selected.code}{route && ` · ${route.meters} m`}</span>
-              <button type="button" className="min-h-11 rounded-lg bg-emerald-700 px-3 text-white" onClick={() => { if (nextStop) selectRoom(nextStop.roomId); else { goHome(); wrapperRef.current?.focus({ preventScroll: true }); } }}>
+              <button type="button" className="min-h-11 rounded-lg bg-emerald-700 px-3 text-white" onClick={() => { if (nextStop) { setStepCursor(stopIndex+1); selectRoom(nextStop.roomId); } else { goHome(); wrapperRef.current?.focus({ preventScroll: true }); } }}>
                 {nextStop ? `${t("clinic.pickerNext")} · ${roomById(nextStop.roomId)?.code}` : t("clinic.endTour")}
               </button>
             </div>

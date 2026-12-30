@@ -11,7 +11,7 @@ import {
   Scan, Search, Shrink, Stethoscope, TriangleAlert, Users, X,
 } from "lucide-react";
 import {
-  CLINIC_ROOMS, isForecourt, ENTRANCE_POINT, FLOOR_H, FLOOR_W,
+  CLINIC_ROOMS, isForecourt, ENTRANCE_POINT, FLOOR_H, FLOOR_W, LANE_Y, AISLE_H,
   buildRoute, roomById, routeOriginLabel, searchRooms, ROOM_FURNITURE,
   getNearestRooms, getRelatedRooms, getRoomJourney,
   type ClinicFurniture,
@@ -1010,14 +1010,14 @@ function mapBackdropFor(copy: MapCopy) {
             <rect x={10} y={40} width={215} height={756} fill="#fef9c3" opacity={0.45} />
             <rect x={1012} y={40} width={178} height={756} fill="#fee2e2" opacity={0.35} />
             {/* corridors */}
-            {([164, 290, 416, 542, 668, 794].map((y) => (
+            {(LANE_Y.map((y) => (
               <g key={y}>
-                <rect x={225} y={y} width={787} height={22} fill="#ffffff" opacity={0.85} />
-                <line x1={235} y1={y + 11} x2={1002} y2={y + 11} stroke="#cbd5e1" strokeWidth={2} strokeDasharray="10 8" />
+                <rect x={200} y={y - AISLE_H/2} width={832} height={AISLE_H} fill="#ffffff" opacity={0.85} />
+                <line x1={232} y1={y} x2={1009.5} y2={y} stroke="#cbd5e1" strokeWidth={2} strokeDasharray="10 8" />
               </g>
             )))}
-            <rect x={225} y={40} width={34} height={756} fill="#ffffff" opacity={0.7} />
-            <rect x={1004} y={40} width={26} height={756} fill="#ffffff" opacity={0.7} />
+            <rect x={200} y={40} width={82} height={756} fill="#ffffff" opacity={0.7} />
+            <rect x={987} y={40} width={45} height={756} fill="#ffffff" opacity={0.7} />
 
             {/* zone labels */}
             <text x={117} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#713f12" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">{copy.zoneWest}</text>

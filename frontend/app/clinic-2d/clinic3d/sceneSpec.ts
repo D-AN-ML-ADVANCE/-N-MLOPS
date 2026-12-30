@@ -40,7 +40,7 @@
  */
 
 import {
-  FLOOR_W, FLOOR_H, isForecourt, METRES_PER_UNIT, ENTRANCE_POINT, ER_ENTRANCE_POINT, ROOM_FURNITURE,
+  FLOOR_W, FLOOR_H, isForecourt, METRES_PER_UNIT, ROW_Y, ROOM_H, ROOM_W, COL_X, AISLE_H, EAST_X, ENTRANCE_POINT, ER_ENTRANCE_POINT, ROOM_FURNITURE,
   type ClinicRoom, type ClinicCategory, type ClinicFurniture,
 } from "@/lib/clinic2d-data";
 import { roomLabelLinesFor } from "@/lib/clinic2d-i18n";
@@ -196,19 +196,13 @@ export function buildWallsByCategory(rooms: ClinicRoom[]): Record<ClinicCategory
 }
 
 // ------------------------------------------------------------------- floors
-const ROW_Y = [60, 186, 312, 438, 564, 690];
-const ROOM_H = 92;
-
-/** Corridor walkway rects in px: 6 horizontal lanes (full 34px inter-row strip,
- *  lane centre-line = LANE_Y) + 2 vertical spines. East spine is clamped to
- *  x 1004..1025 (main right edge .. east left edge) instead of the SVG's
- *  x=1004 w=26, which protruded 5px into east rooms. */
+/** Shared geometry keeps horizontal lanes and seven cross-aisles clear of walls. */
 export function corridorRects(): { lanes: PxRect[]; spines: PxRect[] } {
-  const lanes = ROW_Y.map((ry) => ({ x: 225, y: ry + ROOM_H, w: 787, h: 34 }));
-  const spines = [
-    { x: 225, y: 40, w: 34, h: 756 }, // west spine, x=232 node line
-    { x: 1004, y: 40, w: 21, h: 756 }, // east spine, x=1017 node line (clamped)
-  ];
+  const lanes = ROW_Y.map(ry => ({ x: 20, y: ry + ROOM_H, w: 1160, h: AISLE_H }));
+  const spines = ROW_Y.flatMap(y => [...COL_X,EAST_X].map((end,i) => {
+    const x = i===0 ? 200 : COL_X[i-1]+ROOM_W;
+    return {x,y,w:end-x,h:ROOM_H};
+  }));
   return { lanes, spines };
 }
 
@@ -273,14 +267,14 @@ export function buildFloors(rooms: ClinicRoom[]): FloorSets {
     landscape(x + 4, -44, 142, 24, 0.38, "#54876a");
   }
   // Garden courts are visual only, never part of the collision map.
-  for (const [x, y] of [[515, 186], [515, 312], [640, 438]]) {
-    landscape(x, y, 114, 92, 0.04, paving);
-    landscape(x + 5, y + 5, 104, 82, 0.05, "#91b987");
-    for (const dx of [10, 72]) {
-      landscape(x + dx, y + 14, 32, 50, 0.22, "#487e62");
+  for (const [x, y] of [[532, 186], [532, 312], [657, 438]]) {
+    landscape(x, y, ROOM_W, ROOM_H, 0.04, paving);
+    landscape(x + 5, y + 5, ROOM_W-10, ROOM_H-10, 0.05, "#91b987");
+    for (const dx of [4, 46]) {
+      landscape(x + dx, y + 14, 28, 50, 0.22, "#487e62");
       landscape(x + dx + 5, y + 20, 22, 25, 0.56, "#699e69");
     }
-    for (const dy of [12, 31, 50, 69]) landscape(x + 47, y + dy, 20, 14, 0.065, paving);
+    for (const dy of [6, 24, 42, 60]) landscape(x + 34, y + dy, 12, 14, 0.065, paving);
   }
   // Stone crosswalk and brass inlays stay below the 0.06 m ribbon.
   landscape(235, 963, 800, 36, 0.052, "#f3f1e9");

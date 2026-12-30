@@ -2,11 +2,18 @@
 
 Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch vụ. Một vật có thể **chặn bước nhưng không nhận nhấp**, hoặc nhận nhấp mà không chặn bước. Hình dáng thật của thiết bị không có nghĩa là người dùng có thể vận hành nó.
 
+## Lối tránh nhau và lựa chọn hành trình
+
+- Mặt bằng dùng 0,05 m/đơn vị. Khoảng cách giữa hai trục tường hẹp nhất 45 đơn vị; trừ độ dày tường 0,12 m còn 2,13 m. Các hàng có khoảng trống 46 đơn vị. Đây là kích thước mô phỏng hành lang, không phải bề rộng từng cửa hoặc chứng nhận xây dựng.
+- Chạy `node tests/clinic-clearance.cjs` để quét 85 lối với hai hình tròn bán kính 0,34 m cách nhau 0,20 m ở mép, so với tường và đồ đạc. Kiểm tra thêm hai lối xuất phát đến 48 điểm đích bằng bộ tìm đường thật.
+- Mở **Lộ trình khám mẫu** phía trên bản đồ, chọn kịch bản rồi bấm **Auto mẫu**. Khám thường có thể kết thúc sau bác sĩ (4 điểm) hoặc có đơn (5 điểm). Chẩn đoán hình ảnh đi P101 → P205 → P101 rồi kết thúc (6 điểm). Mẫu BHYT đi P404 → P203 → P204 → P303 → P101 → P202 → P101 → P405 (8 điểm). Lượt quay lại bác sĩ là một bước mới, không quay vòng tới xét nghiệm.
+- Với vé đã xác minh, nếu chưa được phân phòng lúc bắt đầu, Auto gợi ý quầy P203 cho trạng thái awaiting_assignment hoặc sảnh P303 nếu đang xếp hàng mà chưa có phòng. Đây không phải phân phòng của bệnh viện. Trong lúc điều phối lại, người đã ở phòng khám chờ xác nhận đích mới. Chỉ định phòng chức năng ưu tiên hơn các gợi ý chung. Không dùng lịch trình mẫu để suy ra xét nghiệm, thuốc hoặc kết quả.
+
 ## Gọi số và tự dẫn theo lượt khám
 
 - Dải số chạy trên bản đồ và màn hình 3D tại P203, P303, P404, các dãy khoa và trước phòng khám (khi đi bộ) dùng chung dữ liệu công khai từ /opds. Chỉ hiện tên khoa, số thứ tự và mã phòng; không ghép tên, số điện thoại hoặc mã hồ sơ. Không suy đoán mã phòng từ tên hiển thị. Khi chưa có lượt gọi, dải chạy có thể hiện số người chờ theo khoa.
 - Bảng hỏi lại sau 15 giây khi tab đang hiện, ngừng dùng dữ liệu sau 30 giây không làm mới hoặc khi lỗi. Màn hình có nhiều số luân phiên mỗi 3,5 giây. Dùng nút tạm dừng để đọc danh sách tĩnh; trong Cài đặt 3D có tùy chọn chuyển động và bảng hướng dẫn. Tôn trọng chế độ giảm chuyển động.
-- **Auto mẫu** đi qua bảy điểm minh họa, không gắn vào hồ sơ. **Auto theo vé** dùng lượt đã chọn của tài khoản đã xác minh. Đến nơi thì chờ chỉ định; không tự xác nhận đã đến, đã khám, đã xét nghiệm hoặc nhận thuốc. Đổi phòng khám cần xác nhận. Sự kiện điều phối chỉ kích hoạt tải lại; đích phải được máy chủ xác nhận.
+- **Auto mẫu** đi theo các điểm của kịch bản đã chọn, không gắn vào hồ sơ. **Auto theo vé** dùng lượt đã chọn của tài khoản đã xác minh. Đến nơi thì chờ chỉ định; không tự xác nhận đã đến, đã khám, đã xét nghiệm hoặc nhận thuốc. Đổi phòng khám cần xác nhận. Sự kiện điều phối chỉ kích hoạt tải lại; đích phải được máy chủ xác nhận.
 - Có thể đi tiếp đến P202, P205 hoặc P304 theo chỉ định, quay lại phòng đã phân, rồi đến P405 nếu còn đơn chờ nhận. Chỉ kết thúc khi kiểm tra được trạng thái hoàn tất. Dừng khi đổi lượt, mất kết nối, chuyển tab hoặc người dùng tự điều khiển. Không có đường hợp lệ thì không dịch chuyển xuyên tường.
 
 ## Công trình, cửa cuốn và thời tiết

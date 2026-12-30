@@ -14,8 +14,27 @@ const text={
 };
 type Visit={id:number;room:string|null;status:string};
 type Run={index:number;id:number|null;room:string;kind:string;phase:'start'|'moving'|'wait'|'confirm'|'pending'};
-type Props={view:RefObject<HTMLDivElement|null>;ready:boolean;walk:boolean;selected:string;visit?:Visit;steps:readonly {roomId:string}[];go:(id:string)=>void};
-const kind=(visit?:Visit)=>visit?.status==='care'?'care':visit?.status==='pharmacy'?'pharmacy':'clinic';
+type Props={view:RefObject<HTMLDivElement|null>;ready:boolean;walk:boolean;selected:string;visit?:Visit;steps:readonly {roomId:string}[];go:(id:string,index:number)=>void};
+// A waiting area is a navigation suggestion, never a clinical assignment.
+function kind(visit?:Visit){
+  if(visit?.status==='care'||visit?.status==='pharmacy') return visit.status;
+  if(!visit?.room && visit?.status==='waiting') return 'lounge';
+  if(!visit?.room && visit?.status==='awaiting_assignment') return 'desk';
+  return 'clinic';
+}
+function destination(visit?:Visit){
+  if(kind(visit)==='desk') return 'p203';
+  if(kind(visit)==='lounge') return 'p303';
+  return visit?.room?.trim().toLowerCase()??'';
+}
+const guidance={
+  vi:['Gặp lễ tân để phân phòng','Chờ gọi số tại sảnh','Chờ bên ngoài đến khi được gọi','Đã gọi số · đến cửa phòng','Đang khám · chờ chỉ định','Làm theo chỉ định · chờ trả kết quả','Nhận thuốc theo đơn · chờ xác nhận','Quay lại bác sĩ đọc kết quả'],
+  en:['Ask reception for a room','Wait in the lounge','Wait outside until called','Called · go to the door','Consultation in progress','Follow the order · wait for results','Collect prescription · await confirmation','Return for results review'],
+  fr:['Demander une salle à l’accueil','Attendre dans le hall','Attendre devant la salle','Appel · aller à la porte','Consultation en cours','Attendre les résultats','Retrait des médicaments à confirmer','Revoir le médecin'],
+  es:['Solicite sala en recepción','Espere en el vestíbulo','Espere fuera hasta el llamado','Acuda a la puerta','Consulta en curso','Espere los resultados','Retire la medicación y espere confirmación','Volver para revisar resultados'],
+  hi:['स्वागत पर कमरा पूछें','प्रतीक्षालय में रुकें','बुलाने तक बाहर रुकें','दरवाज़े पर जाएँ','परामर्श जारी है','रिपोर्ट की प्रतीक्षा करें','दवा लेकर पुष्टि की प्रतीक्षा करें','रिपोर्ट लेकर डॉक्टर के पास लौटें'],
+  zh:['请到接待处安排诊室','在大厅候诊','请在门外等候叫号','已叫号，请到门口','正在就诊','按医嘱检查，等待结果','凭处方取药并等候确认','返回诊室查看结果'],
+};
 
 // Only the verified visit supplies live stops. The example never advances a real visit.
 export default function AutoRoute(props:Props){
@@ -27,7 +46,10 @@ export default function AutoRoute(props:Props){
   const active=useRef<Run|null>(null);
   const latest=useRef(props);
   useLayoutEffect(()=>{latest.current=props;});
-  const dest=visit?.room?.trim().toLowerCase()??'';
+  const dest=destination(visit);
+  const messages=guidance[locale];
+  const instruction=kind(visit)==='desk'?0:kind(visit)==='lounge'?1:visit?.status==='waiting'?2:visit?.status==='called'?3:visit?.status==='consulting'?4:visit?.status==='care'?5:visit?.status==='pharmacy'?6:-1;
+  const reviewing=run?.id===null && run.index>0 && steps.slice(0,run.index).some(s=>s.roomId===run.room);
   function update(value:Run|null){active.current=value;setRun(value);}
   const stop=useCallback((message=8)=>{
     if(!active.current) return;
@@ -38,7 +60,7 @@ export default function AutoRoute(props:Props){
     if(!roomById(next.room)) return stop(6);
     update(null);
     view.current?.dispatchEvent(new Event('clinic-pause'));
-    latest.current.go(next.room);
+    latest.current.go(next.room,next.index);
     setNotice(0);
     update({...next,phase:'start'});
   },[view,stop]);
@@ -50,7 +72,7 @@ export default function AutoRoute(props:Props){
       const s=(e as CustomEvent).detail;
       if(s==='walking' && current.phase==='start') update({...current,phase:'moving'});
       else if(s==='arrived' && current.phase==='moving') update({...current,phase:'wait'});
-      else if(s==='idle' && current.id && latest.current.visit?.room?.toLowerCase()!==current.room) return;
+      else if(s==='idle' && current.id && destination(latest.current.visit)!==current.room) return;
       else if(current.phase!=='confirm' && (s==='idle'||s==='blocked'||s==='seated'||s==='walking')) stop();
     }
     function cancel(){stop();}
@@ -65,6 +87,7 @@ export default function AutoRoute(props:Props){
         el?.dispatchEvent(new Event('clinic-pause'));
       }
     }
+    el?.addEventListener('clinic-stop-tour',cancel);
     el?.addEventListener('clinic-status',status);
     window.addEventListener('ql:room-moved',moved,true);
     window.addEventListener('keydown',keys,true);
@@ -72,6 +95,7 @@ export default function AutoRoute(props:Props){
     window.addEventListener('offline',cancel);
     document.addEventListener('visibilitychange',cancel);
     return ()=>{
+      el?.removeEventListener('clinic-stop-tour',cancel);
       el?.removeEventListener('clinic-status',status);
       window.removeEventListener('ql:room-moved',moved,true);
       window.removeEventListener('keydown',keys,true);
@@ -88,8 +112,9 @@ export default function AutoRoute(props:Props){
       if(run.id!==null){
         if(visit?.id!==run.id) return stop();
         if(visit.status==='finished') return stop(5);
-        if(!dest){
-          if(visit.status!=='awaiting_assignment') return stop(7);
+        if(!dest) return stop(7);
+        // During reassignment do not send someone already at a clinic back to reception.
+        if(kind(visit)==='desk' && run.kind==='clinic'){
           if(run.phase!=='pending'){
             update({...run,phase:'pending'});
             view.current?.dispatchEvent(new Event('clinic-pause'));
@@ -98,8 +123,8 @@ export default function AutoRoute(props:Props){
         }
         if(!roomById(dest)) return stop(6);
         if(run.phase==='confirm' && kind(visit)==='clinic') return;
-        if(run.phase==='pending' && dest===run.room) return begin(run);
-        if(dest!==run.room){
+        if(run.phase==='pending' && dest===run.room) return begin({...run,kind:kind(visit)});
+        if(dest!==run.room || run.kind!==kind(visit)){
           if(run.kind==='clinic' && kind(visit)==='clinic') {
             update({...run,phase:'confirm'});
             view.current?.dispatchEvent(new Event('clinic-pause'));
@@ -123,10 +148,10 @@ export default function AutoRoute(props:Props){
   return <div data-automation={run?.phase??'off'} className="flex flex-wrap items-center gap-2 bg-surface px-2 py-1 text-xs text-ink">
     {run ? <>
       <button data-stop-auto type="button" className={button+' bg-red-700 text-white'} onClick={()=>stop()}><Square size={14}/>{w[2]}</button>
-      <span role="status" className="min-w-0 flex-1 font-semibold">{run.id===null?w[0]+' '+(run.index+1)+'/'+steps.length:w[1]} · {run.phase==='pending'?w[7]:room && room.code+' '+roomNameFor(room,locale)}{run.phase==='wait' && run.id!==null?' · '+w[3]:''}</span>
+      <span role="status" className="min-w-0 flex-1 font-semibold">{run.id===null?w[0]+' '+(run.index+1)+'/'+steps.length:w[1]} · {run.phase==='pending'?w[7]:room && room.code+' '+roomNameFor(room,locale)}{reviewing?' · '+messages[7]:''}{run.id!==null && run.phase!=='pending' && run.phase!=='confirm' && instruction>=0?' · '+messages[instruction]:''}</span>
       {run.phase==='confirm' && visit?.id===run.id && roomById(dest) && <button data-confirm-room type="button" className={button+' bg-primary text-white'} onClick={()=>begin({...run,room:dest,kind:kind(visit)})}>{dest===run.room?w[1]:w[4]} → {dest.toUpperCase()}</button>}
     </> : <>
-      {visit && visit.status!=='finished' && (roomById(dest)?<button type="button" data-auto-patient disabled={!ready} className={button+' bg-primary text-white'} onClick={()=>begin({id:visit.id,index:0,room:dest,kind:kind(visit),phase:'start'})}><Navigation size={16}/>{w[1]} · {visit.room}</button>:<span>{dest?w[6]:w[7]}</span>)}
+      {visit && visit.status!=='finished' && (roomById(dest)?<button type="button" data-auto-patient disabled={!ready} className={button+' bg-primary text-white'} onClick={()=>begin({id:visit.id,index:0,room:dest,kind:kind(visit),phase:'start'})}><Navigation size={16}/>{w[1]} · {dest.toUpperCase()}{!visit.room && instruction>=0?' · '+messages[instruction]:''}</button>:<span>{dest?w[6]:w[7]}</span>)}
       <button type="button" data-auto-sample disabled={!ready} className={button+' border border-border-strong'} onClick={()=>begin({id:null,index:0,room:steps[0].roomId,kind:'sample',phase:'start'})}><Route size={16}/>{w[0]} · {steps.length}</button>
       {notice>0 && <span role="status">{w[notice]}</span>}
     </>}
