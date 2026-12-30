@@ -505,6 +505,25 @@ def test_cancel_waiting_visit_closes_assignment_and_frees_room(client):
     assert after["waiting_count"] == 0
 
 
+def test_public_room_calls_match_active_assignments_only(client):
+    _seeded_rooms(client)
+    def calls():
+        return next(row for row in client.get('/opds').json() if row['code'] == 'general')['room_calls']
+    visits = []
+    for i, code in enumerate(('P101', 'P102')):
+        visit = _intake(client, f'935000000{i}').json()
+        _, room = _snapshot_room(client, 'general', code)
+        _assign(client, visit['id'], room)
+        visits.append(visit)
+    assert calls() == []
+    for visit in visits:
+        assert client.post(f"/rooms/visits/{visit['id']}/events", json={'type':'call'}).status_code == 200
+    expected = [{'room': code, 'token': visit['token_number']} for code, visit in zip(('P101','P102'), visits)]
+    assert sorted(calls(), key=lambda item:item['room']) == expected
+    assert client.post(f"/rooms/visits/{visits[0]['id']}/events", json={'type':'absent'}).status_code == 200
+    assert calls() == expected[1:]
+
+
 def test_absent_called_visit_closes_assignment(client):
     _seeded_rooms(client)
     visit = _intake(client, "9350000003").json()

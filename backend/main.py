@@ -1593,9 +1593,13 @@ def get_opd_status(db: Session = Depends(get_db)):
 
     # "consulting" sorts after "called", so desc() surfaces the patient in the
     # room ahead of one who has only been announced.
+    from models.room_twin import Assignment, Room
     active_by_dept: dict[str, int] = {}
-    for dept_code, token_number in (
-        db.query(Patient.department, Patient.token_number)
+    room_calls: dict[str, list[dict]] = {}
+    for dept_code, token_number, assigned_room in (
+        db.query(Patient.department, Patient.token_number, Room.code)
+        .outerjoin(Assignment, (Assignment.patient_id == Patient.id) & (Assignment.status == 'active'))
+        .outerjoin(Room, Room.id == Assignment.room_id)
         .filter(
             Patient.department.in_(dept_codes),
             Patient.status.in_(["called", "consulting"]),
@@ -1605,6 +1609,8 @@ def get_opd_status(db: Session = Depends(get_db)):
         .all()
     ):
         active_by_dept.setdefault(dept_code, token_number)
+        if assigned_room and re.fullmatch(r'[pP][0-9]{3}', assigned_room) and token_number and token_number > 0:
+            room_calls.setdefault(dept_code, []).append({'room': assigned_room.upper(), 'token': token_number})
 
     doctors_by_id = {
         doctor.id: doctor
@@ -1664,7 +1670,8 @@ def get_opd_status(db: Session = Depends(get_db)):
             "waiting": waiting_count,
             "wait_time": "No wait" if estimated_wait == 0 else f"{estimated_wait} min",
             "wait_minutes": estimated_wait,
-            "current_token": current_token
+            "current_token": current_token,
+            "room_calls": room_calls.get(dept_code, []),
         })
 
     return result
