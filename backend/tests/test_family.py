@@ -46,6 +46,40 @@ def test_verified_family_only_today_live(client, db):
     assert client.get(LIST, headers=owner).json() == []
 
 
+def test_history_survives_day_boundary_without_restoring_queue_rights(client, db, monkeypatch):
+    url = '/patients/mine/history'
+    owner = patient_headers(client, PHONE)
+    other = patient_headers(client, '9100027002')
+    old = intake(client, False, 'Old').json()['id']
+    assert client.get(url, headers=owner).json() == []
+    db.get(main.Patient, old).created_at = main.today_start_utc() - timedelta(seconds=1)
+    db.commit()
+    assert client.get(LIST, headers=owner).json() == []
+    assert client.get(url, headers={'Authorization': ''}).status_code == 401
+    assert client.get(url, params={'phone': PHONE}, headers=other).json() == []
+    response = client.get(url, headers=owner)
+    assert 'no-store' in response.headers['cache-control']
+    record, = response.json()
+    assert record['id'] == old and record['status'] == 'expired'
+    assert 'phone' not in record and 'symptoms' not in record
+    assert db.get(main.Patient, old).status == 'waiting'
+    db.get(main.Patient, old).created_at -= timedelta(days=5)
+    db.commit()
+    monkeypatch.setenv('PATIENT_RETENTION_DAYS', '2')
+    assert client.get(url, headers=owner).json() == []
+
+
+def test_history_keeps_cancelled_separate_from_live(client):
+    owner = patient_headers(client, PHONE)
+    old = intake(client, False, 'One').json()['id']
+    assert client.put(f'/patients/{old}/cancel').is_success
+    current = intake(client, False, 'One').json()['id']
+    active = client.get(LIST, headers=owner)
+    assert 'no-store' in active.headers['cache-control']
+    assert [v['id'] for v in active.json()] == [current]
+    assert [(v['id'], v['status']) for v in client.get('/patients/mine/history', headers=owner).json()] == [(old, 'cancelled')]
+
+
 def test_cross_intake_last_slot_and_requeue(client):
     original = intake(client, False, 'One').json()['id']
     assert client.put(f'/patients/{original}/cancel').is_success

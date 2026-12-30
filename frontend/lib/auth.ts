@@ -390,25 +390,19 @@ export async function familyDestination(phone: string, fallback: string): Promis
 }
 
 export async function patientLandingRoute(phone: string): Promise<string> {
+  const owner = getPatientSession();
+  if (!owner || owner.phone !== phone) return '/verify';
   try {
-    const response = await patientFetch(`/patients/by-phone/${encodeURIComponent(phone)}`);
-    if (response.ok) {
-      const record = await response.json();
-      if (
-        record &&
-        record.requires_verification !== true &&
-        (!record.created_at || isTodayVisit(record.created_at)) &&
-        (!record.phone || record.phone === phone) &&
-        typeof record.id === "number"
-      ) {
-        const status = String(record.status ?? "").toLowerCase();
-        if (["awaiting_assignment", "waiting", "called", "consulting"].includes(status)) {
-          return familyDestination(phone, `/queue/${record.id}`);
-        }
-      }
+    // Only an authenticated, successful empty list proves there is no active ticket.
+    // Day boundaries and family selection are owned by the server, not the device clock.
+    const res = await patientFetch('/patients/mine/active', { cache: 'no-store' });
+    const rows = res.ok ? await res.json() : null;
+    if (owner !== getPatientSession()) return '/verify';
+    if (Array.isArray(rows)) {
+      if (!rows.length) return '/register';
+      if (rows.length === 1 && Number.isSafeInteger(rows[0]?.id) && rows[0].id > 0)
+        return '/queue/' + rows[0].id;
     }
-  } catch {
-    // Fall through to registration when the lookup is unavailable.
-  }
-  return "/register";
+  } catch { /* Retry from the ticket list, never assume an empty queue. */ }
+  return owner === getPatientSession() ? '/register?visits=1' : '/verify';
 }

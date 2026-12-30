@@ -1,4 +1,5 @@
 "use client";
+import VisitHistory from '@/components/VisitHistory';
 import AccessHelp from "@/components/AccessHelp";
 import MyAftercare from "@/components/MyAftercare";
 
@@ -195,7 +196,7 @@ export default function HomePage() {
             </div>
           </section>
 
-          {activePatient && <MyAftercare />}
+          {activePatient && <><VisitHistory/><MyAftercare /></>}
           <section aria-labelledby="portals-heading" className="mt-6 sm:mt-8">
             <h2
               id="portals-heading"

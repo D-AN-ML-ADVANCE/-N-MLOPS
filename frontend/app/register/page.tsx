@@ -1,4 +1,5 @@
 "use client";
+import VisitHistory from '@/components/VisitHistory';
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -196,6 +197,20 @@ function RegistrationForm() {
     submitting.current = true;
     setIsSubmitting(true);
 
+    // A timeout can occur *after* commit. Reconcile once without replaying the POST.
+    async function recoverTicket() {
+      if (!patient || patient !== getPatientSession()) return false;
+      try {
+        const res = await patientFetch('/patients/mine/active', {cache:'no-store'});
+        const rows = res.ok ? await res.json() : null;
+        if (!Array.isArray(rows) || getPatientSession() !== patient) return false;
+        const matches = rows.filter(row => row?.name === name.trim() && row.age === Number(age)
+          && row.department === resolved && Number.isSafeInteger(row.id) && row.id > 0);
+        if (matches.length !== 1) return false;
+        router.replace('/queue/' + matches[0].id);
+        return true;
+      } catch { return false; }
+    }
     try {
       const response = await patientFetch("/patients", {
         method: "POST",
@@ -250,10 +265,12 @@ function RegistrationForm() {
           setServerError(family[3]);
           return;
         }
+        if (response.status >= 500 && await recoverTicket()) return;
         throw new Error(t(registerErrorKey(response.status)));
       }
 
-      if (typeof data?.id !== "number") {
+      if (!Number.isSafeInteger(data?.id) || data.id <= 0 || data.phone !== verifiedPhone) {
+        if (await recoverTicket()) return;
         throw new Error(t("register.errorGeneric"));
       }
       router.push(`/queue/${data.id}`);
@@ -262,6 +279,7 @@ function RegistrationForm() {
       // Transport/timeout failures get the shared state card with Retry; real
       // server rejections keep their specific localized message below.
       if (isTransportFailure(error)) {
+        if (await recoverTicket() || getPatientSession() !== patient) return;
         const mapped = classifyFailure(error, "register.errorGeneric");
         if (mapped) {
           setNetFailure(mapped);
@@ -303,6 +321,7 @@ function RegistrationForm() {
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{mode === "member" ? family[1] : t("register.title")}</h1>
           <LanguageSwitcher />
         </div>
+        {mode === "single" && <VisitHistory/>}
         {mode === "member" && <a className="mb-3 inline-flex min-h-11 items-center font-semibold text-blue-700 underline" href="/register?visits=1">← {family[0]}</a>}
         <p className="mb-4 flex gap-3 text-sm leading-6"><HeartPulse aria-hidden className="mt-0.5 shrink-0 text-danger" size={21} />{copy.urgent}</p>
         <div className="rounded-2xl border border-border bg-surface">
@@ -499,6 +518,7 @@ function RegistrationForm() {
                 <p className="mt-1 text-xs font-medium text-rose-700">
                   {failureText(netFailure, t).body}
                 </p>
+                <a className="inline-flex min-h-11 items-center font-bold underline" href="/register?visits=1">{family[0]}</a>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     type="button"

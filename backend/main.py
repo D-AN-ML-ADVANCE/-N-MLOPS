@@ -731,7 +731,7 @@ class SecurityHeadersMiddleware:
                 message = dict(message)
                 kept = [(k, v) for k, v in message.get("headers") or []
                         if k.lower() not in self._strip]
-                if scope.get('path', '').startswith(('/aftercare/', '/auth/')) and scope['path'] != '/auth/otp-options':
+                if scope.get('path', '').startswith(('/aftercare/', '/auth/', '/patients/')) and scope['path'] != '/auth/otp-options':
                     kept = [(k, v) for k, v in kept if k.lower() != b'cache-control']
                     kept.append((b'cache-control', b'private, no-store'))
                 message["headers"] = kept + list(self._headers)
@@ -1792,6 +1792,21 @@ def _family_visits(db, phone):
 def my_active_visits(claims: dict = Depends(require_patient_token), db: Session = Depends(get_db)):
     fields = ("id", "name", "age", "department", "status", "token_number")
     return [{field: getattr(row, field) for field in fields} for row in _family_visits(db, claims["phone"])]
+
+
+@app.get("/patients/mine/history")
+def my_visit_history(claims: dict = Depends(require_patient_token), db: Session = Depends(get_db)):
+    """Recent inactive tickets for the verified account, never a queue or door grant."""
+    start = today_start_utc()
+    rows = (db.query(Patient.id, Patient.name, Patient.department, Patient.token_number,
+                     Patient.status, Patient.created_at)
+            .filter(Patient.phone == claims['phone'], aftercare._retained(),
+                    Patient.created_at < start + timedelta(days=1),
+                    (Patient.created_at < start) | Patient.status.notin_(LIVE_STATUSES))
+            .order_by(Patient.created_at.desc(), Patient.id.desc()).limit(20).all())
+    return [dict(id=row.id, name=row.name, department=row.department, token_number=row.token_number,
+                 status='expired' if row.status in LIVE_STATUSES else row.status,
+                 created_at=row.created_at.replace(tzinfo=timezone.utc).isoformat()) for row in rows]
 
 
 @app.get("/patients/by-phone/{phone}")

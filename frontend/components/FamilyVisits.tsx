@@ -1,4 +1,5 @@
 "use client";
+import VisitHistory from '@/components/VisitHistory';
 
 import { useEffect, useState } from "react";
 import { UserRoundPlus } from "lucide-react";
@@ -42,16 +43,18 @@ export function FamilyVisits({current}:{current?:number}) {
  return <section className="mb-5 text-ink">
   <div className="flex flex-wrap items-center justify-between gap-2">
    {current ? <h2 className="font-bold">{copy[0]}</h2> : <><h1 className="text-2xl font-extrabold">{copy[0]}</h1><LanguageSwitcher /></>}
-   {current && (rows?.length??0)<5 && <a href="/register?member=1" className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-blue-700 underline"><UserRoundPlus size={18}/>{copy[1]}</a>}
+   {current && !error && rows && rows.length<5 && <a href="/register?member=1" className="inline-flex min-h-11 items-center gap-2 text-sm font-bold text-blue-700 underline"><UserRoundPlus size={18}/>{copy[1]}</a>}
   </div>
-  {error ? <div role="alert">{t('verify.errorUnreachable')} <button className="min-h-11 underline" onClick={()=>location.reload()}>{t('common.retry')}</button></div> : !rows ? <p>{t('common.loading')}</p> : <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(140px,100%),1fr))] gap-2">
+  {error && <div role="alert">{t('verify.errorUnreachable')} <button className="min-h-11 underline" onClick={()=>location.reload()}>{t('common.retry')}</button></div>}
+  {!rows ? (error ? null : <p>{t('common.loading')}</p>) : <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(140px,100%),1fr))] gap-2">
    {rows.map(r=><a key={r.id} href={'/queue/'+r.id} aria-current={current===r.id?'page':undefined} className="min-w-0 flex-auto rounded-xl border border-border bg-surface px-4 py-3 text-sm hover:border-blue-600 aria-[current=page]:border-info aria-[current=page]:bg-info-surface aria-[current=page]:ring-1 aria-[current=page]:ring-info">
     <strong className="block break-words">{r.name} · {r.age}</strong>
     <span className="font-semibold">#{r.token_number} · {DEPARTMENT_KEYS[r.department]?t(DEPARTMENT_KEYS[r.department]):r.department}</span>
-    <span className={r.status==='called'?'block font-bold text-success':'block text-ink-muted'}>{r.status==='awaiting_assignment'?t('journey.title'):VISIT_STATUS_KEYS[r.status]?t(VISIT_STATUS_KEYS[r.status]):''}</span>
+    <span className={r.status==='called'?'block font-bold text-success':'block text-ink-muted'}>{error?'':r.status==='awaiting_assignment'?t('journey.title'):VISIT_STATUS_KEYS[r.status]?t(VISIT_STATUS_KEYS[r.status]):''}</span>
    </a>)}
-   {!rows.length && <p>{copy[8]}</p>}
+   {!error && !rows.length && <p>{copy[8]}</p>}
   </div>}
-  {!current && rows && rows.length<5 && <a className="mt-4 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3 font-bold text-white" href={rows.length?'/register?member=1':'/register'}><UserRoundPlus size={18}/>{rows.length?copy[1]:t('register.title')}</a>}
+  <VisitHistory/>
+  {!current && !error && rows && rows.length<5 && <a className="mt-4 flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3 font-bold text-white" href={rows.length?'/register?member=1':'/register'}><UserRoundPlus size={18}/>{rows.length?copy[1]:t('register.title')}</a>}
  </section>;
 }

@@ -24,7 +24,7 @@ type Visit = {
   followUp?: string;
 };
 
-type Snapshot = { owner: PatientSession; choices: Active[]; selected?: Active; visit?: Visit };
+type Snapshot = { unavailable?: boolean; owner: PatientSession; choices: Active[]; selected?: Active; visit?: Visit };
 
 async function currentVisit(owner: PatientSession, signal: AbortSignal, pinned?: Active): Promise<Snapshot | null> {
   // Pin credentials for the whole lookup. A late 401 must not clear a newer login.
@@ -37,7 +37,7 @@ async function currentVisit(owner: PatientSession, signal: AbortSignal, pinned?:
   }
 
   const choices: Active[] = await read("/patients/mine/active");
-  if (!Array.isArray(choices)) return null;
+  if (!Array.isArray(choices)) throw Error();
   const explicit = new URLSearchParams(window.location.search).get("visit");
   let stored: string | null = null;
   try { stored = sessionStorage.getItem(selectionKey); } catch { /* Storage disabled */ }
@@ -123,7 +123,7 @@ export function useMapVisit() {
       }
       request.current = new AbortController();
       const { signal } = request.current;
-      const next = await currentVisit(owner, signal, pinned).catch(() => null);
+      const next: Snapshot | null = await currentVisit(owner, signal, pinned).catch(() => ({owner, choices: [], unavailable: true}));
       if (signal.aborted) return;
       if (next?.selected) pinned = next.selected;
       setVisit(getPatientSession() === owner ? next : null);
@@ -136,7 +136,7 @@ export function useMapVisit() {
       void refresh();
     }
     window.addEventListener("ql:room-moved", move);
-    function offline() { stop(); setVisit(null); }
+    function offline() { stop(); if (owner) setVisit({owner, choices: [], unavailable: true}); }
     function navigate() { pinned = undefined; setVisit(null); void refresh(); }
     window.addEventListener("popstate", navigate);
     void refresh();
@@ -205,6 +205,14 @@ export default function MyVisit({ model, hours, onLocate }: { model: ReturnType<
   const { locale, t } = useI18n();
   if (!model) return null;
   const canChoose = model.choices.length > 1 || (!model.selected && model.choices.length > 0);
+  if (model.unavailable || (!model.visit && model.selected)) {
+    const current = model.selected;
+    return <section data-visit-recovery role="status" className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950">
+      {current && <strong>#{current.token_number}</strong>}
+      {t('verify.errorUnreachable')}
+      <a className="inline-flex min-h-11 items-center font-bold underline" href={current ? '/queue/'+current.id : '/register?visits=1'}>{t('nav.checkToken')}</a>
+    </section>;
+  }
   if (!model.visit && !canChoose) return null;
   const { visit, choices, selected, choose } = model;
   const pick = {
