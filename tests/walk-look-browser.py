@@ -84,7 +84,11 @@ def check(page, base, touch):
         ]:
             page.get_by_role('button', name=station, exact=True).click()
             canvas.scroll_into_view_if_needed()
-            page.wait_for_timeout(600)
+            # Wait for the camera, not a fixed wall-clock delay under GPU load.
+            spawn = {'Reception desks': '919 902', 'QR kiosks': '814.5 948',
+                     'Waiting hall': '365 1006'}[station]
+            expect(marker).to_have_attribute('transform', f'translate({spawn}) rotate(0)', timeout=12000)
+            page.evaluate('() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))')
             box = canvas.bounding_box()
             page.mouse.click(*point(x, y))
             expect(dialog).to_have_attribute('data-asset', kind)
