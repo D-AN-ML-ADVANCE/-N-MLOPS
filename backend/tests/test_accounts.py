@@ -56,3 +56,35 @@ def test_lifecycle(client, manager, role):
     assert client.post(path,headers=manager,json=dict(**secret,action='disable')).status_code == 200
     assert client.get('/auth/map-access',headers=fresh).status_code == 401
     assert client.post('/auth/staff-login',json=dict(employee_code=code,pin=reset['pin'])).status_code == 401
+
+
+def test_member_card_isolation(client, manager):
+    a = patient_headers(client, '9000000047')
+    b = patient_headers(client, '9000000048')
+    def card(h):
+        return client.get('/auth/map-access', headers=h).json()
+    key = card(a)['key_id']
+    assert key.startswith('MB-') and key != card(b)['key_id']
+    assert card(a)['effective_rooms'] == []
+    url = '/auth/member-cards/' + key
+    payload = dict(admin_pin=os.environ['ADMIN_PIN'], rooms=['P101'])
+    for h in [a, b, login(client, os.environ['STAFF_CODE'], os.environ['STAFF_PIN'])]:
+        assert client.get(url, headers=h).status_code in (401, 403)
+        assert client.post(url, headers=h, json=payload).status_code in (401, 403)
+    assert client.post(url, headers=manager, json={**payload, 'admin_pin': '0000'}).status_code == 403
+    assert client.post(url, headers=manager, json={**payload, 'rooms': ['P999']}).status_code == 422
+    assert client.post(url, headers=manager, json=payload).status_code == 200
+    assert client.get(url, headers=manager).json() == dict(key_id=key, rooms=['P101'])
+    assert card(a)['effective_rooms'] == ['P101'] and card(b)['effective_rooms'] == []
+    assert client.post(url, headers=manager, json={**payload, 'rooms': []}).status_code == 200
+    assert card(a)['effective_rooms'] == []
+
+
+def test_card_matrix(client, manager):
+    directory = client.get('/auth/accounts', headers=manager).json()
+    codes = directory['room_codes']
+    assert all(set(group) <= set(codes) for group in directory['presets'].values())
+    for role, rooms in [('admin', codes), ('staff', ['P106', 'P705']), ('hospital', ['P006', 'P106'])]:
+        h = login(client, os.environ[role.upper() + '_CODE'], os.environ[role.upper() + '_PIN'])
+        data = client.get('/auth/map-access', headers=h).json()
+        assert data['effective_rooms'] == rooms == directory['defaults'][role]

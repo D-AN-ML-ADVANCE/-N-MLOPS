@@ -9,20 +9,26 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from auth import (require_role, hash_pin, verify_pin, check_login_rate_limit,
+from auth import (require_patient_or_role, require_role, hash_pin, verify_pin, check_login_rate_limit,
                   record_login_failure, reset_login_attempts)
 from database import get_db
-from models.user import User, PortalAccess
+from models.user import User, PortalAccess, MemberCard
 
 router = APIRouter(prefix='/auth')
 admin = Depends(require_role('admin'))
-employee = Depends(require_role('staff', 'hospital', 'admin'))
+card_owner = Depends(require_patient_or_role('staff', 'hospital', 'admin'))
 logger = logging.getLogger(__name__)
 # P rooms on level 1; B and C are virtual annexes. Exclude public amenities.
 PUBLIC = {'P004', 'P005', 'P203', 'P204', 'P303', 'P404', 'P405', 'P604', 'B08', 'C08'}
 CODES = ({f'P{i}0{j}' for i in range(8) for j in range(1, 7)} |
          {f'{floor}{n:02}' for floor in 'BC' for n in range(1, 37)
           if n <= 8 or (n-1) % 8 >= 4}) - PUBLIC
+
+
+DEFAULTS = {'member': [], 'staff': ['P106', 'P705'], 'hospital': ['P006', 'P106'],
+            'admin': sorted(CODES)}
+PRESETS = {'reception': ['P006'], 'lab': ['P002', 'P202', 'P205', 'P304'],
+           'emergency': ['P601', 'P603', 'P605', 'P606'], 'training': ['P106']}
 
 
 def private(data):
@@ -63,16 +69,63 @@ def rooms_for(grant):
     return sorted(set(grant.rooms.split(',')) & CODES) if grant else []
 
 
+def member_card(db, phone):
+    card = db.query(MemberCard).filter_by(phone=phone).first()
+    if card:
+        return card
+    card = MemberCard(phone=phone, key_id='MB-' + secrets.token_hex(8).upper())
+    db.add(card)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        # Concurrent first map loads in different tabs.
+        card = db.query(MemberCard).filter_by(phone=phone).first()
+        if not card:
+            raise HTTPException(409, 'Retry card issuance') from None
+    return card
+
+
 @router.get('/map-access')
-def map_access(claims: dict = employee, db: Session = Depends(get_db)):
-    grant = db.get(PortalAccess, int(claims['sub']))
-    return private({'role': claims['role'], 'rooms': rooms_for(grant)})
+def map_access(claims: dict = card_owner, db: Session = Depends(get_db)):
+    if claims['kind'] == 'patient':
+        grant = member_card(db, claims['phone'])
+        role, key = 'member', grant.key_id
+    else:
+        uid = int(claims['sub'])
+        grant = db.get(PortalAccess, uid)
+        role, key = claims['role'], db.get(User, uid).employee_code
+    extras = rooms_for(grant)
+    return private(dict(role=role, key_id=key, rooms=extras, default_rooms=DEFAULTS[role],
+                        effective_rooms=sorted(set(DEFAULTS[role]).union(extras))))
+
+
+def lookup(db, key_id):
+    card = db.get(MemberCard, key_id.upper())
+    if not card:
+        raise HTTPException(404, 'Unknown card')
+    return card
+
+
+@router.get('/member-cards/{key_id}')
+def member_access(key_id: str, claims: dict = admin, db: Session = Depends(get_db)):
+    card = lookup(db, key_id)
+    return private(dict(key_id=card.key_id, rooms=rooms_for(card)))
+
+
+@router.post('/member-cards/{key_id}')
+def update_member_access(key_id: str, payload: Mutation, claims: dict = admin, db: Session = Depends(get_db)):
+    actor = verify_admin(db, claims, payload)
+    card = lookup(db, key_id)
+    card.rooms = ','.join(sorted(set(payload.rooms)))
+    save(db, actor, card.key_id, 'member-rooms')
+    return private(dict(key_id=card.key_id, rooms=rooms_for(card)))
 
 
 @router.get('/accounts')
 def accounts(claims: dict = admin, db: Session = Depends(get_db)):
     rows = db.query(User, PortalAccess).outerjoin(PortalAccess, PortalAccess.user_id == User.id).order_by(User.id.desc())
-    return private({'accounts': [dict(id=u.id, employee_code=u.employee_code, name=u.name,
+    return private({'defaults': DEFAULTS, 'presets': PRESETS, 'accounts': [dict(id=u.id, employee_code=u.employee_code, name=u.name,
         role=u.role, is_active=u.is_active, rooms=rooms_for(g)) for u, g in rows], 'room_codes': sorted(CODES)})
 
 

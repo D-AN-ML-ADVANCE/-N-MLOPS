@@ -20,7 +20,8 @@ with sync_playwright() as pw:
     headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type'}
     def api(r):
         path=urlparse(r.request.url).path
-        data={'/patients/mine/active':[entry],'/patients/42/queue-status':visit,
+        data={'/auth/map-access':dict(role='member',key_id='MB-TEST',effective_rooms=[],default_rooms=[]),
+              '/patients/mine/active':[entry],'/patients/42/queue-status':visit,
               '/rooms/visits/42/journey':dict(visit=visit,current_room_code='P102'),
               '/rooms/visits/42/map-access':permit}.get(path,[])
         r.fulfill(json=data,headers=headers)
@@ -39,6 +40,7 @@ with sync_playwright() as pw:
     expect(view).to_have_attribute('data-granted','P102',timeout=15000)
     p.get_by_role('button',name='Go to door',exact=True).click()
     p.get_by_role('button',name='Open door',exact=True).click()
+    p.locator('[data-scan-card]').click()
     expect(view).to_have_attribute('data-clear','p102',timeout=45000)
     permit['room_code']='P101'
     refresh()

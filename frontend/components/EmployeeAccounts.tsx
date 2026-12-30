@@ -127,16 +127,31 @@ const button =
 export default function EmployeeAccounts() {
   const { locale, t } = useI18n();
   const c = copy[locale];
+  const [member, lookup, missing, base, extra, clear, reception, lab, emergency, training] = {
+    vi: ['Mã thẻ Member · dùng chung theo tài khoản gia đình','Tra thẻ','Không tìm thấy thẻ. Mở bản đồ 3D để lấy mã MB-.','Mặc định','Bổ sung','Xóa quyền bổ sung','Tiếp đón','Cận lâm sàng','Cấp cứu','Đào tạo'],
+    en: ['Member ID · shared family account','Find card','Unknown card. Get the MB- code on the 3D map.','Default','Additional','Clear extras','Reception','Diagnostics','Emergency','Training'],
+    fr: ['Carte membre · compte familial','Chercher','Carte inconnue. Code MB- sur le plan 3D.','Par défaut','Ajouts','Effacer les ajouts','Accueil','Examens','Urgences','Formation'],
+    es: ['Tarjeta · cuenta familiar','Buscar','Tarjeta desconocida. Código MB- en el mapa 3D.','Por defecto','Adicional','Quitar extras','Recepción','Diagnóstico','Urgencias','Formación'],
+    zh: ['会员卡 · 家庭账户共享','查找','找不到卡。请在3D地图获取MB-编号。','默认','额外','清除额外权限','接待','检查','急诊','培训'],
+    hi: ['सदस्य कार्ड · साझा परिवार खाता','खोजें','कार्ड नहीं मिला। 3D मानचित्र पर MB- कोड देखें।','डिफ़ॉल्ट','अतिरिक्त','अतिरिक्त हटाएँ','स्वागत','जाँच','आपातकाल','प्रशिक्षण'],
+  }[locale];
+  const groups: Record<string,string> = { reception, lab, emergency, training };
+  const [role, setRole] = useState('staff');
+  const [picked, pick] = useState<string[]>([]);
   const [opened, open] = useState(false);
   const [data, save] = useState<{
     accounts: Account[];
     room_codes: string[];
+    defaults: Record<string,string[]>;
+    presets: Record<string,string[]>;
   }>();
+  const defaults = data?.defaults?.[role] ?? [];
+  const extras = picked.filter(code => !defaults.includes(code));
   const [error, fail] = useState("");
   const [query, search] = useState("");
   const [roomQuery, findRoom] = useState("");
   const [busy, lock] = useState(false);
-  const [task, edit] = useState<{ mode: Mode; user?: Account }>();
+  const [task, edit] = useState<{ mode: Mode; user?: Account; key?: string }>();
   const [result, show] = useState<{ employee_code: string; pin?: string }>();
   const modal = useRef<HTMLDialogElement>(null);
   const seq = useRef(0);
@@ -165,11 +180,29 @@ export default function EmployeeAccounts() {
     document.addEventListener("visibilitychange", hide);
     return () => document.removeEventListener("visibilitychange", hide);
   }, []);
-  function start(mode: Mode, user?: Account) {
+  async function findMember(value: string) {
+    if (busy) return;
+    const key = value.trim().toUpperCase();
+    if (!/^MB-[A-F0-9]{16}$/.test(key)) return fail(missing);
+    const id = ++seq.current;
+    lock(true);
+    try {
+      const res = await portalFetch('/auth/member-cards/' + key, {cache:'no-store'});
+      if (res.status === 404 && id === seq.current) return fail(missing);
+      if (!res.ok) throw Error();
+      const card = await res.json();
+      if (id === seq.current && card.key_id === key) start('rooms', undefined, card);
+    } catch {
+      if (id === seq.current) fail(t('login.errorUnreachable'));
+    } finally { lock(false); }
+  }
+  function start(mode: Mode, user?: Account, card?: {key_id:string; rooms:string[]}) {
+    setRole(card ? 'member' : user?.role ?? 'staff');
+    pick(card?.rooms ?? user?.rooms ?? []);
     findRoom("");
     fail("");
     show(undefined);
-    edit({ mode, user });
+    edit({ mode, user, key: card?.key_id });
     modal.current?.showModal();
   }
   async function submit(form: HTMLFormElement) {
@@ -183,7 +216,7 @@ export default function EmployeeAccounts() {
     (form.elements.namedItem("admin_pin") as HTMLInputElement).value = "";
     try {
       const res = await portalFetch(
-        "/auth/accounts" + (user ? "/" + user.id + "/action" : ""),
+        task.key ? "/auth/member-cards/" + task.key : "/auth/accounts" + (user ? "/" + user.id + "/action" : ""),
         {
           method: "POST",
           cache: "no-store",
@@ -191,7 +224,7 @@ export default function EmployeeAccounts() {
           body: JSON.stringify({
             admin_pin: values.get("admin_pin"),
             rooms: values.getAll("rooms"),
-            ...(user
+            ...(task.key ? {} : user
               ? { action: mode }
               : {
                   role: values.get("role"),
@@ -213,7 +246,7 @@ export default function EmployeeAccounts() {
       }
       const r = await res.json();
       if (id === seq.current) {
-        show(r);
+        show(task.key ? {employee_code:task.key} : r);
         save(undefined);
         search("");
       }
@@ -274,6 +307,15 @@ export default function EmployeeAccounts() {
                   placeholder={c[13]}
                 />
               </div>
+              <form className="rounded-xl border border-border bg-canvas p-3" onSubmit={e=>{
+                e.preventDefault(); void findMember(String(new FormData(e.currentTarget).get('member')));
+              }}>
+                <label htmlFor="member-card" className="mb-2 block font-semibold">{member}</label>
+                <div className="flex gap-2">
+                  <input id="member-card" className={input+' min-w-0 flex-1'} name="member" autoComplete="off" required placeholder="MB-…" />
+                  <button className={button} disabled={busy}>{lookup}</button>
+                </div>
+              </form>
               <ul className="max-h-[48dvh] divide-y divide-border overflow-auto">
                 {data.accounts
                   .filter((u) =>
@@ -332,7 +374,7 @@ export default function EmployeeAccounts() {
         {task && (
           <>
             <h2 id="account-title" className="mb-3 text-lg font-bold">
-              {title[task.mode]} {task.user?.employee_code}
+              {title[task.mode]} {task.key ?? task.user?.employee_code}
             </h2>
             {result ? (
               <div role="status" className="space-y-4">
@@ -377,7 +419,7 @@ export default function EmployeeAccounts() {
                       />
                     </label>
                     <select
-                      name="role"
+                      name="role" onChange={e=>setRole(e.target.value)}
                       aria-label={t("portals.title")}
                       className={input}
                     >
@@ -392,6 +434,20 @@ export default function EmployeeAccounts() {
                   <fieldset>
                     <legend className="font-bold">{c[3]}</legend>
                     <p className="my-1 text-ink-muted">{c[10]}</p>
+                    <div className="my-2 space-y-2 rounded-xl bg-canvas p-3 text-sm">
+                      <p><strong>{base}:</strong> {defaults.join(' · ') || t('sections.patient.title')}</p>
+                      <div className="flex flex-wrap gap-1">
+                        {Object.entries(data?.presets ?? {}).map(([id, codes]) => (
+                          <button key={id} type="button" className={button} data-preset={id}
+                            disabled={busy || codes.every(code=>defaults.includes(code)||picked.includes(code))}
+                            onClick={()=>pick([...new Set([...picked,...codes.filter(code=>!defaults.includes(code))])])}>
+                            + {groups[id]} <small className="block text-ink-muted">{codes.join(' · ')}</small>
+                          </button>
+                        ))}
+                      </div>
+                      <p aria-live="polite"><strong>{extra} ({extras.length}):</strong> {extras.join(' · ')}</p>
+                      {extras.length>0 && <button type="button" disabled={busy} className={button} onClick={()=>pick([])}>{clear}</button>}
+                    </div>
                     <input
                       type="search"
                       className={input}
@@ -429,9 +485,11 @@ export default function EmployeeAccounts() {
                               type="checkbox"
                               name="rooms"
                               value={code}
-                              defaultChecked={task.user?.rooms.includes(code)}
+                              checked={defaults.includes(code) || picked.includes(code)}
+                              disabled={defaults.includes(code) || busy}
+                              onChange={e=>pick(e.target.checked ? [...picked, code] : picked.filter(x=>x!==code))}
                             />
-                            <strong>{code}</strong> {name}
+                            <strong>{code}</strong> {name} {defaults.includes(code) && <small>· {base}</small>}
                           </label>
                         );
                       })}

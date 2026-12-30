@@ -29,3 +29,11 @@ class PortalAccess(Base):
     user_id = Column(Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True)
     rooms = Column(String, nullable=False, default='')
     revision = Column(Integer, nullable=False, default=0)
+
+
+class MemberCard(Base):
+    """One map card per authenticated family account, not per visit."""
+    __tablename__ = 'member_cards'
+    key_id = Column(String(24), primary_key=True)
+    phone = Column(String, unique=True, nullable=False)
+    rooms = Column(String, nullable=False, default='')
