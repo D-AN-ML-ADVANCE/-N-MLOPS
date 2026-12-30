@@ -17,8 +17,8 @@ const rooms = ["p202", "p205", "p304"];
 const control = "min-h-11 max-w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink hover:bg-canvas disabled:opacity-50";
 const primary = "min-h-11 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-50";
 export type Visit = { id: number; name: string; age: number; department: string; token_number: number };
-type Step = Visit & { step_id: number; target: string };
-type Actions = { busy: boolean; submit: (visit: Visit, target: string, step?: number) => void };
+type Step = Visit & { step_id: number; target: string; care_remaining?: string[] };
+type Actions = { busy: boolean; submit: (visit: Visit, target: string, step?: number, next?: string[]) => void };
 
 export function useCareLabels() {
   const { locale, t } = useI18n();
@@ -31,7 +31,15 @@ export function useCareLabels() {
   function identity(v: Visit) {
     return `${v.name} ${t("doctor.ageShort", { age: v.age })} · ID ${v.id} · ${label(v.department)} #${v.token_number}`;
   }
-  return { t, label, identity, send, confirm, test, referral, pending, all, empty, review, verified, back, unavailable, stale, saved };
+  const [additional,advance,sequence] = {
+    vi:['Thêm phòng theo chỉ định','Xác nhận kết quả và chuyển tiếp','Chỉ chọn các phòng đã có chỉ định, theo thứ tự thực hiện. Sau kết quả cuối, người bệnh về khoa chỉ định.'],
+    en:['Add ordered room','Confirm results and continue','Select ordered rooms only, in sequence. Return to the referring department after the final result.'],
+    fr:['Ajouter une salle prescrite','Valider et continuer','Sélectionnez uniquement les examens prescrits dans l’ordre. Retour au service après le dernier résultat.'],
+    es:['Añadir sala indicada','Confirmar y continuar','Seleccione solo las salas indicadas en orden. Tras el último resultado se vuelve al servicio.'],
+    zh:['添加医嘱检查室','确认结果并转往下一站','仅按医嘱顺序选择检查室。全部完成后返回原科室。'],
+    hi:['निर्देशित कमरा जोड़ें','रिपोर्ट की पुष्टि कर आगे भेजें','केवल निर्देशित कमरे क्रम से चुनें। अंतिम रिपोर्ट के बाद मूल विभाग में लौटें।'],
+  }[locale];
+  return { additional,advance,sequence,t, label, identity, send, confirm, test, referral, pending, all, empty, review, verified, back, unavailable, stale, saved };
 }
 
 export function CareSend({ visit, departments, busy, submit }: Actions & {
@@ -39,19 +47,31 @@ export function CareSend({ visit, departments, busy, submit }: Actions & {
 }) {
   const c = useCareLabels();
   const [target, select] = useState("");
+  const [extra,setExtra] = useState<string[]>([]);
   const options = outpatient.filter(code => code !== visit.department && departments.some(d => d.code === code && d.is_active === true)).concat(rooms);
   return (
     <div className="space-y-3 border-t border-border py-3 text-sm text-ink">
-      <select className={`${control} w-full`} aria-label={c.send} value={target} disabled={busy} onChange={e => select(e.target.value)}>
+      <select className={`${control} w-full`} aria-label={c.send} value={target} disabled={busy} onChange={e => {select(e.target.value);setExtra([]);}}>
         <option value="">{c.send}</option>
         {options.map(code => <option key={code} value={code}>{c.label(code)}</option>)}
       </select>
       {options.includes(target) && <>
-        <p className="break-words font-semibold">{c.identity(visit)} → {c.label(target)}</p>
-        <p>{rooms.includes(target) ? c.test : c.referral}</p>
+        {rooms.includes(target) && <fieldset className="space-y-2" disabled={busy}>
+          <legend className="text-ink-muted">{c.sequence}</legend>
+          {extra.map((room,index)=><div key={room} className="flex flex-wrap items-center justify-between">
+            <strong>{index+2}. {c.label(room)}</strong>
+            <button className={control} type="button" onClick={()=>setExtra(extra.filter(r=>r!==room))}>{c.t('common.cancelAction')}</button>
+          </div>)}
+          {extra.length<rooms.length-1 && <select data-next-room className={control+' w-full'} aria-label={c.additional} value="" onChange={e=>{if(e.target.value)setExtra([...extra,e.target.value]);}}>
+            <option value="">+ {c.additional}</option>
+            {rooms.filter(r=>r!==target&&!extra.includes(r)).map(r=><option key={r} value={r}>{c.label(r)}</option>)}
+          </select>}
+        </fieldset>}
+        <p className="break-words font-semibold">{c.identity(visit)} → {[target,...extra].map(c.label).join(' → ')}</p>
+        {!rooms.includes(target) && <p>{c.referral}</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" className={control} disabled={busy} onClick={() => select("")}>{c.t("common.cancelAction")}</button>
-          <button type="button" className={primary} disabled={busy} onClick={() => { select(""); submit(visit, target); }}>{c.confirm}</button>
+          <button type="button" className={primary} disabled={busy} onClick={() => { select(""); submit(visit, target, undefined, extra); }}>{c.confirm}</button>
         </div>
       </>}
     </div>
@@ -95,15 +115,15 @@ function Pending({ filter, busy, submit }: Actions & { filter: string }) {
   if (!visible.length) return <p role="status">{c.empty}</p>;
   return <ul key={filter} className="max-h-96 overflow-auto">
     {visible.map(row => <li key={row.step_id} className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-3">
-      <p className="min-w-0 break-words"><strong>{c.label(row.target)}</strong> · {c.identity(row)}</p>
+      <p className="min-w-0 break-words"><strong>{c.label(row.target)}</strong> · {c.identity(row)}{row.care_remaining?.length ? ' → '+row.care_remaining.map(c.label).join(' → ') : ''}</p>
       <details name="return-review" onToggle={event => { if (!event.currentTarget.open) event.currentTarget.querySelector("form")?.reset(); }}>
-        <summary className="cursor-pointer py-3 font-semibold">{c.review}</summary>
+        <summary className="cursor-pointer py-3 font-semibold">{row.care_remaining?.length ? c.advance : c.review}</summary>
         <form className="space-y-3" onSubmit={event => {
           event.preventDefault();
           submit(row, row.target, row.step_id);
         }}>
           <label className="flex items-center gap-2"><input type="checkbox" required disabled={busy} className="size-5 shrink-0" />{c.verified}</label>
-          <button className={primary} disabled={busy}>{c.back} {c.label(row.department)}</button>
+          <button className={primary} disabled={busy}>{row.care_remaining?.length ? c.advance+' → '+c.label(row.care_remaining[0]) : c.back+' '+c.label(row.department)}</button>
         </form>
       </details>
     </li>)}

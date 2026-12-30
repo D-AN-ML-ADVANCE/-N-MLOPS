@@ -75,9 +75,9 @@
 
 **A • Tại phòng:** Staff hoặc admin dùng POST /rooms/visits/{id}/clinical/orders tạo ClinicalStep, visit_step=clinical_pending. POST /rooms/clinical/{step_id}/complete xác nhận từng bước. Không tự giải phóng phòng hoặc đưa vào danh sách /care. Còn bước pending thì chặn kết thúc khám và gửi đi.
 
-**B • Đi phòng chức năng:** Chỉ staff, khi consulting trong ngày. POST /care/{id}/send với expected_department, expected_token và target là p202 (xét nghiệm), p205 (chẩn đoán hình ảnh) hoặc p304 (siêu âm). Đóng phân công cũ nếu có, ghi Handoff. Trạng thái awaiting_assignment + care_pending: không gọi ở khoa, không phân phòng ở quầy. Vé hiển thị điểm đến.
+**B • Đi phòng chức năng:** Chỉ staff, khi consulting trong ngày. POST /care/{id}/send với expected_department, expected_token và target là p202 (xét nghiệm), p205 (chẩn đoán hình ảnh) hoặc p304 (siêu âm). Có thể thêm `next_targets` theo thứ tự chỉ định (tối đa hai phòng chức năng còn lại, không lặp). Xem [quy tắc từng vé tại Việt Nam](NGHIEP-VU-VN.md). Đóng phân công cũ nếu có, ghi Handoff. Trạng thái awaiting_assignment + care_pending: không gọi ở khoa, không phân phòng ở quầy. Vé hiển thị điểm đến.
 
-**Trả về:** Mở GET /care/pending, lọc phòng và làm mới. Đối chiếu người bệnh, kiểm tra kết quả bên ngoài ứng dụng rồi POST /care/steps/{step_id}/return. Dùng ID bước, không dùng ID lượt. Trở về waiting + returned ở khoa chỉ định với số cũ. Phải gọi và vào khám lại trước khi gửi tiếp.
+**Trả về:** Mở GET /care/pending, lọc phòng và làm mới. Đối chiếu người bệnh, kiểm tra kết quả bên ngoài ứng dụng rồi POST /care/steps/{step_id}/return. Dùng ID bước, không dùng ID lượt. Nếu còn chặng, tạo bước mới cho đúng phòng kế và tiếp tục tạm rời hàng. Chỉ sau chặng cuối mới trở về waiting + returned ở khoa chỉ định với số cũ. Phải gọi và vào khám lại trước khi gửi một chuỗi mới.
 
 **Kiểm tra:** Trả hai lần bị từ chối lần sau. Không tự tăng ưu tiên, không bảo đảm đúng phòng hay bác sĩ cũ. Mỗi lần chỉ đi một đích. Không có kết nối tự lấy kết quả từ máy xét nghiệm.
 

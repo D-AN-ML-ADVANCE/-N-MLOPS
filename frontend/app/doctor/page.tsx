@@ -547,7 +547,7 @@ function Workspace() {
     }
   };
 
-  async function submitCare(visit: Visit, target: string, step?: number) {
+  async function submitCare(visit: Visit, target: string, step?: number, next_targets: string[] = []) {
     if (session?.role !== "staff" || actionInFlightRef.current) return;
     actionInFlightRef.current = true;
     setActionLoading(true);
@@ -558,14 +558,14 @@ function Workspace() {
         ? await portalFetch(`/care/${visit.id}/send`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ target, expected_department: visit.department, expected_token: visit.token_number }),
+            body: JSON.stringify({ target, next_targets, expected_department: visit.department, expected_token: visit.token_number }),
           })
         : await portalFetch(`/care/steps/${step}/return`, { method: "POST" });
       if (!response.ok) throw new Error();
-      let destination = care.label(visit.department);
+      const result = await response.json();
+      if (result.id !== visit.id) throw new Error();
+      let destination = care.label(result.care_target ?? visit.department);
       if (step === undefined) {
-        const result = await response.json();
-        if (result.id !== visit.id) throw new Error();
         destination = care.label(target);
         if (result.department === target) destination += ` #${result.token_number}`;
       }

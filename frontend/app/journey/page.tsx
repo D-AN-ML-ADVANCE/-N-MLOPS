@@ -1,5 +1,6 @@
 "use client";
 
+import CarePreview from '@/components/CarePreview';
 import { useSnapshotExpiry } from "./useSnapshotExpiry";
 
 /**
@@ -326,7 +327,7 @@ export default function JourneyPage() {
               {!failure && (
                 <p className="mt-4 min-w-0 rounded-2xl bg-info-surface p-4 text-sm font-semibold text-ink [overflow-wrap:anywhere]" aria-live="polite">
                   <span className="sr-only">{visitStatusLabel}. </span>{target && activeToday(journey.visit) ? <>
-                    {copy[4]} {label(target)}. {copy[5]}
+                    {copy[4]} {label(target)}. <CarePreview remaining={journey.care_remaining}/>
                     <Link className="mt-2 flex min-h-11 items-center font-bold underline" href={`/clinic-2d?room=${target}&visit=${journey.visit.id}`}>{t("clinic.mapLink")} · {label(target)}</Link>
                   </> : <>{latest && journey.visit.status === "waiting" && activeToday(journey.visit) && <strong className="block">{latest.returned ? copy[6] : copy[7]} · {label(latest.returned ? latest.source : latest.target)}</strong>}{visitGuidance(locale, journey.visit)}</>}
                 </p>
@@ -339,7 +340,7 @@ export default function JourneyPage() {
                 {!!journey.handoffs?.length && <ol className="divide-y divide-border">
                   {journey.handoffs.map(step => <li key={step.at} className="flex flex-wrap items-center gap-2 py-3 text-sm">
                     <time className="text-ink-subtle" dateTime={step.at}>{formatClock(step.at)}</time>
-                    <strong>{label(step.source)} → {label(step.target)}{step.returned && " → " + label(step.source)}</strong>
+                    <strong>{label(step.source)} → {label(step.target)}{step.returned && ' ✓'}</strong>
                   </li>)}
                 </ol>}
                 {journey.assignments.length === 0 ? (

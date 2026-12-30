@@ -24,7 +24,7 @@ def intercept(route):
 
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch()
+    browser = pw.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     patient = browser.new_page(viewport={'width': 785, 'height': 981}, color_scheme='dark')
     patient.route('**/*', intercept)
     patient.set_default_timeout(12000)
@@ -136,15 +136,17 @@ with sync_playwright() as pw:
     staff.goto(base + '/doctor')
     staff.get_by_role('button', name='General Medicine', exact=False).first.click()
 
-    def transfer(code):
+    def transfer(code, extra=()):
         staff.get_by_role('button', name='Call Next Patient').click()
         staff.get_by_role('button', name='Start Consultation').click()
         staff.get_by_label('Send patient to').select_option(code)
+        for stop in extra:
+            staff.locator('[data-next-room]').select_option(stop)
         with staff.expect_response(lambda r: r.url.endswith('/send') and r.request.method == 'POST') as sent_to:
             staff.get_by_role('button', name='Confirm transfer').click()
         assert sent_to.value.status == 200 and sent_to.value.json()['id'] == visit['id']
 
-    transfer('p202')
+    transfer('p202', ['p304','p205'])
     patient.reload()
     expect(patient.locator('a[href*="room=p202"]').first).to_be_visible()
     expect(patient.locator('a[aria-current=page]')).to_contain_text('Demo')
@@ -152,7 +154,39 @@ with sync_playwright() as pw:
         patient.screenshot(path=Path(shots)/'family-lab.png')
     patient.locator('a[href^="/journey?"]').first.click()
     expect(patient.locator('a[href*="room=p202"]').first).to_be_visible()
+    expect(patient.locator('[data-care-later]')).to_contain_text('P304')
+    expect(patient.locator('[data-care-later]')).to_contain_text('P205')
+    patient.goto(base + f"/clinic-2d?visit={visit['id']}")
+    expect(patient.locator('[data-auto-patient]')).to_contain_text('P202', timeout=20000)
+    guide = patient.get_by_text('Thủ tục cho lượt này', exact=True)
+    guide.click()
+    coverage = patient.get_by_label('Hình thức khám', exact=True)
+    kind = patient.get_by_label('Loại lượt khám', exact=True)
+    coverage.select_option('bhyt')
+    kind.select_option('return')
+    card = guide.locator('..')
+    for phrase in ['danh sách thuốc đang dùng', 'phiếu hẹn', 'cùng chi trả', 'điểm lấy mẫu']:
+        expect(card).to_contain_text(phrase)
+    expect(patient.locator('[data-care-later] a')).to_have_count(0)
+    patient.get_by_label('Chọn lượt khám', exact=True).select_option(str(child['id']))
+    expect(card).to_contain_text('giấy tờ của trẻ')
+    guide.click()
+    expect(coverage).to_have_value('')
+    expect(kind).to_have_value('')
+    expect(patient.locator('[data-care-later]')).to_have_count(0)
     staff.get_by_text('Pending tests', exact=True).click()
+    for stop in ['p304','p205']:
+        staff.locator('details[name=return-review] summary').click()
+        staff.locator('details[name=return-review] input[type=checkbox]').check()
+        with staff.expect_response(lambda r: r.url.endswith('/return') and r.request.method=='POST') as advanced:
+            staff.locator('details[name=return-review] button').click()
+        assert advanced.value.json()['care_target']==stop
+        patient.goto(base + '/queue/' + str(visit['id']))
+        expect(patient.locator(f'a[href*="room={stop}"]').first).to_be_visible()
+        if stop=='p304':
+            expect(patient.locator('[data-care-later]')).to_contain_text('P205')
+            expect(patient.locator('a[href*="room=p205"]')).to_have_count(0)
+        print('Confirmed only next room',stop)
     staff.get_by_text('Review return', exact=True).click()
     staff.get_by_label('I verified the patient’s identity',exact=False).check()
     with staff.expect_response(lambda r: r.url.endswith('/return') and r.request.method == 'POST') as returned:

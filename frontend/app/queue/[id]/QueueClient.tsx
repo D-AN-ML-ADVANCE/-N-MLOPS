@@ -1,4 +1,5 @@
 "use client";
+import CarePreview from '@/components/CarePreview';
 import MyAftercare from "@/components/MyAftercare";
 
 import { useSnapshotExpiry } from "../../journey/useSnapshotExpiry";
@@ -49,6 +50,7 @@ type Patient = {
 
 type QueueStatus = {
   care_target?: string;
+  care_remaining?: string[];
   your_token: number;
   current_token: number | null;
   queue_position: number | null;
@@ -741,7 +743,7 @@ export default function QueueClient() {
           {!stale && activeToday(patient) && !isTerminal && <TicketQR id={patient.id} />}
           {!stale && activeToday(patient) && testing && (
             <div role="status" className="grid gap-2 bg-success-surface px-5 py-4 text-ink">
-              {room ? <><strong>{family[4]} {room.code}</strong><p>{family[5]}</p>
+              {room ? <><strong>{family[4]} {room.code}</strong><CarePreview remaining={queueStatus?.care_remaining}/>
                 <Link href={`/clinic-2d?room=${room.id}&visit=${patient.id}`} className="inline-flex min-h-11 items-center font-bold underline">{t("clinic.mapLink")} · {room.code}</Link></> : t("journey.title")}
             </div>
           )}

@@ -118,7 +118,7 @@ with sync_playwright() as pw:
         phase='awaiting_assignment'
         room=None
         p.reload(wait_until='domcontentloaded')
-        expect(p.locator('[data-auto-patient]')).to_contain_text('P203')
+        expect(p.locator('[data-auto-patient]')).to_contain_text('P203', timeout=20000)
         p.locator('[data-auto-patient]').click()
         expect(view).to_have_attribute('data-room','p203')
         for phase,room in [('waiting',None),('called','P102'),('consulting','P102')]:

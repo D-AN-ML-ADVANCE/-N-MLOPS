@@ -80,6 +80,7 @@ export type TransferSuggestions = {
 };
 
 export type ReceptionVisit = {
+  visit_step?: string;
   id: number;
   patient_id: number;
   name: string;
@@ -143,6 +144,7 @@ export type JourneyEvent = {
 
 export type VisitJourney = {
   care_target?: string | null;
+  care_remaining?: string[];
   handoffs?: {source:string; target:string; at:string; returned:boolean}[];
   visit: ReceptionVisit;
   current_room_code: string | null;
