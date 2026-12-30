@@ -2,6 +2,14 @@
 
 Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch vụ. Một vật có thể **chặn bước nhưng không nhận nhấp**, hoặc nhận nhấp mà không chặn bước. Hình dáng thật của thiết bị không có nghĩa là người dùng có thể vận hành nó.
 
+## Công trình, cửa cuốn và thời tiết
+
+- **Tòa nhà** chuyển camera ra mặt tiền với mái, hai tầng trên minh họa, cửa kính và đèn đêm. **Mặt bằng** mở lại lớp phòng. Chỉ tầng khám hiện có hỗ trợ điều hướng. Đây là mô hình, không phải bản vẽ thi công.
+- **Cửa cuốn · P702** đưa đến trước kho hồ sơ. Dùng Mở cửa / Đóng cửa để xem nan cuốn lên hộp. Tự động cảm biến khi đi tự do. Cản di chuyển cho đến khi mở hết, không hạ khi có người tại ngưỡng. Các phòng khám vẫn dùng cửa trượt. Không điều khiển cửa thật hay cấp quyền xem hồ sơ.
+- Chọn thành phố hoặc tắt thời tiết trên bản đồ. Mặc định theo vùng hiển thị, không định vị GPS. Trình duyệt gửi tọa độ thành phố trực tiếp tới [Open-Meteo](https://open-meteo.com/) mà không gửi URL bản đồ hay thông tin bệnh nhân. Nguồn nhận IP kết nối. Điều kiện hiện tại là [dữ liệu mô hình](https://open-meteo.com/en/docs) 15 phút, không phải cảm biến tại viện. Đồng hồ UTC là thời điểm dữ liệu. Khi lỗi, cảnh trung tính và nút thử lại; không dùng dữ liệu này để quyết định lâm sàng.
+- Dữ liệu thời tiết [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) chuyển thành biểu tượng, độ sáng và hiệu ứng ngoài trời. API miễn phí chỉ dùng cho bản demo phi thương mại theo [điều khoản](https://open-meteo.com/en/terms); trước khi triển khai thương mại phải thiết lập dịch vụ có giấy phép phù hợp.
+- Chạy `python tests/environment-browser.py BASE_URL` để kiểm thử dữ liệu mô phỏng hoặc thêm `--live` để kiểm tra API thời tiết thật.
+
 ## Điều khiển trong chế độ Đi bộ
 
 Trỏ chuột vào bản đồ hoặc đặt tiêu điểm trên bản đồ để dùng phím tắt. Trên màn hình cảm ứng, dùng các nút tương ứng.

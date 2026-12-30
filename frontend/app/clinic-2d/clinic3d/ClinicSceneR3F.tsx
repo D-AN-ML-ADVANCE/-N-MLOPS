@@ -29,6 +29,8 @@ import {
   type RefObject,
 } from "react";
 import * as THREE from "three";
+import Atmosphere from './Atmosphere';
+import Building from './Building';
 import Target from './Target';
 import People from './People';
 import Avatar from './Avatar';
@@ -528,13 +530,13 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
           }
           controlsRef.current?.respawn(walkSpawnRef.current);
         },
-        goHomeOverview() {
+        goHomeOverview(exterior=false) {
           const controls = controlsRef.current;
           if (!controls) return;
           // Khớp bản cũ: setMode overview trước vì flyHome tự no-op khi walk;
           // trùng với CameraRig setMode theo prop sau đó là idempotent.
           controls.setMode("overview");
-          controls.flyHome({ instant: propsRef.current.reducedMotion });
+          controls.flyHome({ instant: exterior || propsRef.current.reducedMotion, exterior });
           propsRef.current.onModeChange("overview", "home");
         },
         orbitStep(deltaDeg) {
@@ -603,8 +605,8 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               gl.domElement.tabIndex = -1;
             }}
           >
-            <color attach="background" args={["#e8f1fa"]} />
-            <fog attach="fog" args={["#e8f1fa", 85, 220]} />
+            <Atmosphere kind={props.weather} night={props.night} reducedMotion={props.reducedMotion || prefs.steady} low={prefs.quality==='low'} mode={props.mode}/>
+            <Building mode={props.mode} exterior={props.exterior} night={props.night}/>
             <SceneBoundary onError={reportErrorOnce}>
               <CameraRig
                 doorStates={doorStates}
@@ -622,7 +624,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 flyNonce={flyNonce}
                 containerEl={props.wrapperRef}
               />
-              <ClinicScenery
+              <ClinicScenery exterior={props.exterior} night={props.night} overcast={props.weather!=='clear'}
                 doorStates={doorStates}
                 calls={props.calls}
                 busyRooms={props.busyRooms}
@@ -634,10 +636,10 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 matchIds={props.matchIds}
                 filtering={props.filtering}
                 route={props.route}
-                showRoute={props.showRoute && !props.preview}
+                showRoute={!props.exterior && props.showRoute && !props.preview}
                 onSelectRoom={(id, source) => propsRef.current.onSelectRoom(id, source)}
                 onZoomRoom={handleZoomRoom}
-                wallHeightScale={props.mode === "walk" ? 1 : WALL_GROUP_OVERVIEW_SCALE_Y}
+                wallHeightScale={props.mode === "walk" || props.exterior ? 1 : WALL_GROUP_OVERVIEW_SCALE_Y}
                 labelCulling={props.mode === "walk"}
                 longWaitLabel={props.longWaitLabel}
                 locale={props.locale}

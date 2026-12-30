@@ -32,6 +32,9 @@ import { roomNameFor } from "@/lib/clinic2d-i18n";
 import { Doors } from "./Doors";
 
 export interface ClinicSceneryProps {
+  night:boolean;
+  overcast:boolean;
+  exterior:boolean;
   doorStates: import("./doorPhysics").SlidingDoor[];
   onDoor(id: string, exiting: boolean): void;
   closedDoorId: string | null;
@@ -196,45 +199,7 @@ function GroundPlate() {
   );
 }
 
-/** Gradient sky dome: replaces the flat single-colour backdrop so the diorama
- *  sits under a soft atmospheric gradient instead of a hard horizon band.
- *  fog={false} so the dome (radius 280) is not tinted by the scene fog. */
-function SkyDome() {
-  const texture = useMemo(() => {
-    const c = document.createElement("canvas");
-    c.width = 16;
-    c.height = 256;
-    const ctx = c.getContext("2d");
-    if (ctx) {
-      const g = ctx.createLinearGradient(0, 0, 0, 256);
-      g.addColorStop(0, "#a9c8e8");
-      g.addColorStop(0.42, "#c9dcf0");
-      g.addColorStop(0.68, "#e3eef9");
-      g.addColorStop(1, "#eef4fa");
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, 16, 256);
-    }
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    return t;
-  }, []);
-  const geometry = useMemo(() => new THREE.SphereGeometry(280, 24, 16), []);
-  useEffect(() => () => {
-    disposeOnce(texture);
-    disposeOnce(geometry);
-  }, [texture, geometry]);
-  return (
-    <mesh geometry={geometry} renderOrder={-10} frustumCulled={false} raycast={() => null}>
-      <meshBasicMaterial
-        map={texture}
-        side={THREE.BackSide}
-        fog={false}
-        depthWrite={false}
-        toneMapped={false}
-      />
-    </mesh>
-  );
-}
+
 
 /**
  * Soft drop shadow hugging the building footprint.
@@ -661,9 +626,9 @@ function buildDoorCodes(locale: string, calls: ClinicSceneryProps["calls"]) {
       uv.setXY(j, (col + 0.02 + uv.getX(j) * 0.96) / columns,
         1 - (row + 0.96 - uv.getY(j) * 0.92) / rows);
     }
-    plane.translate(0, 0, WALL_T / 2 + 0.012);
+    plane.translate(0, 0, room.id==='p702' ? .16 : WALL_T / 2 + 0.012);
     plane.rotateY(door.side === "bottom" ? 0 : door.side === "left" ? -Math.PI / 2 : Math.PI / 2);
-    plane.translate(door.center.x, DOOR_H_M + 0.4, door.center.z);
+    plane.translate(door.center.x, DOOR_H_M + (room.id==='p702' ? .51 : .4), door.center.z);
     return plane;
   });
   const geometry = mergeGeometries(planes, false);
@@ -1528,18 +1493,18 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     <group name="clinic3d-scenery">
       {/* Sky dome + three-point daylight rig. The key light casts soft shadows
           (root Canvas shadows="soft"); fill keeps shaded faces readable. */}
-      <SkyDome />
+
       {/* Warm sky / cool ground bounce: lifts shaded wall faces and the floor
           without flattening the key light. Tuned (0.5 -> 0.62) together with
           the fill so greys stay readable across the 48 category floors. */}
-      <hemisphereLight args={["#fff6e8", "#adbbcb", 0.62]} />
+      <hemisphereLight args={[props.night?"#a4c2f0":"#fff6e8", "#adbbcb", 0.62]} />
       {/* Soft floor bounce (keeps undersides of desks/beds from dropping to
           black; 1 extra light, no shadow cost). */}
       <ambientLight intensity={0.16} color="#eef4fb" />
       <directionalLight
         position={[28, 60, 28]}
-        intensity={2.25}
-        color="#fff1dc"
+        intensity={props.night ? .74 : props.overcast ? 1.65 : 2.25}
+        color={props.night?"#a3c5ff":"#fff1dc"}
         castShadow
         shadow-mapSize-width={2048}
         shadow-mapSize-height={2048}
@@ -1626,7 +1591,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           depthWrite=false giu nguyen nhu sprite cu: tuong that che nhan
           phong khac; o overview tuong ha thap nen nhan van doc duoc.
           iVisible lo loc dim + cull walk 12m (useFrame o tren). */}
-      {labelAtlas && (
+      {!props.exterior && labelAtlas && (
         <mesh
           geometry={labelAtlas.geometry}
           material={labelAtlas.material}
@@ -1641,7 +1606,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
       {/* Lane25: 4 area signs (west/main/east + ER yard) — PERF v94
           one instanced atlas billboard (1 draw call, was 5 sprites). renderOrder
           19 < room labels 20; depthTest like room labels; raycast off. */}
-      {areaAtlas && (
+      {!props.exterior && areaAtlas && (
         <mesh
           geometry={areaAtlas.geometry}
           material={areaAtlas.material}
@@ -1693,7 +1658,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
           + a translucent vertical beacon so the chosen room is easy to find
           from the full-floor overview. Static: demand frameloop idle cost 0. */}
       {selectedWorld && selectionFrameGeometry && (
-        <group name="clinic3d-selection" visible={!labelCulling}>
+        <group name="clinic3d-selection" visible={!props.exterior && !labelCulling}>
           <lineSegments
             geometry={selectionFrameGeometry}
             position={[selectedWorld.cx, 0, selectedWorld.cz]}

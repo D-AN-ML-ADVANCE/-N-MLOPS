@@ -21,6 +21,43 @@ const parts = [
 ];
 const stride = parts.length * 2;
 
+const slats = 24;
+const seal = .065;
+const pitch = (DOOR_H_M - seal) / slats;
+const shutterSize = 6 + slats * 2;
+const sliderSlots = doors.length * stride;
+
+function positionShutter(mesh: THREE.InstancedMesh, matrix: THREE.Matrix4, i: number, progress: number, color?: THREE.Color) {
+  const { x, z, vertical } = doors[i];
+  let part = 0;
+  function box(offset: number, bottom: number, width: number, height: number, depth: number, tint: string) {
+    // Reuse P702's regular slots, then append the extra profiles.
+    const slot = part < stride ? i * stride + part : sliderSlots + part - stride;
+    part++;
+    matrix.makeScale(vertical ? depth : width, height, vertical ? width : depth);
+    matrix.setPosition(vertical ? x : x + offset, bottom + height / 2, vertical ? z + offset : z);
+    mesh.setMatrixAt(slot, matrix);
+    if (color) mesh.setColorAt(slot, color.set(tint));
+  }
+  for (const sign of [-1, 1]) box(sign * (half + .028), 0, .056, DOOR_H_M, .16, "#455b66");
+  box(0, DOOR_H_M, half * 2 + .16, .22, .29, "#627985");
+  box(0, DOOR_H_M + .018, half * 2 + .17, .024, .30, "#2c424d");
+
+  const lift = progress * DOOR_H_M;
+  // Clip each profile at the winding hood instead of stretching the slats.
+  function strip(y: number, height: number, depth: number, tint: string) {
+    const bottom = Math.min(y, DOOR_H_M);
+    box(0, bottom, half * 2, Math.min(height, DOOR_H_M - bottom), depth, tint);
+  }
+  strip(lift, seal, .05, "#233640");
+  strip(lift + .015, seal - .015, .052, "#d8a039");
+  for (let j = 0; j < slats; j++) {
+    const y = lift + seal + j * pitch;
+    strip(y, pitch, .032, "#536875");
+    strip(y + .007, pitch - .009, .046, "#bacbd2");
+  }
+}
+
 function positionPanels(mesh: THREE.InstancedMesh, matrix: THREE.Matrix4, i: number, progress: number) {
   const { x, z, vertical } = doors[i];
   for (let j = 0; j < stride; j++) {
@@ -52,9 +89,13 @@ export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion 
     const m = matrix.current;
     const color = new THREE.Color();
     doors.forEach(({ x, z, vertical }, i) => {
-      positionPanels(mesh, m, i, states[i].progress);
-      for (let j = 0; j < stride; j++) {
-        mesh.setColorAt(i * stride + j, color.set(parts[j % parts.length].color));
+      if (states[i].rolling) {
+        positionShutter(mesh, m, i, states[i].progress, color);
+      } else {
+        positionPanels(mesh, m, i, states[i].progress);
+        for (let j = 0; j < stride; j++) {
+          mesh.setColorAt(i * stride + j, color.set(parts[j % parts.length].color));
+        }
       }
       // Extend past the room pick proxy so the doorway wins from either side.
       const depth = WALL_T + 0.04;
@@ -78,7 +119,8 @@ export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion 
       const preview = door.id === closedDoorId ? "closed" : door.id === openDoorId ? "open" : "auto";
       if (stepDoor(door, camera.userData.walker ?? camera.position, delta, preview, !!reducedMotion)) moving = true;
       if (before === door.progress) continue;
-      positionPanels(mesh, matrix.current, i, door.progress);
+      if (door.rolling) positionShutter(mesh, matrix.current, i, door.progress);
+      else positionPanels(mesh, matrix.current, i, door.progress);
       dirty = true;
     }
     if (dirty) mesh.instanceMatrix.needsUpdate = true;
@@ -95,7 +137,7 @@ export function Doors({ states, onDoor, openDoorId, closedDoorId, reducedMotion 
 
   return (
     <>
-      <instancedMesh ref={panels} args={[undefined, undefined, doors.length * stride]} frustumCulled={false} receiveShadow>
+      <instancedMesh ref={panels} args={[undefined, undefined, sliderSlots + shutterSize - stride]} frustumCulled={false} receiveShadow>
         <boxGeometry />
         <meshStandardMaterial roughness={0.55} />
       </instancedMesh>

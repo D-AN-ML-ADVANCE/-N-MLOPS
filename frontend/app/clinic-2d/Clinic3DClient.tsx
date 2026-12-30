@@ -3,6 +3,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import WeatherBar, {useCityWeather} from './WeatherBar';
 import WalkActions from './WalkActions';
 import MapSettings, { defaults, readSettings, settingsKey, settingsText, type Preferences } from "./MapSettings";
 import AssetDialog, { lockLabels, lookLabels } from "./AssetDialog";
@@ -118,6 +119,8 @@ export default function Clinic3DClient() {
   const [zone, setZone] = useState<ClinicZone | "all">("all");
   const [category, setCategory] = useState<ClinicCategory | "all">("all");
   const [openOnly, setOpenOnly] = useState(false);
+  const weather = useCityWeather();
+  const [exterior,setExterior] = useState(false);
   const [showRoute, setShowRoute] = useState(true);
   const [linkCopied, setLinkCopied] = useState(false);
   const [listSort, setListSort] = useState<ListSort>("relevance");
@@ -729,6 +732,7 @@ export default function Clinic3DClient() {
     const winY = window.scrollY;
     setPreview(current => current?.station === "inside" && !isForecourt(id)
       ? { station: "inside", roomId: id } : undefined);
+    setExterior(false);
     setSelectedId(id);
     setShowRoute(true);
     setLinkCopied(false);
@@ -748,6 +752,7 @@ export default function Clinic3DClient() {
   const handleModeChange = useCallback((next: ClinicMode, reason?: ModeRequestReason) => {
     if (next === "overview") { setGear(preferences.gear); setJourneyWalkActive(false); }
     setPreview(undefined);
+    setExterior(false);
     setMode(next);
     // Vào walk bằng nút/phím 2: CHỈ respawn khi đã ở walk (tránh đệ quy
     // handleModeChange -> respawnAtOrigin -> onModeChange đồng bộ). Lần vào
@@ -770,6 +775,7 @@ export default function Clinic3DClient() {
       selectRoom(id);
     }
     setJourneyWalkActive(false);
+    setExterior(false);
     setMode("walk");
     setDoorOpen(false);
     setPreview({ station: outside ? "outside" : "inside", roomId: id });
@@ -780,6 +786,7 @@ export default function Clinic3DClient() {
     clearFilters();
     setJourneyWalkActive(false);
     selectRoom(station === "waiting" ? "p303" : "p203");
+    setExterior(false);
     setMode("walk");
     setPreview({ station, narrow: (wrapperRef.current?.clientWidth ?? 0) < 600 });
     wrapperRef.current?.focus({ preventScroll: true });
@@ -806,6 +813,7 @@ export default function Clinic3DClient() {
     selectRoom(ids[0]);
     setJourneyWalkActive(true);
     if (mode === "walk" && selectedId === ids[0]) sceneRef.current?.respawnAtOrigin();
+    setExterior(false);
     setMode("walk");
     suppressModeAnnounceRef.current = true;
     if (selectedId !== ids[0]) suppressSelectedAnnounceRef.current = ids[0];
@@ -814,6 +822,7 @@ export default function Clinic3DClient() {
   }
 
   function focusDestination() {
+    setExterior(false);
     if (mode === "walk") handleModeChange("overview");
     sceneRef.current?.flyToRoom(selected.id);
     wrapperRef.current?.focus({ preventScroll: true });
@@ -1245,6 +1254,10 @@ export default function Clinic3DClient() {
             wrapperRef.current?.focus({ preventScroll: true });
             wrapperRef.current?.scrollIntoView({ block: "center", behavior: reducedMotion ? "instant" : "smooth" });
           }} />
+          <WeatherBar ready={sceneReady && !graphicsInterrupted && !webglError} weather={weather} exterior={exterior} toggle={()=>{
+            sceneRef.current?.goHomeOverview(!exterior);
+            setExterior(!exterior);
+          }} shutter={mode==='overview'?()=>visitDoor('p702',true):undefined}/>
           <div className="clinic-stage relative flex flex-auto flex-col" data-floating={floating && !webglError && !graphicsInterrupted}>
           <div className="clinic-mode-bar sticky top-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-border bg-surface-muted p-1.5 sm:p-2">
             <div className="flex flex-wrap gap-1 sm:gap-2" role="group" aria-label={t("clinic.modeGroup")}>
@@ -1340,6 +1353,7 @@ export default function Clinic3DClient() {
                 <ClinicScene
                   busyRooms={board.busyRooms}
                   calls={board.calls}
+                  exterior={exterior && mode==='overview'} night={weather.data?.night??false} weather={weather.data?.kind??'clear'}
                   preferences={preferences} seated={seated} wheelchair={wheelchair} onTarget={setTarget}
                   onAsset={setAsset}
                   onDoor={visitDoor}

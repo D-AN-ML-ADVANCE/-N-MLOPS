@@ -12,7 +12,7 @@ export interface ClinicSceneHandle {
   flyToRoom(roomId: string, opts?: { instant?: boolean }): void;
   enterWalk(): void;
   respawnAtOrigin(): void;
-  goHomeOverview(): void;
+  goHomeOverview(exterior?:boolean): void;
   orbitStep(deltaDeg: number): void;
   dollyBy(factor: number): void;
   setTouchMove(v: { forward: number; strafe: number }): void;
@@ -22,6 +22,9 @@ export interface ClinicSceneHandle {
 
 export interface ClinicSceneProps {
   preferences: import('../MapSettings').Preferences;
+  exterior:boolean;
+  night:boolean;
+  weather:import('../WeatherBar').WeatherKind;
   seated: boolean;
   wheelchair: boolean;
   onTarget(item:import('./furnitureSpec').FurnitureObject|null):void;

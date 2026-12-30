@@ -132,7 +132,7 @@ export interface ClinicControls {
   detach(): void;
   setMode(mode: ClinicMode, opts?: { spawn?: WalkSpawn }): void;
   flyToRoom(center: Vec2M & { span?: number }, opts?: { distanceM?: number; instant?: boolean }): void;
-  flyHome(opts?: { instant?: boolean }): void;
+  flyHome(opts?: { instant?: boolean; exterior?:boolean }): void;
   aimWalk(yawDeg: number): void;
   respawn(spawn: WalkSpawn): void;
   orbitStep(deltaDeg: number): void;
@@ -1078,7 +1078,15 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
     flyHome(flyOpts) {
       if (mode !== "overview") return;
-      startFly(homePose(), flyOpts?.instant ?? false);
+      const pose=homePose();
+      if (flyOpts?.exterior) {
+        // Fit the near edge of the facade rather than centring the roof.
+        const aspect=container.clientWidth/Math.max(1,container.clientHeight);
+        pose.polarDeg=68;
+        pose.target.z=5;
+        pose.distance=clamp(21+30/(Math.max(.32,aspect)*Math.tan(deg(camera.fov/2))*.89),55,OVERVIEW_DIST_MAX_M);
+      }
+      startFly(pose, flyOpts?.instant ?? false);
     },
 
     aimWalk(yawDeg) {
