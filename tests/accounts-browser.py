@@ -33,6 +33,7 @@ with sync_playwright() as pw:
     a.locator('#accounts summary').click()
     a.locator('#accounts button').filter(has_text='Cấp tài khoản').click()
     a.fill('#accounts input[name=name]','Demo')
+    a.select_option('#accounts select[name=job]','doctor')
     a.check('#accounts input[value=P102]')
     def submit():
         a.fill('#accounts input[name=admin_pin]',admin)

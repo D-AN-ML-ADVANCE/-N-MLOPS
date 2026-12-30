@@ -149,3 +149,44 @@ def test_export_restricted_in_production(client, monkeypatch):
     assert client.get("/patients").status_code == 403
     monkeypatch.setenv("IDENTIFIED_EXPORT_ADMINS", os.environ["ADMIN_CODE"])
     assert client.get("/admin/export/today.csv", headers=admin).status_code == 200
+
+
+def test_profession_and_restricted_duty(client, db):
+    admin = _role_header(client, "admin")
+    pin = os.environ["ADMIN_PIN"]
+
+    def issue(role, job):
+        return client.post(
+            "/auth/accounts", headers=admin, json=dict(name="Test title", admin_pin=pin, role=role, job=job)
+        )
+
+    assert issue("hospital", "doctor").status_code == 422
+    assert issue("staff", "admin").status_code == 422
+    creds = issue("staff", "doctor").json()
+    auth = {"Authorization": "Bearer " + client.post("/auth/staff-login", json=creds).json()["access_token"]}
+    board = client.get("/operations/board", headers=admin).json()
+    staff = next(s for s in board["staff"] if s["code"] == creds["employee_code"])
+    assert staff["job"] == "doctor"
+    room = _create_room(client, "P854", "general")
+    shift = _open_checked_in_shift(client, room["id"])
+    body = dict(admin_pin=pin, employee=staff["id"], shift=shift["id"], job="doctor", department="general")
+
+    def roster(**changes):
+        return client.post("/operations/roster", headers=admin, json={**body, **changes})
+
+    assert roster(job="desk").status_code == 409
+    assert roster(blocked=["dispense"]).status_code == 422
+    assert roster(blocked=["call", "consult", "plan"]).status_code == 200
+    pid = _intake(client, "9000000083").json()["id"]
+    _assign(client, pid, _snapshot_room(client, "general", "P854")[1])
+    assert client.get("/patients", headers=auth).status_code == 200
+    assert client.put(f"/patients/{pid}/call", headers=auth).status_code == 403
+    assert client.put("/patients/call-next?department=general", headers=auth).status_code == 403
+    assert client.post(f"/rooms/visits/{pid}/events", json={"type": "call"}, headers=auth).status_code == 403
+    assert client.post(f"/aftercare/visits/{pid}", json={}, headers=auth).status_code == 403
+    old = db.query(Duty).filter_by(employee=staff["id"]).one()
+    assert roster(replace=old.id, blocked=["consult"]).status_code == 200
+    assert client.put(f"/patients/{pid}/call", headers=auth).status_code == 200
+    assert client.put(f"/patients/{pid}/consult", headers=auth).status_code == 403
+    db.query(Duty).filter_by(employee=staff["id"]).delete()
+    db.commit()

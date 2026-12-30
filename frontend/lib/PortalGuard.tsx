@@ -9,8 +9,8 @@ import { useI18n } from "./i18n";
 
 type Access = PortalRole | "roomLoad";
 
-function permits(role: PortalRole, access: Access, path: string) {
-  return (role === "admin" && (access !== "staff" || path === "/reception")) || role === access || access === "roomLoad";
+function permits(role: PortalRole, access: Access) {
+  return (role === "admin" && access !== "staff") || role === access || access === "roomLoad";
 }
 
 // Keep the visible links and direct-route checks on the same capability matrix.
@@ -33,7 +33,7 @@ export function PortalNavigation() {
   return (
     <nav aria-label={t("sections.title")} className="mx-auto flex max-w-7xl flex-wrap items-center gap-2 px-4 py-3 text-sm">
       <strong className="mr-1 text-ink-muted">{t(`login.role.${session.role}`)}</strong>
-      {destinations.map(([href, scope, label]) => permits(session.role, scope, href) && (!duty || allowed(duty.job, href)) && path !== href && (
+      {destinations.map(([href, scope, label]) => permits(session.role, scope) && (!duty || allowed(duty.job, href)) && path !== href && (
         <Link key={href} href={href} prefetch={false} className="focus-ring inline-flex min-h-11 items-center rounded-xl border border-border bg-surface px-3 font-semibold text-ink hover:border-blue-500">
           {t(label)}
         </Link>
@@ -47,9 +47,8 @@ export default function PortalGuard({ access, children }: { access: Access; chil
   const hydrated = useHydrated();
   const router = useRouter();
   const { t } = useI18n();
-  const path = usePathname();
   const redirect = !session ? LOGIN_ROUTES[access === "roomLoad" ? "staff" : access]
-    : permits(session.role, access, path) ? null : ROLE_ROUTES[session.role];
+    : permits(session.role, access) ? null : ROLE_ROUTES[session.role];
 
   useEffect(() => {
     if (hydrated && redirect) router.replace(redirect);

@@ -713,7 +713,7 @@ function Workspace() {
                       {t("admin.waitingHint", { n: fmtMetric(item.waiting), m: fmtMetric(item.avg_wait_minutes) })}
                     </span>
                     <Link
-                      href="/doctor"
+                      href="/hospital"
                       className="inline-flex min-h-6 items-center rounded-lg bg-warning px-3 py-1 text-xs font-bold text-white hover:bg-amber-900 transition motion-reduce:transition-none"
                     >
                       {t("admin.manageOpd")}
@@ -998,7 +998,7 @@ function Workspace() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <Link
-                        href="/doctor"
+                        href="/hospital"
                         className="rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-canvas transition shadow-sm"
                       >
                         {t("admin.openConsole")}

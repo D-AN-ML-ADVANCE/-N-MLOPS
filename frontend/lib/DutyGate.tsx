@@ -12,6 +12,7 @@ import { portalFetch, signOutPortalSession } from "./auth";
 
 type Duty = {
   job: string;
+  blocked: string[];
   title: string;
   room: string;
   room_id: number;
@@ -74,7 +75,7 @@ export default function DutyGate({ children }: { children: ReactNode }) {
   if (duty?.ready && allowed(duty.job, path)) {
     return (
       <Assigned.Provider
-        key={[duty.shift, duty.job, duty.department].join()}
+        key={[duty.shift, duty.job, duty.department, ...duty.blocked].join()}
         value={duty}
       >
         <p className="bg-blue-950 px-4 py-2 text-center text-sm text-white">

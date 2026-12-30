@@ -11,8 +11,14 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-type Staff = { id: number; name: string; code: string };
-type Duty = { id: number; employee: number; job: string; department: string };
+type Staff = { job?: string; id: number; name: string; code: string };
+type Duty = {
+  blocked: string[];
+  id: number;
+  employee: number;
+  job: string;
+  department: string;
+};
 type Shift = {
   id: number;
   room: string;
@@ -31,6 +37,7 @@ type Shift = {
 type Board = {
   staff: Staff[];
   jobs: Record<string, string>;
+  functions: Record<string, Record<string, string>>;
   departments: string[];
   shifts: Shift[];
   report: {
@@ -103,6 +110,7 @@ function Roster({
   ask: (change: Change) => void;
 }) {
   const [replace, setReplace] = useState(0);
+  const [editing, setEditing] = useState(false);
   const [job, setJob] = useState("doctor");
   const old = shift.duties.find((d) => d.id === replace);
   const title = old?.job ?? job;
@@ -124,9 +132,22 @@ function Roster({
           <button
             type="button"
             className="min-h-11 font-semibold underline"
-            onClick={() => setReplace(d.id)}
+            onClick={() => {
+              setEditing(false);
+              setReplace(d.id);
+            }}
           >
             Bàn giao
+          </button>
+          <button
+            type="button"
+            className="min-h-11 font-semibold underline"
+            onClick={() => {
+              setEditing(true);
+              setReplace(d.id);
+            }}
+          >
+            Sửa quyền
           </button>
           <button
             type="button"
@@ -149,14 +170,20 @@ function Roster({
         onSubmit={(e) => {
           e.preventDefault();
           const data = new FormData(e.currentTarget);
-          const employee = Number(data.get("employee"));
+          const employee =
+            editing && old ? old.employee : Number(data.get("employee"));
+          const blocked = Object.keys(board.functions[title]).filter(
+            (key) => !data.getAll("allowed").includes(key),
+          );
           const department = old?.department ?? String(data.get("department"));
           ask({
             path: "roster",
             label:
-              (old
-                ? "Bàn giao từ " + name(old.employee) + " cho "
-                : "Phân công ") +
+              (editing
+                ? "Đổi quyền cho "
+                : old
+                  ? "Bàn giao từ " + name(old.employee) + " cho "
+                  : "Phân công ") +
               name(employee) +
               " · " +
               board.jobs[title] +
@@ -170,19 +197,31 @@ function Roster({
               job: title,
               department,
               replace: old?.id ?? null,
+              blocked,
             },
           });
         }}
       >
         <label className="grid gap-1">
           Nhân viên
-          <select className={input} name="employee" required defaultValue="">
+          <select
+            className={input}
+            name="employee"
+            key={title + replace + editing}
+            disabled={editing}
+            required
+            defaultValue={editing ? old?.employee : ""}
+          >
             <option value="">Chọn tài khoản</option>
             {board.staff
-              .filter((s) => s.id !== old?.employee)
+              .filter(
+                (s) =>
+                  (!s.job || s.job === title) &&
+                  (editing || s.id !== old?.employee),
+              )
               .map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.name} · {s.code}
+                  {s.name} · {s.code} {!s.job && "(chưa gán chức danh)"}
                 </option>
               ))}
           </select>
@@ -216,12 +255,45 @@ function Roster({
             ))}
           </select>
         </label>
+        <fieldset
+          key={title + replace + editing}
+          className="basis-full rounded-xl border border-border px-4 py-2"
+        >
+          <legend className="px-2 font-semibold">
+            Quyền thao tác · {board.jobs[title]}
+          </legend>
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3">
+            {Object.entries(board.functions[title]).map(([key, text]) => (
+              <label key={key} className="flex min-h-11 items-center gap-2">
+                <input
+                  className="size-4"
+                  type="checkbox"
+                  name="allowed"
+                  value={key}
+                  defaultChecked={!old?.blocked.includes(key)}
+                />
+                {text}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-ink-muted">
+            Quyền xem theo chức danh vẫn áp dụng trong phạm vi ca. Tài khoản cũ
+            chưa có chức danh sẽ được gắn chức danh ở lần phân công đầu tiên.
+          </p>
+        </fieldset>
         <button className={button} disabled={!codes.length}>
-          {old ? "Đổi người trực" : "Phân công"}
+          {editing ? "Lưu quyền" : old ? "Đổi người trực" : "Phân công"}
         </button>
         {old && (
-          <button type="button" className={input} onClick={() => setReplace(0)}>
-            Hủy bàn giao
+          <button
+            type="button"
+            className={input}
+            onClick={() => {
+              setReplace(0);
+              setEditing(false);
+            }}
+          >
+            Hủy thay đổi
           </button>
         )}
       </form>
@@ -259,8 +331,10 @@ export default function Operations() {
     }
     reload();
     const timer = setInterval(reload, 30000);
+    window.addEventListener("queueless:accounts-changed", reload);
     return () => {
       control.abort();
+      window.removeEventListener("queueless:accounts-changed", reload);
       clearInterval(timer);
     };
   }, [days, revision]);
@@ -457,8 +531,8 @@ export default function Operations() {
           <p className="mb-3">
             Cảnh báo khi có từ 10 người chờ hoặc lượt chờ lâu nhất từ 30 phút.
             Tạm dừng chỉ chặn phân lượt mới.{" "}
-            <a href="/reception" className="font-semibold underline">
-              Điều phối từng lượt →
+            <a href="/reception/twin" className="font-semibold underline">
+              Xem tải phòng →
             </a>
           </p>
           {!current.length && <p>Chưa có ca đang hoạt động.</p>}

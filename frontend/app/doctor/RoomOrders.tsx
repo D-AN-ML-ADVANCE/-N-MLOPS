@@ -1,4 +1,5 @@
 "use client";
+import { useDuty } from "@/lib/DutyGate";
 import { useEffect, useState } from "react";
 import { portalFetch } from "@/lib/auth";
 import { completeClinicalStep } from "@/lib/rooms";
@@ -13,6 +14,7 @@ type Step = {
 };
 
 export default function RoomOrders() {
+  const duty = useDuty();
   const [items, setItems] = useState<Step[]>([]);
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState<number | null>(null);
@@ -55,7 +57,7 @@ export default function RoomOrders() {
           </span>
           <button
             className="min-h-11 rounded-xl bg-blue-700 px-3 text-white"
-            disabled={pending !== null}
+            disabled={pending !== null || duty?.blocked.includes("return")}
             onClick={async () => {
               if (
                 !window.confirm(

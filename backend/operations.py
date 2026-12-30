@@ -13,7 +13,7 @@ from models.department import Department
 from models.patient import Patient
 from models.room_twin import Assignment, ClinicalStep, Room, RoomService, RoomShift, RoomState
 from models.user import User
-from permissions import JOBS, Audit, Duty, active, log, now
+from permissions import JOBS, Audit, Duty, Restriction, StaffProfile, active, blocked, functions, log, now
 from rooms_api import _bump_room_version, _today_start_utc
 from sqlalchemy.orm import Session
 
@@ -37,6 +37,7 @@ def me(claims=staff, db: Session = session):
     return {
         "duty": dict(
             job=duty.job,
+            blocked=blocked(db, duty),
             title=JOBS[duty.job],
             room=room.code,
             room_id=room.id,
@@ -90,6 +91,11 @@ def board(days: int = period, claims=admin, db: Session = session):
         stats[dept].append((status, (called - created).total_seconds() / 60 if called and called >= created else None))
         if status == "waiting" and room_id:
             waiting[room_id].append(created)
+    profiles = {x.employee: x.job for x in db.query(StaffProfile)}
+    limits = {
+        x.duty_id: x.blocked
+        for x in db.query(Restriction).join(Duty, Duty.id == Restriction.duty_id).filter(Duty.ended.is_(None))
+    }
     roster = defaultdict(list)
     for duty in (
         db.query(Duty)
@@ -97,7 +103,15 @@ def board(days: int = period, claims=admin, db: Session = session):
         .join(RoomShift, RoomShift.id == Duty.shift)
         .filter(RoomShift.close_at > instant)
     ):
-        roster[duty.shift].append(dict(id=duty.id, employee=duty.employee, job=duty.job, department=duty.department))
+        roster[duty.shift].append(
+            dict(
+                id=duty.id,
+                blocked=limits.get(duty.id, []),
+                employee=duty.employee,
+                job=duty.job,
+                department=duty.department,
+            )
+        )
     for shift, room, state in (
         db.query(RoomShift, Room, RoomState)
         .join(Room, Room.id == RoomShift.room_id)
@@ -151,7 +165,12 @@ def board(days: int = period, claims=admin, db: Session = session):
     ]
     return dict(
         jobs=JOBS,
-        staff=[dict(id=u.id, name=u.name, code=u.employee_code) for u in users if u.role == "staff" and u.is_active],
+        functions={job: functions(job) for job in JOBS},
+        staff=[
+            dict(id=u.id, job=profiles.get(u.id), name=u.name, code=u.employee_code)
+            for u in users
+            if u.role == "staff" and u.is_active
+        ],
         shifts=shifts,
         departments=departments,
         report=report,
@@ -166,6 +185,7 @@ class Roster(Mutation):
     job: str
     department: str
     replace: int | None = None
+    blocked: list[str] | None = None
 
 
 @router.post("/roster")
@@ -190,10 +210,34 @@ def assign(body: Roster, claims=admin, db: Session = session):
         and body.department != room.department_code
     ):
         raise HTTPException(422, "Khoa không tồn tại.")
+    profile = db.get(StaffProfile, user.id)
+    if profile and profile.job != body.job:
+        raise HTTPException(409, "Chức danh không khớp với hồ sơ nhân viên.")
+    if not profile:
+        conflict = (
+            db.query(Duty.id)
+            .join(RoomShift, RoomShift.id == Duty.shift)
+            .filter(
+                Duty.employee == user.id,
+                Duty.ended.is_(None),
+                Duty.job != body.job,
+                RoomShift.status == "open",
+                RoomShift.close_at > now(),
+            )
+            .first()
+        )
+        if conflict:
+            raise HTTPException(409, "Cần xử lý các ca khác chức danh trước khi gắn hồ sơ.")
+        db.add(StaffProfile(employee=user.id, job=body.job))
+    restrictions = set(body.blocked or [])
+    if restrictions - set(functions(body.job)):
+        raise HTTPException(422, "Quyền ngoài phạm vi chức danh.")
     if body.replace is not None:
         old = db.query(Duty).filter_by(id=body.replace, shift=shift.id, ended=None).with_for_update().first()
         if not old or old.job != body.job or old.department != body.department:
             raise HTTPException(409, "Phân công đã thay đổi.")
+        if body.blocked is None:
+            restrictions = set(blocked(db, old))
         old.ended = now()
         db.flush()
     overlap = (
@@ -210,14 +254,18 @@ def assign(body: Roster, claims=admin, db: Session = session):
     )
     if overlap:
         raise HTTPException(409, "Nhân viên đã có ca trùng giờ.")
-    db.add(Duty(employee=user.id, shift=shift.id, job=body.job, department=body.department))
+    duty = Duty(employee=user.id, shift=shift.id, job=body.job, department=body.department)
+    db.add(duty)
+    db.flush()
+    if restrictions:
+        db.add(Restriction(duty_id=duty.id, blocked=sorted(restrictions)))
     if body.job == "doctor":
         shift.staff_name = user.name
     log(
         db,
         actor,
-        "handover" if body.replace else "assign",
-        f"{room.code} #{shift.id} {body.department} {body.job} {str(old.employee) + ' → ' if body.replace else ''}{user.id}",
+        ("permissions" if old.employee == user.id else "handover") if body.replace else "assign",
+        f"{room.code} #{shift.id} {body.department} {body.job} {str(old.employee) + ' → ' if body.replace else ''}{user.id} blocked={sorted(restrictions)}",
     )
     db.commit()
     return {"ok": True}

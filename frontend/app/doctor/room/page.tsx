@@ -390,7 +390,7 @@ function Workspace() {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {duty?.job === "doctor" && activeVisit.status === "called" && (
+                    {duty?.job === "doctor" && !duty.blocked.includes("consult") && activeVisit.status === "called" && (
                       <button
                         type="button"
                         disabled={busy}
@@ -402,7 +402,7 @@ function Workspace() {
                     )}
                     <button
                       type="button"
-                      disabled={duty?.job !== "doctor" || busy || hasPendingClinical}
+                      disabled={duty?.job !== "doctor" || duty.blocked.includes("complete") || busy || hasPendingClinical}
                       aria-describedby={hasPendingClinical ? "complete-clinical-reason" : undefined}
                       title={hasPendingClinical ? t("doctorRoom.clinicalHint") : undefined}
                       onClick={() => void handleEvent(activeVisit.id, "complete")}
@@ -412,7 +412,7 @@ function Workspace() {
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || duty?.blocked.includes("skip")}
                       onClick={() => void handleEvent(activeVisit.id, "skip")}
                       className="inline-flex min-h-11 items-center rounded-xl border border-border bg-surface px-4 py-2.5 text-xs font-bold text-ink-muted hover:bg-slate-50 disabled:opacity-50"
                     >
@@ -440,7 +440,7 @@ function Workspace() {
                         ))}
                       </ul>
                     )}
-                    {duty?.job === "doctor" && <div className="mt-3 flex gap-2">
+                    {duty?.job === "doctor" && !duty.blocked.includes("orders") && <div className="mt-3 flex gap-2">
                       <input
                         name="note"
                         value={clinicalNote}
@@ -485,7 +485,7 @@ function Workspace() {
                       </span>
                       <button
                         type="button"
-                        disabled={busy || Boolean(activeVisit)}
+                        disabled={busy || duty?.blocked.includes("call") || Boolean(activeVisit)}
                         aria-describedby={activeVisit ? "doctor-call-blocked-reason" : undefined}
                         title={activeVisit ? t("doctorRoom.waitingHint") : undefined}
                         onClick={() => void handleEvent(visit.id, "call")}

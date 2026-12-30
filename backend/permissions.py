@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException, Request
 from models.patient import Patient
 from models.room_twin import Assignment, ClinicalStep, Room, RoomShift
 from models.user import User
-from sqlalchemy import Column, DateTime, Integer, String
+from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Session
 
 
@@ -43,7 +43,7 @@ def log(db, actor, action, target, outcome="ok"):
 
 
 JOBS = {
-    "desk": "Tiếp nhận",
+    "desk": "Lễ tân",
     "nurse": "Điều dưỡng",
     "doctor": "Bác sĩ",
     "lab": "Kỹ thuật viên",
@@ -62,6 +62,7 @@ RULES = {
     "complete": {"doctor"},
     "send": {"doctor"},
     "orders": {"doctor"},
+    "plan": {"doctor"},
     "cancel": DESK,
     "requeue": DESK,
     "assignments": DESK,
@@ -84,6 +85,49 @@ RULES = {
     "{patient_id}": DESK | CLINIC,
     "queue-status": DESK | CLINIC,
 }
+
+
+class StaffProfile(Base):
+    __tablename__ = "staff_professions"
+    employee = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    job = Column(String, nullable=False)
+
+
+class Restriction(Base):
+    __tablename__ = "duty_restrictions"
+    duty_id = Column(Integer, ForeignKey("employee_duties.id", ondelete="CASCADE"), primary_key=True)
+    blocked = Column(JSON, nullable=False)
+
+
+FUNCTIONS = {
+    "call": "Gọi số",
+    "skip": "Bỏ qua lượt",
+    "absent": "Ghi nhận vắng",
+    "priority": "Xác nhận ưu tiên",
+    "consult": "Bắt đầu khám",
+    "complete": "Kết thúc khám",
+    "send": "Chuyển khoa hoặc gửi đi cận lâm sàng",
+    "orders": "Tạo chỉ định tại phòng",
+    "plan": "Lập kế hoạch sau khám",
+    "cancel": "Hủy lượt",
+    "requeue": "Đưa lại vào hàng đợi",
+    "assignments": "Phân phòng",
+    "transfer": "Chuyển phòng",
+    "verify": "Xác minh QR",
+    "visits": "Tiếp nhận tại quầy",
+    "return": "Xác nhận kết quả",
+    "dispense": "Xác nhận cấp thuốc",
+    "check-in": "Xác nhận lịch tái khám",
+}
+
+
+def functions(job):
+    return {k: v for k, v in FUNCTIONS.items() if job in RULES[k]}
+
+
+def blocked(db, duty):
+    row = db.get(Restriction, duty.id)
+    return row.blocked if row else []
 
 
 def active(db, uid):
@@ -170,7 +214,7 @@ def authorize(db, claims, request, path, data):
     if action == "events":
         action = str(data.get("type"))
     if path.startswith("/aftercare/visits/") and action == "{patient_id}":
-        action = "orders"
+        action = "plan"
     if path.startswith("/rooms/clinical/"):
         action = "return"
     if role == "admin":
@@ -178,7 +222,7 @@ def authorize(db, claims, request, path, data):
             codes = os.getenv("IDENTIFIED_EXPORT_ADMINS", "").split(",")
             if db.get(User, uid).employee_code not in {code.strip() for code in codes}:
                 deny()
-        if action in {"consult", "complete", "orders", "return", "call-next", "call", "skip", "absent"}:
+        if path.startswith("/patients") or (action in RULES and path != "/rooms/shifts/{shift_id}/check-in"):
             deny()
         return
     if role != "staff":
@@ -208,9 +252,16 @@ def authorize(db, claims, request, path, data):
         deny()
     if action == "transfer-suggestions" and request.query_params.get("service", "").strip().lower() != duty.department:
         deny()
-    if path in {"/rooms", "/rooms/permission-matrix"}:
+    if path in {"/rooms", "/rooms/permission-matrix"} and request.method == "GET":
         return
     if not shift.checked_in_at or duty.job not in RULES.get(action, set()):
+        deny()
+    capability = {"call-next": "call", "qr": "verify"}.get(action, action)
+    if (
+        capability in FUNCTIONS
+        and (request.method != "GET" or capability == "verify")
+        and capability in blocked(db, duty)
+    ):
         deny()
     if "room_id" in params and duty.job not in DESK and number(params["room_id"]) != room.id:
         deny()

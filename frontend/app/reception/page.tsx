@@ -416,8 +416,8 @@ function Workspace() {
       </header>
 
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-8" aria-busy={busy || loading}>
-        {clinical && <TicketScanner />}
-        {duty?.job === "desk" && <AppointmentDesk />}
+        {clinical && !duty?.blocked.includes("verify") && <TicketScanner />}
+        {duty?.job === "desk" && !duty.blocked.includes("check-in") && <AppointmentDesk />}
         {banner && (
           <div
             ref={bannerRef}
@@ -591,7 +591,7 @@ function Workspace() {
               </label>}
               <button
                 type="submit"
-                disabled={busy || needsReview}
+                disabled={busy || duty?.job!=="desk" || duty.blocked.includes("visits") || needsReview}
                 className="w-full rounded-xl bg-blue-600 py-3 text-xs font-bold text-white shadow-md shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50"
               >
                 {busy ? t("reception.working") : t("reception.issueButton")}
@@ -670,7 +670,7 @@ function Workspace() {
                           priority: priorityLabel,
                           time: formatClock(visit.created_at) || "—",
                         })}
-                        <CancelControl visit={visit} busy={busy} onConfirm={(v) => void handleCancel(v)} />
+                        <CancelControl visit={visit} busy={busy || !!duty?.blocked.includes("cancel")} onConfirm={(v) => void handleCancel(v)} />
                       </span>
                     </li>
                     );
@@ -735,7 +735,7 @@ function Workspace() {
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             type="button"
-                            disabled={busy || !room.eligible || !selectedVisit || !!transferVisitRow || isSource}
+                            disabled={busy || duty?.blocked.includes("assignments") || !room.eligible || !selectedVisit || !!transferVisitRow || isSource}
                             onClick={() => void handleAssign(room)}
                             className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700 disabled:opacity-40"
                           >
@@ -819,7 +819,7 @@ function Workspace() {
           </p>
           {receipt && <TransferReceipt key={receipt.assignment} receipt={receipt} />}
           {suggested && <SourceFilter code={suggested.source_room_code} clear={resetMove} />}
-          {transferFrom && transferVisitRow && <DeskTransfer key={transferVisitRow.id}
+          {!duty?.blocked.includes("transfer") && transferFrom && transferVisitRow && <DeskTransfer key={transferVisitRow.id}
             source={transferFrom} visit={transferVisitRow} rooms={allRooms}
             suggested={suggested?.target_room_code} busy={busy}
             confirm={handleTransfer} cancel={resetMove} />}
@@ -853,6 +853,7 @@ function WaitingTransfers({
   onTransfer: (visit: ReceptionVisit) => void;
   onCancel: (visit: ReceptionVisit) => void;
 }) {
+  const duty = useDuty();
   const { t } = useI18n();
   const [queues, setQueues] = useState<Record<number, ReceptionVisit[]>>({});
   const [error, setError] = useState<string | null>(null);
@@ -952,11 +953,11 @@ function WaitingTransfers({
                     #{visit.token_number} {visit.name}
                   </span>
                   <span className="flex shrink-0 gap-1.5">
-                    <button type="button" disabled={busy} onClick={() => onTransfer(visit)}
+                    <button type="button" disabled={busy || duty?.blocked.includes("transfer")} onClick={() => onTransfer(visit)}
                       className="min-h-11 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-bold text-info hover:bg-blue-100 disabled:opacity-50">
                       {t("reception.transferAction")}
                     </button>
-                    <CancelControl visit={visit} busy={busy} onConfirm={onCancel} />
+                    <CancelControl visit={visit} busy={busy || !!duty?.blocked.includes("cancel")} onConfirm={onCancel} />
                   </span>
                 </li>
               ))}
