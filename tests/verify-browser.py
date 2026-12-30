@@ -28,6 +28,12 @@ def run(context, origin, case, locale):
     calls = []
     reply = SENT
     probes = []
+    options = {'debug': False, 'prefixes': ['+91', '+84']}
+    if case in ('sms-firebase', 'firebase-only'):
+        options['firebase'] = {'prefixes': ['+91'], 'apiKey': 'mock', 'projectId': 'mock',
+                               'authDomain': 'mock.invalid', 'appId': 'mock'}
+        if case == 'firebase-only':
+            options['prefixes'] = []
 
     def intercept(route):
         req = route.request
@@ -36,7 +42,7 @@ def run(context, origin, case, locale):
             probes.append(req.url)
             if case == 'probe-retry' and len(probes) == 1:
                 return route.abort('internetdisconnected')
-            return route.fulfill(json={'debug': False, 'prefixes': ['+91', '+84']},
+            return route.fulfill(json=options,
                                  headers={'Access-Control-Allow-Origin': origin})
         if path.endswith(('/auth/request-otp', '/auth/verify-otp')) and req.method == 'POST':
             calls.append((path.split('/')[-1], req.post_data_json))
@@ -79,6 +85,30 @@ def run(context, origin, case, locale):
         return
     expect(phone).to_be_visible()
     expect(country).to_have_value('IN')
+    if case in ('sms-firebase', 'firebase-only'):
+        sms = page.locator('input[name=channel][value=sms]')
+        firebase = page.locator('input[name=channel][value=firebase]')
+
+        def expect_default():
+            expect(firebase).not_to_be_checked()
+            if case == 'sms-firebase':
+                expect(sms).to_be_checked()
+                expect(submit).to_be_enabled()
+            else:
+                expect(sms).to_have_count(0)
+                expect(submit).to_be_disabled()
+
+        expect(firebase).to_be_visible()
+        expect_default()
+        phone.fill(PHONE)
+        expect_default()
+        firebase.check()
+        expect(firebase).to_be_checked()
+        expect(submit).to_be_enabled()
+        phone.fill('9876543211')
+        expect_default()
+        assert not calls, calls
+        return
     if case in ('country', 'prefix'):
         region = page.evaluate("localStorage.getItem('queueless.region')")
         expect(page.locator('html')).to_have_attribute('lang', locale)
@@ -185,7 +215,8 @@ def main():
     parser.add_argument('port', type=int)
     origin = f'http://127.0.0.1:{parser.parse_args().port}'
     cases = [(case, 'en') for case in ('wrong', 'valid', 'rate', 'offline', 'paste',
-                                        'bad-send', 'missing-token', 'bad-token', 'wrong-phone', 'resend', 'legacy-send', 'no-sms', 'probe-retry')]
+                                        'bad-send', 'missing-token', 'bad-token', 'wrong-phone', 'resend', 'legacy-send', 'no-sms', 'probe-retry',
+                                        'sms-firebase', 'firebase-only')]
     cases += [('country', lang) for lang in ('en', 'hi', 'vi', 'es', 'zh', 'fr')]
     cases.append(('prefix', 'vi'))
     failures = []

@@ -21,7 +21,14 @@ import type { PhoneConfig } from "@/lib/firebase-phone";
 import { channelCopy } from "@/lib/channel-copy";
 
 type Channel = "sms" | "firebase" | "whatsapp";
-const labels = { sms: "SMS", firebase: "SMS · Firebase", whatsapp: "WhatsApp" };
+const backupCopy = {
+  vi: ["Dự phòng", "SMS chính chưa khả dụng. Chọn kênh dự phòng nếu bạn muốn tiếp tục."],
+  en: ["Backup", "Primary SMS is unavailable. Select a backup method to continue."],
+  es: ["Alternativa", "SMS principal no disponible. Elige una alternativa para continuar."],
+  fr: ["Secours", "SMS principal indisponible. Sélectionnez une solution de secours pour continuer."],
+  hi: ["वैकल्पिक", "मुख्य SMS सेवा उपलब्ध नहीं है। जारी रखने के लिए विकल्प चुनें।"],
+  zh: ["备用", "主短信服务不可用。请选择备用方式继续。"],
+};
 const RESEND_COOLDOWN_SECONDS = 30;
 
 // Map a backend status code to an existing translation key. The server's English
@@ -69,11 +76,14 @@ function VerifyFlow() {
   const [options, setOptions] = useState<string[] | null>(null);
   const [probe, setProbe] = useState(0);
   const dial = REGIONS.find(region => region.code === country)?.dial;
+  const [backup, unavailable] = backupCopy[locale];
+  const labels = { sms: "SMS", firebase: "Firebase SMS · " + backup, whatsapp: "WhatsApp" };
   const channels: Channel[] = [];
   if (dial && options?.includes(dial)) channels.push("sms");
-  if (dial && firebase?.prefixes.includes(dial)) channels.push("firebase");
   if (dial && whatsapp.includes(dial)) channels.push("whatsapp");
-  const channel = channels.includes(choice) ? choice : channels[0];
+  if (dial && firebase?.prefixes.includes(dial)) channels.push("firebase");
+  // A fallback is never implicit, even when Firebase is the only option.
+  const channel = channels.includes(choice) ? choice : null;
   const offline = options?.length === 0 && !whatsapp.length && !firebase;
   const available = channels.length > 0;
   useEffect(() => {
@@ -175,7 +185,7 @@ function VerifyFlow() {
   async function requestOtp() {
     // Do not race a verification in flight: a resend mid-verify can swap the
     // code under the pending request and clear the OTP field.
-    if (sendingRef.current || verifyingRef.current || waiting || !available) return;
+    if (sendingRef.current || verifyingRef.current || waiting || !available || !channel) return;
     setError("");
     setNetFailure(null);
 
@@ -327,9 +337,10 @@ function VerifyFlow() {
       {!otpSent ? (
         <form aria-busy={sending} onSubmit={event => { event.preventDefault(); void requestOtp(); }}>
           <PhoneField country={country} showInput={available}
-            setCountry={setCountry} inputRef={phoneInputRef}
+            setCountry={value => { setChoice("sms"); setCountry(value); }} inputRef={phoneInputRef}
             value={draft} disabled={sending} invalid={error === "verify.errorPhone"}
             onChange={value => {
+              setChoice("sms");
               setDraft(value);
               setError("");
               setNetFailure(null);
@@ -344,8 +355,8 @@ function VerifyFlow() {
                   </label>
                 ))}</div>
               </fieldset>}
-              <div className="mb-4 mt-2 text-sm text-ink-muted">{errorLine || (channel === "firebase" ? copy[1] : t("verify.sendHint"))}</div>
-              <button type="submit" disabled={sending || waiting} className={primaryAction}>
+              <div className="mb-4 mt-2 text-sm text-ink-muted">{errorLine || (!channel ? unavailable : channel === "firebase" ? copy[1] : t("verify.sendHint"))}</div>
+              <button type="submit" disabled={sending || waiting || !channel} className={primaryAction}>
                 {waiting ? t("verify.resendIn", { seconds: resendIn }) : t(sending ? "verify.sending" : "verify.sendOtp")}
               </button>
             </>
@@ -377,7 +388,7 @@ function VerifyFlow() {
         <form aria-busy={busy} onSubmit={event => { event.preventDefault(); void handleVerifyOtp(); }}>
           <div role="status" className="mb-4 text-sm leading-6 text-ink-muted tabular-nums">
             <p className="font-semibold text-ink">{t("verify.sentTo", { phone: displayPhone(sentPhone, true) })}</p>
-            {channel !== "sms" && <p className="font-semibold text-info">{labels[channel]}</p>}
+            {channel && channel !== "sms" && <p className="font-semibold text-info">{labels[channel]}</p>}
             <p>{devCode ? t("verify.devOtp", { code: devCode }) : t("verify.checkMessages")}</p>
           </div>
           <label htmlFor="otp" className="sr-only">{t("verify.otpPlaceholder")}</label>
@@ -399,6 +410,7 @@ function VerifyFlow() {
           </button>
           <span role="status" className="sr-only">{!waiting && !busy ? t("verify.resend") : ""}</span>
           <button type="button" disabled={busy} onClick={() => {
+            setChoice("sms");
             confirm.current = null;
             setSentPhone("");
             setOtp("");

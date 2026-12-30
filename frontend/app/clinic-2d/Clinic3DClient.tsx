@@ -24,9 +24,10 @@ import RoomBoard, { useRoomBoard } from "./RoomBoard";
 import RoomIdentity from "./RoomIdentity";
 import RoomActions from "./RoomActions";
 import SkipLink from "@/components/SkipLink";
+import RoomDirectory, { DirectoryButton, openDirectory } from "./RoomDirectory";
 import { useI18n } from "@/lib/i18n";
 import {
-  ArrowDownWideNarrow, ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
+  ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Clock3, DoorOpen, Eye, Footprints, MapPin, Maximize2, Minus, Navigation, Plus, RotateCcw, RotateCw,
   Ambulance, LockKeyhole, Armchair, ChevronsUp, Settings, Lock, LockOpen, Mouse, Gauge, Gamepad2, PanelBottom, Undo2, Scan, Search, Shrink, Stethoscope, X,
 } from "lucide-react";
 import {
@@ -34,7 +35,7 @@ import {
   buildRoute, roomById, routeOriginLabel, searchRooms, getNearestRooms, getRelatedRooms, getRoomJourney, routeBetweenRooms, routeThroughRooms,
   type ClinicCategory, type ClinicRoom, type ClinicZone,
 } from "@/lib/clinic2d-data";
-import { LIST_SORTS, sortLabel, sortRooms, type ListSort } from "@/lib/clinic-shared";
+import { sortRooms, type ListSort } from "@/lib/clinic-shared";
 import {
   categoryLabelFor, categoryLongFor, categoryShortFor, doctorLabelFor,
   reasonFor, roomFunctionFor, roomNameFor,
@@ -95,7 +96,7 @@ const RoomRow = memo(function RoomRow({
         ref={isSel ? selectedRowRef : undefined}
         aria-current={isSel ? "true" : undefined}
         aria-label={roomAriaLabel}
-        className={`flex min-h-[44px] w-full items-center gap-2.5 px-4 py-2.5 text-left transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-emerald-50 pl-3" : "hover:bg-canvas active:bg-surface-muted"}`}
+        className={`flex min-h-14 h-full w-full items-center gap-2 px-3 py-1.5 text-left transition motion-reduce:transition-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${isSel ? "border-l-4 border-emerald-600 bg-surface-muted pl-2" : "hover:bg-canvas active:bg-surface-muted"}`}
       >
         <span className="h-8 w-2 shrink-0 rounded-full" style={{ background: CAT_STYLE[room.category].stroke }} />
         <span className="min-w-0 flex-1">
@@ -105,12 +106,10 @@ const RoomRow = memo(function RoomRow({
               className={`h-2.5 w-2.5 shrink-0 rounded-full ${room.open ? "bg-green-500" : "bg-slate-500"}`}
               aria-hidden="true"
             />
-            <span title={rName} className="min-w-0 flex-1 text-sm font-bold leading-tight text-slate-800">{rName}</span>
+            <span title={rName} className="min-w-0 flex-1 text-sm font-bold leading-tight text-ink">{rName}</span>
             {isSel ? <span className="shrink-0 rounded-full bg-primary px-1.5 py-0.5 text-[11px] font-extrabold text-white">{t("clinic.viewing")}</span> : null}
           </span>
-          <span title={`${isForecourt(room.id) ? t("clinic.forecourt") : zoneLabelFor(room.zone, locale)} · ${textFor(room.hours, locale)}`} className="block truncate text-xs text-ink-muted">
-            {isForecourt(room.id) ? t("clinic.forecourt") : zoneLabelFor(room.zone, locale)} · {textFor(room.hours, locale)}
-          </span>
+
           <span className="block truncate text-xs font-semibold text-ink-muted">
             {categoryLabelFor(room.category, locale)} · {room.open ? t("clinic.openNow") : t("clinic.closed")}
           </span>
@@ -801,6 +800,10 @@ export default function Clinic3DClient() {
   }, [selectedId, sortedMatches, reducedMotion]);
   const openCount = CLINIC_ROOMS.filter((r) => r.open).length;
 
+  function chooseDirectoryRoom(id: string) {
+    document.querySelector<HTMLDialogElement>("#clinic-room-list")?.close();
+    selectRoom(id);
+  }
   const selectRoom = useCallback((id: string, fly = true) => {
     void fly; // 3D: ClinicScene tự fly-to ở overview / aim ở journey-walk theo selectedId.
     // Giữ nguyên vị trí cuộn trang: click nút trong list khiến trình duyệt tự
@@ -1019,7 +1022,7 @@ export default function Clinic3DClient() {
     <>
       <SkipLink />
       <main id="main" lang={locale} className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
-      <a href="#clinic-room-list" className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">{t("clinic.skipRoomList")}</a>
+      <a href="#clinic-room-list" onClick={e => { e.preventDefault(); openDirectory(); }} className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">{t("clinic.skipRoomList")}</a>
       <style>{`
         @media (prefers-reduced-motion: reduce) {
           #clinic3d-live, .skip-link { transition: none !important; }
@@ -1109,7 +1112,8 @@ export default function Clinic3DClient() {
             </div>
           </div>
           <Link prefetch={false} href={`/clinic-2d/classic?room=${selected.id}`} aria-label={t("clinic.map2dLabel")} title={t("clinic.map2dLabel")} className="ml-auto inline-flex min-h-11 min-w-11 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 px-2 text-sm font-bold text-emerald-800 hover:bg-emerald-100">2D</Link>
-          <div className="relative w-full shrink-0 sm:w-72 lg:w-80"
+          <div className="flex w-full items-center gap-2 md:w-auto">
+          <div className="relative min-w-0 flex-1 md:w-64 md:flex-none"
             onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setSearchOpen(false); }}>
             <label htmlFor="clinic-room-search" className="sr-only">{t("clinic.searchLabel")}</label>
             <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
@@ -1169,6 +1173,8 @@ export default function Clinic3DClient() {
                 ))}
               </ul>
             )}
+          </div>
+          <DirectoryButton />
           </div>
         </div>
         {/* Filters */}
@@ -1871,68 +1877,25 @@ export default function Clinic3DClient() {
           </section>
 
           {/* Room list */}
-          <section id="clinic-room-list" tabIndex={-1} aria-label={t("clinic.roomListTitle")} className="flex min-h-0 flex-1 scroll-mt-4 flex-col rounded-2xl border border-border bg-surface shadow-sm sm:scroll-mt-0">
-            <div className="border-b border-slate-100 px-4 py-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="min-w-0 truncate text-base font-extrabold uppercase tracking-wide text-ink-muted">
-                  {t("clinic.listCount", { n: `${sortedMatches.length}${sortedMatches.length !== matches.length ? `/${matches.length}` : ""}` })}
-                </h3>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  
-                  {filtering && (
-                    <button
-                      type="button" onClick={() => { clearFilters(); focusSearchAfterClear(); }}
-                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-full bg-primary px-3.5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
-                    >
-                      {t("clinic.viewAll")}
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                <label htmlFor="clinic-room-sort" className="inline-flex items-center gap-1 text-xs font-bold text-ink-muted">
-                  <ArrowDownWideNarrow className="h-3.5 w-3.5" aria-hidden="true" /> {t("clinic.listSort")}
-                </label>
-                <select
-                  id="clinic-room-sort"
-                  value={listSort}
-                  onChange={(e) => setListSort(e.target.value as ListSort)}
-                  className="min-h-[44px] rounded-full border border-border-strong bg-surface px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-canvas focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 text-[13px]"
-                >
-                  {LIST_SORTS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>{sortLabel(opt.value, t)}</option>
-                  ))}
-                </select>
-                <span className="text-xs text-ink-subtle">
-                  {sortedMatches.length === 0
-                    ? t("clinic.listEmpty")
-                    : listSort === "relevance"
-                      ? (filtering ? t("clinic.sortRelevance") : t("clinic.sortMapOrder"))
-                      : t("clinic.sortStatus", { label: sortLabel(listSort, t) })}
-                </span>
-              </div>
-
-            </div>
-            <ul ref={roomListRef} onFocusCapture={guardFocusCapture} onPointerDownCapture={(e) => { guardWinRef.current = { x: window.scrollX, y: window.scrollY }; void e; }} className="max-h-[340px] flex-1 divide-y divide-slate-100 overflow-y-auto overscroll-contain lg:max-h-none" aria-label={t("clinic.listCount", { n: sortedMatches.length })}>
+          <DirectoryButton />
+          <RoomDirectory query={query} setQuery={setQuery} count={sortedMatches.length} filtering={filtering}
+            clearFilters={clearFilters} listSort={listSort} setListSort={setListSort} openOnly={openOnly} setOpenOnly={setOpenOnly}
+            categorySelect={<select aria-label={t("clinic.filterCategory")} value={category} onChange={e => setCategory(e.target.value as typeof category)}>
+              <option value="all">{t("clinic.allCategories")}</option>
+              {(Object.keys(CAT_STYLE) as ClinicCategory[]).map(c => <option key={c} value={c}>{categoryLongFor(c, locale)}</option>)}
+            </select>}>
+            <ul ref={roomListRef} onFocusCapture={guardFocusCapture} onPointerDownCapture={(e) => { guardWinRef.current = { x: window.scrollX, y: window.scrollY }; void e; }} className="grid min-h-24 flex-1 auto-rows-min grid-cols-1 content-start gap-px overflow-y-auto overscroll-contain bg-border sm:grid-cols-2 lg:grid-cols-3 [&>li]:bg-surface" aria-label={t("clinic.listCount", { n: sortedMatches.length })}>
               {sortedMatches.map((room) => (
                 <RoomRow
                   key={room.id}
                   room={room}
                   isSel={room.id === selected.id}
-                  onSelect={selectRoom}
+                  onSelect={chooseDirectoryRoom}
                   selectedRowRef={selectedRowRef}
                 />
               ))}
-              {sortedMatches.length === 0 && (
-                <li className="px-4 py-8 text-center text-sm font-semibold text-ink-muted">
-                  {openOnly && matches.length > 0
-                    ? t("clinic.emptyOpen")
-                    : t("clinic.emptySearch")}
-                  <button type="button" onClick={() => { clearFilters(); focusSearchAfterClear(); }} className="mx-auto mt-3 block rounded-full bg-primary px-4 py-2 min-h-[44px] text-sm font-bold text-white hover:bg-primary-hover active:bg-emerald-900 focus:outline-none focus-visible:ring-2 focus:ring-emerald-500">{t("clinic.showAllRooms")}</button>
-                </li>
-              )}
             </ul>
-          </section>
+          </RoomDirectory>
         </aside>
       </div>
 
