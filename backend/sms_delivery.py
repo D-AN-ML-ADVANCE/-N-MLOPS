@@ -21,7 +21,13 @@ def _credentials() -> tuple[str, str, str]:
 
 
 def provider() -> str:
-    return os.getenv('OTP_SMS_PROVIDER', '').strip().lower() or 'twilio'
+    explicit = os.getenv('OTP_SMS_PROVIDER', '').strip().lower()
+    if explicit:
+        return explicit
+    # Preserve Twilio-only installations. Never fail over on expiry or delivery errors.
+    if not os.getenv('INFOBIP_API_KEY', '').strip() and os.getenv('TWILIO_ACCOUNT_SID', '').strip():
+        return 'twilio'
+    return 'infobip'
 
 
 def sms_prefixes() -> list[str]:

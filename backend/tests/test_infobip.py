@@ -31,6 +31,19 @@ def https(monkeypatch):
     return factory
 
 
+def test_default_route_and_expiry(https, monkeypatch):
+    monkeypatch.delenv('OTP_SMS_PROVIDER')
+    monkeypatch.setenv('TWILIO_ACCOUNT_SID', 'AC' + 'a' * 32)
+    assert sms_delivery.provider() == 'infobip'
+    assert sms_delivery.sms_prefixes() == ['+84']
+    monkeypatch.setenv('INFOBIP_TRIAL_UNTIL', '2000-01-01')
+    assert sms_delivery.sms_prefixes() == []
+    assert not sms_delivery.send_sms(PHONE, '123456')
+    https.assert_not_called()
+    monkeypatch.delenv('INFOBIP_API_KEY')
+    assert sms_delivery.provider() == 'twilio'
+
+
 def receipt(**changes):
     item = {
         "destination": PHONE[1:],
