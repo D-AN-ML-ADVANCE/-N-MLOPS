@@ -63,6 +63,7 @@ from pydantic import EmailStr
 from typing import Literal
 import care
 import aftercare
+import presence
 import appointments
 from phone_numbers import PatientPhone
 from sms_delivery import send_sms, sms_prefixes, provider as sms_provider
@@ -787,6 +788,7 @@ app.include_router(rooms_router)
 app.include_router(care.router)
 app.include_router(aftercare.router)
 app.include_router(appointments.router)
+app.include_router(presence.router)
 
 
 # --------------------------------------------------
