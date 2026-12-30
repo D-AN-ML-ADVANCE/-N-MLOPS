@@ -143,15 +143,12 @@ uv pip compile backend/requirements-ci.in --generate-hashes -o backend/requireme
 - **mypy + cargo-deny are advisory (`continue-on-error`).** The codebase predates
   typing annotations and a cargo-deny policy; they surface findings without
   blocking merges until a baseline exists. Ratchet them to required once clean.
-- **Ruff, Bandit, pip-audit, ESLint, npm-audit are advisory at first push**
-  because their baselines are red today and this change may not edit app code
-  or lockfiles. Measured locally on 2026-12-13 (Python 3.12.3, Node via
-  existing `node_modules`): pytest **181 passed / 1 skipped**; ruff **163
-  errors**; bandit **1 medium** (B108, `database.py:55`); pip-audit **14
-  advisories in starlette 0.38.6** (transitive via fastapi 0.115.0; fix by
-  bumping fastapi/starlette); eslint **0 errors / 7 warnings**; `npm audit
-  --omit=dev` **3 vulns (2 high, 1 critical)** incl. `sharp <0.35.5`.
-  Ratchet each to blocking in `ci.yml` (remove `continue-on-error`) only
-  after its baseline is fixed in a separate PR.
+- **Dependency baseline (2026-12-30)**: local npm audit (including dev),
+  pip-audit of the app/test and CI environments, and frontend ESLint reported
+  no findings after the upgrade. These checks remain advisory in CI. This
+  does not cover Ruff or Bandit. Regenerate backend/requirements-ci.txt
+  from requirements-ci.in when changing app, test or tool pins; the CI lock
+  includes all three. Do not reinstall older pip versions after hash checks.
+  Keep backend_rust/Cargo.lock tracked for the locked Rust jobs.
 - **CodeQL Rust uses `build-mode: manual`** because Axum needs a real
   `cargo build` for tracing; Python/JS-TS use `none` (no build step needed).

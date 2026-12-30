@@ -22,6 +22,7 @@ export default function GlobalError({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const base = process.env.NEXT_PUBLIC_RECOVERY_BASE ?? "";
   useEffect(() => {
     // Keep the technical detail in the console, never on the screen.
     console.error("Unhandled root error:", error);
@@ -109,7 +110,7 @@ export default function GlobalError({
                 Retry
               </button>
               <a
-                href="/"
+                href={`${base}/`}
                 style={{
                   minHeight: "44px",
                   display: "inline-flex",
@@ -129,7 +130,7 @@ export default function GlobalError({
                 Back to Home
               </a>
               <a
-                href="/sections"
+                href={`${base}/sections`}
                 style={{
                   minHeight: "44px",
                   display: "inline-flex",

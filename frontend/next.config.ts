@@ -9,6 +9,8 @@ const isGithubPages = process.env.GITHUB_PAGES === "true";
 const REPO_NAME = "Hospital-Management";
 
 const nextConfig: NextConfig = {
+  turbopack: { root: __dirname },
+  env: { NEXT_PUBLIC_RECOVERY_BASE: isGithubPages ? `/${REPO_NAME}` : "" },
   ...(isExport ? { output: "export" as const } : {}),
   ...(isGithubPages
     ? { basePath: `/${REPO_NAME}`, trailingSlash: true }
