@@ -4,6 +4,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import CallTicker from './CallTicker';
+import {sampleCatalog} from './sampleCatalog';
 import AutoRoute from './AutoRoute';
 import WeatherBar, {useCityWeather} from './WeatherBar';
 import WalkActions from './WalkActions';
@@ -24,7 +25,7 @@ import {
 } from "lucide-react";
 import {
   CLINIC_ROOMS, isForecourt,
-  buildRoute, roomById, routeOriginLabel, searchRooms, getNearestRooms, getRelatedRooms, getRoomJourney, CLINIC_JOURNEYS, routeBetweenRooms, routeThroughRooms,
+  buildRoute, roomById, routeOriginLabel, searchRooms, getNearestRooms, getRelatedRooms, getRoomJourney, routeBetweenRooms, routeThroughRooms,
   type ClinicCategory, type ClinicRoom, type ClinicZone,
 } from "@/lib/clinic2d-data";
 import { LIST_SORTS, sortLabel, sortRooms, type ListSort } from "@/lib/clinic-shared";
@@ -630,21 +631,8 @@ export default function Clinic3DClient() {
   // ("/" and Ctrl/Cmd+K focus-search handled by the effect above.)
   const [sample,setSample] = useState(0);
   const [stepCursor,setStepCursor] = useState(0);
-  const [review,...sampleLabels] = {
-    vi:['Quay lại bác sĩ đọc kết quả','BHYT · Xét nghiệm và đơn thuốc','Khám thường · Không có đơn','Chẩn đoán hình ảnh · Không có đơn','Khám thường · Có đơn'],
-    en:['Return for results review','Insurance · Lab and prescription','Consultation · No prescription','Imaging · No prescription','Consultation · Prescription'],
-    fr:['Revoir le médecin','Assurance · Laboratoire et ordonnance','Consultation sans ordonnance','Imagerie sans ordonnance','Consultation avec ordonnance'],
-    es:['Volver para revisar resultados','Seguro · Laboratorio y receta','Consulta sin receta','Imagen sin receta','Consulta con receta'],
-    zh:['返回诊室查看结果','医保 · 化验及取药','普通门诊 · 无处方','影像检查 · 无处方','普通门诊 · 有处方'],
-    hi:['रिपोर्ट लेकर डॉक्टर के पास लौटें','बीमा · जाँच और दवा','परामर्श · बिना दवा','इमेजिंग · बिना दवा','परामर्श · दवा सहित'],
-  }[locale];
-  const standardJourney = useMemo(()=>{
-    const base=CLINIC_JOURNEYS.find(j=>j.id===(sample===0?'kham-bhyt':'kham-thuong'))!;
-    const steps=base.steps.filter(s=>s.roomId!=='p405'||sample===0||sample===3);
-    if(sample===2) steps.push({roomId:'p205',role:'Chẩn đoán hình ảnh'});
-    if(sample===0||sample===2) steps.splice(steps.findIndex(s=>s.roomId==='p101')+2,0,{roomId:'p101',role:review});
-    return {...base,steps};
-  },[sample,review]);
+  const catalog = useMemo(()=>sampleCatalog(locale),[locale]);
+  const standardJourney = catalog.routes[sample];
   const baseRoute = useMemo(() => buildRoute(selected.id), [selected.id]);
   const selectedStep = standardJourney.steps[stepCursor]?.roomId===selectedId ? stepCursor : standardJourney.steps.findIndex(step=>step.roomId===selectedId);
   const stopIndex = journeyWalkActive ? selectedStep : -1;
@@ -1227,10 +1215,12 @@ export default function Clinic3DClient() {
               <Footprints className="h-4 w-4 shrink-0" aria-hidden="true" /> {journeyWalkActive ? t("clinic.endTour") : t("clinic.journeyCta")}
             </button>
           </div>
-          {journeyNavOpen && <select data-sample-mode aria-label={t('clinic.journeyTitle')} value={sample} className="min-h-11 w-full rounded-xl border border-border bg-surface px-2 text-sm text-ink" onChange={e=>{
+          <label className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-xs font-semibold text-ink-muted">
+            {catalog.choose}
+            <select data-sample-mode value={sample} className="min-h-11 w-full min-w-0 max-w-full sm:w-auto sm:flex-1 rounded-xl border border-border bg-surface px-2 text-sm text-ink" onChange={e=>{
             wrapperRef.current?.dispatchEvent(new Event('clinic-stop-tour'));
             setJourneyWalkActive(false);setStepCursor(0);setSample(Number(e.target.value));
-          }}>{sampleLabels.map((name,i)=><option key={i} value={i}>{name}</option>)}</select>}
+          }}>{catalog.routes.map(({title,id},i)=><option key={id} value={i}>{i+1}. {title}</option>)}</select></label>
           <ol id="clinic3d-journey-steps" className={`gap-1.5 overflow-x-auto overscroll-x-contain pb-1 ${journeyNavOpen ? "mt-2 flex flex-wrap" : "hidden"}`} aria-label={t("clinic.journeyStepsAria", { title: textFor(standardJourney.title, locale) })}>
             {standardJourney.steps.map((step, i) => {
               const room = roomById(step.roomId);
@@ -1282,7 +1272,7 @@ export default function Clinic3DClient() {
           <CallTicker standby={board.standby} reduced={reducedMotion} calls={board.calls} state={boardState} paused={!preferences.ticker || reducedMotion}
             toggle={()=>savePreferences({...preferences,gear,floating,follow,locked,ticker:!preferences.ticker})}
             locate={id=>{ clearFilters(); handleModeChange('overview'); selectRoom(id); sceneRef.current?.flyToRoom(id); }}/>
-          <AutoRoute view={wrapperRef} ready={sceneReady && !webglError && !graphicsInterrupted && !asset && !settingsOpen && !seated}
+          <AutoRoute catalog={catalog} title={standardJourney.title} view={wrapperRef} ready={sceneReady && !webglError && !graphicsInterrupted && !asset && !settingsOpen && !seated}
             selected={selectedId} walk={mode==='walk'} visit={visit} steps={standardJourney.steps} go={(id,index)=>{
               setStepCursor(index);clearFilters(); setJourneyWalkActive(false); setPreview(undefined); setExterior(false);
               selectRoom(id); setMode('walk'); setShowRoute(true);

@@ -39,8 +39,13 @@ with sync_playwright() as pw:
     view=p.locator('[data-look]'); auto=p.locator('[data-automation]'); board=p.locator('[data-ticker]')
     expect(board).to_contain_text('P101');expect(board).to_contain_text('P102');expect(board).not_to_contain_text('Fixture')
     if tour:
+        referral='--referral' in sys.argv
+        if referral: p.locator('[data-sample-mode]').select_option('13')
+        p.locator('[data-sample-details]').click()
         p.locator('[data-auto-sample]').click()
-        for stop in ['P404','P203','P204','P303','P101','P202','P101','P405']:
+        expect(p.locator('[data-sample-plan]')).to_be_hidden()
+        stops=['P404','P203','P303','P101','P303','P102'] if referral else ['P404','P203','P204','P303','P101','P202','P101','P405']
+        for stop in stops:
             expect(view).to_have_attribute('data-room',stop.lower(),timeout=115000)
             expect(auto).to_have_attribute('data-automation','wait',timeout=115000)
             print('arrived',stop)
@@ -56,12 +61,32 @@ with sync_playwright() as pw:
         p.keyboard.press('Escape')
         p.locator('[aria-controls="clinic3d-journey-steps"]').click()
         modes=p.locator('[data-sample-mode]')
-        for choice,expected in enumerate([8,4,6,5]):
+        expect(modes.locator('option')).to_have_count(16)
+        steps=p.locator('#clinic3d-journey-steps li')
+        details=p.locator('[data-sample-details]')
+        plan=p.locator('[data-sample-plan]')
+        original_counts=[8,4,6,5]
+        for choice in range(16):
             modes.select_option(str(choice))
-            expect(p.locator('#clinic3d-journey-steps li')).to_have_count(expected)
-            chain=expect(p.locator('#clinic3d-journey-steps'))
-            if choice in (0,3): chain.to_contain_text('P405')
-            else: chain.not_to_contain_text('P405')
+            expect(modes).to_have_value(str(choice))
+            expect(auto).to_have_attribute('data-automation','off')
+            if choice<len(original_counts):
+                expect(steps).to_have_count(original_counts[choice])
+                chain=expect(p.locator('#clinic3d-journey-steps'))
+                if choice in (0,3): chain.to_contain_text('P405')
+                else: chain.not_to_contain_text('P405')
+            codes=steps.locator('button > span:first-child').all_inner_texts()
+            assert codes and len(codes)==steps.count() and all(codes), (choice,codes)
+            expect(plan).to_be_hidden()
+            details.click()
+            expect(plan).to_be_visible()
+            rows=plan.locator('li')
+            expect(rows).to_have_count(len(codes))
+            expect(rows).to_contain_text(codes,use_inner_text=True)
+            expect(auto).to_have_attribute('data-automation','off')
+            details.click()
+            expect(plan).to_be_hidden()
+            expect(auto).to_have_attribute('data-automation','off')
         modes.select_option('0')
         p.locator('[aria-controls="clinic3d-journey-steps"]').click()
         p.locator('[data-auto-patient]').click()

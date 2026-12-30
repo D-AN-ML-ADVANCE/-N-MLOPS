@@ -1,5 +1,6 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,type RefObject} from 'react';
-import {Route,Square,Navigation} from 'lucide-react';
+import type {sampleCatalog} from './sampleCatalog';
+import {BookOpen,ChevronUp,Route,Square,Navigation} from 'lucide-react';
 import {useI18n} from '@/lib/i18n';
 import {roomById} from '@/lib/clinic2d-data';
 import {roomNameFor} from '@/lib/clinic2d-i18n';
@@ -14,7 +15,7 @@ const text={
 };
 type Visit={id:number;room:string|null;status:string};
 type Run={index:number;id:number|null;room:string;kind:string;phase:'start'|'moving'|'wait'|'confirm'|'pending'};
-type Props={view:RefObject<HTMLDivElement|null>;ready:boolean;walk:boolean;selected:string;visit?:Visit;steps:readonly {roomId:string}[];go:(id:string,index:number)=>void};
+type Props={view:RefObject<HTMLDivElement|null>;ready:boolean;walk:boolean;selected:string;visit?:Visit;catalog:ReturnType<typeof sampleCatalog>;title:string;steps:readonly {roomId:string;note?:string}[];go:(id:string,index:number)=>void};
 // A waiting area is a navigation suggestion, never a clinical assignment.
 function kind(visit?:Visit){
   if(visit?.status==='care'||visit?.status==='pharmacy') return visit.status;
@@ -43,13 +44,15 @@ export default function AutoRoute(props:Props){
   const {view,ready,walk,selected,visit,steps}=props;
   const [run,setRun]=useState<Run|null>(null);
   const [notice,setNotice]=useState(0);
+  const [details,setDetails]=useState(false);
+  const {catalog,title}=props;
   const active=useRef<Run|null>(null);
   const latest=useRef(props);
   useLayoutEffect(()=>{latest.current=props;});
   const dest=destination(visit);
   const messages=guidance[locale];
   const instruction=kind(visit)==='desk'?0:kind(visit)==='lounge'?1:visit?.status==='waiting'?2:visit?.status==='called'?3:visit?.status==='consulting'?4:visit?.status==='care'?5:visit?.status==='pharmacy'?6:-1;
-  const reviewing=run?.id===null && run.index>0 && steps.slice(0,run.index).some(s=>s.roomId===run.room);
+  const reviewing=run?.id===null && run.room!=='p303' && run.index>0 && steps.slice(0,run.index).some(s=>s.roomId===run.room);
   function update(value:Run|null){active.current=value;setRun(value);}
   const stop=useCallback((message=8)=>{
     if(!active.current) return;
@@ -61,7 +64,7 @@ export default function AutoRoute(props:Props){
     update(null);
     view.current?.dispatchEvent(new Event('clinic-pause'));
     latest.current.go(next.room,next.index);
-    setNotice(0);
+    setNotice(0);setDetails(false);
     update({...next,phase:'start'});
   },[view,stop]);
   useEffect(()=>{
@@ -153,6 +156,24 @@ export default function AutoRoute(props:Props){
     </> : <>
       {visit && visit.status!=='finished' && (roomById(dest)?<button type="button" data-auto-patient disabled={!ready} className={button+' bg-primary text-white'} onClick={()=>begin({id:visit.id,index:0,room:dest,kind:kind(visit),phase:'start'})}><Navigation size={16}/>{w[1]} · {dest.toUpperCase()}{!visit.room && instruction>=0?' · '+messages[instruction]:''}</button>:<span>{dest?w[6]:w[7]}</span>)}
       <button type="button" data-auto-sample disabled={!ready} className={button+' border border-border-strong'} onClick={()=>begin({id:null,index:0,room:steps[0].roomId,kind:'sample',phase:'start'})}><Route size={16}/>{w[0]} · {steps.length}</button>
+      <button type="button" data-sample-details aria-expanded={details} aria-controls="sample-plan" onClick={()=>setDetails(v=>!v)} className={button+' text-ink underline underline-offset-4 hover:bg-success-surface'}>
+        {details?<ChevronUp size={16}/>:<BookOpen size={16}/>}{details?catalog.less:catalog.more}
+      </button>
+      {details && <section id="sample-plan" data-sample-plan aria-label={title} className="min-w-0 basis-full border-t border-border px-1 py-3 text-sm [overflow-wrap:anywhere]">
+        <h3 className="font-bold">{title}</h3>
+        <p className="mt-1 text-xs leading-5 text-ink-muted">{catalog.notice}</p>
+        <ol className="mt-3">
+          {steps.map(({roomId,note},i)=>{
+            const stop=roomById(roomId);
+            return <li key={i} className="relative flex gap-3 pb-3 last:pb-0">
+              {i<steps.length-1 && <span className="absolute bottom-0 left-3 top-6 border-l border-border-strong"/>}
+              <span className="z-10 grid size-6 shrink-0 place-items-center rounded-full bg-emerald-800 text-xs font-bold text-white">{i+1}</span>
+              <div className="min-w-0"><strong className="leading-6">{stop && stop.code+' · '+roomNameFor(stop,locale)}</strong>
+                <p className="leading-5 text-ink-muted">{note}</p></div>
+            </li>;
+          })}
+        </ol>
+      </section>}
       {notice>0 && <span role="status">{w[notice]}</span>}
     </>}
   </div>;

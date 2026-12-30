@@ -92,4 +92,22 @@ for (const [index, origin] of entrances.entries()) {
   }
 }
 console.log(`${reached}/${rooms.length * entrances.length} arrivals reached`);
+const { sampleCatalog } = load('../sampleCatalog');
+let legs=0;
+for (const language of ['vi','en','fr','es','hi','zh']) {
+  const {routes}=sampleCatalog(language);
+  assert.equal(new Set(routes.map(r=>r.title)).size,16);
+  for (const route of routes) {
+    let start=entrances[0];
+    for(const step of route.steps){
+      assert(step.note && step.role && !step.note.includes('undefined'));
+      if(language!=='vi') continue;
+      const end=arrival(step.roomId);
+      assert(end && planWalk(start,end,boxes,radius).length,route.id+' → '+step.roomId);
+      start=end;
+      legs++;
+    }
+  }
+}
+console.log('All 16 sample routes, six locales, '+legs+' legs OK');
 assert.equal(errors.length, 0, errors.join('\n'));
