@@ -393,6 +393,9 @@ def purge_expired_visits() -> int:
                 )
             if "aftercare" in existing_tables:
                 db.query(aftercare.Aftercare).filter(aftercare.Aftercare.patient_id.in_(expired_ids)).delete(synchronize_session=False)
+            if "care_sequences" in existing_tables and "care_handoffs" in existing_tables:
+                expired_steps = db.query(care.Handoff.id).filter(care.Handoff.patient_id.in_(expired_ids))
+                db.query(care.CareSequence).filter(care.CareSequence.handoff_id.in_(expired_steps)).delete(synchronize_session=False)
             if "care_handoffs" in existing_tables:
                 db.query(care.Handoff).filter(care.Handoff.patient_id.in_(expired_ids)).delete(synchronize_session=False)
             if "clinical_steps" in existing_tables:
@@ -2182,7 +2185,7 @@ def get_queue_status(
         step = db.query(care.Handoff).filter_by(patient_id=patient.id, returned_at=None).order_by(care.Handoff.id.desc()).first()
         return dict(patient_id=patient.id, your_token=patient.token_number, department=patient.department,
                     status=patient.status, priority=patient.priority, current_token=None,
-                    care_target=step.target if step else None, queue_position=None,
+                    care_target=step.target if step else None, care_remaining=care.future(step), queue_position=None,
                     patients_ahead=None, estimated_wait_minutes=None, message='Functional service in progress.')
 
     # Find patient currently being served. Day-scoped so stale called/

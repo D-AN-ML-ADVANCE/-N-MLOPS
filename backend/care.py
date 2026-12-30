@@ -4,18 +4,25 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Index, func
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, relationship
 
 from auth import require_role
 from database import Base, get_db
 from models.department import Department
 from models.patient import Patient
-from models.room_twin import ClinicalStep
+from models.room_twin import ClinicalStep, Room
 from schemas.patient import Department as Outpatient
 
 router = APIRouter(prefix='/care', tags=['care'])
 FUNCTIONS = ('p202', 'p205', 'p304')
 HOLD = 'care_pending'
+
+
+class CareSequence(Base):
+    """Only the remaining ordered room IDs, never notes or patient identifiers."""
+    __tablename__ = 'care_sequences'
+    handoff_id = Column(Integer, ForeignKey('care_handoffs.id', ondelete='CASCADE'), primary_key=True)
+    remaining = Column(String(12), nullable=False)
 
 
 class Handoff(Base):
@@ -30,6 +37,28 @@ class Handoff(Base):
     sent_by = Column(String, nullable=False)
     returned_at = Column(DateTime)
     returned_by = Column(String)
+    sequence = relationship(CareSequence, uselist=False, lazy='joined', cascade='all, delete-orphan')
+
+
+def future(step):
+    if not step or not step.sequence:
+        return []
+    return step.sequence.remaining.split(',')
+
+
+def _ensure_open(db, targets):
+    # The static map is available without Room records. Explicit closures override it.
+    if targets and db.query(Room.id).filter(Room.code.in_([code.upper() for code in targets]),
+                                             Room.is_active.is_(False)).first():
+        raise HTTPException(409, 'A requested room is inactive.')
+
+
+def _activate(db, patient, targets, author, now):
+    step = Handoff(patient_id=patient.id, source=patient.department, number=patient.token_number,
+                   target=targets[0], created_at=now, sent_by=author)
+    if len(targets) > 1:
+        step.sequence = CareSequence(remaining=','.join(targets[1:]))
+    db.add(step)
 
 
 def next_number(db, code, start, current):
@@ -47,18 +76,19 @@ def journey_steps(patient, rows):
         return {}
     last = rows[-1]
     target = last.target if patient.visit_step == HOLD and last.returned_at is None else None
-    return {'care_target': target, 'handoffs': [dict(source=r.source, target=r.target,
+    return {'care_target': target, **({'care_remaining': future(last)} if target and last.sequence else {}), 'handoffs': [dict(source=r.source, target=r.target,
             returned=bool(r.returned_at), at=r.created_at.isoformat()+'Z') for r in rows]}
 
 
 class Send(BaseModel):
     target: str = Field(max_length=32)
+    next_targets: list[str] = Field(default_factory=list, max_length=2)
     expected_department: str = Field(max_length=100)
     expected_token: int = Field(gt=0, le=2147483647)
 
 
-def _save(db, p):
-    result = dict(id=p.id, department=p.department, status=p.status, token_number=p.token_number)
+def _save(db, p, **extra):
+    result = dict(id=p.id, department=p.department, status=p.status, token_number=p.token_number, **extra)
     try:
         db.commit()
     except IntegrityError:
@@ -73,6 +103,11 @@ def send(patient_id: int, body: Send, claims: dict = Depends(require_role('staff
     start = _today_start_utc()
     target = body.target
     testing = target in FUNCTIONS
+    targets = [target, *body.next_targets]
+    if body.next_targets and (any(code not in FUNCTIONS for code in targets) or len(set(targets)) != len(targets)):
+        raise HTTPException(422, 'Only distinct functional rooms can form an order.')
+    if testing:
+        _ensure_open(db, targets)
     if target == body.expected_department or not (testing or target in {d.value for d in Outpatient}):
         raise HTTPException(422, 'Invalid destination.')
     if not testing and not db.query(Department).filter(Department.code == target, Department.is_active.is_(True)).with_for_update().first():
@@ -95,14 +130,13 @@ def send(patient_id: int, body: Send, claims: dict = Depends(require_role('staff
     if previous:
         _reserve_room_version(db, previous.room_id)
         previous.status, previous.closed_at = 'closed', now
-    db.add(Handoff(patient_id=p.id, source=p.department, number=p.token_number,
-                   target=target, created_at=now, sent_by=str(claims['sub'])))
+    _activate(db, p, targets, str(claims['sub']), now)
     if not testing:
         current = db.query(func.max(Patient.token_number)).filter(
             Patient.department == target, Patient.created_at >= start).scalar()
         p.token_number = next_number(db, target, start, current)
         p.department = target
-    return _save(db, p)
+    return _save(db, p, care_target=target, care_remaining=body.next_targets) if body.next_targets else _save(db, p)
 
 
 @router.get('/pending', dependencies=[Depends(require_role('staff'))])
@@ -113,7 +147,7 @@ def pending(db: Session = Depends(get_db)):
         Patient.status == 'awaiting_assignment', Handoff.target.in_(FUNCTIONS), Handoff.returned_at.is_(None)
     ).order_by(Handoff.id).all()
     return [dict(step_id=h.id, id=p.id, name=p.name, age=p.age, department=p.department,
-                 token_number=p.token_number, target=h.target) for h, p in rows]
+                 token_number=p.token_number, target=h.target, **({'care_remaining': future(h)} if h.sequence else {})) for h, p in rows]
 
 
 @router.post('/steps/{step_id}/return')
@@ -130,11 +164,22 @@ def return_results(step_id: int, claims: dict = Depends(require_role('staff')), 
         db.rollback()
         raise HTTPException(409, 'Step not pending.')
     step = db.get(Handoff, step_id)
+    remaining = future(step)
+    if remaining and (not all(t in FUNCTIONS for t in remaining) or len(set([step.target,*remaining])) != len(remaining)+1):
+        db.rollback()
+        raise HTTPException(409, 'Order changed.')
     changed = db.query(Patient).filter(Patient.id == step.patient_id, Patient.created_at >= start,
         Patient.department == step.source, Patient.token_number == step.number,
         Patient.status == 'awaiting_assignment', Patient.visit_step == HOLD).update({
-            Patient.status: 'waiting', Patient.visit_step: 'returned'}, synchronize_session=False)
+            Patient.status: 'awaiting_assignment' if remaining else 'waiting',
+            Patient.visit_step: HOLD if remaining else 'returned'}, synchronize_session=False)
     if not changed:
         db.rollback()
         raise HTTPException(409, 'Visit changed.')
-    return _save(db, db.get(Patient, step.patient_id))
+    patient = db.get(Patient, step.patient_id)
+    if remaining:
+        _ensure_open(db, remaining[:1])
+        step.sequence = None
+        _activate(db, patient, remaining, step.sent_by, datetime.now(timezone.utc).replace(tzinfo=None))
+        return _save(db, patient, care_target=remaining[0], care_remaining=remaining[1:])
+    return _save(db, patient)
