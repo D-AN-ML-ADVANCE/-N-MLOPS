@@ -10,6 +10,7 @@ import Presence from './Presence';
 import WeatherBar, {climate,useCityWeather} from './WeatherBar';
 import {flushSync} from 'react-dom';
 import {actions} from './interactions';
+import Transit,{floorLabel,placeLabel} from './Transit';
 import WalkActions from './WalkActions';
 import MapSettings, { defaults, readSettings, settingsKey, settingsText, type Preferences } from "./MapSettings";
 import AssetDialog, { lockLabels, lookLabels } from "./AssetDialog";
@@ -278,6 +279,14 @@ export default function Clinic3DClient() {
   const [target,setTarget] = useState<FurnitureObject|null>(null);
   const [seated,setSeated] = useState(false);
   const [wheelchair,setWheelchair] = useState(false);
+  const [level,setLevel]=useState({floor:1,near:-1});
+  const upstairs=level.floor>1;
+  useLayoutEffect(()=>{
+    const view=wrapperRef.current;
+    function change(e:Event){setLevel((e as CustomEvent<typeof level>).detail);}
+    view?.addEventListener('clinic-location',change);
+    return ()=>view?.removeEventListener('clinic-location',change);
+  },[sceneReady,mode]);
   const [guide,setGuide] = useState('idle');
   const [checkpoint,setCheckpoint]=useState({room:'',here:false});
   const saved=mode==='walk' && checkpoint.room===selectedId;
@@ -1288,7 +1297,7 @@ export default function Clinic3DClient() {
           <CallTicker standby={board.standby} reduced={reducedMotion} calls={board.calls} state={boardState} paused={!preferences.ticker || reducedMotion}
             toggle={()=>savePreferences({...preferences,gear,floating,follow,locked,ticker:!preferences.ticker})}
             locate={id=>{ clearFilters(); handleModeChange('overview'); selectRoom(id); sceneRef.current?.flyToRoom(id); }}/>
-          <AutoRoute catalog={catalog} title={standardJourney.title} view={wrapperRef} ready={sceneReady && !webglError && !graphicsInterrupted && !asset && !settingsOpen && !seated}
+          <AutoRoute catalog={catalog} title={standardJourney.title} view={wrapperRef} ready={!upstairs && sceneReady && !webglError && !graphicsInterrupted && !asset && !settingsOpen && !seated}
             selected={selectedId} walk={mode==='walk'} visit={visit} steps={standardJourney.steps} go={(id,index)=>{
               setStepCursor(index);clearFilters(); setJourneyWalkActive(false); setPreview(undefined); setExterior(false);
               selectRoom(id); setMode('walk'); setShowRoute(true);
@@ -1373,7 +1382,7 @@ export default function Clinic3DClient() {
           <div className={isFullscreen ? "clinic-full-view relative" : "relative"}>
             <div
               ref={wrapperRef}
-              data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
+              data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
               data-wheelchair={wheelchair} data-seated={seated}
               data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
               data-paused={!!asset || settingsOpen}
@@ -1392,7 +1401,7 @@ export default function Clinic3DClient() {
               </p>
               <SceneBoundary onError={handleSceneError}>
                 <ClinicScene
-                  busyRooms={board.busyRooms}
+                  level={level} busyRooms={board.busyRooms}
                   calls={board.calls} boardState={boardState}
                   exterior={exterior && mode==='overview'} climate={climate(weather.data)} night={weather.data?.night??false} weather={weather.data?.kind??'clear'}
                   preferences={preferences} reached={reached} seated={seated} wheelchair={wheelchair} onTarget={setTarget}
@@ -1517,10 +1526,10 @@ export default function Clinic3DClient() {
                   </button>
                 </div>
               )}
-              <div role="img" title={`A: ${origin} · B: ${selected.code} · ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: origin, b: `${selected.code} · ${roomNameFor(selected, locale)}` })} className="flex min-w-[min(100%,166px)] flex-1 items-center gap-2 wrap-anywhere text-sm font-bold text-ink">
+              {upstairs||mode==='walk'&&level.near>=0?<div role="img" aria-label={upstairs?floorLabel(locale,level.floor):placeLabel(locale,level.near)} className="rounded-xl bg-slate-900 p-2 text-xs font-bold text-white">{upstairs?floorLabel(locale,level.floor):placeLabel(locale,level.near)}</div>:<div role="img" title={`A: ${origin} · B: ${selected.code} · ${roomNameFor(selected, locale)}`} aria-label={t("clinic.pointsAria", { a: origin, b: `${selected.code} · ${roomNameFor(selected, locale)}` })} className="flex min-w-[min(100%,166px)] flex-1 items-center gap-2 wrap-anywhere text-sm font-bold text-ink">
                 <span className="shrink-0 rounded-lg bg-slate-900 px-2 py-1 text-sm font-extrabold tracking-wide text-white">{selected.code}</span>
                 <span className="min-w-0 truncate">{roomNameFor(selected, locale)}</span>
-              </div>
+              </div>}
               <div className="clinic-tools ml-auto flex select-none gap-1">
                 {!touchWalk && !seated && turnButtons}
                 {mode === "walk" ? (
@@ -1539,7 +1548,8 @@ export default function Clinic3DClient() {
           </div>
 
           </div>
-          {mode==='walk' && sceneReady && !graphicsInterrupted && !webglError && <WalkActions
+          {mode==='walk' && !seated && sceneReady && !graphicsInterrupted && !webglError && <Transit {...level} view={wrapperRef} wheelchair={wheelchair} moving={guide==='walking'} reduced={reducedMotion||preferences.steady} disabled={!!asset||settingsOpen}/>}
+          {!upstairs && mode==='walk' && sceneReady && !graphicsInterrupted && !webglError && <WalkActions
             view={wrapperRef} guide={guide} reached={reached} saved={saved} target={target} selected={selected} paused={!!asset || settingsOpen}
             seated={seated} wheelchair={wheelchair} third={preferences.third} interact={setAsset}
             toggleThird={()=>setPreferences(old=>({...old,third:!old.third}))} toggleWheel={()=>setWheelchair(old=>!old)} />}
@@ -1562,7 +1572,7 @@ export default function Clinic3DClient() {
             {mode === "walk" ? t("clinic.kbHelpWalk") : t("clinic.kbHelpOverview")}
           </p>
 
-          {!journeyWalkActive && !isForecourt(selected.id) && sceneReady && !webglError && (
+          {!upstairs && !journeyWalkActive && !isForecourt(selected.id) && sceneReady && !webglError && (
             <div className="flex gap-1 border-t border-border bg-white p-1 text-xs font-bold sm:text-sm">
               <button type="button" aria-label={t(preview?.station === "inside" ? "clinic.exitRoom" : "clinic.previewRoom", { code: selected.code })}
                 className="flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-700 px-1 text-white hover:bg-emerald-800"

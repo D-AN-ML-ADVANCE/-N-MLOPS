@@ -42,6 +42,7 @@ import {
   doorwayForRoom,
   erYardRect,
   furnitureKindFor,
+  GARDENS,
   type AABB,
 } from "./sceneSpec";
 
@@ -119,6 +120,7 @@ export const FURNITURE_KINDS: Record<FurnitureKind, FurnitureKindDef> = {
 
 /** One furniture object in world metres. rotDeg ∈ {0, 90} only (AABB-exact). */
 export interface FurnitureObject {
+  garden?: number;
   station?: number;
   // Numbered pair outside a consulting room, never a patient assignment.
   doorSeat?: 1 | 2;
@@ -489,6 +491,11 @@ function fixedObject(
 export function buildOutdoorFurniture(): FurnitureObject[] {
   const er = erYardRect();
   const out: FurnitureObject[] = [];
+  GARDENS.forEach(({ x, y }, index) => {
+    for (const dx of [20, 60]) {
+      out.push({ ...fixedObject("bench_stone", x + dx, y + 56, 0), garden: index + 1 });
+    }
+  });
   for (const y of [852, 902, 952, 1002]) {
     out.push(fixedObject("car", 105, y, 0), fixedObject("motorcycle", 1130, y, 0));
   }

@@ -2,6 +2,14 @@
 
 Bản đồ giúp người dùng tìm phòng và đến đúng điểm dịch vụ. Một vật có thể **chặn bước nhưng không nhận nhấp**, hoặc nhận nhấp mà không chặn bước. Hình dáng thật của thiết bị không có nghĩa là người dùng có thể vận hành nó.
 
+## Đi liên tầng và nghỉ ở vườn
+
+Ở chế độ **Đi bộ**, chọn **Thang máy** hoặc **Thang bộ** dưới khung nhìn để đi đến sảnh thang. Khi ở gần có thể bấm trực tiếp vào mô hình. Chọn tầng, hoặc Hủy để ở lại. Thang bộ chỉ tới tầng liền kề; thang máy đi thẳng 1–3 và dùng được với xe lăn. Mô phỏng đổi cao độ sau thời gian di chuyển, không điều khiển thiết bị thật hay mô phỏng từng bước chân trên bậc.
+
+- **Tầng 1**: bản đồ khám hiện hữu. **Vườn 1** và **Vườn 2** có hai ghế mỗi vườn. Chọn vườn để tự đi tới, hoặc nhấn bồn cây gần đó. Chọn ghế rồi Đứng lên để trở lại điểm đứng. Không qua hàng cây hoặc xuyên thân thang.
+- **Tầng 2**: sảnh đọc sách. **Tầng 3**: vườn trong nhà. Có thể đi trong từng sảnh bằng phím hoặc cần điều khiển, sau đó chọn lại thang để quay về. Đây là các sảnh mô phỏng, không phải vị trí phòng khám đã được xác minh.
+- Đổi tầng không ghi nhận khám hoặc thay đổi hàng đợi. Đi tới tiện ích dừng tuyến tự động hiện tại; về tầng 1 để tiếp tục chỉ đường phòng khám. Tổng quan trở về bản đồ chính.
+
 ## Chỗ chờ, thời tiết và giao lưu
 
 - **Chờ ngoài cửa:** 45 phòng có cửa, mỗi phòng hai ghế 01/02 ở một bên lối vào. Đi bộ đến đúng mốc rồi chọn ghế; Đứng lên trả về điểm đã đứng. Không ép người dùng xe lăn chuyển sang ghế. Ba khu mở P203, P303, P404 không có cặp ghế cửa; P303 có các dãy chờ riêng. Ghế chỉ mô phỏng chỗ cho hai người chờ gần cửa, không giữ chỗ, xác nhận đến khám hay thay đổi thứ tự gọi. Thứ tự của khoa không nhất thiết là thứ tự của phòng.

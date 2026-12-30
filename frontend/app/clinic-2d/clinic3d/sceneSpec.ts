@@ -46,6 +46,12 @@ import {
 import { roomLabelLinesFor } from "@/lib/clinic2d-i18n";
 
 // ---------------------------------------------------------------- constants
+export const GARDENS = [{ x: 532, y: 186 }, { x: 657, y: 438 }] as const;
+const liftCourt = { x: 532, y: 312, w: ROOM_W, h: ROOM_H };
+const hedges = GARDENS.flatMap(({ x, y }) => [4, 54].map(dx => ({
+  x: x + dx, y: y + 5, w: 22, h: 36,
+})));
+
 export const S = METRES_PER_UNIT; // metres per SVG px in 3D
 export const WALL_H = 3.2;
 export const WALL_T = 0.12; // wall thickness, m
@@ -266,15 +272,15 @@ export function buildFloors(rooms: ClinicRoom[]): FloorSets {
     landscape(x, -48, 150, 32, 0.18, paving);
     landscape(x + 4, -44, 142, 24, 0.38, "#54876a");
   }
-  // Garden courts are visual only, never part of the collision map.
-  for (const [x, y] of [[532, 186], [532, 312], [657, 438]]) {
+  landscape(liftCourt.x, liftCourt.y, ROOM_W, ROOM_H, 0.04, paving);
+  for (const { x, y } of GARDENS) {
     landscape(x, y, ROOM_W, ROOM_H, 0.04, paving);
-    landscape(x + 5, y + 5, ROOM_W-10, ROOM_H-10, 0.05, "#91b987");
-    for (const dx of [4, 46]) {
-      landscape(x + dx, y + 14, 28, 50, 0.22, "#487e62");
-      landscape(x + dx + 5, y + 20, 22, 25, 0.56, "#699e69");
-    }
-    for (const dy of [6, 24, 42, 60]) landscape(x + 34, y + dy, 12, 14, 0.065, paving);
+    landscape(x + 2, y + 2, ROOM_W - 4, 44, 0.05, "#91b987");
+    for (const dy of [3, 18, 33]) landscape(x + 28, y + dy, 24, 13, 0.055, paving);
+  }
+  for (const { x, y, w, h } of hedges) {
+    landscape(x, y, w, h, 0.22, "#487e62");
+    landscape(x + 2, y + 2, w - 4, h - 4, 0.56, "#699e69");
   }
   // Stone crosswalk and brass inlays stay below the 0.06 m ribbon.
   landscape(235, 963, 800, 36, 0.052, "#f3f1e9");
@@ -507,7 +513,7 @@ export const ER_ORIGIN_PX = ER_ENTRANCE_POINT;
 
 // ---------------------------------------------------------------- collision
 export interface AABB { minX: number; maxX: number; minZ: number; maxZ: number; tag: string }
-const toAABB = (b: BoxSpec): AABB =>
+const toAABB = (b: Pick<BoxSpec, "cx" | "cz" | "w" | "d" | "tag">): AABB =>
   ({ minX: b.cx - b.w / 2, maxX: b.cx + b.w / 2, minZ: b.cz - b.d / 2, maxZ: b.cz + b.d / 2, tag: b.tag });
 
 /**
@@ -518,7 +524,11 @@ const toAABB = (b: BoxSpec): AABB =>
  * the main entrance and ER yard if it wants a hard world bound.
  */
 export function buildColliders(rooms: ClinicRoom[]): AABB[] {
-  const out: AABB[] = [];
+  const out: AABB[] = [liftCourt, ...hedges].map(rect => {
+    const { cx, cz, w, d } = rectToWorld(rect);
+    const tag = rect === liftCourt ? "wall:lift-court" : "wall:garden-hedge";
+    return toAABB({ cx, cz, w, d, tag });
+  });
   for (const r of rooms) {
     // Skip elevated boxes (door lintels y0=DOOR_H_M) — they must not block walking.
     for (const b of wallBoxesForRoom(r)) if (b.y0 === 0) out.push(toAABB(b));

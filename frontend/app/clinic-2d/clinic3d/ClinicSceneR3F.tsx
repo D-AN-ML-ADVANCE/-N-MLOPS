@@ -47,6 +47,10 @@ import {
 } from "@/lib/clinic2d-data";
 import { createDoorStates } from "./Doors";
 import { CameraRig } from "./cameraRig";
+import {GARDENS,toWorld as gardenPoint} from './sceneSpec';
+import CoreModel from './CoreModel';
+import Landing from './Landing';
+import {core,elevation} from './levels';
 import { SparkLayer } from "./sparkLayer";
 import { ClinicScenery } from "./scenery";
 import { ClinicFurniture } from "./furniture3d";
@@ -626,6 +630,18 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             <Atmosphere kind={props.weather} night={props.night} reducedMotion={props.reducedMotion || prefs.steady} low={prefs.quality==='low'} mode={props.mode}/>
             {(props.exterior||props.mode==='walk') && <Glass shield={props.climate.shield} night={props.night} walk={props.mode==='walk'} reduced={props.reducedMotion || prefs.steady}/>}
             <Hvac mode={props.mode} exterior={props.exterior} night={props.night} {...props.climate} low={prefs.quality==='low'} reducedMotion={props.reducedMotion || prefs.steady}/>
+            {props.mode==='walk'&&props.level.floor===1&&GARDENS.map(({x,y},index)=>{
+              const center=gardenPoint(x+40,y+23);
+              return <mesh key={index} position={[center.x,.32,center.z]} onClick={event=>{
+                if(event.distance>5||event.delta>5)return;
+                event.stopPropagation();
+                props.wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-transit',{detail:index+1}));
+              }}><boxGeometry args={[3.8,.55,2]}/><meshBasicMaterial transparent opacity={0} depthWrite={false}/></mesh>;
+            })}
+            <group position={[core.x,elevation(props.level.floor),core.z]}>
+              <CoreModel floor={props.level.floor} open={props.mode==='walk'&&props.level.near===0} onChoose={props.mode==='walk'?kind=>props.wrapperRef.current?.dispatchEvent(new CustomEvent('clinic-transit',{detail:kind==='lift'?0:-1})):undefined}/>
+              {props.level.floor>1 && <Landing floor={props.level.floor} night={props.night}/>}
+            </group>
             <Building mode={props.mode} exterior={props.exterior} night={props.night}/>
             <SceneBoundary onError={reportErrorOnce}>
               <CameraRig
@@ -665,8 +681,8 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 locale={props.locale}
               />
               {!props.exterior && <CallDisplays calls={props.calls} state={props.boardState} locale={props.locale??'vi'} mode={props.mode} paused={props.reducedMotion || !prefs.ticker}/>}
-              <ClinicFurniture locale={props.locale} calls={props.calls} onAsset={props.mode === "walk" ? props.onAsset : undefined} />
-              {props.mode === "walk" && <WalkLocator reached={props.reached} marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
+              <ClinicFurniture locale={props.locale} calls={props.calls} onAsset={props.mode === "walk" && props.level.floor===1 ? props.onAsset : undefined} />
+              {props.level.floor===1 && props.mode === "walk" && <WalkLocator reached={props.reached} marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
                 locale={props.locale} points={props.showRoute && !props.preview ? props.route?.points : undefined} />}
               {SPARK_ENABLED ? (
                 <SparkLayer
@@ -680,8 +696,8 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               ) : null}
               <Graphics fps={prefs.fps} counter={fpsRef} showFps={prefs.showFps} shadows={prefs.shadows && prefs.quality!=='low'} />
               <People density={prefs.quality==='low'?0:prefs.density} busyRooms={props.busyRooms} mode={props.mode} reducedMotion={props.reducedMotion} />
-              {props.mode==='walk' && <Target controlsRef={controlsRef} onTarget={props.onTarget} hints={prefs.hints && !props.seated} />}
-              {props.mode==='walk' && prefs.third && <Avatar controlsRef={controlsRef} seated={props.seated} wheelchair={props.wheelchair} reducedMotion={props.reducedMotion || prefs.steady} />}
+              {props.level.floor===1 && props.mode==='walk' && <Target controlsRef={controlsRef} onTarget={props.onTarget} hints={prefs.hints && !props.seated} />}
+              {props.level.floor===1 && props.mode==='walk' && prefs.third && <Avatar controlsRef={controlsRef} seated={props.seated} wheelchair={props.wheelchair} reducedMotion={props.reducedMotion || prefs.steady} />}
               <ReadyGate
                 controlsRef={controlsRef}
                 initialRoomId={initialSnapshot.roomId}
@@ -693,7 +709,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
           </Canvas>
         </SceneBoundary>
         {prefs.showFps && <span className="pointer-events-none absolute left-2 top-1/2 z-10 rounded bg-slate-950/90 px-2 text-xs tabular-nums text-white"><span ref={fpsRef}/> FPS</span>}
-        {props.mode === "walk" && !props.preview && (
+        {props.level.floor===1 && props.level.near===-1 && props.mode === "walk" && !props.preview && (
           <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-2 z-10 flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/60 bg-slate-950/90 px-3 text-xs font-bold tabular-nums text-white">
             <svg ref={bearing} width="16" height="16" viewBox="0 0 20 20" fill="#5eead4">
               <path d="M10 1 18 18 10 14 2 18Z" />
@@ -701,7 +717,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
             <span className="whitespace-nowrap" ref={distance} />
           </div>
         )}
-        {props.mode === "walk" && (
+        {props.level.floor===1 && props.mode === "walk" && (
           <svg aria-hidden="true" viewBox={`-80 -50 1400 ${FLOOR_H + 150}`} className={`clinic-minimap pointer-events-none absolute left-3 z-10 rounded-lg border border-white/80 bg-slate-900/90 shadow ${props.preview ? "bottom-3 w-[17%] sm:w-24" : "top-3 w-[min(23%,136px)]"}`}>
             {CLINIC_ROOMS.map(({ id, rect }) => (
               <rect key={id} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx="10" fill={id === props.selectedId ? "#fbbf24" : "#64748b"} />

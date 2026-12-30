@@ -1,0 +1,122 @@
+'use client';
+
+import { useLayoutEffect, useRef } from 'react';
+import { CanvasTexture, Color, InstancedMesh, MeshBasicMaterial, Object3D, SRGBColorSpace } from 'three';
+
+type Props = { floor: number; open: boolean; onChoose?: (kind: 'lift' | 'stairs') => void };
+type Part = [x: number, y: number, z: number, width: number, height: number, depth: number, color: string, pitch?: number];
+
+const steel = '#8aa4b3';
+const trim = '#355568';
+const wall = '#e3eef0';
+const teal = '#087c80';
+
+// One draw per clickable assembly, including the treads and rail posts.
+function Parts({ parts }: { parts: Part[] }) {
+  const mesh = useRef<InstancedMesh>(null!);
+  useLayoutEffect(() => {
+    const target = mesh.current;
+    const part = new Object3D();
+    parts.forEach(([x, y, z, w, h, d, color, pitch = 0], i) => {
+      part.position.set(x, y, z);
+      part.rotation.x = pitch;
+      part.scale.set(w, h, d);
+      part.updateMatrix();
+      target.setMatrixAt(i, part.matrix);
+      target.setColorAt(i, new Color(color));
+    });
+    target.instanceMatrix.needsUpdate = true;
+    if (target.instanceColor) target.instanceColor.needsUpdate = true;
+    target.computeBoundingSphere();
+  }, [parts]);
+  return (
+    <instancedMesh ref={mesh} args={[undefined, undefined, parts.length]} receiveShadow>
+      <boxGeometry />
+      <meshStandardMaterial roughness={0.58} metalness={0.12} />
+    </instancedMesh>
+  );
+}
+
+function Sign({ x, z, text, background }: { x: number; z: number; text: string; background: string }) {
+  const material = useRef<MeshBasicMaterial>(null!);
+  useLayoutEffect(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 112;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, 512, 112);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 62px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(text, 256, 78, 470);
+    const texture = new CanvasTexture(canvas);
+    texture.colorSpace = SRGBColorSpace;
+    const surface = material.current;
+    surface.map = texture;
+    surface.needsUpdate = true;
+    return () => texture.dispose();
+  }, [background, text]);
+  return (
+    <mesh position={[x, 2.61, z]}>
+      <planeGeometry args={[1.76, 0.385]} />
+      <meshBasicMaterial ref={material} toneMapped={false} />
+    </mesh>
+  );
+}
+
+function elevator(open: boolean): Part[] {
+  const parts: Part[] = [
+    [-1, 1.47, -1.88, 2, 2.94, 0.24, wall],
+    [-1, 2.65, -0.2, 2, 0.58, 3.12, wall],
+    [-1, 0.025, -0.16, 1.98, 0.05, 3.2, steel],
+    [-1, 1, -1.7, 1.65, 0.065, 0.08, trim],
+    [-1, 2.32, 1.37, 1.66, 0.1, 0.14, trim],
+    [-1, 2.94, -0.26, 2, 0.06, 3.24, teal],
+    [-0.105, 1.15, 1.39, 0.15, 0.36, 0.05, trim],
+    [-0.105, 1.19, 1.425, 0.085, 0.085, 0.025, open ? '#55f9bb' : '#ffd173'],
+  ];
+  for (const side of [-1, 1]) {
+    const width = open ? 0.105 : 0.725;
+    const center = -1 + side * (0.736 - width / 2);
+    parts.push(
+      [-1 + side * 0.87, 1.18, -0.2, 0.26, 2.36, 3.12, wall],
+      [-1 + side * 0.78, 1.14, 1.37, 0.09, 2.28, 0.14, trim],
+      [center, 1.16, 1.31, width, 2.22, 0.09, '#b4c9d3'],
+      [center - side * (width / 2 - 0.025), 1.16, 1.36, 0.04, 2.22, 0.015, steel],
+    );
+  }
+  return parts;
+}
+
+const stairs: Part[] = [[1, 2.61, 1.57, 1.82, 0.425, 0.09, trim]];
+const rise = 0.18;
+const run = 0.3;
+for (let i = 0; i < 12; i++) {
+  const top = (i + 1) * rise;
+  const z = 1.65 - i * run;
+  stairs.push([1, top / 2, z, 1.87, top, run, wall], [1, top, z + 0.12, 1.87, 0.022, 0.06, steel]);
+}
+for (const x of [0.15, 1.85]) {
+  for (const i of [0, 3, 6, 9, 11]) {
+    stairs.push([x, (i + 1) * rise + 0.39, 1.65 - i * run, 0.048, 0.78, 0.048, trim]);
+  }
+  stairs.push([x, 6.5 * rise + 0.78, 0, 0.075, 0.075, 11 * Math.hypot(run, rise), teal, Math.atan2(rise, run)]);
+}
+const closedLift = elevator(false);
+const openLift = elevator(true);
+
+export default function CoreModel({ floor, open, onChoose }: Props) {
+  return (
+    <group>
+      <group onClick={event => { if(event.distance>5||event.delta>5)return; event.stopPropagation(); onChoose?.('lift'); }}>
+        <Parts parts={open ? openLift : closedLift} />
+        <Sign x={-1} z={1.365} text={`↕  THANG MÁY   ${floor}`} background={open ? teal : '#174760'} />
+      </group>
+      <group onClick={event => { if(event.distance>5||event.delta>5)return; event.stopPropagation(); onChoose?.('stairs'); }}>
+        <Parts parts={stairs} />
+        <Sign x={1} z={1.62} text="↗  THANG BỘ" background={teal} />
+      </group>
+    </group>
+  );
+}

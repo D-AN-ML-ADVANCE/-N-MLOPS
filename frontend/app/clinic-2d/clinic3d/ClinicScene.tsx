@@ -21,6 +21,7 @@ export interface ClinicSceneHandle {
 }
 
 export interface ClinicSceneProps {
+  level: import('./levels').LevelState;
   preferences: import('../MapSettings').Preferences;
   exterior:boolean;
   night:boolean;

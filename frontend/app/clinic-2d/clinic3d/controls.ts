@@ -74,6 +74,7 @@
 import {arrival, arrivalYaw, atCheckpoint, boom, walkRadius} from './walkSpace';
 import type { FurnitureObject } from './furnitureSpec';
 import { hiddenByWall } from './lineOfSight';
+import {core,elevation,stops} from './levels';
 import {planWalk} from './walkPlanner';
 import * as THREE from "three";
 import { FLOOR_W, FLOOR_H, METRES_PER_UNIT } from "@/lib/clinic2d-data";
@@ -254,10 +255,37 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   let standing: typeof walk | null = null;
   let lying: LyingPose | undefined;
   let path: Vec2M[] = [], stalled = 0, attempts = 0, destination = '';
+  let floor=1, near=-1, waypoint=-1;
+  function locate(force=false){
+    const place=stops.findIndex((p,i)=> (floor===1||i===0) && Math.abs(p.x-walk.pos.x)<1.6 && walk.pos.z>p.z-1.35 && walk.pos.z<p.z+(i===0?.85:.15));
+    if(force || place!==near){
+      near=place;
+      container.dispatchEvent(new CustomEvent('clinic-location',{detail:{floor,near}}));
+    }
+  }
+  function changeFloor(e:Event){
+    const {level,stairs}=(e as CustomEvent).detail;
+    if(mode!=='walk'||standing||near!==0||![1,2,3].includes(level)||
+       (stairs&&(wheeled()||Math.abs(floor-level)!==1))) return;
+    clearTransientInput();
+    floor=level;
+    forgetCheckpoint();
+    walk.pos={x:core.x,z:stops[0].z};
+    walk.yawDeg=floor===1?0:180; walk.pitchDeg=-5;
+    locate(true);refreshView();
+  }
+  function approach(e:Event){
+    const i=(e as CustomEvent<number>).detail;
+    if(mode!=='walk'||standing||container.dataset.paused==='true'||!stops[i]||(floor>1&&i!==0))return;
+    container.dispatchEvent(new Event('clinic-stop-tour'));
+    clearTransientInput();
+    waypoint=i;attempts=0;route();
+  }
   function status(detail: string) {
     container.dispatchEvent(new CustomEvent('clinic-status', {detail}));
   }
   function halt(result='idle') {
+    waypoint=-1;
     path = [];
     delete camera.userData.guide;
     pace = 0;
@@ -288,9 +316,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   }
   function route() {
     destination = container.dataset.room ?? '';
-    const goal = arrival(destination);
+    const goal = stops[waypoint] ?? arrival(destination);
     stalled = 0;
-    const steps = goal && planWalk(walk.pos, goal, boxes, walkRadius(wheeled()));
+    const steps = goal && (floor>1 ? [walk.pos,goal] : planWalk(walk.pos, goal, boxes, walkRadius(wheeled())));
     if (!steps?.length) return halt('blocked');
     walk.pitchDeg = -6;
     path = steps.slice(1);
@@ -302,6 +330,10 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     requestRender();
   }
   function finishRoute() {
+    if(waypoint>=0){
+      walk.yawDeg=0;walk.pitchDeg=waypoint===0?0:-29;
+      applyWalkPose();halt();return;
+    }
     if (destination!==container.dataset.room || !atCheckpoint(destination,walk.pos)) return halt('blocked');
     checkpoint(destination,true);
     const yaw = arrivalYaw(destination);
@@ -315,6 +347,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
   function guide() {
     if (path.length) return halt();
     if (mode !== 'walk' || standing || container.dataset.paused === 'true') return;
+    if(floor>1) return;
     attempts = 0;
     route();
   }
@@ -347,7 +380,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       const pos = { x: item.cx + (item.kind === 'seat_bank' ? .295 : 0), z: item.cz };
       const delta = new THREE.Vector3(pos.x - walk.pos.x, 0, pos.z - walk.pos.z);
       const distance = delta.length();
-      if (!(distance <= (item.doorSeat ? 2.4 : 2.2))) return;
+      if (!(distance <= (item.doorSeat ? 2.4 : item.garden && near===item.garden ? 3.3 : 2.2))) return;
       const origin = new THREE.Vector3(walk.pos.x, 1, walk.pos.z);
       if (distance && hiddenByWall(new THREE.Ray(origin, delta.normalize()), distance)) return;
       clearTransientInput();
@@ -533,8 +566,14 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
 
   /** Áp walk pose -> camera first-person. yaw 0 = hướng -z (bắc). */
   function applyWalkPose() {
+    locate();
+    // Fit the full width of the entrance or bench pair on portrait screens.
+    const framed=near>=0 && !standing && !path.length && Math.hypot(walk.pos.x-stops[near].x,walk.pos.z-stops[near].z)<.12;
+    const zoom=framed?Math.min(1,Math.tan(deg(walkFov/2))*Math.min(1.35,camera.aspect)*.91):1;
+    if(camera.zoom!==zoom){camera.zoom=zoom;camera.updateProjectionMatrix();}
     camera.userData.walker = walk.pos;
     camera.position.set(walk.pos.x, standing || wheeled() ? 1.15 : EYE_HEIGHT_M + bob, walk.pos.z);
+    camera.position.y+=elevation(floor);
     const yaw = deg(-walk.yawDeg);
     const rearX = Math.sin(yaw), rearZ = Math.cos(yaw);
     if (lying) {
@@ -548,7 +587,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       }
       camera.position.set(x - dx * .68, lying.top + .38, z - dz * .68);
     }
-    const length = container.dataset.third === 'true' ? boom(walk.pos,rearX,rearZ,boxes,!!standing) : 0;
+    const length = floor===1 && container.dataset.third === 'true' ? boom(walk.pos,rearX,rearZ,boxes,!!standing) : 0;
     camera.position.x += rearX * length;
     camera.position.z += rearZ * length;
     camera.position.y += length * .24;
@@ -632,7 +671,10 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     const dx = (fwdX * nf + rightX * ns) * speed * dt;
     const dz = (fwdZ * nf + rightZ * ns) * speed * dt;
 
-    if (collideWalk) {
+    if(floor>1){
+      walk.pos.x=clamp(walk.pos.x+dx,core.x-4.65,core.x+4.65);
+      walk.pos.z=clamp(walk.pos.z+dz,core.z+2.5,core.z+9.65);
+    } else if (collideWalk) {
       const steps = Math.ceil(Math.hypot(dx, dz) / MAX_COLLISION_STEP_M);
       for (let i = 0; i < steps; i++) {
         _collidePos.x = walk.pos.x;
@@ -651,7 +693,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
         else halt('blocked');
       }
     }
-    if (displacement>0 && !path.length && !standing) {
+    if (floor===1 && displacement>0 && !path.length && !standing) {
       const id=container.dataset.room ?? '';
       if(atCheckpoint(id,walk.pos)) checkpoint(id,true);
       else if(onPad) checkpoint(savedRoom,false);
@@ -1048,6 +1090,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       container.addEventListener("clinic-pause", clearTransientInput);
       container.addEventListener("clinic-look", resetMouse);
       container.addEventListener("clinic-view", refreshView);
+      container.addEventListener('clinic-approach',approach);
+      container.addEventListener('clinic-level',changeFloor);
       container.addEventListener("clinic-guide", guide);
       container.addEventListener("clinic-autostart", autostart);
       window.addEventListener('ql:room-moved', roomMoved);
@@ -1089,6 +1133,8 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       container.removeEventListener("clinic-pause", clearTransientInput);
       container.removeEventListener("clinic-look", resetMouse);
       container.removeEventListener("clinic-view", refreshView);
+      container.removeEventListener('clinic-approach',approach);
+      container.removeEventListener('clinic-level',changeFloor);
       container.removeEventListener("clinic-guide", guide);
       container.removeEventListener("clinic-autostart", autostart);
       window.removeEventListener('ql:room-moved', roomMoved);
@@ -1112,10 +1158,12 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       cancelFly();
       clearTransientInput(); // UX §2: xoá key set khi đổi mode
       rise();
+      floor=1;locate(true);
       forgetCheckpoint();
       delete camera.userData.walker;
       spawnFov = setOpts?.spawn?.fov ?? initialFov;
       walkFov = next === 'walk' ? Number(container.dataset.fov) || spawnFov : initialFov;
+      camera.zoom=1;
       camera.fov = walkFov;
       camera.updateProjectionMatrix();
       if (next === "walk") {
@@ -1178,6 +1226,7 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
       if (mode !== "walk") return;
       clearTransientInput();
       rise();
+      floor=1;locate(true);
       forgetCheckpoint();
       walk.pos = { ...spawn.pos };
       walk.yawDeg = ((spawn.yawDeg % 360) + 360) % 360;

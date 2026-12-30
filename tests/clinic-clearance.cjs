@@ -50,13 +50,16 @@ function face(room, axis, edge, direction, from, to) {
   }
   return value;
 }
+// The lift core and the two gardens occupy former empty room slots.
+// Sweep the aisles around all three rather than walking through their interiors.
+const footprints = rooms.concat([[532,312],[532,186],[657,438]].map(([x,y],i)=>({id:'court'+i,rect:{x,y,w:80,h:80}})));
 let minimum = Infinity, aisles = 0;
 for (const [axis, width, along, length] of [['x','w','y','h'], ['y','h','x','w']]) {
   const start = r => r.rect[axis];
   const end = r => start(r) + r.rect[width];
   const low = r => r.rect[along];
   const high = r => low(r) + r.rect[length];
-  for (const a of rooms) for (const b of rooms) {
+  for (const a of footprints) for (const b of footprints) {
     if (a === b || start(a) > start(b)) continue;
     const from = Math.max(low(a), low(b)), to = Math.min(high(a), high(b));
     if (from >= to) continue;
@@ -65,7 +68,7 @@ for (const [axis, width, along, length] of [['x','w','y','h'], ['y','h','x','w']
     const label = `${a.id}/${b.id} (${axis})`;
     if (gap < 2 - 1e-9) errors.push(`${label}: ${gap.toFixed(3)} m gap`);
     // Distant pairs count for spacing but do not bound a single aisle.
-    if (rooms.some(c => start(c) >= end(a) && end(c) <= start(b) && low(c) < to && high(c) > from)) continue;
+    if (footprints.some(c => start(c) >= end(a) && end(c) <= start(b) && low(c) < to && high(c) > from)) continue;
     aisles++;
     // Sweep both expanded footprints continuously over the shared frontage.
     const point = (cross, at) => axis === 'x' ? toWorld(cross, at) : toWorld(at, cross);
@@ -98,6 +101,10 @@ const entrances = [MAIN_ORIGIN_PX, ER_ORIGIN_PX].map(p => toWorld(p.x, p.y));
 const fixtures = objects.filter(b => !entrances.some(p =>
   b.minX < p.x + .35 && b.maxX > p.x - .35 && b.minZ < p.z + .35 && b.maxZ > p.z - .35));
 const boxes = [...walls, ...fixtures];
+const {stops,core}=load('./levels');
+assert(!planWalk(entrances[0],core,boxes,radius).length);
+for(const origin of entrances) for(const stop of stops) assert(planWalk(origin,stop,boxes,radius).length);
+assert.equal(furniture.filter(o=>o.garden).length,4);
 let reached = 0;
 for (const [index, origin] of entrances.entries()) {
   for (const { id } of rooms) {
