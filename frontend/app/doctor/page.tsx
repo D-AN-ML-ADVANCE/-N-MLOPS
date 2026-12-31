@@ -689,8 +689,8 @@ function Workspace({ ops }: { ops: OperationContext }) {
       <SkipLink />
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink">
       {/* STAFF CONSOLE HEADER */}
-      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-6 py-3.5">
+      <header className="relative top-0 z-50 lg:sticky border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3 sm:px-6 sm:py-3.5">
           <div className="flex min-w-0 flex-wrap items-center gap-4">
             <Link href="/" className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 font-black text-white shadow-sm">
@@ -740,7 +740,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
             {canSetAvailability && assignedDoctor && <button type="button"
               onClick={handleToggleAvailability}
               disabled={actionLoading || !Number.isInteger(assignedDoctor.availability_version)}
-              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+              className={`flex min-h-11 max-w-full [overflow-wrap:anywhere] items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 isDoctorAvailable
                   ? "bg-emerald-50 text-success border border-emerald-200"
                   : "bg-amber-50 text-warning border border-amber-200"
@@ -756,14 +756,14 @@ function Workspace({ ops }: { ops: OperationContext }) {
                 signOutPortalSession();
                 router.replace("/login/staff");
               }}
-              className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-subtle hover:text-rose-600 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-flex min-h-11 items-center text-xs font-semibold text-ink-subtle hover:text-rose-600 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("login.signOut")}
             </button>
 
             <Link
               href="/"
-              className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-muted hover:text-blue-600 transition motion-reduce:transition-none"
+              className="inline-flex min-h-11 items-center text-xs font-semibold text-ink-muted hover:text-blue-600 transition motion-reduce:transition-none"
             >
               {t("common.publicView")}
             </Link>
@@ -773,7 +773,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
       <PortalNavigation />
 
       {/* MAIN CONSOLE BODY */}
-      <div className="mx-auto max-w-7xl px-6 py-8">
+      <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-8">
         <OperationsDesk />
         {/* DEPARTMENT SELECTOR TABS */}
         {canReadPatients && <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-border pb-4">
@@ -921,7 +921,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
           {/* LEFT: ACTIVE PATIENT CONSOLE (5 COLS) */}
           <div className="lg:col-span-5 space-y-6">
             {/* CURRENT ACTIVE PATIENT BOX */}
-            <div className="rounded-3xl border-2 border-blue-600/20 bg-surface p-6 shadow-xl shadow-blue-500/5 relative overflow-hidden">
+            <div className="rounded-3xl border-2 border-blue-600/20 bg-surface p-4 sm:p-6 shadow-xl shadow-blue-500/5 relative overflow-hidden">
               <div className="flex items-center justify-between border-b border-slate-100 pb-4">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
@@ -992,7 +992,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                       <button type="button"
                         onClick={() => handleUpdateStatus(activePatient.id, "consult")}
                         disabled={actionLoading}
-                        className="w-full rounded-xl bg-primary py-3.5 text-xs font-bold text-white shadow-lg shadow-emerald-200 transition hover:bg-primary-hover disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="w-full rounded-xl bg-primary py-3.5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t("doctor.btnStartConsult")}
                       </button>
@@ -1012,7 +1012,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                           setConfirmTarget({ patientId: activePatient.id, action: "complete" });
                         }}
                         disabled={actionLoading}
-                        className="w-full rounded-xl bg-blue-600 py-3.5 text-xs font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="w-full rounded-xl bg-blue-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t("doctor.btnComplete")}
                       </button>
@@ -1025,7 +1025,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                           setConfirmTarget({ patientId: activePatient.id, action: "skip" });
                         }}
                         disabled={actionLoading}
-                        className="flex-1 rounded-xl border border-border bg-surface py-2.5 text-xs font-bold text-ink-muted hover:bg-canvas transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        className="min-h-11 disabled:opacity-50 flex-1 rounded-xl border border-border bg-surface py-2.5 text-xs font-bold text-ink-muted hover:bg-canvas transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t("doctor.btnSkip")}
                       </button>
@@ -1043,7 +1043,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                         }}
                         className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3"
                       >
-                        <span className="min-w-0 flex-1 break-words text-xs font-semibold text-amber-900">
+                        <span className="min-w-0 basis-full break-words text-xs font-semibold text-amber-900">
                           {confirmTarget.action === "skip"
                             ? t("doctor.confirmSkip")
                             : t("doctor.confirmComplete")}
@@ -1051,7 +1051,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                         <button type="button"
                           disabled={actionLoading}
                           onClick={() => void handleConfirmedUpdate()}
-                          className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          className="min-h-11 rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
                           {t("common.confirm")}
                         </button>
@@ -1062,7 +1062,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                             setConfirmTarget(null);
                             requestAnimationFrame(() => confirmTriggerRef.current?.focus());
                           }}
-                          className="rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-border-strong disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                          className="min-h-11 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-bold text-ink-muted transition hover:border-border-strong disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                         >
                           {t("common.cancelAction")}
                         </button>
@@ -1084,7 +1084,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
             </div>
 
             {/* CALL NEXT PATIENT BANNER */}
-            <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+            <div className="rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm">
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="font-bold text-ink text-sm">{t("doctor.dispatchTitle")}</h3>
@@ -1116,7 +1116,8 @@ function Workspace({ ops }: { ops: OperationContext }) {
               <div className="flex border-b border-border bg-slate-50/70 px-6 pt-4">
                 <button type="button"
                   onClick={() => setActiveTab("waiting")}
-                  className={`pb-3.5 text-xs font-bold transition border-b-2 mr-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  aria-pressed={activeTab === "waiting"}
+                  className={`min-h-11 pb-3.5 text-xs font-bold transition border-b-2 mr-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                     activeTab === "waiting"
                       ? "border-blue-600 text-blue-600"
                       : "border-transparent text-ink-subtle hover:text-slate-800"
@@ -1126,7 +1127,8 @@ function Workspace({ ops }: { ops: OperationContext }) {
                 </button>
                 <button type="button"
                   onClick={() => setActiveTab("history")}
-                  className={`pb-3.5 text-xs font-bold transition border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                  aria-pressed={activeTab === "history"}
+                  className={`min-h-11 pb-3.5 text-xs font-bold transition border-b-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                     activeTab === "history"
                       ? "border-blue-600 text-blue-600"
                       : "border-transparent text-ink-subtle hover:text-slate-800"
@@ -1187,7 +1189,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                               <div className="mt-1 flex flex-wrap items-center gap-2">
                                 {getPriorityBadge(patient.priority)}
                                 {patient.symptoms && (
-                                  <span className="text-xs text-ink-subtle truncate max-w-xs">
+                                  <span className="min-w-0 text-xs text-ink-muted [overflow-wrap:anywhere]">
                                     &ldquo;{patient.symptoms}&rdquo;
                                   </span>
                                 )}
@@ -1206,7 +1208,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                             {canQueue && <button type="button"
                               onClick={() => handleUpdateStatus(patient.id, "call")}
                               disabled={actionLoading}
-                              className="rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              className="min-h-11 w-full sm:w-auto disabled:opacity-50 rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {t("doctor.btnCallNow")}
                             </button>}
@@ -1266,7 +1268,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                               <button type="button"
                                 onClick={() => handleUpdateStatus(patient.id, "requeue")}
                                 disabled={actionLoading}
-                                className="rounded-lg border border-blue-200 bg-blue-50/60 px-2.5 py-1 text-xs font-bold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                                className="min-h-11 rounded-lg border border-blue-200 bg-blue-50/60 px-2.5 py-1 text-xs font-bold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                 title={t("doctor.requeueTitle")}
                               >
                                 {t("doctor.btnRequeue")}

@@ -71,7 +71,7 @@ function OpdCard({ opd, stale }: { opd: OpdData; stale: boolean }) {
     : "bg-emerald-500";
 
   return (
-    <article className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-surface p-4 sm:p-5">
+    <article className="flex min-w-0 flex-col gap-4 rounded-2xl border border-border bg-surface p-4 shadow-sm focus-within:border-focus sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold text-ink [overflow-wrap:anywhere]">{departmentLabel}</h2>
         <span className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold ${statusBadge}`}>
@@ -96,7 +96,7 @@ function OpdCard({ opd, stale }: { opd: OpdData; stale: boolean }) {
           <span>{roomLabel && "· "}{timing}</span>
         </p>
       </div>
-      <dl className="mt-auto grid grid-cols-2 gap-3 border-t border-border pt-3 text-sm text-ink-muted">
+      <dl className="mt-auto grid grid-cols-2 gap-3 rounded-xl bg-canvas p-3 text-sm text-ink-muted">
         <div>
           <dt>{t("card.inQueue")}</dt>
           <dd className="text-xl font-bold tabular-nums text-ink">{waiting}</dd>

@@ -41,14 +41,14 @@ export function usePhoneCountry(initial?: string) {
 export function PhoneShell({ title, children }: { title: string; children: ReactNode }) {
   const { t } = useI18n();
   return (
-    <div className={`${styles.flow} mx-auto max-w-[31rem] px-3 pb-8 pt-3 text-ink sm:pt-[clamp(2rem,10vh,7rem)]`}>
+    <div className={`${styles.flow} mx-auto max-w-[31rem] px-3 pb-8 pt-3 text-ink sm:pt-8`}>
       <header className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <Link href="/" aria-label={t("common.backHome")} className="focus-ring inline-flex min-h-11 items-center gap-2 rounded-lg px-1 font-extrabold">
           <ArrowLeft aria-hidden size={19} /> <span className="flex size-8 items-center justify-center rounded-lg bg-blue-600 text-white" aria-hidden>Q</span> QueueLess
         </Link>
         <LanguageSwitcher />
       </header>
-      <section className="rounded-2xl border border-border bg-surface p-4 sm:p-7">
+      <section className="access-panel rounded-3xl border border-border bg-surface p-4 sm:p-7">
         <h1 className="mb-5 text-balance text-2xl font-extrabold tracking-tight sm:text-[1.75rem]">{title}</h1>
         {children}
       </section>

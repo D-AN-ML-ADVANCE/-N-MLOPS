@@ -15,7 +15,7 @@ shots = os.getenv('INTAKE_SHOTS')
 def intercept(route):
     req = route.request
     url = urlsplit(req.url)
-    if req.url.startswith(base + '/'):
+    if req.url.startswith((base + '/', api + '/')):
         return route.continue_()
     if not url.hostname.endswith('.onrender.com'):
         return route.abort()
@@ -23,10 +23,28 @@ def intercept(route):
     route.fulfill(response=res, headers={**res.headers, 'Access-Control-Allow-Origin': base})
 
 
+def connect(page):
+    # Route.fetch buffers until EOF. Let Chromium stream directly from the
+    # disposable API instead, retaining the caller's headers and AbortSignal.
+    page.add_init_script('''(() => {
+        const send = window.fetch.bind(window);
+        window.fetch = (input, init) => {
+            const url = new URL(input instanceof Request ? input.url : input, location.href);
+            if (url.hostname === 'queueless-api-tpwt.onrender.com' &&
+                (url.pathname.endsWith('/updates') || url.pathname === '/rooms/stream')) {
+                const local = '%s' + url.pathname + url.search;
+                return send(input instanceof Request ? new Request(local, input) : local, init);
+            }
+            return send(input, init);
+        };
+    })()''' % api)
+    page.route('**/*', intercept)
+
+
 with sync_playwright() as pw:
     browser = pw.chromium.launch(args=['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
     patient = browser.new_page(viewport={'width': 785, 'height': 981}, color_scheme='dark')
-    patient.route('**/*', intercept)
+    connect(patient)
     patient.set_default_timeout(12000)
     patient.add_init_script("localStorage.setItem('queueless.locale','vi')")
     patient.goto(base + '/verify')
@@ -64,7 +82,7 @@ with sync_playwright() as pw:
     patient.wait_for_url('**/queue/' + str(visit['id']))
     print('PASS no patient priority, 6 OPDs, unsure -> General, regular, multiline, mobile')
     staff = browser.new_page(viewport={'width': 390, 'height': 844})
-    staff.route('**/*', intercept)
+    connect(staff)
     staff.set_default_timeout(15000)
     staff.goto(base + '/login/staff')
     staff.fill('#employee-code', 'DR-101')

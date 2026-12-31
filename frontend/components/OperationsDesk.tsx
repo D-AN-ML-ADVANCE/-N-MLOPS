@@ -618,7 +618,7 @@ function Management({ admin, userId }: { admin: boolean; userId: number }) {
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-bold">{t("rooms.title")}</h2>
+        <h2 className="text-lg font-bold">{t("rooms.title")}</h2>
         <button className={button} onClick={refresh}>
           {t("common.refresh")}
         </button>
@@ -648,12 +648,15 @@ function Management({ admin, userId }: { admin: boolean; userId: number }) {
           <h3 className="font-bold">
             {vi ? "Phòng và dịch vụ" : "Rooms and services"}
           </h3>
-          {rooms.data.map((r) => (
-            <p key={r.id}>
-              {r.code} · {r.name} · {r.department_code} ·{" "}
-              {r.services.map((s) => s.service_code).join(", ")}
-            </p>
-          ))}
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {rooms.data.map((r) => (
+              <li key={r.id} className="min-w-0 rounded-xl border border-border bg-canvas p-3">
+                <strong className="text-blue-800">{r.code} · {r.name}</strong>
+                <p className="mt-1 text-xs font-semibold text-ink-subtle">{r.department_code}</p>
+                <p className="mt-2">{r.services.map((s) => s.service_code).join(", ")}</p>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {admin && directory.data && rooms.data && (
@@ -673,14 +676,14 @@ function Management({ admin, userId }: { admin: boolean; userId: number }) {
               ? "Thông báo ca ngoại lệ"
               : "Emergency shift notices"}
         </h3>
-        <form className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5" onSubmit={searchAudit}>
+        <form className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-5 [&>label]:min-w-0 [&_input]:mt-1" onSubmit={searchAudit}>
           <label>{vi ? "Tìm nhật ký" : "Search log"}<input className={input} name="search" maxLength={100} /></label>
           <label>{vi ? "ID nhân viên" : "Actor ID"}<input className={input} name="actor" type="number" min={1} max={2147483647} /></label>
           <label>{vi ? "Từ (giờ máy)" : "From (local)"}<input className={input} name="since" type="datetime-local" /></label>
           <label>{vi ? "Đến trước (giờ máy)" : "Until (local)"}<input className={input} name="until" type="datetime-local" /></label>
           <button className={button}>{vi ? "Lọc" : "Filter"}</button>
         </form>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button type="button" className={button} disabled={!pages.length} onClick={() => setPages(pages.slice(0,-1))}>{vi ? "Trang trước" : "Previous"}</button>
           <span>{pages.length+1}</span>
           <button type="button" className={button} disabled={audit.data?.length !== 100 || (cursor != null && audit.data[99].id >= cursor)}
@@ -715,7 +718,7 @@ export default function OperationsDesk() {
   if (ops?.preparing && ops.role === 'hospital') return <Preparation />;
   if (!ops?.enabled) return null;
   return (
-    <div className="mx-auto my-4 w-full max-w-7xl space-y-4 px-3 text-ink">
+    <div className="mx-auto my-4 w-full max-w-7xl space-y-4 text-ink [overflow-wrap:anywhere]">
       {ops.role === "staff" ? (
         <Shifts userId={ops.user_id} />
       ) : (

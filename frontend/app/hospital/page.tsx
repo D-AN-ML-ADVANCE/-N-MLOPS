@@ -317,7 +317,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10">
+      <main id="main" className="min-h-screen bg-[#f6f9fc] px-3 py-5 sm:px-6 sm:py-10">
       <div className="mx-auto max-w-5xl">
         {/* HEADER */}
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4 min-w-0">
@@ -338,7 +338,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
           <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
             <LanguageSwitcher />
             {allowed && (
-              <span className="hidden text-sm font-semibold text-ink-subtle sm:inline">
+              <span className="min-w-0 break-words text-sm font-semibold text-ink-subtle">
                 {allowed.name}
               </span>
             )}
@@ -358,7 +358,15 @@ function Workspace({ ops }: { ops: OperationContext }) {
         </div>
 
         <PortalNavigation />
-        <OperationsDesk />
+        {ops.enabled && (
+          <nav aria-label={t("hospital.title")} className="my-4 flex flex-wrap gap-2 text-sm font-semibold text-blue-900">
+            <a href="#operations" className="focus-ring rounded-xl bg-blue-50 px-4 py-3">{t("rooms.title")}</a>
+            <a href="#departments" className="focus-ring rounded-xl bg-blue-50 px-4 py-3">{t("hospital.departments")}</a>
+          </nav>
+        )}
+        <div id="operations" tabIndex={-1} className="scroll-mt-4">
+          <OperationsDesk />
+        </div>
         {error && !editingDoctor && (
           <div
             ref={errorBannerRef}
@@ -380,6 +388,9 @@ function Workspace({ ops }: { ops: OperationContext }) {
           </div>
         )}
 
+        <h2 id="departments" tabIndex={-1} className="mb-3 mt-8 scroll-mt-4 border-t border-border pt-5 text-lg font-bold text-ink">
+          {t("hospital.departments")}
+        </h2>
         {/* ADD DEPARTMENT */}
         {canManage && (!ops.enabled || ops.department_id === null) && <div className="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm">
           {!showAddDept ? (
@@ -391,7 +402,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                 panelTriggerRef.current = e.currentTarget;
                 setShowAddDept(true);
               }}
-              className="inline-flex min-h-6 items-center text-sm font-bold text-blue-600 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-flex min-h-11 items-center text-sm font-bold text-blue-600 hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               + {t("hospital.addDepartment")}
             </button>
@@ -458,9 +469,6 @@ function Workspace({ ops }: { ops: OperationContext }) {
         </div>}
 
         {/* DEPARTMENTS */}
-        <p className="mb-3 text-xs font-bold uppercase tracking-widest text-ink-subtle">
-          {t("hospital.departments")}
-        </p>
 
         {loading ? (
           <div role="status" aria-busy="true" aria-live="polite" className="space-y-4">
@@ -481,7 +489,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
             {data.map((dept) => (
               <div
                 key={dept.id}
-                className="rounded-2xl border border-border bg-surface p-6 shadow-sm"
+                className="rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-6"
               >
                 <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
@@ -624,7 +632,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                         setNewDoctor({ name: "", specialization: "", room_number: "" });
                       }}
                       disabled={Boolean(busyKey)}
-                      className="inline-flex min-h-6 items-center text-xs font-bold text-blue-600 hover:text-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                      className="inline-flex min-h-11 items-center text-xs font-bold text-blue-600 hover:text-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
                       + {t("hospital.addDoctor")}
                     </button>}
@@ -670,7 +678,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                                   async () => { await load(); }
                                 );
                               }}
-                              className="inline-flex min-h-6 items-center rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {doc.is_available ? t("hospital.markBreak") : t("hospital.markAvailable")}
                             </button>
@@ -687,7 +695,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                                 });
                               }}
                               disabled={Boolean(busyKey)}
-                              className="inline-flex min-h-6 items-center rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                              className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {t("hospital.edit")}
                             </button>
@@ -699,7 +707,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
 
                   {/* ADD DOCTOR FORM */}
                   {addDoctorFor === dept.id && (
-                    <div className="mt-3 grid gap-3 rounded-xl bg-canvas p-4 sm:grid-cols-4">
+                    <div className="mt-3 grid gap-3 rounded-xl bg-canvas p-4 sm:grid-cols-2 lg:grid-cols-4">
                       <input
                         ref={addDoctorFirstField}
                         name="doctor_name"

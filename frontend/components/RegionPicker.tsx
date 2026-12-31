@@ -37,9 +37,9 @@ export default function RegionPicker() {
           {REGIONS.map(({ code }) => <option key={code} value={code}>{regionName(code, locale)}</option>)}
         </select>
       </label>
-      <div className="flex flex-wrap gap-x-3 tabular-nums">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
         {region.zone !== HOSPITAL_TIME_ZONE && <span>{region.code === "VN" && locale === "vi" ? "TP.HCM" : region.zone.split("/").pop()?.replaceAll("_", " ")} · {time(region.zone)}</span>}
-        <span>{hospital} · {time(HOSPITAL_TIME_ZONE)} (ICT UTC+7)</span>
+        <span className="order-first font-semibold text-ink">{hospital} · {time(HOSPITAL_TIME_ZONE)} (ICT UTC+7)</span>
       </div>
     </div>
   );

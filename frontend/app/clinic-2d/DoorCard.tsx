@@ -18,7 +18,7 @@ export function CardSummary({card, grant}: {card: Card; grant?: string}) {
   const w = words[locale];
   const extra = card.effective_rooms.filter(code => !card.default_rooms.includes(code));
   return <details className="border-b border-border bg-surface px-3 py-2 text-sm text-ink">
-    <summary className="cursor-pointer font-semibold"><IdCard className="inline text-emerald-700" size={20}/> {w[5]} · <span data-card-id className="select-all break-all">{card.key_id}</span> ({new Set([...card.effective_rooms,...(grant?[grant]:[])]).size})</summary>
+    <summary className="min-h-11 cursor-pointer content-center rounded-lg font-semibold focus-ring"><IdCard className="inline text-emerald-700" size={20}/> {w[5]} · <span data-card-id className="select-all break-all">{card.key_id}</span> ({new Set([...card.effective_rooms,...(grant?[grant]:[])]).size})</summary>
     <p className="mt-2">{w[6]}: {card.default_rooms.join(' · ') || '—'}</p>
     <p>{w[7]}: {extra.join(' · ') || '—'}</p>
     {grant && <p>{w[8]}: {grant}</p>}
@@ -47,7 +47,7 @@ export function DoorCard({code, name, card, signedIn, check, close, open}: {
   return <dialog ref={dialog} onCancel={close} aria-labelledby="door-question" data-door-card={code}
     className="fixed inset-0 m-auto w-[min(92vw,390px)] rounded-2xl bg-surface p-5 text-ink shadow-xl backdrop:bg-slate-950/60">
     <h2 id="door-question" className="text-lg font-bold">{w[0]}</h2>
-    <div className="my-4 space-y-2 rounded-xl bg-emerald-900 p-4 text-white">
+    <div className="my-4 space-y-2 rounded-xl bg-success-surface p-4 text-success border border-success-border">
       <IdCard size={28}/><strong className="block">{code} · {name}</strong>
       {card && <p className="select-all break-all font-mono">{card.key_id}</p>}
     </div>

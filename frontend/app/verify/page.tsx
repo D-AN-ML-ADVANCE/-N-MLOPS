@@ -55,7 +55,7 @@ export default function VerifyPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-canvas">
+      <main id="main" className="access-shell min-h-screen bg-canvas">
         <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
           <VerifyFlow />
         </Suspense>
@@ -388,8 +388,8 @@ function VerifyFlow() {
             <>
               {(channels.length > 1 || channel !== "sms") && <fieldset className="mt-4" disabled={sending}>
                 <legend className="text-sm font-semibold">{copy[0]}</legend>
-                <div className="mt-2 flex flex-wrap gap-2">{channels.map(c => (
-                  <label key={c} className="flex min-h-11 grow cursor-pointer items-center justify-center gap-2 rounded-xl border border-border px-2 text-sm font-semibold has-checked:border-info has-checked:text-info">
+                <div className="mt-2 grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-2">{channels.map(c => (
+                  <label key={c} className="flex min-h-11 grow cursor-pointer items-center justify-center gap-2 rounded-xl border border-border px-2 text-sm font-semibold has-checked:border-info has-checked:bg-info-surface has-checked:text-info has-focus-visible:outline-2 has-focus-visible:outline-focus">
                     <input type="radio" name="channel" value={c} checked={channel === c} onChange={() => { setChoice(c); setError(""); setNetFailure(null); }} />{labels[c]}
                   </label>
                 ))}</div>

@@ -437,8 +437,8 @@ function Workspace() {
       <SkipLink />
       <main id="main" className="min-h-screen bg-[#f8fafc] text-ink pb-16">
       {/* ADMIN TOP NAVIGATION */}
-      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-6 py-4">
+      <header className="sm:sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-3 sm:px-6 sm:py-4">
           <div className="flex min-w-0 flex-wrap items-center gap-3">
             <Link href="/" className="flex items-center gap-2.5">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 font-black text-white shadow-md">
@@ -528,12 +528,29 @@ function Workspace() {
         </div>
       </header>
       <PortalNavigation />
+      <nav aria-label={t("admin.title")} className="mx-auto grid max-w-7xl grid-cols-2 gap-2 px-3 py-4 sm:px-6 lg:grid-cols-5">
+        <a href="#admin-todayLiveFlow" className="focus-ring flex min-h-11 items-center rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100">
+          {t("admin.todayLiveFlow")}
+        </a>
+        <a href="#admin-bottleneckTitle" className="focus-ring flex min-h-11 items-center rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100">
+          {t("admin.bottleneckTitle")}
+        </a>
+        <a href="#admin-flowChartTitle" className="focus-ring flex min-h-11 items-center rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100">
+          {t("admin.flowChartTitle")}
+        </a>
+        <a href="#admin-matrixTitle" className="focus-ring flex min-h-11 items-center rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100">
+          {t("admin.matrixTitle")}
+        </a>
+        <a href="#admin-histTitle" className="focus-ring flex min-h-11 items-center rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100">
+          {t("admin.histTitle")}
+        </a>
+      </nav>
       <EmployeeAccounts />
 
       {/* DASHBOARD CONTAINER */}
-      <div className="mx-auto max-w-7xl px-6 py-8 space-y-8">
+      <div className="mx-auto max-w-7xl px-3 py-5 space-y-5 sm:px-6 sm:py-8 sm:space-y-8">
         {/* TITLE BANNER */}
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div id="admin-todayLiveFlow" tabIndex={-1} className="scroll-mt-6 sm:scroll-mt-44 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1
               ref={recoveryFocusRef}
@@ -668,8 +685,8 @@ function Workspace() {
         </div>
 
         {/* 2. BOTTLENECK DETECTION & RECOMMENDATIONS ENGINE */}
-        <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+        <div id="admin-bottleneckTitle" tabIndex={-1} className="scroll-mt-6 sm:scroll-mt-44 rounded-3xl border border-border bg-surface p-4 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-base text-amber-600">
                 ⚡
@@ -736,10 +753,10 @@ function Workspace() {
         </div>
 
         {/* 3. INTERACTIVE RECHARTS VISUALIZATIONS */}
-        <div className="grid gap-8 lg:grid-cols-12">
+        <div id="admin-flowChartTitle" tabIndex={-1} className="scroll-mt-6 sm:scroll-mt-44 grid gap-4 sm:gap-8 lg:grid-cols-12">
           {/* A. HOURLY PATIENT INTAKE FLOW (8 COLS) */}
-          <div className="lg:col-span-8 rounded-3xl border border-border bg-surface p-6 shadow-sm">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
+          <div className="lg:col-span-8 rounded-3xl border border-border bg-surface p-4 shadow-sm sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 mb-5">
               <div>
                 <h3 className="text-base font-bold text-slate-950">
                   {t("admin.flowChartTitle")}
@@ -803,7 +820,7 @@ function Workspace() {
           </div>
 
           {/* B. PRIORITY BREAKDOWN PIE CHART (4 COLS) */}
-          <div className="lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm">
+          <div className="lg:col-span-4 rounded-3xl border border-border bg-surface p-4 shadow-sm sm:p-6">
             <div className="border-b border-slate-100 pb-4 mb-4">
               <h3 className="text-base font-bold text-slate-950">
                 {t("admin.priorityChartTitle")}
@@ -866,8 +883,8 @@ function Workspace() {
         </div>
 
         {/* 4. DEPARTMENT WORKLOAD & QUEUE COMPARISON (BAR CHART) */}
-        <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4 mb-5">
+        <div className="rounded-3xl border border-border bg-surface p-4 shadow-sm sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4 mb-5">
             <div>
               <h3 className="text-base font-bold text-slate-950">
                 {t("admin.workloadChartTitle")}
@@ -916,7 +933,7 @@ function Workspace() {
         </div>
 
         {/* 5. DEPARTMENT LIVE LOAD MONITORING TABLE */}
-        <div className="rounded-3xl border border-border bg-surface shadow-sm overflow-hidden">
+        <div id="admin-matrixTitle" tabIndex={-1} className="scroll-mt-6 sm:scroll-mt-44 rounded-3xl border border-border bg-surface shadow-sm overflow-hidden">
           <div className="border-b border-slate-100 bg-slate-50/60 px-6 py-4">
             <h3 className="text-base font-bold text-slate-950">
               {t("admin.matrixTitle")}
@@ -1010,7 +1027,7 @@ function Workspace() {
         </div>
 
         {/* 6. HISTORICAL DATASET */}
-        <div className="overflow-hidden rounded-3xl border border-border bg-surface shadow-sm">
+        <div id="admin-histTitle" tabIndex={-1} className="scroll-mt-6 sm:scroll-mt-44 overflow-hidden rounded-3xl border border-border bg-surface shadow-sm">
           <div className="flex flex-col gap-2 border-b border-slate-100 bg-slate-50/60 px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h3 className="text-base font-bold text-slate-950">

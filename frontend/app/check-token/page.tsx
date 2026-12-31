@@ -105,7 +105,7 @@ export default function CheckTokenPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-canvas">
+      <main id="main" className="access-shell min-h-screen bg-canvas">
         <PhoneShell title={t("check.title")}>
           <p className="-mt-3 mb-5 text-sm leading-6 text-ink-muted">{t("check.subtitle")}</p>
           <form onSubmit={handleLookup} className="space-y-5" aria-busy={loading}>

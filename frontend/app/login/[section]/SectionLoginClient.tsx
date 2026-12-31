@@ -10,7 +10,7 @@ import {
   type FailureState,
 } from "@/lib/fetch-state";
 import AccessHelp from "@/components/AccessHelp";
-import { Eye, EyeOff } from "lucide-react";
+import { Eye, EyeOff, LockKeyhole, ShieldCheck, UserRound, Hospital, Stethoscope, KeyRound } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import {
@@ -325,6 +325,7 @@ export default function SectionLoginClient() {
     );
   }
 
+  const PortalIcon = challenge ? KeyRound : { admin: ShieldCheck, hospital: Hospital, staff: Stethoscope, patient: UserRound }[section];
   return (
     <>
       <a
@@ -333,10 +334,10 @@ export default function SectionLoginClient() {
       >
         {t("a11y.skipToContent")}
       </a>
-      <main id="main" className="min-h-screen bg-background px-3 py-3 sm:px-6 sm:py-8">
+      <main id="main" className="access-shell min-h-screen bg-background px-3 py-3 sm:px-6 sm:py-8">
         <div className="mx-auto max-w-md">
           <nav className="mb-3 flex items-center justify-between gap-2">
-            <Link href="/" className="inline-block py-1 text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+            <Link href="/" className="inline-flex min-h-11 items-center gap-2 py-1 text-sm font-semibold text-ink-muted transition motion-reduce:transition-none hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
               {t("common.backHome")}
             </Link>
             <span
@@ -348,10 +349,10 @@ export default function SectionLoginClient() {
             <LanguageSwitcher />
           </nav>
 
-          <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-sm">
-            <div className="border-b border-border bg-canvas p-4 sm:p-6">
-              <div className="float-left mr-3 mt-0.5 grid size-9 place-items-center rounded-xl bg-blue-600 text-lg font-black text-white">
-                Q
+          <div className="access-panel overflow-hidden rounded-3xl border border-border bg-surface">
+            <div className="border-b border-border bg-surface p-4 sm:p-6">
+              <div className="float-left mr-3 grid size-11 place-items-center rounded-2xl bg-info-surface text-info">
+                <PortalIcon size={24} aria-hidden />
               </div>
               <p className="sr-only">
                 {t("login.kicker")}
@@ -359,11 +360,11 @@ export default function SectionLoginClient() {
               <h1 className="flex min-h-10 items-center text-xl font-extrabold leading-tight tracking-tight text-ink sm:text-2xl">
                 {t(TITLE_KEYS[section])}
               </h1>
-              <p className="mt-2 text-sm text-ink-subtle">{needsPhone ? registeredPhone[locale] : challenge ? mfa[challenge.method] : t(SUBTITLE_KEYS[section])}</p>
+              <p className="mt-3 clear-both text-sm leading-6 text-ink-muted">{needsPhone ? registeredPhone[locale] : challenge ? mfa[challenge.method] : t(SUBTITLE_KEYS[section])}</p>
             </div>
 
             {section === "patient" ? (
-              <div className="px-8 py-8">
+              <div className="p-4 sm:p-6">
                 {patientSession && (
                   <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-emerald-900">
                     <p className="text-sm font-bold">
@@ -411,7 +412,7 @@ export default function SectionLoginClient() {
 
                 <Link
                   href="/verify"
-                  className="mt-6 block w-full rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-lg shadow-blue-200 transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  className="mt-6 block w-full rounded-xl bg-blue-600 px-6 py-3.5 text-center text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                 >
                   {t("login.patientCta")}
                 </Link>
@@ -558,7 +559,7 @@ export default function SectionLoginClient() {
                 <button
                   type="submit"
                   disabled={busy}
-                  className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-200 transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {needsPhone ? t("verify.sendOtp") : challenge
                     ? t(busy ? "verify.verifying" : "verify.verify")
@@ -573,8 +574,9 @@ export default function SectionLoginClient() {
             )}
           </div>
 
-          <div className="mt-5 text-center text-xs text-ink-subtle">
-            {t(section === "patient" ? "login.patientSecurity" : "login.security")}
+          <div className="mt-5 flex items-start justify-center gap-2 text-xs leading-5 text-ink-muted">
+            <LockKeyhole aria-hidden size={15} className="mt-0.5 shrink-0" />
+            {t(section === "patient" ? "login.patientSecurity" : "login.security").replace(/^🔒 +/, "")}
           </div>
         </div>
       </main>

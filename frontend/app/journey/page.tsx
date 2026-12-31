@@ -187,7 +187,7 @@ export default function JourneyPage() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen scroll-mt-24 bg-[#f8fafc] text-ink">
+      <main id="main" className="min-h-screen scroll-mt-24 bg-canvas text-ink">
       <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-6 py-3.5">
           <div className="min-w-0">
@@ -301,7 +301,7 @@ export default function JourneyPage() {
 
         {journey && (
           <>
-            <section className="min-w-0 rounded-3xl border-2 border-blue-600/20 bg-surface p-6 shadow-xl shadow-blue-500/5">
+            <section className="min-w-0 rounded-3xl border border-info-border bg-surface p-4 shadow-sm sm:p-6">
               <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   {roomCue && (

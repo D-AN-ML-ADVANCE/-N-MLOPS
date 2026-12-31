@@ -566,6 +566,54 @@ input:-webkit-autofill:active {
   }
 }
 
+/* Shared portal surfaces. Keep map geometry and kiosk controls independent. */
+:root {
+  --ui-ticket-start: #123764;
+  --ui-ticket-end: #064e53;
+  --ui-control-size: 2.75rem;
+  --ui-access-shadow: 0 18px 50px -28px color-mix(in srgb, var(--ui-ink) 30%, transparent);
+}
+.home-intro {
+  background-image: linear-gradient(110deg, color-mix(in srgb, var(--ui-success) 6%, transparent), transparent 66%);
+  box-shadow: inset 4px 0 var(--ui-primary), var(--ui-shadow-card);
+}
+.access-shell {
+  background-image: radial-gradient(ellipse 44rem 28rem at 50% 0%, var(--ui-info-surface), transparent);
+}
+.access-panel { box-shadow: var(--ui-access-shadow), var(--ui-shadow-card); }
+.ticket-band {
+  background: linear-gradient(115deg, var(--ui-ticket-start), var(--ui-ticket-end));
+  color: var(--ui-on-primary);
+}
+.ticket-band p { color: inherit; }
+:where(button:enabled, summary, select:enabled) { cursor: pointer; }
+:where(input[type=checkbox], input[type=radio]) { accent-color: var(--ui-primary); }
+:where(main, [data-session-bar], dialog) :is(a, button, select, input, textarea, summary):focus-visible {
+  outline: 3px solid var(--ui-focus);
+  outline-offset: 2px;
+}
+:where(.access-panel, #register-form) :is(input, textarea)[aria-invalid=true] {
+  border-color: var(--ui-danger);
+}
+:where(.access-panel, #register-form) :is(input, textarea, select):focus-visible {
+  border-color: var(--ui-focus);
+}
+:where(.access-panel) input[autocomplete=one-time-code] {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .18em;
+}
+@media (max-width: 40rem) {
+  :where(.access-panel, #register-form) :is(input:not([type=checkbox], [type=radio]), select, textarea) {
+    font-size: 1rem;
+    min-height: var(--ui-control-size);
+  }
+  :where(main) :is(h1, h2, h3) { overflow-wrap: anywhere; }
+}
+@media print {
+  .ticket-band { color: black; background: white; border-bottom: 1px solid; }
+  .ticket-band p { color: black !important; }
+}
+
 /* Motion is opt-in, never forced: honour the OS reduced-motion setting for
    every transition and animation the lane introduces. */
 @media (prefers-reduced-motion: reduce) {

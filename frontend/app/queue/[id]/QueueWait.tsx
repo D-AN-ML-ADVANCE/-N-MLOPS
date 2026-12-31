@@ -52,11 +52,11 @@ export default function QueueWait({ snapshot }: { snapshot: WaitSnapshot | null 
     : `${minutes} ${t("common.minutes")}`;
 
   return (
-    <div className="rounded-2xl bg-emerald-50 p-5">
-      <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
+    <div className="min-w-0 rounded-2xl border border-success-border bg-success-surface p-3 [overflow-wrap:anywhere] sm:p-5">
+      <p className="text-xs font-bold text-success">
         {t("queue.estWait")}{room && ` · ${room}`}
       </p>
-      <p className={`mt-2 font-black text-emerald-700 ${timed || (room && minutes && minutes > 0) ? "text-3xl" : "text-base"}`} aria-live="off">
+      <p className={`mt-2 font-black text-success ${timed || (room && minutes && minutes > 0) ? "text-2xl sm:text-3xl" : "text-base"}`} aria-live="off">
         {timed ? <Countdown key={snapshot.receivedAt} deadline={snapshot.receivedAt + duration} /> : fallback}
       </p>
     </div>

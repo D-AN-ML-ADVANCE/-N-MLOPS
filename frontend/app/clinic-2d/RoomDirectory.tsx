@@ -39,8 +39,8 @@ export default function RoomDirectory({ children, query, setQuery, count, filter
     className="fixed inset-0 m-auto h-[min(92dvh,820px)] max-h-[100dvh] w-[min(96vw,1120px)] max-w-full overflow-hidden rounded-2xl border border-border bg-surface p-0 text-ink shadow-xl backdrop:bg-slate-950/55 max-sm:h-dvh max-sm:w-screen max-sm:rounded-none">
     <style>{'html:has(#clinic-room-list[open]){overflow:hidden}'}</style>
     <div className="flex h-full flex-col overflow-y-auto overscroll-contain">
-      <div className="flex min-h-12 items-center gap-2 px-3">
-        <h2 id="directory-heading" className="flex-1 text-base font-extrabold">{t("clinic.roomListTitle")} <span role="status" className="text-info tabular-nums">{count}</span></h2>
+      <div className="sticky top-0 z-10 flex min-h-14 shrink-0 items-center gap-2 border-b border-border bg-surface px-3">
+        <h2 id="directory-heading" className="flex-1 text-base font-extrabold">{t("clinic.roomListTitle")} <span role="status" className="inline-flex min-w-8 justify-center rounded-full bg-info-surface px-2 py-1 text-sm text-info tabular-nums">{count}</span></h2>
         {filtering && <button type="button" onClick={reset} className="min-h-11 text-xs font-bold text-info underline">{t("clinic.viewAll")}</button>}
         <button type="button" aria-label={t("doctor.closeBanner")} className="focus-ring grid size-11 place-items-center rounded-xl hover:bg-canvas" onClick={() => dialog()?.close()}><X size={20} /></button>
       </div>

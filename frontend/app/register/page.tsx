@@ -324,10 +324,10 @@ function RegistrationForm() {
         </div>
         {mode === "single" && <VisitHistory/>}
         {mode === "member" && <a className="mb-3 inline-flex min-h-11 items-center font-semibold text-blue-700 underline" href="/register?visits=1">← {family[0]}</a>}
-        <p className="mb-4 flex gap-3 text-sm leading-6"><HeartPulse aria-hidden className="mt-0.5 shrink-0 text-danger" size={21} />{copy.urgent}</p>
-        <div className="rounded-2xl border border-border bg-surface">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-4 py-4 text-sm sm:px-6">
-            <BadgeCheck aria-hidden size={20} className="text-info" />
+        <p className="mb-4 flex gap-3 rounded-xl border-l-4 border-danger bg-surface px-4 py-3 text-sm leading-6"><HeartPulse aria-hidden className="mt-0.5 shrink-0 text-danger" size={21} />{copy.urgent}</p>
+        <div className="access-panel rounded-2xl border border-border bg-surface">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-t-2xl border-b border-success-border bg-success-surface px-4 py-4 text-sm sm:px-6">
+            <BadgeCheck aria-hidden size={20} className="text-success" />
             <span>{t("register.verified")}</span>
             <strong className="tabular-nums">{displayPhone(verifiedPhone, true)}</strong>
           </div>

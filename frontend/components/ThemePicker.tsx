@@ -1,5 +1,6 @@
 "use client";
 
+import { Monitor, Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import type { Locale } from "@/lib/i18n";
 
@@ -46,9 +47,12 @@ function subscribe(notify: () => void) {
 export default function ThemePicker({ locale }: { locale: Locale }) {
   const mode = useSyncExternalStore(subscribe, current, initial);
   const text = labels[locale];
+  const Icon = mode === "system" ? Monitor : mode === "light" ? Sun : Moon;
   return (
+    <label className="relative inline-flex min-w-0 items-center">
+      <Icon className="pointer-events-none absolute left-3 text-ink-muted" size={17} aria-hidden />
     <select aria-label={text[0]} title={text[0]} lang={locale} value={mode}
-      className="focus-ring min-h-11 max-w-36 rounded-lg border border-border px-2 text-sm"
+      className="focus-ring min-h-11 w-32 min-w-0 max-w-full rounded-xl border border-border-strong pl-9 pr-1 text-sm font-semibold"
       onChange={event => {
         const next = event.target.value;
         apply(next);
@@ -56,5 +60,6 @@ export default function ThemePicker({ locale }: { locale: Locale }) {
       }}>
       {modes.map((value, i) => <option key={value} value={value}>{text[i+1]}</option>)}
     </select>
+    </label>
   );
 }

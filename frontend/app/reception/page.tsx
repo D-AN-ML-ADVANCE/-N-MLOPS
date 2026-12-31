@@ -406,8 +406,8 @@ function Workspace({ ops }: { ops: OperationContext }) {
     <>
       <SkipLink />
       <main id="main" className="min-h-screen scroll-mt-24 bg-[#f8fafc] text-ink">
-      <header className="sticky top-0 z-50 border-b border-border/80 bg-surface/95 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-6 py-3.5">
+      <header className="relative top-0 z-50 lg:sticky border-b border-border/80 bg-surface/95 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 sm:px-6 sm:py-3.5">
           <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-widest text-blue-600">
               {t("reception.kicker")}
@@ -418,11 +418,11 @@ function Workspace({ ops }: { ops: OperationContext }) {
             {canSeeTickets && !loadError && lastRefreshed && <span className="hidden sm:inline">
               {t("reception.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
             </span>}
-            {canSeeTickets && <button type="button" disabled={busy} onClick={() => void refresh(true)} className="min-h-11 text-info">↻ {t("common.refresh")}</button>}
-            <Link href="/reception/twin" className="inline-flex min-h-6 items-center text-blue-600 hover:text-info font-bold">
+            {canSeeTickets && <button type="button" disabled={busy} onClick={() => void refresh(true)} className="min-h-11 rounded-lg bg-blue-50 px-3 font-bold text-info hover:bg-blue-100 disabled:opacity-50">↻ {t("common.refresh")}</button>}
+            <Link href="/reception/twin" className="inline-flex min-h-11 items-center text-blue-600 hover:text-info font-bold">
               {t("rooms.navTwin")}
             </Link>
-            {(!ops.enabled || staffCan("queue") || staffCan("doctor") || staffCan("clinical")) && <Link href="/doctor/room" className="inline-flex min-h-6 items-center hover:text-blue-600">
+            {(!ops.enabled || staffCan("queue") || staffCan("doctor") || staffCan("clinical")) && <Link href="/doctor/room" className="inline-flex min-h-11 items-center hover:text-blue-600">
               {t("rooms.navDoctorRoom")}
             </Link>}
             <LanguageSwitcher className="shrink-0" />
@@ -440,7 +440,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
         </div>
       </header>
 
-      <div className="mx-auto max-w-7xl px-6 py-8 space-y-8" aria-busy={busy || loading}>
+      <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-8 space-y-8" aria-busy={busy || loading}>
         <PortalNavigation />
         <OperationsDesk />
         {staffCan("intake") && <TicketScanner />}
@@ -514,7 +514,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
         )}
 
         <div className="grid gap-8 lg:grid-cols-12">
-          {canIntake && <section id="reception-intake" tabIndex={-1} className="scroll-mt-24 min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
+          {canIntake && <section id="reception-intake" tabIndex={-1} className="scroll-mt-24 min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm h-fit">
             <h2 className="text-sm font-black text-slate-950">{t("reception.issueToken")}</h2>
             <p className="mt-1 text-xs text-ink-subtle">
               {t("reception.issueHint")}
@@ -627,7 +627,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
           </section>}
 
           {canSeeTickets && <section className={canIntake ? "min-w-0 lg:col-span-8 space-y-6" : "min-w-0 lg:col-span-12 space-y-6"}>
-            <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+            <div className="rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-black text-slate-950" aria-live="polite">
@@ -637,13 +637,13 @@ function Workspace({ ops }: { ops: OperationContext }) {
                     {canDispatch ? t("reception.awaitingHint") : vi ? "Chỉ xem. Cần quyền điều phối để phân phòng." : "View only. Dispatch permission required to assign rooms."}
                   </p>
                 </div>
-                <label className="text-xs font-bold text-slate-700">
+                <label className="grid w-full min-w-0 gap-1 sm:w-auto text-xs font-bold text-slate-700">
                   {t("admin.colService")}{" "}
                   <select
                     aria-label={t("reception.serviceFilterAria")}
                     value={service}
                     onChange={(e) => { resetMove(); setService(e.target.value); }}
-                    className="ml-2 min-h-11 rounded-lg border border-border px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
+                    className="w-full min-w-0 min-h-11 rounded-lg border border-border px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
                   >
                     {department !== null ? <option value={department}>{department}</option> : SERVICE_OPTIONS.map((o) => (
                       <option key={o.code} value={o.code}>
@@ -682,7 +682,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                         disabled={!canDispatch || busy}
                         data-ticket-id={visit.id}
                         aria-pressed={selectedVisitId === visit.id}
-                        className={`min-h-11 min-w-0 max-w-full rounded-xl px-3 py-2 text-left text-sm font-bold [overflow-wrap:anywhere] ${
+                        className={`min-h-11 min-w-0 w-full sm:w-auto max-w-full focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 rounded-xl px-3 py-2 text-left text-sm font-bold [overflow-wrap:anywhere] ${
                           selectedVisitId === visit.id
                             ? "bg-blue-600 text-white"
                             : "bg-canvas text-ink hover:bg-surface-muted"
@@ -708,7 +708,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
               )}
             </div>
 
-            {canDispatch && <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+            {canDispatch && <div className="rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm">
               <h2 className="text-sm font-black text-slate-950">
                 {t("reception.chooseRoom")}
               </h2>
@@ -793,7 +793,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
           </section>}
         </div>
 
-        {canDispatch && <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+        {canDispatch && <section className="rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm">
           <h2 className="text-sm font-black text-slate-950">{t("reception.suggestedTransfers")}</h2>
           <p className="mt-1 text-xs text-ink-subtle">
             {t("reception.suggestedHint")}
@@ -845,7 +845,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
           )}
         </section>}
 
-        {canDispatch && <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+        {canDispatch && <section className="rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm">
           <h2 id="desk-move" tabIndex={-1} className="scroll-mt-24 text-sm font-black text-ink">{t("reception.transferWaitingTitle")}</h2>
           <p className="mt-1 text-xs text-ink-subtle">
             {t("reception.transferWaitingHint")}
@@ -916,7 +916,7 @@ function WaitingTransfers({
                   <span className="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">
                     #{visit.token_number} {visit.name} · ID {visit.id}
                   </span>
-                  <span className="flex shrink-0 gap-1.5">
+                  <span className="flex min-w-0 flex-wrap gap-1.5">
                     <button type="button" disabled={busy} onClick={() => onTransfer(visit)}
                       className="min-h-11 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-bold text-info hover:bg-blue-100 disabled:opacity-50">
                       {t("reception.transferAction")}
@@ -980,9 +980,9 @@ function CancelControl({
           dismiss();
         }
       }}
-      className="flex min-w-0 flex-wrap items-center gap-2"
+      className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3"
     >
-      <span className="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">
+      <span className="min-w-0 basis-full font-semibold text-ink [overflow-wrap:anywhere]">
         {t("reception.cancelConfirm", { token: visit.token_number, name: visit.name })}
       </span>
       <button

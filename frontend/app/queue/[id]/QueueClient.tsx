@@ -530,7 +530,7 @@ export default function QueueClient() {
     return (
       <>
         <SkipLink />
-        <main id="main" className="min-h-screen bg-[#f6f9fc] px-6 py-10" aria-busy="true">
+        <main id="main" className="min-h-screen bg-canvas px-6 py-10" aria-busy="true">
           <div role="status" aria-live="polite" className="mx-auto max-w-5xl">
             <h1 className="sr-only">{t("queue.title")}</h1>
             <span className="sr-only">{t("queue.loading")}</span>
@@ -568,7 +568,7 @@ export default function QueueClient() {
     return (
       <>
         <SkipLink />
-        <main id="main" className="flex min-h-screen items-center justify-center bg-[#f6f9fc] px-6">
+        <main id="main" className="flex min-h-screen items-center justify-center bg-canvas px-6">
         <div
           className="rounded-2xl border border-rose-200 bg-surface p-8 text-center shadow-lg"
           role={failure ? "alert" : "status"}
@@ -727,7 +727,7 @@ export default function QueueClient() {
             <LanguageSwitcher />
             <button
               onClick={() => router.push("/check-token")}
-              className="inline-flex min-h-6 items-center text-sm font-semibold text-blue-600 transition hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="inline-flex min-h-11 items-center text-sm font-semibold text-blue-600 transition hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {t("common.checkToken")}
             </button>
@@ -746,19 +746,30 @@ export default function QueueClient() {
         </div>
 
         <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-sm">
-          <div className="bg-blue-600 px-6 py-4 text-center text-white sm:px-10">
-            <p className="text-sm font-semibold uppercase tracking-widest text-blue-100">
+          <div className="ticket-band px-4 py-5 text-center sm:px-10">
+            <p className="text-sm font-semibold uppercase tracking-widest">
               {t("queue.yourToken")}
             </p>
 
-            <h2 className="mt-2 text-5xl sm:text-7xl font-black tracking-tight">
+            <h2 className="mt-1 text-5xl sm:text-6xl font-black tabular-nums tracking-tight [overflow-wrap:anywhere]">
               #{patient.token_number}
             </h2>
 
-            <p className="mt-3 text-blue-100">
+            <p className="mt-2">
               {t("queue.departmentSuffix", { department })}
             </p>
           </div>
+          {!stale && activeToday(patient) && patient.status === "waiting" && (
+            <div className="grid grid-cols-2 gap-2 p-3 sm:gap-3 sm:p-5">
+              <QueueWait snapshot={queueStatus} />
+              <div className="min-w-0 rounded-2xl border border-info-border bg-info-surface p-3 text-info [overflow-wrap:anywhere] sm:p-5">
+                <p className="text-xs font-bold">{t("queue.patientsAhead")}</p>
+                <p className={`mt-2 font-black tabular-nums ${queueStatus?.patients_ahead == null ? "text-base" : "text-2xl sm:text-3xl"}`} aria-live="off">
+                  {queueStatus?.patients_ahead ?? t("live.noEstimate")}
+                </p>
+              </div>
+            </div>
+          )}
           {!stale && activeToday(patient) && !isTerminal && <TicketQR id={patient.id} />}
           {!stale && activeToday(patient) && testing && (
             <div role="status" className="grid gap-2 bg-success-surface px-5 py-4 text-ink">
@@ -945,7 +956,7 @@ export default function QueueClient() {
               </div>
             )}
             {!stale && activeToday(patient) && patient.status === "waiting" && (
-              <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <div className="rounded-2xl bg-canvas p-5">
                   <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
                     {t("queue.currentlyServing")}
@@ -958,19 +969,6 @@ export default function QueueClient() {
                     {queueStatus?.current_token != null
                       ? `#${queueStatus.current_token}`
                       : t("card.noneActive")}
-                  </p>
-                </div>
-
-                <div className="rounded-2xl bg-blue-50 p-5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-blue-700">
-                    {t("queue.patientsAhead")}
-                  </p>
-
-                  <p
-                    className="mt-2 text-3xl font-black text-blue-600"
-                    aria-live="off"
-                  >
-                    {queueStatus?.patients_ahead ?? t("live.noEstimate")}
                   </p>
                 </div>
 
@@ -989,7 +987,7 @@ export default function QueueClient() {
                   </p>
                 </div>
 
-                <QueueWait snapshot={queueStatus} />
+
               </div>
             )}
 
