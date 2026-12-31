@@ -21,6 +21,7 @@ from sqlalchemy.exc import IntegrityError
 import auth
 import resend_mail
 import sms_delivery
+from phone_numbers import email_only
 import firebase_phone
 from database import Base
 from models.user import PortalAccess, User
@@ -102,6 +103,8 @@ def parse_entries(code, role, entries):
         if len(methods) != 1:
             raise ValueError
         method = methods[0]
+        if email_only() and method != 'totp':
+            raise ValueError  # Never downgrade MFA or initiate an SMS challenge.
         value = entry[method]
         email = entry.get('email', '')
         if not isinstance(email, str) or not isinstance(value, str) or not value:

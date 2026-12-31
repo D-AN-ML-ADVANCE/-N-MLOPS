@@ -1,6 +1,23 @@
 """Canonical patient identifiers for the regions in frontend/lib/region.ts."""
 
 import re
+import os
+import hmac
+from fastapi import HTTPException
+
+
+def email_only():
+    return os.getenv('PATIENT_EMAIL_ONLY', 'false').lower() == 'true'
+
+
+def mailbox_owner(email: str) -> str:
+    # A separate, persistent secret: rotating JWT keys must not orphan visits.
+    # EmailStr already normalizes the domain. Do not merge distinct local parts.
+    key = os.getenv('PATIENT_MAILBOX_KEY', '')
+    if len(key) < 32:
+        raise HTTPException(503, 'Mailbox identity unavailable')
+    return 'em_' + hmac.digest(key.encode(), email.encode(), 'sha256').hex()
+
 from typing import Annotated
 
 from pydantic import BeforeValidator

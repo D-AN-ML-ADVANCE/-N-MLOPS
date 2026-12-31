@@ -73,7 +73,7 @@ import operations
 import operations_migration
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
-from phone_numbers import PatientPhone
+from phone_numbers import PatientPhone, email_only, mailbox_owner
 import infobip_trial
 from sms_delivery import send_sms, sms_prefixes, provider as sms_provider
 from schemas.patient import PatientCreate, PriorityUpdate
@@ -1279,6 +1279,10 @@ def ready(db: Session = Depends(get_db)):
 
 @app.get("/auth/otp-options")
 def otp_options():
+    if email_only():
+        return JSONResponse({'debug': False, 'prefixes': [], 'email_only': True,
+                             'email': not OTP_DEBUG and resend_mail.enabled()},
+                            headers={'Cache-Control': 'no-store'})
     # Health/capability probe needs neither a patient identifier nor a paid SMS.
     prefixes = verify_sdk.prefixes() if sms_provider() == "twilio" and verify_sdk.enabled() else sms_prefixes()
     options = {"debug": OTP_DEBUG, "prefixes": [] if OTP_DEBUG else prefixes}
@@ -1306,6 +1310,8 @@ def firebase_web():
 
 @app.post("/auth/request-otp")
 def request_otp(payload: OtpRequest, request: Request):
+    if email_only():
+        raise HTTPException(410, 'Use email sign-in')
     _enforce_ip_rate(request, "otp-request", OTP_REQUEST_IP_LIMIT)
     whatsapp = payload.channel == "whatsapp"
     managed = not OTP_DEBUG and not whatsapp and sms_provider() == "twilio" and verify_sdk.enabled()
@@ -1346,6 +1352,8 @@ def request_otp(payload: OtpRequest, request: Request):
 
 @app.post("/auth/verify-otp")
 def verify_otp(payload: OtpVerify, request: Request):
+    if email_only():
+        raise HTTPException(410, 'Use email sign-in')
     _enforce_ip_rate(request, "otp-verify", OTP_VERIFY_IP_LIMIT)
     OTP_STORE.verify(payload.phone, payload.code)
     return _patient_session(payload.phone)
@@ -1358,6 +1366,8 @@ class FirebaseSignIn(BaseModel):
 
 @app.post("/auth/firebase")
 def firebase_sign_in(payload: FirebaseSignIn, request: Request):
+    if email_only():
+        raise HTTPException(410, 'Use email sign-in')
     _enforce_ip_rate(request, "otp-verify", OTP_VERIFY_IP_LIMIT)
     config = firebase_web()
     if OTP_DEBUG or not config:
@@ -1374,6 +1384,8 @@ EMAIL_LOGIN_STORE = otp_store('email-login')
 
 
 def _link_owner(claims):
+    if email_only():
+        raise HTTPException(410, 'Use email sign-in')
     if not claims.get('phone_verified') or datetime.now(timezone.utc).timestamp() - claims['iat'] > 900:
         raise HTTPException(403, 'Verify your phone again before linking an email')
     return claims['phone']
@@ -1424,11 +1436,24 @@ def verify_email(payload: EmailVerify, request: Request, claims: dict = Depends(
 
 
 class EmailLogin(EmailRequest):
-    phone: PatientPhone
+    phone: PatientPhone | None = None
 
 
 class EmailLoginProof(EmailLogin):
     code: str = Field(pattern=r'^[0-9]{6}$')
+
+
+def _login_owner(db, payload):
+    if email_only():
+        if payload.phone is not None:
+            raise HTTPException(422, 'Use email only')
+        if OTP_DEBUG or not resend_mail.enabled():
+            raise HTTPException(503, 'Email unavailable')
+        owner = mailbox_owner(payload.email)
+        return owner, pg_otp.digest('email-only-login', owner)
+    if not payload.phone:
+        raise HTTPException(422, 'Missing account identifier')
+    return payload.phone, _linked_destination(db, payload)
 
 
 def _linked_destination(db, payload):
@@ -1443,18 +1468,18 @@ def _linked_destination(db, payload):
 @app.post('/auth/email/login/request')
 def request_email_login(payload: EmailLogin, request: Request, db: Session = Depends(get_db)):
     _enforce_ip_rate(request, 'email-login-request', OTP_REQUEST_IP_LIMIT)
-    destination = _linked_destination(db, payload)
+    owner, destination = _login_owner(db, payload)
     db.close()  # never hold a connection across the provider call
     result = {'delivery': 'email', 'expires_in_seconds': OTP_TTL_MINUTES * 60}
     # Unmatched pairs get the same cooldown, but can never displace a real OTP.
-    key = payload.phone if destination else _email_binding(payload.phone, payload.email)
+    key = owner if destination else _email_binding(payload.phone, payload.email)
     challenge, retry = EMAIL_LOGIN_STORE.issue(key, False, destination)
     if not challenge:
         raise HTTPException(429, 'Please wait', headers={'Retry-After': str(retry)})
     if not destination:
         return result
     if (not challenge.code or not resend_mail.send(payload.email, challenge.code)
-            or not EMAIL_LOGIN_STORE.accept(payload.phone, challenge, None)):
+            or not EMAIL_LOGIN_STORE.accept(owner, challenge, None)):
         raise HTTPException(503, 'Email unavailable', headers={'Retry-After': str(OTP_RESEND_SECONDS)})
     return result
 
@@ -1462,11 +1487,11 @@ def request_email_login(payload: EmailLogin, request: Request, db: Session = Dep
 @app.post('/auth/email/login/verify')
 def verify_email_login(payload: EmailLoginProof, request: Request, db: Session = Depends(get_db)):
     _enforce_ip_rate(request, 'email-login-verify', OTP_VERIFY_IP_LIMIT)
-    destination = _linked_destination(db, payload)
+    owner, destination = _login_owner(db, payload)
     if not destination:
         raise HTTPException(400, 'Request an OTP before verifying.')
-    EMAIL_LOGIN_STORE.verify(payload.phone, payload.code, destination)
-    return _patient_session(payload.phone, phone_verified=False)
+    EMAIL_LOGIN_STORE.verify(owner, payload.code, destination)
+    return _patient_session(owner, phone_verified=False)
 
 
 def _patient_session(phone: str, *, phone_verified: bool = True):

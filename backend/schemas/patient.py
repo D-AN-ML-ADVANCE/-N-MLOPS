@@ -1,5 +1,5 @@
 import unicodedata
-from typing import Literal
+from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, Field, StrictBool
 
@@ -46,7 +46,7 @@ class PatientCreate(BaseModel):
     additional_member: StrictBool = False
     name: str = Field(..., min_length=1, max_length=120)
     age: int = Field(..., ge=1, le=120)
-    phone: PatientPhone
+    phone: PatientPhone | Annotated[str, Field(pattern=r"^em_[a-f0-9]{64}$")]
     department: Department
     symptoms: str | None = Field(default=None, max_length=1000)
     priority: Literal["regular"] | None = None

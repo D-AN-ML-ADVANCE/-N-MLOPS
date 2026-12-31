@@ -38,7 +38,8 @@ from models.department import Department
 from models.patient import Patient
 from models.user import User
 import operations
-from phone_numbers import PatientPhone
+from phone_numbers import PatientPhone, email_only, mailbox_owner
+from pydantic import EmailStr, model_validator
 from models.room_twin import Assignment, ClinicalStep, Room, RoomEvent, RoomService, RoomShift, RoomStaffAssignment, RoomState
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
@@ -1404,7 +1405,20 @@ class VisitCreate(BaseModel):
     additional_member: bool = Field(default=False, strict=True)
     name: str = Field(..., min_length=1, max_length=120)
     age: int
-    phone: PatientPhone
+    phone: PatientPhone | None = None
+    email: EmailStr | None = None
+
+    @model_validator(mode='after')
+    def resolve_owner(self):
+        if email_only():
+            if self.phone is not None or not self.email:
+                raise ValueError('Use email only')
+            self.phone = mailbox_owner(self.email)
+            self.email = None
+        elif not self.phone or self.email is not None:
+            raise ValueError('Invalid account identifier')
+        return self
+
     service: str = Field(..., min_length=1, max_length=50)
     priority: Literal["emergency", "elderly", "pregnant", "follow_up", "regular"] | None = Field(default="regular")
     symptoms: str | None = Field(default=None, max_length=1000)
