@@ -48,8 +48,14 @@ import { roomLabelLinesFor } from "@/lib/clinic2d-i18n";
 // ---------------------------------------------------------------- constants
 export const GARDENS = [{ x: 532, y: 186 }, { x: 657, y: 438 }] as const;
 const liftCourt = { x: 532, y: 312, w: ROOM_W, h: ROOM_H };
-const hedges = GARDENS.flatMap(({ x, y }) => [4, 54].map(dx => ({
-  x: x + dx, y: y + 5, w: 22, h: 36,
+// The scene, foliage and collision geometry share these exact planter footprints.
+export const exteriorBeds = [
+  ...[-74, 1240].flatMap(x => [12, 212, 566, 766].map(y => ({ x, y, w: 34, h: 144 }))),
+  ...[10, 204, 398, 842, 1036].map(x => ({ x, y: -48, w: 150, h: 32 })),
+  ...[570, 658].map(x => ({ x, y: 1005, w: 42, h: 23 })),
+];
+export const hedges = GARDENS.flatMap(({ x, y }) => [4, 54].map(dx => ({
+  x: x + dx, y: y + 5, w: 22, h: 36, side: dx === 4 ? 1 : -1,
 })));
 
 export const S = METRES_PER_UNIT; // metres per SVG px in 3D
@@ -262,15 +268,10 @@ export function buildFloors(rooms: ClinicRoom[]): FloorSets {
   landscape(1190, 40, 42, 756, 0.035, paving);
   landscape(-32, 796, 1264, 42, 0.035, paving);
 
-  for (const x of [-74, 1240]) {
-    for (const y of [12, 212, 566, 766]) {
-      landscape(x, y, 34, 144, 0.18, paving);
-      landscape(x + 4, y + 4, 26, 136, 0.45, "#467967");
-    }
-  }
-  for (const x of [10, 204, 398, 842, 1036]) {
-    landscape(x, -48, 150, 32, 0.18, paving);
-    landscape(x + 4, -44, 142, 24, 0.38, "#54876a");
+  for (const {x, y, w, h} of exteriorBeds) {
+    landscape(x, y, w, h, .24, "#bfa88a");
+    landscape(x + 1, y + 1, w - 2, h - 2, .29, "#f0e4ce");
+    landscape(x + 3, y + 3, w - 6, h - 6, .30, "#655649");
   }
   landscape(liftCourt.x, liftCourt.y, ROOM_W, ROOM_H, 0.04, paving);
   for (const { x, y } of GARDENS) {
@@ -279,8 +280,9 @@ export function buildFloors(rooms: ClinicRoom[]): FloorSets {
     for (const dy of [3, 18, 33]) landscape(x + 28, y + dy, 24, 13, 0.055, paving);
   }
   for (const { x, y, w, h } of hedges) {
-    landscape(x, y, w, h, 0.22, "#487e62");
-    landscape(x + 2, y + 2, w - 4, h - 4, 0.56, "#699e69");
+    landscape(x, y, w, h, .39, "#ab724a");
+    landscape(x + 1, y + 1, w - 2, h - 2, .44, "#f1ddbd");
+    landscape(x + 2, y + 2, w - 4, h - 4, .45, "#5a4838");
   }
   // Stone crosswalk and brass inlays stay below the 0.06 m ribbon.
   landscape(235, 963, 800, 36, 0.052, "#f3f1e9");
@@ -524,7 +526,7 @@ const toAABB = (b: Pick<BoxSpec, "cx" | "cz" | "w" | "d" | "tag">): AABB =>
  * the main entrance and ER yard if it wants a hard world bound.
  */
 export function buildColliders(rooms: ClinicRoom[]): AABB[] {
-  const out: AABB[] = [liftCourt, ...hedges].map(rect => {
+  const out: AABB[] = [liftCourt, ...hedges, ...exteriorBeds].map(rect => {
     const { cx, cz, w, d } = rectToWorld(rect);
     const tag = rect === liftCourt ? "wall:lift-court" : "wall:garden-hedge";
     return toAABB({ cx, cz, w, d, tag });

@@ -57,7 +57,9 @@ function architecture(fullRoof: boolean, night: boolean) {
           : [cx + v, y, cz + u, depth, height, width, color]);
       }
       const count = Math.round(span / 3.2), bay = span / count;
-      strip(0, soffit + .16, 0, span + .8, .32, .8, teal);
+      // Wrap the slab from the outside. Its underside used to share a plane
+      // with the inner half of this band; only the long sides own the corners.
+      strip(0, soffit + .16, .2, horizontal ? span + .8 : span, .32, .4, teal);
       strip(0, top, 0, span + 1.2, .36, 1.2, porcelain);
       strip(0, top + .26, 0, span + .4, .16, .4, steel);
       for (let floor = 0; floor < 2; floor++) {

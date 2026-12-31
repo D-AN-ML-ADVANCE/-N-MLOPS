@@ -27,7 +27,7 @@ const SECTIONS: { heading: string; body: string[] }[] = [
   {
     heading: "What the public can see",
     body: [
-      "The public OPD board shows department names, doctor names, consultation rooms, timings, and queue length numbers. It never shows patient names, phone numbers, or reasons for visit. Your personal dashboard is unlocked only by verifying your own mobile number with an OTP.",
+      "The public OPD board shows department names, doctor names, consultation rooms, timings, and queue length numbers. It never shows patient names, phone numbers, or reasons for visit. Verify your mobile number first. You can then link an email for future sign-ins. We keep a keyed fingerprint of the link and send the email address and code to Resend for delivery.",
     ],
   },
   {

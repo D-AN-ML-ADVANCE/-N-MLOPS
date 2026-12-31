@@ -57,11 +57,69 @@ const SECTION_LOGIN_ROUTES = {
   patient: "/login/patient",
 } as const;
 
+import type { PhoneConfig } from "@/lib/firebase-phone";
+
+type Challenge = { challenge_id: string; method: "totp" | "sms"; firebase?: PhoneConfig };
+const registeredPhone = {
+  vi: "Nhập số đã đăng ký với bệnh viện, gồm mã quốc gia. Số này không thay đổi hồ sơ. Firebase sẽ gửi SMS.",
+  en: "Enter your registered number including country code. This does not change your profile. Firebase will send an SMS.",
+  hi: "देश कोड सहित पंजीकृत नंबर डालें। प्रोफ़ाइल नहीं बदलेगी। Firebase SMS भेजेगा।",
+  es: "Introduce tu número registrado con prefijo internacional. Tu perfil no cambiará. Firebase enviará un SMS.",
+  fr: "Saisissez le numéro enregistré avec indicatif international. Votre profil ne changera pas. Firebase enverra un SMS.",
+  zh: "请输入已登记的手机号（含国际区号）。此操作不会更改资料。Firebase 将发送短信。",
+};
+
+const MFA = {
+  en: {
+    totp: "Enter the current code from your authenticator app within 5 minutes.",
+    sms: "Enter the code sent by SMS within 5 minutes.",
+    back: "Back to sign in",
+    invalid: "Incorrect or expired code. Try again or sign in again.",
+    unavailable: "Verification is unavailable. Try later or contact your administrator.",
+  },
+  vi: {
+    totp: "Trong vòng 5 phút, nhập mã hiện tại từ ứng dụng xác thực.",
+    sms: "Nhập mã nhận qua SMS trong vòng 5 phút.",
+    back: "Quay lại đăng nhập",
+    invalid: "Mã sai hoặc hết hạn. Hãy thử lại hoặc đăng nhập lại.",
+    unavailable: "Không thể xác thực. Hãy thử lại sau hoặc liên hệ quản trị viên.",
+  },
+  hi: {
+    totp: "5 मिनट के भीतर अपने ऑथेंटिकेटर ऐप का मौजूदा कोड दर्ज करें।",
+    sms: "SMS से मिला कोड 5 मिनट के भीतर दर्ज करें।",
+    back: "लॉगिन पर वापस जाएँ",
+    invalid: "कोड गलत है या उसकी अवधि समाप्त हो गई है। फिर से कोशिश करें या दोबारा लॉगिन करें।",
+    unavailable: "सत्यापन उपलब्ध नहीं है। बाद में कोशिश करें या व्यवस्थापक से संपर्क करें।",
+  },
+  fr: {
+    totp: "Saisissez le code actuel de votre application d’authentification dans les 5 minutes.",
+    sms: "Saisissez le code reçu par SMS dans les 5 minutes.",
+    back: "Retour à la connexion",
+    invalid: "Code incorrect ou expiré. Réessayez ou reconnectez-vous.",
+    unavailable: "Vérification indisponible. Réessayez plus tard ou contactez votre administrateur.",
+  },
+  es: {
+    totp: "Introduce el código actual de tu aplicación de autenticación en los próximos 5 minutos.",
+    sms: "Introduce el código recibido por SMS en los próximos 5 minutos.",
+    back: "Volver al inicio de sesión",
+    invalid: "Código incorrecto o caducado. Inténtalo de nuevo o vuelve a iniciar sesión.",
+    unavailable: "Verificación no disponible. Inténtalo más tarde o contacta con tu administrador.",
+  },
+  zh: {
+    totp: "请在 5 分钟内输入身份验证器应用中的当前验证码。",
+    sms: "请在 5 分钟内输入短信验证码。",
+    back: "返回登录",
+    invalid: "验证码错误或已过期。请重试或重新登录。",
+    unavailable: "暂时无法验证。请稍后重试或联系管理员。",
+  },
+};
+
 export default function SectionLoginClient() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useParams<{ section?: string }>();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const mfa = MFA[locale];
 
   const rawSection = params?.section ?? "";
   const isPortal = (PORTAL_SECTIONS as readonly string[]).includes(rawSection);
@@ -76,24 +134,36 @@ export default function SectionLoginClient() {
   const [visible, show] = useState(false);
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
-  // Synchronous single-flight guard: `busy` state is not visible to a second
-  // click/Enter in the same tick, so a fast double submit would burn two
-  // staff-login attempts against the per-IP rate limit.
-  const submitInFlight = useRef(false);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const otpInput = useRef<HTMLInputElement>(null);
+  const phoneInput = useRef<HTMLInputElement>(null);
+  const captcha = useRef<HTMLDivElement>(null);
+  const confirmation = useRef<((code: string) => Promise<string>) | null>(null);
+  const [smsSent, setSmsSent] = useState(false);
+  const needsPhone = !!challenge?.firebase && !smsSent;
+  // Also guards against two submissions before busy renders.
+  const pending = useRef<AbortController | null>(null);
   const [error, setError] = useState("");
   const [netFailure, setNetFailure] = useState<FailureState | null>(null);
   const [mismatchRole, setMismatchRole] = useState<PortalRole | null>(null);
 
-  // Same client component is reused when navigating between sections
-  // (e.g. the role-mismatch link /login/admin -> /login/staff); without
-  // this reset the previous section's PIN/error/mismatch box (linking
-  // to itself) would leak into the new section's form.
-  useEffect(() => {
+  function resetLogin() {
+    pending.current?.abort();
+    pending.current = null;
+    setBusy(false);
+    setChallenge(null);
+    confirmation.current = null;
+    setSmsSent(false);
     show(false);
     setPin("");
     setError("");
     setNetFailure(null);
     setMismatchRole(null);
+  }
+
+  useEffect(() => {
+    resetLogin();
+    return () => pending.current?.abort();
   }, [section]);
 
   useEffect(() => {
@@ -113,7 +183,6 @@ export default function SectionLoginClient() {
     try {
       router.push(await patientLandingRoute(patientSession.phone));
     } finally {
-      submitInFlight.current = false;
       setBusy(false);
     }
   }
@@ -124,31 +193,81 @@ export default function SectionLoginClient() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending.current) return;
     setError("");
     setNetFailure(null);
     setMismatchRole(null);
 
     const trimmedCode = code.trim();
-    // Mirror backend StaffLoginRequest bounds (min_length=4, max_length=40)
-    // so out-of-range codes fail locally with the same generic error
-    // instead of a guaranteed-reject round trip.
-    if (!trimmedCode || trimmedCode.length < 4 || trimmedCode.length > 40 || pin.length < 4) {
+    const otp = otpInput.current?.value ?? "";
+    if (needsPhone) {
+      if (!/^\+[1-9]\d{7,14}$/.test(phoneInput.current?.value.trim() ?? "")) {
+        setError(registeredPhone[locale]);
+        return;
+      }
+    } else if (challenge) {
+      if (!/^\d{6}$/.test(otp)) {
+        setError(t("verify.otpPlaceholder"));
+        return;
+      }
+      if (otpInput.current) otpInput.current.value = "";
+    } else if (trimmedCode.length < 4 || trimmedCode.length > 40 || pin.length < 4) {
       setError(t("login.errorInvalid"));
       return;
     }
 
-    if (submitInFlight.current) return;
-    submitInFlight.current = true;
+    const request = new AbortController();
+    pending.current = request;
     setBusy(true);
     try {
-      const response = await fetchWithTimeout(apiUrl("/auth/staff-login"), {
+      if (needsPhone && challenge?.firebase && captcha.current && phoneInput.current) {
+        const phone = phoneInput.current.value.trim();
+        const { sendFirebase } = await import("@/lib/firebase-phone");
+        if (request.signal.aborted) return;
+        if (!challenge.firebase.prefixes.some(prefix => phone.startsWith(prefix))) {
+          setError(mfa.unavailable);
+          return;
+        }
+        const confirm = await sendFirebase(challenge.firebase, phone, locale, captcha.current, request.signal);
+        if (request.signal.aborted) return;
+        confirmation.current = confirm;
+        setSmsSent(true);
+        return;
+      }
+      const proof = challenge?.firebase ? { id_token: await confirmation.current?.(otp) } : { otp };
+      if (request.signal.aborted) return;
+      const endpoint = challenge ? "/auth/staff-verify" : "/auth/staff-login";
+      const response = await fetchWithTimeout(apiUrl(endpoint), {
         method: "POST",
+        signal: request.signal,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ employee_code: trimmedCode, pin, portal: section }),
+        body: JSON.stringify(challenge
+          ? { challenge_id: challenge.challenge_id, ...proof, portal: section }
+          : { employee_code: trimmedCode, pin, portal: section }),
       });
 
       const data = await response.json().catch(() => null);
+      if (request.signal.aborted) return;
 
+      if (response.status === 202) {
+        setPin("");
+        show(false);
+        if (!challenge && typeof data?.challenge_id === "string" && data.challenge_id.trim() &&
+            (data.method === "totp" || data.method === "sms")) {
+          setChallenge({ challenge_id: data.challenge_id, method: data.method, firebase: data.firebase });
+        } else {
+          setError(mfa.unavailable);
+        }
+        return;
+      }
+      if (response.status === 503) {
+        setError(mfa.unavailable);
+        return;
+      }
+      if (challenge && response.status === 401) {
+        setError(mfa.invalid);
+        return;
+      }
       if (response.status === 429) {
         setError(t("login.errorRateLimited"));
         return;
@@ -181,13 +300,18 @@ export default function SectionLoginClient() {
       });
       router.replace(ROLE_ROUTES[role]);
     } catch (err) {
+      if (request.signal.aborted) return;
+      if (challenge?.firebase) {
+        setError(needsPhone ? mfa.unavailable : mfa.invalid);
+        return;
+      }
       const mapped = classifyFailure(err, "login.errorUnreachable");
       if (mapped) setNetFailure(mapped);
     } finally {
-      // Release the synchronous single-flight guard, or every later submit on
-      // this mounted form (new PIN, section switch) is silently swallowed.
-      submitInFlight.current = false;
-      setBusy(false);
+      if (pending.current === request) {
+        pending.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -235,7 +359,7 @@ export default function SectionLoginClient() {
               <h1 className="flex min-h-10 items-center text-xl font-extrabold leading-tight tracking-tight text-ink sm:text-2xl">
                 {t(TITLE_KEYS[section])}
               </h1>
-              <p className="mt-2 text-sm text-ink-subtle">{t(SUBTITLE_KEYS[section])}</p>
+              <p className="mt-2 text-sm text-ink-subtle">{needsPhone ? registeredPhone[locale] : challenge ? mfa[challenge.method] : t(SUBTITLE_KEYS[section])}</p>
             </div>
 
             {section === "patient" ? (
@@ -306,49 +430,79 @@ export default function SectionLoginClient() {
               </div>
             ) : (
               <form id="section-login-form" onSubmit={handleSubmit} aria-busy={busy} className="space-y-4 p-4 sm:p-6">
-                <AccessHelp />
-                <div>
-                  <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
-                    {t("login.employeeCode")}
-                  </label>
-                  <input
-                    id="employee-code"
-                    name="employee_code"
-                    type="text"
-                    autoComplete="username"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    value={code}
-                    onChange={(e) => setCode(e.target.value.toUpperCase())}
-                    placeholder={t("login.employeeCode")}
-                    disabled={busy}
-                    className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold uppercase tracking-wide text-ink outline-none transition motion-reduce:transition-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
-                    autoFocus
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="pin" className="mb-2 block text-sm font-semibold text-slate-700">
-                    {t("login.pin")}
-                  </label>
-                  <div className="relative"><input
-                    id="pin"
-                    name="pin"
-                    type={visible ? "text" : "password"}
-                    inputMode="numeric"
-                    autoComplete="current-password"
-                    maxLength={8}
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-                    placeholder={t("login.pinPlaceholder")}
-                    disabled={busy}
-                    className="w-full rounded-xl border border-border bg-surface pl-4 pr-12 py-3 text-base tracking-[0.25em] text-ink outline-none transition motion-reduce:transition-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
-                  />
-                    <button type="button" aria-label={t("login.pin")} aria-pressed={visible} onClick={()=>show(!visible)} className="absolute right-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-lg text-info">
-                      {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
-                    </button>
+                {needsPhone ? (
+                  <div>
+                    <label htmlFor="staff-phone" className="mb-2 block text-sm font-semibold text-ink">{t("check.phoneLabel")}</label>
+                    <input ref={phoneInput} id="staff-phone" type="tel" autoComplete="tel" readOnly={busy} autoFocus
+                      placeholder="+84…" maxLength={16} className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-base text-ink" />
+                    <div ref={captcha} />
                   </div>
-                </div>
+                ) : challenge ? (
+                  <div>
+                    <label htmlFor="staff-otp" className="mb-2 block text-sm font-semibold text-ink">
+                      {t("verify.otpLabel")}
+                    </label>
+                    <input
+                      ref={otpInput}
+                      id="staff-otp"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      placeholder={t("verify.otpPlaceholder")}
+                      onChange={(e) => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, ""); }}
+                      readOnly={busy}
+                      autoFocus
+                      className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-base text-ink focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <AccessHelp />
+                    <div>
+                      <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
+                        {t("login.employeeCode")}
+                      </label>
+                      <input
+                        id="employee-code"
+                        name="employee_code"
+                        type="text"
+                        autoComplete="username"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        value={code}
+                        onChange={(e) => setCode(e.target.value.toUpperCase())}
+                        placeholder={t("login.employeeCode")}
+                        disabled={busy}
+                        className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-sm font-semibold uppercase tracking-wide text-ink outline-none transition motion-reduce:transition-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                        autoFocus
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="pin" className="mb-2 block text-sm font-semibold text-slate-700">
+                        {t("login.pin")}
+                      </label>
+                      <div className="relative"><input
+                        id="pin"
+                        name="pin"
+                        type={visible ? "text" : "password"}
+                        inputMode="numeric"
+                        autoComplete="current-password"
+                        maxLength={8}
+                        value={pin}
+                        onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
+                        placeholder={t("login.pinPlaceholder")}
+                        disabled={busy}
+                        className="w-full rounded-xl border border-border bg-surface pl-4 pr-12 py-3 text-base tracking-[0.25em] text-ink outline-none transition motion-reduce:transition-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500"
+                      />
+                        <button type="button" aria-label={t("login.pin")} aria-pressed={visible} onClick={()=>show(!visible)} className="absolute right-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-lg text-info">
+                          {visible ? <EyeOff size={18}/> : <Eye size={18}/>}
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
 
                 {error && (
                   <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
@@ -406,8 +560,15 @@ export default function SectionLoginClient() {
                   disabled={busy}
                   className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-200 transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {busy ? t("login.signingIn") : t("login.submit")}
+                  {needsPhone ? t("verify.sendOtp") : challenge
+                    ? t(busy ? "verify.verifying" : "verify.verify")
+                    : t(busy ? "login.signingIn" : "login.submit")}
                 </button>
+                {challenge && (
+                  <button type="button" onClick={resetLogin} className="min-h-11 w-full text-sm font-semibold text-info hover:underline">
+                    {mfa.back}
+                  </button>
+                )}
               </form>
             )}
           </div>

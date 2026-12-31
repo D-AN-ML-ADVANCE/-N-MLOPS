@@ -71,5 +71,5 @@ def test_loop3B_pg_storm_200_intake_20_threads_no_dup_gap_no_500(pg_client, db_s
                              main.Patient.token_number).all())
     assert len(rows) == 200, len(rows)
     assert len({(d, str(td), tn) for d, td, tn in rows}) == 200
-    assert len(token_days) == 1, token_days  # single IST day for the whole storm
+    assert len(token_days) == 1, token_days  # single ICT day for the whole storm
     print(f"\n[loop3B-PG] intake200_pg={elapsed:.2f}s token_days={token_days}")

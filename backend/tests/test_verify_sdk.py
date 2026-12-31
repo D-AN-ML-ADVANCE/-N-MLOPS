@@ -16,6 +16,7 @@ BASE = f"https://verify.twilio.com/v2/Services/{SERVICE}"
 
 @pytest.fixture
 def transport(monkeypatch):
+    monkeypatch.setenv('OTP_SMS_PROVIDER', 'twilio')  # isolated legacy adapter test only
     monkeypatch.setattr(main, "OTP_DEBUG", False)
     monkeypatch.setenv("TWILIO_ACCOUNT_SID", ACCOUNT)
     monkeypatch.setenv("TWILIO_AUTH_TOKEN", "dummy")

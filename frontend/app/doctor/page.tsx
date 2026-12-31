@@ -1,6 +1,9 @@
 "use client";
 
-import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
+import OperationsDesk from "@/components/OperationsDesk";
+import { operationCopy, type OperationContext } from "@/components/OperationContext";
+
+import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/PortalGuard";
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
@@ -63,6 +66,7 @@ type DoctorData = {
   specialization: string | null;
   room_number: string;
   is_available: boolean;
+  availability_version: number;
   department_id: number;
   department_name: string;
   department_code: string;
@@ -77,10 +81,15 @@ type DepartmentData = {
 };
 
 export default function DoctorPortalPage() {
-  return <PortalGuard access="staff"><Workspace /></PortalGuard>;
+  return <PortalGuard access="staff"><GuardedWorkspace /></PortalGuard>;
 }
 
-function Workspace() {
+function GuardedWorkspace() {
+  const ops = usePortalOperations();
+  return ops ? <Workspace ops={ops} /> : null;
+}
+
+function Workspace({ ops }: { ops: OperationContext }) {
   const router = useRouter();
   const { t, locale } = useI18n();
   // Localized department label: known department codes come from the shared
@@ -88,8 +97,15 @@ function Workspace() {
   const deptLabel = (code: string | null | undefined, fallback: string) =>
     code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
   const session = usePortalSession();
-  const [selectedDept, setSelectedDept] = useState("cardiology");
+  const staffCan = (capability: string) => ops.role === "staff" && (!ops.enabled || ops.capabilities.includes(capability));
+  const canQueue = !ops.enabled || staffCan("queue");
+  const canConsult = !ops.enabled || staffCan("doctor");
+  const canReadPatients = canQueue || canConsult || staffCan("priority") || staffCan("dispatch") || staffCan("intake");
+  const [chosenDept, setSelectedDept] = useState("cardiology");
   const [departments, setDepartments] = useState<DepartmentData[]>([]);
+  const selectedDept = ops.enabled
+    ? departments.find(d => d.id === ops.department_id && d.is_active)?.code ?? ""
+    : chosenDept;
   const [doctors, setDoctors] = useState<DoctorData[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [loading, setLoading] = useState(true);
@@ -125,17 +141,18 @@ function Workspace() {
 
   // Load departments and doctors on mount
   useEffect(() => {
+    if (!canReadPatients) return;
     const fetchMeta = async () => {
       try {
         const [deptRes, docRes] = await Promise.all([
           fetchWithTimeout(apiUrl("/departments")),
-          fetchWithTimeout(apiUrl("/doctors")),
+          canConsult ? fetchWithTimeout(apiUrl("/doctors")) : null,
         ]);
         if (deptRes.ok) {
           const deptData: DepartmentData[] = await deptRes.json();
           if (deptData.length > 0) setDepartments(deptData);
         }
-        if (docRes.ok) {
+        if (docRes?.ok) {
           const docData: DoctorData[] = await docRes.json();
           setDoctors(docData);
         }
@@ -152,14 +169,14 @@ function Workspace() {
       }
     };
     fetchMeta();
-  }, [t]);
+  }, [canReadPatients, canConsult, t]);
 
-  const deptList = departments.length > 0
+  const deptList = ops.enabled ? departments.filter(d => d.id === ops.department_id && d.is_active).map(d => ({ id: d.code, name: d.name })) : departments.length > 0
     ? departments.map(d => ({ id: d.code, name: d.name }))
     : DEPARTMENTS.map(d => ({ id: d.id, name: d.name }));
 
-  const assignedDoctor = doctors.find(
-    (d) => d.department_code === selectedDept
+  const departmentDoctor = doctors.find(
+    (d) => d.department_code === selectedDept && (!ops.enabled || (canConsult && d.id === ops.doctor_id && d.department_id === ops.department_id))
   );
 
   const currentOpd = {
@@ -176,36 +193,59 @@ function Workspace() {
     // is loading (or a department has no doctor assigned) the header shows a
     // neutral placeholder instead of the sample constants' names, which read
     // as if "Dr. Sharma, Room 204" ran every department.
-    doctor: assignedDoctor?.name || t("doctor.fallbackDoctor"),
-    room: assignedDoctor?.room_number || t("doctor.fallbackRoom"),
+    doctor: departmentDoctor ? `${departmentDoctor.name} · #${departmentDoctor.id}` : t("doctor.fallbackDoctor"),
+    room: departmentDoctor?.room_number || t("doctor.fallbackRoom"),
   };
 
+  const assignedDoctor = departmentDoctor;
+  const canSetAvailability = canConsult;
   const isDoctorAvailable = assignedDoctor ? assignedDoctor.is_available : true;
 
   const handleToggleAvailability = async (): Promise<boolean> => {
-    if (!assignedDoctor || actionLoading || actionInFlightRef.current) return false;
+    if (!canSetAvailability || !assignedDoctor || actionLoading || actionInFlightRef.current) return false;
     actionInFlightRef.current = true;
     setActionLoading(true);
     try {
-      const res = await portalFetch(`/doctors/${assignedDoctor.id}/toggle-availability`, {
+      const res = await portalFetch(`/doctors/${assignedDoctor.id}/availability`, {
         method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_available: !assignedDoctor.is_available, expected_version: assignedDoctor.availability_version }),
       });
+      if (res.status === 409) {
+        setRetryAction(null);
+        const refreshDoctors = async (): Promise<boolean> => {
+          try {
+            const response = await portalFetch("/doctors");
+            if (!response.ok) throw new Error();
+            setDoctors(await response.json());
+            setMessage({ text: operationCopy[locale].conflict, type: "error" });
+            setRetryAction(null);
+            return true;
+          } catch {
+            setDoctors([]);
+            setMessage({ text: t("doctor.errorAvailabilityUnreachable"), type: "error" });
+            setRetryAction(() => refreshDoctors);
+            return false;
+          }
+        };
+        return await refreshDoctors();
+      }
       if (res.ok) {
         const updated = await res.json().catch(() => null);
-        if (!updated || typeof updated.is_available !== "boolean") {
+        if (updated?.id !== assignedDoctor.id || !Number.isInteger(updated.availability_version) || typeof updated.is_available !== "boolean") {
           setMessage({ text: t("doctor.errorAvailabilityUnconfirmed"), type: "error" });
           setRetryAction(() => handleToggleAvailability);
           return false;
         }
         setDoctors((prev) =>
-          prev.map((d) => (d.id === updated.id ? { ...d, is_available: updated.is_available } : d))
+          prev.map((d) => (d.id === updated.id ? { ...d, is_available: updated.is_available, availability_version: updated.availability_version } : d))
         );
         const statusLabel = updated.is_available
           ? t("doctor.statusAvailable")
           : t("doctor.statusOnBreak");
         setMessage({
           text: t("doctor.availabilitySet", {
-            name: updated.name,
+            name: assignedDoctor.name,
             status: statusLabel,
           }),
           type: "info",
@@ -245,14 +285,14 @@ function Workspace() {
   const recoveryFocusRef = useRef<HTMLHeadingElement | null>(null);
 
   const fetchDepartmentPatients = useCallback(async function fetchDepartmentPatientsImpl(): Promise<boolean> {
-    if (inFlight.current) return false;
+    if (!selectedDept || !canReadPatients || inFlight.current) return false;
 
     inFlight.current = true;
     const controller = new AbortController();
     abortRef.current = controller;
 
     try {
-      const response = await portalFetch(`/patients?department=${selectedDept}&today=true`, {
+      const response = await portalFetch(`/patients?department=${encodeURIComponent(selectedDept)}&today=true`, {
         signal: controller.signal,
       });
       if (!response.ok) {
@@ -290,11 +330,11 @@ function Workspace() {
         setLoading(false);
       }
     }
-  }, [selectedDept, t]);
+  }, [selectedDept, canReadPatients, t]);
 
   // Staff console is gated: employees sign in with their code + PIN.
   useEffect(() => {
-
+    if (!canReadPatients || !selectedDept) return;
     fetchDepartmentPatients();
 
     let timer: ReturnType<typeof setInterval> | null = null;
@@ -333,7 +373,7 @@ function Workspace() {
       // and the console shows stale data until the next poll.
       inFlight.current = false;
     };
-  }, [fetchDepartmentPatients]);
+  }, [fetchDepartmentPatients, canReadPatients, selectedDept]);
 
   // Action feedback moves focus to the banner (success and error) so the outcome
   // is announced and focus is not lost when the trigger unmounts; repeated
@@ -399,13 +439,13 @@ function Workspace() {
   // QUEUE ACTIONS
   // --------------------------------------------------
   const handleCallNext = async (): Promise<boolean> => {
-    if (actionInFlightRef.current) return false;
+    if (!selectedDept || !canQueue || actionInFlightRef.current) return false;
     actionInFlightRef.current = true;
     setActionLoading(true);
     setMessage(null);
     setCallAnnouncement(t("doctor.announceCalling"));
     try {
-      const res = await portalFetch(`/patients/call-next?department=${selectedDept}`, {
+      const res = await portalFetch(`/patients/call-next?department=${encodeURIComponent(selectedDept)}`, {
         method: "PUT",
       });
       const data = await res.json().catch(() => null);
@@ -452,7 +492,7 @@ function Workspace() {
     patientId: number,
     action: "consult" | "complete" | "skip" | "call" | "requeue"
   ): Promise<boolean> => {
-    if (actionInFlightRef.current) return false;
+    if (!(action === "consult" || action === "complete" ? canConsult : canQueue) || actionInFlightRef.current) return false;
     actionInFlightRef.current = true;
     setActionLoading(true);
     setMessage(null);
@@ -524,7 +564,7 @@ function Workspace() {
   }
 
   const saveAftercare: Save = async (id, body, success, failure) => {
-    if (session?.role !== "staff" || actionInFlightRef.current) return;
+    if (!staffCan("expected_token" in body ? "doctor" : "pharmacy") || actionInFlightRef.current) return;
     actionInFlightRef.current = true;
     setActionLoading(true);
     setMessage(null);
@@ -548,7 +588,7 @@ function Workspace() {
   };
 
   async function submitCare(visit: Visit, target: string, step?: number, next_targets: string[] = []) {
-    if (session?.role !== "staff" || actionInFlightRef.current) return;
+    if (!staffCan(step === undefined ? "doctor" : "clinical") || actionInFlightRef.current) return;
     actionInFlightRef.current = true;
     setActionLoading(true);
     setMessage(null);
@@ -581,7 +621,7 @@ function Workspace() {
   }
 
   async function confirmPriority(patient: Patient, priority: string) {
-    if (actionInFlightRef.current || patient.status !== "waiting") return;
+    if (!staffCan("priority") || actionInFlightRef.current || patient.status !== "waiting") return;
     actionInFlightRef.current = true;
     setActionLoading(true);
     setMessage(null);
@@ -684,19 +724,22 @@ function Workspace() {
           <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-4">
             <LanguageSwitcher />
             {/* Live Polling Status */}
-            <div className="flex items-center gap-2 text-xs font-medium text-ink-subtle">
+            {canReadPatients && <div className="flex items-center gap-2 text-xs font-medium text-ink-subtle">
               <span
                 className={`h-2 w-2 rounded-full ${message?.type === "error" ? "bg-rose-500" : "bg-emerald-500"}`}
               />
               <span aria-live="off" className="hidden md:inline">
                 {t("doctor.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
               </span>
-            </div>
+            </div>}
 
             {/* Doctor Availability Toggle */}
-            <button type="button"
+            {ops.enabled && canSetAvailability && departments.length > 0 && !assignedDoctor && (
+              <span className="text-xs text-warning">{operationCopy[locale].link}</span>
+            )}
+            {canSetAvailability && assignedDoctor && <button type="button"
               onClick={handleToggleAvailability}
-              disabled={actionLoading}
+              disabled={actionLoading || !Number.isInteger(assignedDoctor.availability_version)}
               className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                 isDoctorAvailable
                   ? "bg-emerald-50 text-success border border-emerald-200"
@@ -704,8 +747,9 @@ function Workspace() {
               }`}
             >
               <span className={`h-2 w-2 rounded-full ${isDoctorAvailable ? "bg-emerald-500" : "bg-amber-500"}`} />
+              {assignedDoctor.name} · #{assignedDoctor.id} ·{" "}
               {isDoctorAvailable ? t("doctor.doctorAvailable") : t("doctor.doctorOnBreak")}
-            </button>
+            </button>}
 
             <button type="button"
               onClick={() => {
@@ -730,8 +774,9 @@ function Workspace() {
 
       {/* MAIN CONSOLE BODY */}
       <div className="mx-auto max-w-7xl px-6 py-8">
+        <OperationsDesk />
         {/* DEPARTMENT SELECTOR TABS */}
-        <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-border pb-4">
+        {canReadPatients && <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-border pb-4">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-700 mr-2">
             {t("doctor.selectDepartment")}
           </span>
@@ -746,7 +791,7 @@ function Workspace() {
                   setMessage(null);
                   setConfirmTarget(null);
                 }}
-                disabled={actionLoading}
+                disabled={actionLoading || isSelected}
                 className={`min-w-0 max-w-full whitespace-normal break-words rounded-xl px-4 py-2 text-left text-xs font-bold transition-all disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
                   isSelected
                     ? "bg-blue-600 text-white shadow-md shadow-blue-200"
@@ -757,7 +802,7 @@ function Workspace() {
               </button>
             );
           })}
-        </div>
+        </div>}
 
         {/* FEEDBACK BANNER */}
         {message && (
@@ -820,7 +865,7 @@ function Workspace() {
         )}
 
         {/* LIVE METRICS ROW */}
-        <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
+        {canReadPatients && <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
             <p className="text-[11px] font-bold uppercase tracking-wider text-ink-muted">
               {t("doctor.statWaiting")}
@@ -864,15 +909,15 @@ function Workspace() {
             </p>
             <p className="mt-1 text-xs text-ink-muted font-medium">{t("doctor.statTreatedHint")}</p>
           </div>
-        </div>
+        </div>}
 
-        {session?.role === "staff" && <Pharmacy revision={careRevision} busy={actionLoading} refresh={refreshCare} save={saveAftercare} />}
-        {session?.role === "staff" && <CareWorklist
+        {staffCan("pharmacy") && <Pharmacy revision={careRevision} busy={actionLoading} refresh={refreshCare} save={saveAftercare} />}
+        {staffCan("clinical") && <CareWorklist
           revision={careRevision} busy={actionLoading} submit={submitCare} refresh={refreshCare}
         />}
 
         {/* GRID: LEFT ACTIVE SERVING CARD, RIGHT QUEUE LIST */}
-        <div className="grid gap-8 lg:grid-cols-12">
+        {canReadPatients && <div className="grid gap-8 lg:grid-cols-12">
           {/* LEFT: ACTIVE PATIENT CONSOLE (5 COLS) */}
           <div className="lg:col-span-5 space-y-6">
             {/* CURRENT ACTIVE PATIENT BOX */}
@@ -943,7 +988,7 @@ function Workspace() {
 
                   {/* ACTION BUTTONS FOR ACTIVE PATIENT */}
                   <div className="space-y-2.5 pt-2">
-                    {activePatient.status === "called" && (
+                    {canConsult && activePatient.status === "called" && (
                       <button type="button"
                         onClick={() => handleUpdateStatus(activePatient.id, "consult")}
                         disabled={actionLoading}
@@ -953,14 +998,14 @@ function Workspace() {
                       </button>
                     )}
 
-                    {session?.role === "staff" && activePatient.status === "consulting" &&
+                    {staffCan("doctor") && activePatient.status === "consulting" &&
                       activePatient.department === selectedDept && !confirmTarget && <Aftercare
                         key={`${activePatient.id}:${activePatient.department}:${activePatient.token_number}:${careRevision}`}
                         visit={activePatient} departments={departments} busy={actionLoading} refresh={refreshCare} save={saveAftercare}
                       >
                         <CareSend visit={activePatient} departments={departments} busy={actionLoading} submit={submitCare} />
                       </Aftercare>}
-                    {activePatient.status === "consulting" && (
+                    {canConsult && activePatient.status === "consulting" && (
                       <button type="button"
                         onClick={(e) => {
                           confirmTriggerRef.current = e.currentTarget;
@@ -973,7 +1018,7 @@ function Workspace() {
                       </button>
                     )}
 
-                    <div className="flex gap-2">
+                    {canQueue && <div className="flex gap-2">
                       <button type="button"
                         onClick={(e) => {
                           confirmTriggerRef.current = e.currentTarget;
@@ -984,7 +1029,7 @@ function Workspace() {
                       >
                         {t("doctor.btnSkip")}
                       </button>
-                    </div>
+                    </div>}
 
                     {confirmTarget && confirmTarget.patientId === activePatient.id && (
                       <div
@@ -1052,14 +1097,14 @@ function Workspace() {
                 </span>
               </div>
 
-              <button type="button"
+              {canQueue && <button type="button"
                 onClick={handleCallNext}
                 disabled={actionLoading || waitingPatients.length === 0}
                 aria-busy={actionLoading}
                 className="mt-4 w-full rounded-2xl bg-blue-600 py-4 text-sm font-black text-white shadow-xl shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {actionLoading ? t("doctor.btnCalling") : t("doctor.btnCallNext")}
-              </button>
+              </button>}
               <span role="status" className="sr-only">{callAnnouncement}</span>
             </div>
           </div>
@@ -1147,7 +1192,7 @@ function Workspace() {
                                   </span>
                                 )}
                               </div>
-                              {session?.role === "staff" && <PriorityReview
+                              {staffCan("priority") && <PriorityReview
                                 key={patient.priority}
                                 current={patient.priority}
                                 identity={`#${patient.token_number} ${patient.name}`}
@@ -1158,13 +1203,13 @@ function Workspace() {
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
-                            <button type="button"
+                            {canQueue && <button type="button"
                               onClick={() => handleUpdateStatus(patient.id, "call")}
                               disabled={actionLoading}
                               className="rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {t("doctor.btnCallNow")}
-                            </button>
+                            </button>}
                           </div>
                         </div>
                       ))}
@@ -1216,7 +1261,7 @@ function Workspace() {
                               {formatStatus(patient.status)}
                             </span>
 
-                            {(patient.status === "skipped" ||
+                            {canQueue && (patient.status === "skipped" ||
                               patient.status === "cancelled") && (
                               <button type="button"
                                 onClick={() => handleUpdateStatus(patient.id, "requeue")}
@@ -1236,7 +1281,7 @@ function Workspace() {
               )}
             </div>
           </div>
-        </div>
+        </div>}
       </div>
       </main>
     </>

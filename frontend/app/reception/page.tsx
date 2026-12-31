@@ -1,10 +1,13 @@
 "use client";
 
+import OperationsDesk from "@/components/OperationsDesk";
+import { type OperationContext } from "@/components/OperationContext";
+
 import PhoneField, { usePhoneCountry } from "@/components/PhoneField";
 import AppointmentDesk from "@/components/AppointmentDesk";
 import TicketScanner from "@/components/TicketScanner";
 import { patientPhone } from "@/lib/phone";
-import PortalGuard from "@/lib/PortalGuard";
+import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/PortalGuard";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -15,7 +18,7 @@ import { DeskTransfer, TransferReceipt, SourceFilter, verifyWaiting, type Reason
 import { PRIORITY_KEYS, useI18n } from "@/lib/i18n";
 import type { TranslationKey } from "@/lib/i18n";
 import { reviewCopy } from "../doctor/PriorityReview";
-import { signOutPortalSession, usePortalSession } from "@/lib/auth";
+import { signOutPortalSession } from "@/lib/auth";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
 import { classifyFailure, failureText } from "@/lib/fetch-state";
 import { formatClock } from "@/lib/format";
@@ -23,13 +26,13 @@ import {
   cancelVisit,
   createAssignment,
   createVisit,
-  getSnapshot,
+  dispatchBoard,
+  type DispatchQueues,
+  type DispatchTicket,
   getTransferSuggestions,
   listAwaiting,
-  listRooms,
   transferVisit,
   type ReceptionVisit,
-  type RoomInfo,
   type RoomSnapshot,
   type RoomSummary,
   type TransferSuggestion,
@@ -75,7 +78,7 @@ const ROOM_STATUS_KEYS: Record<string, TranslationKey> = {
 type Banner = { text: string; kind: "success" | "error" | "info" };
 
 export default function ReceptionPage() {
-  return <PortalGuard access="staff"><Workspace /></PortalGuard>;
+  return <PortalGuard access="staff"><GuardedWorkspace /></PortalGuard>;
 }
 
 const familyConsent = {
@@ -87,17 +90,28 @@ const familyConsent = {
   zh: "添加另一位家庭成员。我已确认获得同意，允许任何能验证此手机号的人查看就诊详情。",
 };
 
-function Workspace() {
+function GuardedWorkspace() {
+  const ops = usePortalOperations();
+  return ops ? <Workspace ops={ops} /> : null;
+}
+
+function Workspace({ ops }: { ops: OperationContext }) {
   const router = useRouter();
   const { t, locale } = useI18n();
-  const clinical = usePortalSession()?.role === "staff";
+  const staffCan = (capability: string) => ops.role === "staff" && (!ops.enabled || ops.capabilities.includes(capability));
+  const canIntake = !ops.enabled || staffCan("intake");
+  const canDispatch = !ops.enabled || staffCan("dispatch");
+  const canPrioritize = staffCan("priority");
 
-  const [service, setService] = useState("general");
-  const [rooms, setRooms] = useState<RoomInfo[]>([]);
+  const department = ops.enabled ? ops.department_code ?? '' : null;
+  const [service, setService] = useState(department ?? "general");
+  const [queues, setQueues] = useState<DispatchQueues>({});
+  const canSeeTickets = canDispatch || canIntake;
+  const vi = locale === "vi";
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [awaiting, setAwaiting] = useState<ReceptionVisit[]>([]);
   const [suggestions, setSuggestions] = useState<TransferSuggestion[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(canDispatch);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
   // Focus target for action feedback: after an inline-confirm action removes the
@@ -120,7 +134,7 @@ function Workspace() {
   const [additionalMember, setAdditionalMember] = useState(false);
   const [priority, setPriority] = useState("regular");
   const [confirmed, setConfirmed] = useState(false);
-  const needsReview = priority !== "regular" && (!confirmed || !clinical);
+  const needsReview = priority !== "regular" && (!confirmed || !canPrioritize);
   const [selectedVisitId, setSelectedVisitId] = useState<number | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [suggested, setSuggested] = useState<TransferSuggestion | null>(null);
@@ -131,13 +145,14 @@ function Workspace() {
     requestAnimationFrame(() => document.getElementById("desk-move")?.focus());
   }
   const [transferFrom, setTransferFrom] = useState<RoomSummary | null>(null);
-  const [transferVisitRow, setTransferVisitRow] = useState<ReceptionVisit | null>(null);
+  const [transferVisitRow, setTransferVisitRow] = useState<DispatchTicket | null>(null);
 
   const inFlight = useRef<{ service: string; seq: number } | null>(null);
   const refreshSeq = useRef(0);
   const busyRef = useRef(false);
 
   const refresh = useCallback(async (force = false) => {
+    if (!canSeeTickets) return;
     const svc = service;
     const pending = inFlight.current;
     // Polls coalesce, but a refresh requested right after an action (issue,
@@ -148,18 +163,21 @@ function Workspace() {
     const seq = ++refreshSeq.current;
     inFlight.current = { service: svc, seq };
     try {
-      const [roomList, snap, waitingList, suggestionData] = await Promise.all([
-        listRooms(),
-        getSnapshot(svc),
-        listAwaiting(),
-        getTransferSuggestions(svc).catch(() => null),
+      // Do not hide a new ticket when the room service or suggestions fail.
+      const [tickets, board] = await Promise.allSettled([
+        listAwaiting(), canDispatch ? dispatchBoard(svc) : Promise.resolve(null),
       ]);
-      // A fetch for an older service (or after unmount) must not overwrite state.
       if (seq !== refreshSeq.current) return;
-      setRooms(roomList);
-      setSnapshot(snap);
-      setAwaiting(waitingList);
-      setSuggestions(suggestionData?.suggestions ?? []);
+      if (tickets.status === "fulfilled") setAwaiting(tickets.value);
+      if (board.status === "fulfilled" && board.value) {
+        setSnapshot(board.value.snapshot);
+        setQueues(board.value.queues);
+      }
+      if (tickets.status === "rejected") throw tickets.reason;
+      if (board.status === "rejected") throw board.reason;
+      if (canDispatch) void getTransferSuggestions(svc).then(data => {
+        if (seq === refreshSeq.current) setSuggestions(data.suggestions);
+      }).catch(() => { if (seq === refreshSeq.current) setSuggestions([]); });
       setLoadError(null);
       setLastRefreshed(new Date());
     } catch (err) {
@@ -172,24 +190,29 @@ function Workspace() {
       if (inFlight.current?.seq === seq) inFlight.current = null;
       if (seq === refreshSeq.current) setLoading(false);
     }
-  }, [service, t]);
+  }, [canDispatch, canSeeTickets, service, t]);
 
   useEffect(() => {
+    if (!canSeeTickets) return;
     refreshSeq.current += 1;
     inFlight.current = null;
     void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
+    const timer = setInterval(() => { if (!document.hidden) void refresh(); }, 3000);
     const onVisibility = () => {
       if (!document.hidden) void refresh();
     };
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("focus", onVisibility);
+    window.addEventListener("online", onVisibility);
     return () => {
       refreshSeq.current += 1;
       inFlight.current = null;
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("focus", onVisibility);
+      window.removeEventListener("online", onVisibility);
     };
-  }, [refresh]);
+  }, [canSeeTickets, refresh]);
 
   const selectedVisit =
     awaiting.find((v) => v.id === selectedVisitId) ??
@@ -197,7 +220,7 @@ function Workspace() {
 
   async function handleIntake(event: React.FormEvent) {
     event.preventDefault();
-    if (busyRef.current || needsReview) return;
+    if (!canIntake || busyRef.current || needsReview) return;
     const canonicalPhone = patientPhone(phone, country);
     if (!canonicalPhone) {
       setBanner({ text: t("verify.errorPhone"), kind: "error" });
@@ -247,7 +270,7 @@ function Workspace() {
   }
 
   async function handleAssign(room: RoomSummary) {
-    if (!selectedVisit || busyRef.current) return;
+    if (!canDispatch || !selectedVisit || busyRef.current || stale || !room.eligible || transferVisitRow) return;
     busyRef.current = true;
     setBusy(true);
     setBanner(null);
@@ -278,8 +301,8 @@ function Workspace() {
     }
   }
 
-  async function handleCancel(visit: ReceptionVisit) {
-    if (busyRef.current) return;
+  async function handleCancel(visit: DispatchTicket) {
+    if (!canDispatch || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setBanner(null);
@@ -299,10 +322,11 @@ function Workspace() {
     }
   }
 
-  function startTransfer(visit: ReceptionVisit) {
+  function startTransfer(visit: DispatchTicket) {
     if (!snapshot) return;
     const from = snapshot.rooms.find((r) => r.room_id === visit.room_id) ?? null;
     if (!from || visit.status !== "waiting" || busyRef.current) return;
+    if (visit.service) setService(visit.service);
     setReceipt(null); focusMove();
     setTransferFrom(from);
     setTransferVisitRow(visit);
@@ -314,7 +338,7 @@ function Workspace() {
   }
 
   async function handleTransfer(room: RoomSummary, reason: Reason) {
-    if (!transferVisitRow || !transferFrom || busyRef.current) return;
+    if (!canDispatch || !transferVisitRow || !transferFrom || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setBanner(null);
@@ -325,6 +349,7 @@ function Workspace() {
       const result = await transferVisit({
         patient_id: transferVisitRow.id,
         to_room_id: room.room_id,
+        expected_assignment_id: transferVisitRow.assignment_id ?? undefined,
         expected_from_version: transferFrom.room_version,
         expected_to_version: room.room_version,
         reason,
@@ -358,7 +383,7 @@ function Workspace() {
     const source = allRooms.find((r) => r.code === suggestion.source_room_code);
     const target = allRooms.find((r) => r.code === suggestion.target_room_code);
     if (!source || !target) return;
-    if (busyRef.current) return;
+    if (!canDispatch || busyRef.current) return;
     setSuggested(suggestion); setReceipt(null); focusMove();
     setTransferFrom(null);
     setTransferVisitRow(null);
@@ -373,7 +398,8 @@ function Workspace() {
     });
   }
 
-  const eligibleRooms = snapshot?.eligible_rooms ?? [];
+  const stale = Boolean(loadError) || snapshot?.service !== service;
+  const transferValid = transferFrom && transferVisitRow && queues[transferFrom.room_id]?.some(v => v.id === transferVisitRow.id && v.assignment_id === transferVisitRow.assignment_id);
   const allRooms = snapshot?.rooms ?? [];
 
   return (
@@ -389,15 +415,16 @@ function Workspace() {
             <h1 className="text-lg font-black text-slate-950">{t("reception.title")}</h1>
           </div>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 text-xs font-semibold text-ink-subtle">
-            <span className="hidden sm:inline">
+            {canSeeTickets && !loadError && lastRefreshed && <span className="hidden sm:inline">
               {t("reception.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
-            </span>
+            </span>}
+            {canSeeTickets && <button type="button" disabled={busy} onClick={() => void refresh(true)} className="min-h-11 text-info">↻ {t("common.refresh")}</button>}
             <Link href="/reception/twin" className="inline-flex min-h-6 items-center text-blue-600 hover:text-info font-bold">
               {t("rooms.navTwin")}
             </Link>
-            <Link href="/doctor/room" className="inline-flex min-h-6 items-center hover:text-blue-600">
+            {(!ops.enabled || staffCan("queue") || staffCan("doctor") || staffCan("clinical")) && <Link href="/doctor/room" className="inline-flex min-h-6 items-center hover:text-blue-600">
               {t("rooms.navDoctorRoom")}
-            </Link>
+            </Link>}
             <LanguageSwitcher className="shrink-0" />
             <button
               type="button"
@@ -414,8 +441,10 @@ function Workspace() {
       </header>
 
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-8" aria-busy={busy || loading}>
-        {clinical && <TicketScanner />}
-        {clinical && <AppointmentDesk />}
+        <PortalNavigation />
+        <OperationsDesk />
+        {staffCan("intake") && <TicketScanner />}
+        {staffCan("intake") && <AppointmentDesk />}
         {banner && (
           <div
             ref={bannerRef}
@@ -485,7 +514,7 @@ function Workspace() {
         )}
 
         <div className="grid gap-8 lg:grid-cols-12">
-          <section id="reception-intake" tabIndex={-1} className="scroll-mt-24 min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
+          {canIntake && <section id="reception-intake" tabIndex={-1} className="scroll-mt-24 min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
             <h2 className="text-sm font-black text-slate-950">{t("reception.issueToken")}</h2>
             <p className="mt-1 text-xs text-ink-subtle">
               {t("reception.issueHint")}
@@ -527,7 +556,7 @@ function Workspace() {
                   </label>
                   <select
                     id="reception-priority"
-                    disabled={!clinical || busy}
+                    disabled={!canPrioritize || busy}
                     name="priority"
                     value={priority}
                     onChange={(e) => setPriority(e.target.value)}
@@ -576,14 +605,14 @@ function Workspace() {
                   onChange={(e) => { resetMove(); setService(e.target.value); }}
                   className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                 >
-                  {SERVICE_OPTIONS.map((o) => (
+                  {department !== null ? <option value={department}>{department}</option> : SERVICE_OPTIONS.map((o) => (
                     <option key={o.code} value={o.code}>
                       {t(o.labelKey)}
                     </option>
                   ))}
                 </select>
               </div>
-              {clinical && priority !== "regular" && <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-ink">
+              {canPrioritize && priority !== "regular" && <label className="flex min-h-11 items-center gap-2 text-sm font-semibold text-ink">
                 <input id="confirm-intake-priority" type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
                 {reviewCopy[locale][1]}
               </label>}
@@ -595,9 +624,9 @@ function Workspace() {
                 {busy ? t("reception.working") : t("reception.issueButton")}
               </button>
             </form>
-          </section>
+          </section>}
 
-          <section className="min-w-0 lg:col-span-8 space-y-6">
+          {canSeeTickets && <section className={canIntake ? "min-w-0 lg:col-span-8 space-y-6" : "min-w-0 lg:col-span-12 space-y-6"}>
             <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -605,7 +634,7 @@ function Workspace() {
                     {t("reception.awaitingTitle", { n: awaiting.length })}
                   </h2>
                   <p className="mt-1 text-xs text-ink-subtle">
-                    {t("reception.awaitingHint")}
+                    {canDispatch ? t("reception.awaitingHint") : vi ? "Chỉ xem. Cần quyền điều phối để phân phòng." : "View only. Dispatch permission required to assign rooms."}
                   </p>
                 </div>
                 <label className="text-xs font-bold text-slate-700">
@@ -616,7 +645,7 @@ function Workspace() {
                     onChange={(e) => { resetMove(); setService(e.target.value); }}
                     className="ml-2 min-h-11 rounded-lg border border-border px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
                   >
-                    {SERVICE_OPTIONS.map((o) => (
+                    {department !== null ? <option value={department}>{department}</option> : SERVICE_OPTIONS.map((o) => (
                       <option key={o.code} value={o.code}>
                         {t(o.labelKey)}
                       </option>
@@ -632,7 +661,7 @@ function Workspace() {
                     <div key={i} className="h-12 animate-pulse motion-reduce:animate-none rounded-xl bg-slate-100" />
                   ))}
                 </div>
-              ) : loadError && !snapshot ? null : awaiting.length === 0 ? (
+              ) : loadError && !awaiting.length ? null : awaiting.length === 0 ? (
                 <p className="py-10 text-center text-xs text-ink-subtle">
                   {t("reception.awaitingEmpty")}
                 </p>
@@ -648,27 +677,29 @@ function Workspace() {
                         onClick={() => {
                           resetMove();
                           setSelectedVisitId(visit.id);
-                          if (isKnownService(visit.service)) setService(visit.service);
+                          if (visit.service) setService(visit.service);
                         }}
+                        disabled={!canDispatch || busy}
+                        data-ticket-id={visit.id}
                         aria-pressed={selectedVisitId === visit.id}
                         className={`min-h-11 min-w-0 max-w-full rounded-xl px-3 py-2 text-left text-sm font-bold [overflow-wrap:anywhere] ${
                           selectedVisitId === visit.id
                             ? "bg-blue-600 text-white"
-                            : "bg-canvas text-slate-800 hover:bg-blue-50"
+                            : "bg-canvas text-ink hover:bg-surface-muted"
                         }`}
                       >
                         #{visit.token_number} {visit.name}
                         <span className={selectedVisitId === visit.id ? " text-white" : " text-ink-subtle"}>
                           {" "}
-                          · {visit.service ?? service}
+                          · {visit.service ?? service} · ID {visit.id}
                         </span>
                       </button>
                       <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-ink-subtle">
                         {t("reception.visitMeta", {
                           priority: priorityLabel,
-                          time: formatClock(visit.created_at) || "—",
+                          time: visit.created_at ? formatClock(/[zZ]|[+-]\d\d:\d\d$/.test(visit.created_at) ? visit.created_at : visit.created_at + "Z") + " ICT" : "—",
                         })}
-                        <CancelControl visit={visit} busy={busy} onConfirm={(v) => void handleCancel(v)} />
+                        {canDispatch && visit.status === "awaiting_assignment" && (!ops.enabled || staffCan("queue")) && <CancelControl visit={visit} busy={busy} onConfirm={(v) => void handleCancel(v)} />}
                       </span>
                     </li>
                     );
@@ -677,7 +708,7 @@ function Workspace() {
               )}
             </div>
 
-            <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+            {canDispatch && <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <h2 className="text-sm font-black text-slate-950">
                 {t("reception.chooseRoom")}
               </h2>
@@ -689,6 +720,11 @@ function Workspace() {
                   t("reception.recommendedNow", { code: snapshot.recommended_room_code })}
               </p>
 
+              {!stale && snapshot && !snapshot.eligible_rooms.length && (
+                <p role="status" data-no-ready-room className="mt-3 rounded-xl border border-border bg-canvas p-3 text-sm text-ink">
+                  {vi ? "Chưa có phòng nhận lượt cho dịch vụ này. Kiểm tra khoa, dịch vụ, ca đang mở và xác nhận người trực. Không cần cấp vé mới." : "No room is accepting this service. Check department, service, open shift and staff check-in. Keep the existing ticket."}
+                </p>
+              )}
               {allRooms.length === 0 ? (
                 loadError && !snapshot ? null : loading && !snapshot ? (
                   <div role="status" aria-busy="true" aria-live="polite" className="py-4 grid gap-3 sm:grid-cols-2">
@@ -711,7 +747,7 @@ function Workspace() {
                     const statusLabel = statusKey ? t(statusKey) : room.position_status;
                     return (
                       <div
-                        key={room.room_id}
+                        key={room.room_id} data-dispatch-room={room.code}
                         className={`min-w-0 rounded-2xl border p-4 ${
                           room.eligible
                             ? "border-border bg-surface"
@@ -730,18 +766,20 @@ function Workspace() {
                         <p className="mt-1 min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">
                           {t("reception.roomMeta", { name: room.name, n: room.waiting_count, mins: room.estimated_wait_minutes })}
                         </p>
+                        <p className="mt-2 text-xs font-semibold tabular-nums">{vi ? "Đang gọi" : "Called"}: {room.called_token ? "#" + room.called_token : "—"} · {vi ? "Đang khám" : "Consulting"}: {room.consulting_token ? "#" + room.consulting_token : "—"}</p>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             type="button"
-                            disabled={busy || !room.eligible || !selectedVisit || !!transferVisitRow || isSource}
+                            disabled={busy || stale || !room.eligible || !selectedVisit || !!transferVisitRow || isSource}
                             onClick={() => void handleAssign(room)}
                             className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700 disabled:opacity-40"
                           >
                             {t("reception.sendHere")}
                           </button>
+                          {!!queues[room.room_id]?.length && <a href="#desk-move" className="self-center text-xs font-bold underline">{vi ? "Xem lượt để chuyển" : "View transfers"}</a>}
                           {!room.eligible && (
                             <span className="self-center text-[11px] font-semibold text-ink-subtle">
-                              {t("reception.notReady")}
+                              {room.supports_service === false ? (vi ? "Không thực hiện dịch vụ này" : "Service not offered") : !room.has_active_shift ? (vi ? "Chưa có ca đang mở" : "No active shift") : !room.accepts_new ? (vi ? "Tạm dừng nhận lượt" : "Intake paused") : !room.staff_checked_in ? (vi ? "Chưa xác nhận người trực" : "Staff not checked in") : t("reception.notReady")}
                             </span>
                           )}
                         </div>
@@ -751,14 +789,11 @@ function Workspace() {
                 </div>
               )}
 
-              {eligibleRooms.length > 0 && rooms.length === 0 && (
-                <p className="mt-4 text-[11px] text-ink-subtle">{t("reception.eligibleRooms", { n: eligibleRooms.length })}</p>
-              )}
-            </div>
-          </section>
+            </div>}
+          </section>}
         </div>
 
-        <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+        {canDispatch && <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
           <h2 className="text-sm font-black text-slate-950">{t("reception.suggestedTransfers")}</h2>
           <p className="mt-1 text-xs text-ink-subtle">
             {t("reception.suggestedHint")}
@@ -808,9 +843,9 @@ function Workspace() {
               })}
             </ul>
           )}
-        </section>
+        </section>}
 
-        <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
+        {canDispatch && <section className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
           <h2 id="desk-move" tabIndex={-1} className="scroll-mt-24 text-sm font-black text-ink">{t("reception.transferWaitingTitle")}</h2>
           <p className="mt-1 text-xs text-ink-subtle">
             {t("reception.transferWaitingHint")}
@@ -819,17 +854,19 @@ function Workspace() {
           {suggested && <SourceFilter code={suggested.source_room_code} clear={resetMove} />}
           {transferFrom && transferVisitRow && <DeskTransfer key={transferVisitRow.id}
             source={transferFrom} visit={transferVisitRow} rooms={allRooms}
-            suggested={suggested?.target_room_code} busy={busy}
+            suggested={suggested?.target_room_code} busy={busy || stale || !transferValid}
             confirm={handleTransfer} cancel={resetMove} />}
+          {transferVisitRow && !transferValid && <p role="alert">{t("reception.errorTransfer")} <button type="button" onClick={resetMove}>{t("common.dismiss")}</button></p>}
           <WaitingTransfers
+            queues={queues}
             filter={suggested?.source_room_code}
             snapshot={snapshot}
             loading={loading}
-            busy={busy}
+            busy={busy || !!loadError}
             onTransfer={startTransfer}
-            onCancel={(v) => void handleCancel(v)}
+            onCancel={ops.enabled ? undefined : (v) => void handleCancel(v)}
           />
-        </section>
+        </section>}
       </div>
       </main>
     </>
@@ -837,6 +874,7 @@ function Workspace() {
 }
 
 function WaitingTransfers({
+  queues,
   filter,
   snapshot,
   loading,
@@ -844,87 +882,16 @@ function WaitingTransfers({
   onTransfer,
   onCancel,
 }: {
+  queues: DispatchQueues;
   filter?: string;
   snapshot: RoomSnapshot | null;
   loading: boolean;
   busy: boolean;
-  onTransfer: (visit: ReceptionVisit) => void;
-  onCancel: (visit: ReceptionVisit) => void;
+  onTransfer: (visit: DispatchTicket) => void;
+  onCancel?: (visit: DispatchTicket) => void;
 }) {
   const { t } = useI18n();
-  const [queues, setQueues] = useState<Record<number, ReceptionVisit[]>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [queuesLoaded, setQueuesLoaded] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    if (!snapshot) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const results = await Promise.all(
-          snapshot.rooms.map(async (room) => {
-            try {
-              const visits = await fetchRoomQueue(room.room_id);
-              return { roomId: room.room_id, ok: true as const, visits };
-            } catch {
-              return { roomId: room.room_id, ok: false as const, visits: [] as ReceptionVisit[] };
-            }
-          })
-        );
-        if (cancelled) return;
-        if (results.length > 0 && results.every((r) => !r.ok)) {
-          setError(t("reception.errorRoomQueues"));
-        } else {
-          setError(null);
-        }
-        setQueues(Object.fromEntries(results.map((r) => [r.roomId, r.visits])));
-        setQueuesLoaded(true);
-      } catch (err) {
-        if (!cancelled) setError(describeError(err, t("login.errorUnreachable"), t("common.errorTimeout"), t("reception.errorRoomQueues")));
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [snapshot, t, attempt]);
-
-  if (!snapshot) {
-    return (
-      <p className="mt-4 text-xs text-ink-subtle">
-        {loading ? t("common.loadingEllipsis") : t("reception.errorRoomQueues")}
-      </p>
-    );
-  }
-  if (error) {
-    return (
-      <div
-        role="alert"
-        className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-800"
-      >
-        <span>{error}</span>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            setError(null);
-            setAttempt((n) => n + 1);
-          }}
-          className="min-h-11 rounded-xl border border-rose-300 bg-surface px-3 py-2 font-bold text-danger hover:bg-rose-100 disabled:opacity-50"
-        >
-          {t("common.retry")}
-        </button>
-      </div>
-    );
-  }
-  if (!queuesLoaded) {
-    return (
-      <p className="mt-4 text-xs text-ink-subtle" role="status">
-        {t("common.loadingEllipsis")}
-      </p>
-    );
-  }
-
+  if (!snapshot) return <p>{loading ? t("common.loadingEllipsis") : t("reception.errorRoomQueues")}</p>;
   const withWaiting = snapshot.rooms.filter((room) => (!filter || room.code === filter) && (queues[room.room_id] ?? []).some((v) => v.status === "waiting"));
 
   if (withWaiting.length === 0) {
@@ -946,15 +913,15 @@ function WaitingTransfers({
               .filter((v) => v.status === "waiting")
               .map((visit) => (
                 <li key={visit.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="min-w-0 font-semibold text-slate-700 [overflow-wrap:anywhere]">
-                    #{visit.token_number} {visit.name}
+                  <span className="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">
+                    #{visit.token_number} {visit.name} · ID {visit.id}
                   </span>
                   <span className="flex shrink-0 gap-1.5">
                     <button type="button" disabled={busy} onClick={() => onTransfer(visit)}
                       className="min-h-11 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-bold text-info hover:bg-blue-100 disabled:opacity-50">
                       {t("reception.transferAction")}
                     </button>
-                    <CancelControl visit={visit} busy={busy} onConfirm={onCancel} />
+                    {onCancel && <CancelControl visit={visit} busy={busy} onConfirm={onCancel} />}
                   </span>
                 </li>
               ))}
@@ -970,9 +937,9 @@ function CancelControl({
   busy,
   onConfirm,
 }: {
-  visit: ReceptionVisit;
+  visit: DispatchTicket;
   busy: boolean;
-  onConfirm: (visit: ReceptionVisit) => void;
+  onConfirm: (visit: DispatchTicket) => void;
 }) {
   const { t } = useI18n();
   const [confirming, setConfirming] = useState(false);
@@ -1040,9 +1007,4 @@ function CancelControl({
       </button>
     </span>
   );
-}
-
-async function fetchRoomQueue(roomId: number): Promise<ReceptionVisit[]> {
-  const { getRoomQueue } = await import("@/lib/rooms");
-  return getRoomQueue(roomId);
 }

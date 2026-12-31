@@ -81,6 +81,20 @@ with sync_playwright() as pw:
     assert change.value.status == 200 and change.value.json()['priority'] == 'follow_up'
     expect(control.locator('select')).to_have_value('follow_up')
     print('PASS staff verification and priority change')
+    # The no-show must return to the same hospital-day ticket, not a new visit.
+    staff.get_by_role('button', name='Call Next Patient').click()
+    staff.get_by_role('button', name='Skip Patient').click()
+    for action, button, status in [('skip', 'Confirm', 'skipped'), ('requeue', 'Requeue', 'waiting')]:
+        if action == 'requeue':
+            staff.get_by_role('button', name='Resolved Today').click()
+        endpoint = f"/patients/{visit['id']}/{action}"
+        with staff.expect_response(lambda r: r.request.method == 'PUT' and r.url.endswith(endpoint)) as changed:
+            staff.get_by_role('button', name=button, exact=True).click()
+        assert changed.value.ok, changed.value.status
+        row = changed.value.json()
+        assert row['id'] == visit['id'] and row['status'] == status
+        assert row['token_number'] == visit['token_number']
+    print('PASS no-show and requeue preserve visit ID and same-day token')
     staff.goto(base + '/reception')
     staff.locator('#reception-priority').select_option('elderly')
     expect(staff.locator('button[type=submit]')).to_be_disabled()
@@ -89,7 +103,9 @@ with sync_playwright() as pw:
     expect(staff.locator('#confirm-intake-priority')).not_to_be_checked()
     print('PASS reception reset confirmation on edit')
     # Two people, one authenticated phone. Prevent unconsented submission.
-    patient.locator('a[href="/register?member=1"]').click()
+    patient.reload()
+    expect(patient.locator('a[aria-current=page]')).to_contain_text('Demo')
+    patient.get_by_role('link', name='Đăng ký cho người thân', exact=True).click()
     patient.fill('#name', 'Child Demo')
     patient.fill('#age', '7')
     expect(submit).to_be_disabled()
@@ -130,7 +146,7 @@ with sync_playwright() as pw:
     assert scan.value.json()['visit_id'] == child['id']
     staff.wait_for_function("window.testTrack.readyState === 'ended'")
     print('PASS camera stream decode and stream release (synthetic input)')
-    patient.locator(f'a[href="/queue/{visit["id"]}"]').click()
+    patient.get_by_role('link', name='Demo · 22').click()
     expect(patient.locator('h1')).to_contain_text('Demo')
     expect(patient.locator('svg[width="240"]')).to_have_count(0)
     staff.goto(base + '/doctor')

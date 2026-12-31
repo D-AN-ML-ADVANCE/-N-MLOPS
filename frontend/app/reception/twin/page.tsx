@@ -63,7 +63,9 @@ export default function ReceptionTwinPage() {
 function Workspace() {
   const router = useRouter();
   const { t } = useI18n();
-  const hospital = usePortalSession()?.role === "hospital";
+  const role = usePortalSession()?.role;
+  const hospital = role === "hospital";
+  const admin = role === "admin";
   const [service, setService] = useState("general");
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
@@ -187,15 +189,15 @@ function Workspace() {
             <span className="hidden sm:inline">
               {streaming ? t("twin.streaming") : t("twin.polling")} {t("twin.updated", { time: formatClock(lastRefreshed) || "—" })}
             </span>
-            <Link href={hospital ? "/hospital" : "/reception"} className="inline-flex min-h-6 items-center text-blue-600 hover:text-info font-bold">
-              {hospital ? t("hospital.title") : t("rooms.navReception")}
+            <Link href={admin ? "/admin/rooms" : hospital ? "/hospital" : "/reception"} className="inline-flex min-h-6 items-center text-blue-600 hover:text-info font-bold">
+              {admin ? "Quản trị" : hospital ? t("hospital.title") : t("rooms.navReception")}
             </Link>
             <LanguageSwitcher className="shrink-0" />
             <button
               type="button"
               onClick={() => {
                 signOutPortalSession();
-                router.replace(hospital ? "/login/hospital" : "/login/staff");
+                router.replace(admin ? "/login/admin" : hospital ? "/login/hospital" : "/login/staff");
               }}
               className="min-h-11 hover:text-rose-600"
             >
@@ -227,6 +229,12 @@ function Workspace() {
           {snapshot && (
             <p className="min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">
               {t("twin.snapshot", { time: formatDateTime(snapshot.generated_at) || "—" })}
+              {snapshot.service === service && snapshot.forecast && (
+                <span className="ml-2 font-semibold text-blue-800">
+                  Dự báo lượt mới · {snapshot.forecast.minutes} phút · v{snapshot.forecast.version}
+                  {snapshot.forecast.fallback ? " (mô hình chung)" : " (theo khoa)"}
+                </span>
+              )}
               {snapshot.recommended_room_code && (
                 <>
                   {" "}

@@ -39,8 +39,28 @@ with sync_playwright() as pw:
     def position():
         return float(re.search(r'translate[(][^ ]+ ([^)]*)', marker.get_attribute('transform')).group(1))
 
-    p.goto(base + '/clinic-2d?room=p102', wait_until='domcontentloaded')
-    button('Go to door').click()
+    view = stage.locator('[data-look]')
+    p102 = base + '/clinic-2d?room=p102'
+    p.goto(p102, wait_until='domcontentloaded')
+    button('Go to door').click(timeout=90000)
+    button('Open door').click()
+    expect(p.locator('[data-door-card="P102"]')).to_be_visible()
+    expect(p.locator('[data-scan-card]')).to_have_count(0)
+    expect(view).to_have_attribute('data-clear', '')
+    expect(view).to_have_attribute('data-room-permitted', 'false')
+    print('P102 blocked without card')
+
+    def member_api(route):
+        data = dict(role='member', key_id='MB-TEST', effective_rooms=['P102'], default_rooms=[]) if route.request.url.endswith('/auth/map-access') else []
+        route.fulfill(json=data, headers={'Access-Control-Allow-Origin':'*', 'Access-Control-Allow-Headers':'authorization,content-type'})
+
+    p.route('**/*.onrender.com/**', member_api)
+    p.evaluate("localStorage.setItem('queueless.patient',JSON.stringify({phone:'9876543210',token:'fixture'}))")
+    p.goto(p102, wait_until='domcontentloaded')
+    button('Go to door').click(timeout=90000)
+    button('Open door').click()
+    p.locator('[data-scan-card]').click()
+    expect(view).to_have_attribute('data-clear', 'p102', timeout=45000)
     marker.wait_for(state='attached')
     stage.locator('[data-view-lock]').click()
     speed = stage.locator('[data-speed]')
@@ -60,6 +80,8 @@ with sync_playwright() as pw:
             p.keyboard.up(key)
         print('5x crossing',key, start, position())
 
+    p.evaluate("localStorage.removeItem('queueless.patient')")
+    p.unroute('**/*.onrender.com/**', member_api)
     p.goto(base + '/clinic-2d?room=p203', wait_until='domcontentloaded')
     button('QR kiosks').click()
     stage.locator('[data-view-lock]').click()

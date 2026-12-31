@@ -12,6 +12,7 @@ import Link from "next/link";
 import { DEPARTMENT_KEYS, useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
+import EmailVerification from "@/components/EmailVerification";
 import { clearPatientSession, getPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
 import { isNetworkError, isTimeoutError } from "@/lib/api";
 import {
@@ -334,6 +335,7 @@ function RegistrationForm() {
               single feedback channel (the number input's native min/max bubble
               would otherwise pre-empt them in the browser's language). */}
 
+          {verifiedPhone && <EmailVerification key={verifiedPhone} />}
           <form
             id="register-form"
             onSubmit={handleSubmit}

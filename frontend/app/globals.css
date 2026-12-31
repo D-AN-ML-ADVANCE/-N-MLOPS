@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* ============================================================================
  * Design tokens (UI foundation v2)
@@ -6,8 +7,7 @@
  * Layer 1 - primitives (spacing, radius, elevation, type scale, measure).
  *           Scheme-independent, referenced by the utilities below.
  * Layer 2 - semantic colour variables (--ui-*). Resolved once for light in
- *           `:root` and re-resolved for dark in the `prefers-color-scheme:
- *           dark` block. The `@theme` block aliases them into Tailwind's
+ *           `:root` and re-resolved for dark in the `data-theme=dark` block. The `@theme` block aliases them into Tailwind's
  *           --color-* namespace, so `bg-surface`, `text-ink`, `border-border`
  *           and friends are plain var() references and follow the scheme.
  * Layer 3 - a narrow dark compatibility shim for legacy utility classes that
@@ -140,8 +140,8 @@
  * compatibility shim below. Neutral low steps and light tint surfaces are safe
  * to flip because they are only used as background, border, or divider colour.
  * -------------------------------------------------------------------------- */
-@media (prefers-color-scheme: dark) {
-  :root {
+html[data-theme="dark"] {
+  & {
     color-scheme: dark;
 
     --background: #0b1220;
@@ -175,7 +175,7 @@
   /* Dark shim for legacy utility classes.
    * Unlayered rules outrank Tailwind's @layer utilities and the selectors are
    * escaped exactly as Tailwind emits them, so these override only the colour
-   * declaration of the named utility. They are scoped to the dark media query
+   * declaration of the named utility. They are scoped to the resolved dark theme
    * and change nothing in the light scheme. */
 
   /* White cards and translucent overlays become the dark surface. The
@@ -423,16 +423,6 @@
   }
 }
 
-html {
-  color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  html {
-    color-scheme: dark;
-  }
-}
-
 html,
 body {
   background-color: var(--background);
@@ -493,26 +483,26 @@ h3 {
 input,
 textarea,
 select {
-  color: #0f172a !important;
-  background-color: #ffffff !important;
+  color: var(--ui-ink) !important;
+  background-color: var(--ui-surface) !important;
 }
 
 input:focus,
 textarea:focus,
 select:focus {
-  color: #0f172a !important;
-  background-color: #ffffff !important;
+  color: var(--ui-ink) !important;
+  background-color: var(--ui-surface) !important;
 }
 
 option {
-  color: #0f172a !important;
-  background-color: #ffffff !important;
+  color: var(--ui-ink) !important;
+  background-color: var(--ui-surface) !important;
 }
 
 /* Ensure placeholder text is clearly visible and readable */
 input::placeholder,
 textarea::placeholder {
-  color: #64748b !important;
+  color: var(--ui-ink-subtle) !important;
   opacity: 1 !important;
 }
 
@@ -521,8 +511,8 @@ input:-webkit-autofill,
 input:-webkit-autofill:hover,
 input:-webkit-autofill:focus,
 input:-webkit-autofill:active {
-  -webkit-text-fill-color: #0f172a !important;
-  -webkit-box-shadow: 0 0 0 1000px #ffffff inset !important;
+  -webkit-text-fill-color: var(--ui-ink) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--ui-surface) inset !important;
   transition: background-color 5000s ease-in-out 0s;
 }
 

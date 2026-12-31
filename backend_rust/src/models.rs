@@ -55,7 +55,7 @@ pub struct Patient {
     pub symptoms: Option<String>,
     pub priority: Option<String>,
     pub created_at: Option<NaiveDateTime>,
-    // IST calendar day of created_at (Python patients.token_day). Stored as
+    // ICT calendar day of created_at (Python patients.token_day). Stored as
     // TEXT 'YYYY-MM-DD' in SQLite; Option so pre-migration rows read as None.
     pub token_day: Option<String>,
 }

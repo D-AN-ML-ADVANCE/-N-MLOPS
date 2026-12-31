@@ -13,8 +13,8 @@ const text={
   hi:['ऑटो नमूना','मेरी यात्रा','रोकें','अगले निर्देश की प्रतीक्षा','कमरा बदलें','पूरा हुआ','कमरा नक्शे पर नहीं','कमरे की प्रतीक्षा','रुका'],
   zh:['自动演示','跟随就诊','停止','等待下一步指示','确认换诊室','已完成','无对应房间','等待分配','已停止'],
 };
-type Visit={id:number;room:string|null;status:string};
-type Run={index:number;id:number|null;room:string;kind:string;phase:'start'|'moving'|'wait'|'confirm'|'pending'};
+type Visit={id:number;token:number;refreshing?:boolean;room:string|null;status:string};
+type Run={index:number;token?:number;id:number|null;room:string;kind:string;phase:'start'|'moving'|'wait'|'confirm'|'pending'};
 type Props={view:RefObject<HTMLDivElement|null>;ready:boolean;walk:boolean;selected:string;visit?:Visit;catalog:ReturnType<typeof sampleCatalog>;title:string;steps:readonly {roomId:string;note?:string}[];go:(id:string,index:number)=>void};
 // A waiting area is a navigation suggestion, never a clinical assignment.
 function kind(visit?:Visit){
@@ -85,7 +85,8 @@ export default function AutoRoute(props:Props){
     }
     function moved(e:Event){
       const current=active.current;
-      if(current?.id && current.kind==='clinic' && (e as CustomEvent).detail?.visit===current.id){
+      const detail=(e as CustomEvent).detail;
+      if(current?.id && current.kind==='clinic' && detail?.visit===current.id && typeof detail.target==='string'){
         update({...current,phase:'confirm'});
         el?.dispatchEvent(new Event('clinic-pause'));
       }
@@ -113,7 +114,8 @@ export default function AutoRoute(props:Props){
       if(active.current!==run) return;
       if(!ready || !walk || selected!==run.room || document.hidden) return stop();
       if(run.id!==null){
-        if(visit?.id!==run.id) return stop();
+        if(visit?.id!==run.id || visit.token!==run.token) return stop();
+        if(visit.refreshing && run.phase==='confirm') return;
         if(visit.status==='finished') return stop(5);
         if(!dest) return stop(7);
         // During reassignment do not send someone already at a clinic back to reception.
@@ -152,9 +154,9 @@ export default function AutoRoute(props:Props){
     {run ? <>
       <button data-stop-auto type="button" className={button+' bg-red-700 text-white'} onClick={()=>stop()}><Square size={14}/>{w[2]}</button>
       <span role="status" className="min-w-0 flex-1 font-semibold">{run.id===null?w[0]+' '+(run.index+1)+'/'+steps.length:w[1]} · {run.phase==='pending'?w[7]:room && room.code+' '+roomNameFor(room,locale)}{reviewing?' · '+messages[7]:''}{run.id!==null && run.phase!=='pending' && run.phase!=='confirm' && instruction>=0?' · '+messages[instruction]:''}</span>
-      {run.phase==='confirm' && visit?.id===run.id && roomById(dest) && <button data-confirm-room type="button" className={button+' bg-primary text-white'} onClick={()=>begin({...run,room:dest,kind:kind(visit)})}>{dest===run.room?w[1]:w[4]} → {dest.toUpperCase()}</button>}
+      {run.phase==='confirm' && visit?.id===run.id && visit.token===run.token && kind(visit)==='clinic' && roomById(dest) && <button data-confirm-room type="button" className={button+' bg-primary text-white'} onClick={()=>begin({...run,room:dest,kind:kind(visit)})}>{dest===run.room?w[1]:w[4]} → {dest.toUpperCase()}</button>}
     </> : <>
-      {visit && visit.status!=='finished' && (roomById(dest)?<button type="button" data-auto-patient disabled={!ready} className={button+' bg-primary text-white'} onClick={()=>begin({id:visit.id,index:0,room:dest,kind:kind(visit),phase:'start'})}><Navigation size={16}/>{w[1]} · {dest.toUpperCase()}{!visit.room && instruction>=0?' · '+messages[instruction]:''}</button>:<span>{dest?w[6]:w[7]}</span>)}
+      {visit && visit.status!=='finished' && (roomById(dest)?<button type="button" data-auto-patient disabled={!ready} className={button+' bg-primary text-white'} onClick={()=>begin({id:visit.id,token:visit.token,index:0,room:dest,kind:kind(visit),phase:'start'})}><Navigation size={16}/>{w[1]} · {dest.toUpperCase()}{!visit.room && instruction>=0?' · '+messages[instruction]:''}</button>:<span>{dest?w[6]:w[7]}</span>)}
       <button type="button" data-auto-sample disabled={!ready} className={button+' border border-border-strong'} onClick={()=>begin({id:null,index:0,room:steps[0].roomId,kind:'sample',phase:'start'})}><Route size={16}/>{w[0]} · {steps.length}</button>
       <button type="button" data-sample-details aria-expanded={details} aria-controls="sample-plan" onClick={()=>setDetails(v=>!v)} className={button+' text-ink underline underline-offset-4 hover:bg-success-surface'}>
         {details?<ChevronUp size={16}/>:<BookOpen size={16}/>}{details?catalog.less:catalog.more}

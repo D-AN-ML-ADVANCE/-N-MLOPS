@@ -9,6 +9,7 @@ from sqlalchemy import Column, Date, DateTime, ForeignKey, Integer, String
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, relationship
 
+import operations
 from auth import claims_may_access, require_patient_or_role, require_patient_token, require_role
 from database import Base, get_db
 from models.department import Department
@@ -107,8 +108,11 @@ def _check_id(patient_id):
 
 @router.post('/visits/{patient_id}')
 def create(patient_id: int, body: Create, claims: dict = staff, db: Session = Depends(get_db)):
+    operations.require_cap(db, claims, 'doctor')
     from rooms_api import HOSPITAL_TIMEZONE, _today_start_utc
     _check_id(patient_id)
+    if operations.enabled():
+        operations.require_department(db, claims, body.expected_department)
     start = _today_start_utc()
     today = start.replace(tzinfo=timezone.utc).astimezone(HOSPITAL_TIMEZONE).date()
     if body.medicines and not body.rx_ref:
@@ -147,6 +151,8 @@ def create(patient_id: int, body: Create, claims: dict = staff, db: Session = De
                     created_at=datetime.now(timezone.utc).replace(tzinfo=None), created_by=str(claims['sub']))
     result = _plan(row)
     db.add(row)
+    if operations.enabled():
+        operations.audit(db, claims, 'aftercare.create', str(patient_id))
     try:
         db.commit()
     except IntegrityError:
@@ -158,11 +164,16 @@ def create(patient_id: int, body: Create, claims: dict = staff, db: Session = De
 @router.get('/visits/{patient_id}')
 def visit(patient_id: int, claims: dict = Depends(require_patient_or_role('staff')), db: Session = Depends(get_db)):
     _check_id(patient_id)
+    staff_read = claims.get('kind') != 'patient' and operations.enabled()
+    if staff_read:
+        operations.require_cap(db, claims, 'doctor')
     pair = db.query(Patient, Aftercare).outerjoin(Aftercare).filter(Patient.id == patient_id, _retained()).first()
     if not pair:
         raise HTTPException(404, 'Visit not found.')
     if not claims_may_access(claims, pair[0]):
         raise HTTPException(403, 'This record belongs to a different patient.')
+    if staff_read:
+        operations.require_department(db, claims, pair[1].department if pair[1] else pair[0].department)
     return _plan(pair[1]) if pair[1] else None
 
 
@@ -178,24 +189,37 @@ def mine(claims: dict = Depends(require_patient_token), db: Session = Depends(ge
     return [dict(_plan(row), name=name, age=age) for row, name, age in rows]
 
 
-@router.get('/pharmacy', dependencies=[staff])
-def pharmacy(db: Session = Depends(get_db)):
+@router.get('/pharmacy')
+def pharmacy(claims: dict = staff, db: Session = Depends(get_db)):
+    operations.require_cap(db, claims, 'pharmacy')
     rows = _completed(db).filter(Aftercare.pharmacy_status == 'pending').order_by(
         Aftercare.created_at, Aftercare.patient_id)
+    if operations.enabled():
+        rows = rows.filter(Aftercare.department == operations.department_code(db, claims))
     return [dict(_plan(row), name=name, age=age) for row, name, age in rows]
 
 
 @router.post('/visits/{patient_id}/dispense')
 def dispense(patient_id: int, body: Dispense, claims: dict = staff, db: Session = Depends(get_db)):
+    operations.require_cap(db, claims, 'pharmacy')
     _check_id(patient_id)
+    plans = db.query(Aftercare).filter_by(patient_id=patient_id)
+    if operations.enabled():
+        department = plans.with_entities(Aftercare.department).scalar()
+        if department is None:
+            raise HTTPException(409, 'No matching prescription ready to dispense.')
+        operations.require_department(db, claims, department)
+        plans = plans.filter(Aftercare.department == department)
     completed = db.query(Patient.id).filter(Patient.id == patient_id, Patient.status == 'completed', _retained())
-    changed = db.query(Aftercare).filter(
-        Aftercare.patient_id == patient_id, Aftercare.pharmacy_status == 'pending',
+    changed = plans.filter(
+        Aftercare.pharmacy_status == 'pending',
         Aftercare.rx_ref == body.rx_ref, completed.exists(),
     ).update({Aftercare.pharmacy_status: 'dispensed', Aftercare.dispensed_by: str(claims['sub']),
                Aftercare.dispensed_at: datetime.now(timezone.utc).replace(tzinfo=None)}, synchronize_session=False)
     if not changed:
         raise HTTPException(409, 'No matching prescription ready to dispense.')
+    if operations.enabled():
+        operations.audit(db, claims, 'aftercare.dispense', str(patient_id))
     result = _plan(db.get(Aftercare, patient_id))
     db.commit()
     return result

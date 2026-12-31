@@ -21,6 +21,8 @@ with sync_playwright() as pw:
             obj.tap() if width<500 else obj.click()
         def station(name,kind):
             hit('[data-station='+name+']')
+            interact(kind)
+        def interact(kind):
             expect(p.locator('[data-interact]')).to_have_attribute('data-interact',kind)
             if kind=='ambulance': shot('truck',view)
             view.focus()
@@ -45,7 +47,27 @@ with sync_playwright() as pw:
         expect(p.locator('[data-locker-action=retrieve]')).to_be_disabled()
         hit('[data-locker-action=unlock]'); hit('[data-locker-action=retrieve]')
         p.keyboard.press('Escape')
-        station('bed','bed')
+        # Ground-floor recovery bed, not the upper-floor ward controls.
+        expect(p.locator('[data-station=bed]')).to_have_count(0)
+        def member_api(route):
+            data = dict(role='member', key_id='MB-TEST', effective_rooms=['P603'], default_rooms=[]) if route.request.url.endswith('/auth/map-access') else []
+            route.fulfill(json=data, headers={'Access-Control-Allow-Origin':'*', 'Access-Control-Allow-Headers':'authorization,content-type'})
+        p.route('**/*.onrender.com/**', member_api)
+        p.evaluate("localStorage.setItem('queueless.patient',JSON.stringify({phone:'9876543210',token:'fixture'}))")
+        p.goto(sys.argv[1].rstrip('/')+'/clinic-2d?room=p603',wait_until='domcontentloaded')
+        p.locator('[data-door-control]').wait_for(timeout=90000)
+        hit('[data-door-control]')
+        p.get_by_role('button',name='Mở cửa',exact=True).click()
+        hit('[data-scan-card]')
+        expect(view).to_have_attribute('data-clear','p603',timeout=45000)
+        p.get_by_role('button',name='Xem bên trong phòng P603',exact=True).click()
+        view.focus()
+        p.keyboard.down('w')
+        try:
+            p.locator('[data-interact=bed]').wait_for(timeout=30000)
+        finally:
+            p.keyboard.up('w')
+        interact('bed')
         hit('[data-rest]')
         expect(view).to_have_attribute('data-seated','true')
         hit('[data-camera-toggle]')
@@ -54,6 +76,7 @@ with sync_playwright() as pw:
         shot('bed',view)
         view.focus(); p.keyboard.press('f')
         expect(view).to_have_attribute('data-seated','false')
+        p.locator('[data-interactions] summary').click()
         hit('[data-station=chair]')
         expect(p.locator('[data-interact]')).to_have_attribute('data-interact','seat_bank')
         hit('[data-sit]')

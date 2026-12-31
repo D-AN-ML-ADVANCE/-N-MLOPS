@@ -1,5 +1,7 @@
 "use client";
 
+import { openDirectory } from "@/app/clinic-2d/RoomDirectory";
+import ThemePicker from "./ThemePicker";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
@@ -11,7 +13,7 @@ export default function SessionBar({ fullscreen = false }: { fullscreen?: boolea
   const patient = usePatientSession();
   const portal = usePortalSession();
   const path = usePathname();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   useEffect(() => fullscreen ? undefined : watchOtherTabs(), [fullscreen]);
 
   const active = Boolean(patient || portal);
@@ -24,6 +26,16 @@ export default function SessionBar({ fullscreen = false }: { fullscreen?: boolea
   const action = "focus-ring inline-flex items-center gap-1.5 min-h-11 rounded-lg px-2 hover:bg-blue-50 hover:text-blue-900";
   return (
     <div data-session-bar className="shrink-0 border-b border-border bg-surface text-xs font-semibold text-ink sm:text-sm">
+      {!fullscreen && path === "/clinic-2d/classic" && (
+        <a
+          lang={locale}
+          href="#clinic-room-list"
+          onClick={event => { event.preventDefault(); openDirectory(); }}
+          className="skip-link focus-ring absolute left-4 top-4 z-50 inline-flex min-h-11 -translate-y-24 items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow transition-transform motion-reduce:transition-none focus:translate-y-0"
+        >
+          {t("clinic.skipRoomList")}
+        </a>
+      )}
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-end gap-x-2 px-2 sm:px-5">
         {patient && <button type="button" className={action} onClick={() => exit("patient")}>
           <LogOut size={15} aria-hidden />{t("login.signOut")}: {t("sections.patient.title")} · •••{patient.phone.slice(-3)}
@@ -35,6 +47,7 @@ export default function SessionBar({ fullscreen = false }: { fullscreen?: boolea
           {active ? <Users size={16} aria-hidden /> : <LogIn size={16} aria-hidden />}
           {active ? t("sections.title") : t("login.submit")}
         </Link>}
+        <ThemePicker locale={locale} />
       </div>
     </div>
   );

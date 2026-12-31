@@ -54,9 +54,13 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="en"
+      lang="en" suppressHydrationWarning
       className={`${geistSans.variable} h-full antialiased`}
     >
+      <head>
+        {/* Resolve before paint on static exports; never interpolate user input. */}
+        <script dangerouslySetInnerHTML={{ __html: `(function(){var r=document.documentElement,p;try{p=localStorage.getItem('ql.theme')}catch{}if(p!=='dark'&&p!=='light')p='system';r.dataset.preference=p;r.dataset.theme=p==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p})()` }} />
+      </head>
       <body className="min-h-full flex flex-col">
         <LanguageProvider><SessionBar /><RoomAlerts />{children}</LanguageProvider>
       </body>

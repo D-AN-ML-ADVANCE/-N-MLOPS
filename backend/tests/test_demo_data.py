@@ -586,11 +586,13 @@ def test_env_example_render_and_requirements_contracts():
     doc = yaml.safe_load(render)
     api = next(s for s in doc["services"] if s["name"] == "queueless-api")
     assert api["healthCheckPath"] == "/health"
-    assert "--workers 1" in api["startCommand"]
+    assert "--workers $WEB_CONCURRENCY" in api["startCommand"]
     assert "--timeout-graceful-shutdown 30" in api["startCommand"]
     assert "$PORT" in api["startCommand"]
     api_env = {entry["key"]: entry for entry in api["envVars"]}
     assert api_env["APP_ENV"]["value"] == "production"
+    workers, pool, overflow = (int(api_env[k]["value"]) for k in ("WEB_CONCURRENCY", "DB_POOL_SIZE", "DB_MAX_OVERFLOW"))
+    assert workers >= 2 and pool > 0 and overflow >= 0 and workers * (pool + overflow) <= 10
     assert api_env["OTP_DEBUG"]["value"] == "false"
     assert api_env["TRUST_PROXY_HEADERS"]["value"] == "true"
     for pin_key in ("ADMIN_PIN", "HOSPITAL_PIN", "STAFF_PIN"):

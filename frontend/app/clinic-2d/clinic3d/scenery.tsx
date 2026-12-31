@@ -151,7 +151,7 @@ function addVerticalShade(geo: THREE.BufferGeometry, bottom: number, top: number
  * The apron from sceneSpec is only 90 x 62.8 m, so at the default overview the
  * floor plate used to run straight into the sky gradient with no horizon at
  * all: the building looked pasted on a white page rather than standing on
- * something. This quad is 260 m square at y = 0.012 (under the apron's 0.02),
+ * something. This quad is 260 m square at y = -0.18 (20 cm below the apron top),
  * painted with a deterministic two-stop vertical gradient so it darkens toward
  * the far edge and the silhouette of the apron reads against it.
  *
@@ -189,13 +189,14 @@ function GroundPlate() {
   return (
     <mesh
       geometry={geometry}
-      position={[0, 0.012, 0]}
+      position={[0, -0.18, 0]}
       rotation={[-Math.PI / 2, 0, 0]}
       renderOrder={-2}
       castShadow={false}
       receiveShadow={false}
       raycast={() => null}
     >
+      {/* Keep depth writes so the sky cannot paint over the distant ground. */}
       <meshBasicMaterial map={texture} toneMapped={false} />
     </mesh>
   );
@@ -207,13 +208,13 @@ function GroundPlate() {
  * Soft drop shadow hugging the building footprint.
  * One transparent plane with a deterministic radial-gradient canvas texture
  * (no runtime randomness, no extra shadow map cost). Stacking order in the
- * scene (sceneSpec buildFloors): apron top 0.02 < this plane 0.029 < slab top
+ * scene (sceneSpec buildFloors): apron top 0.02 < this plane 0.025 < slab top
  * 0.03 < room floors 0.04 < corridors/roads 0.05. So the opaque slab hides the
  * dark core and what stays visible is the falloff ring on the apron around the
  * slab edge, which is what makes the diorama read as sitting on the ground.
  * plane 78x58 sits inside the apron (90 x 62.8), never hangs off its edge.
- * polygonOffset keeps the quad in front of the apron at every camera distance
- * (near 0.1 / far 500 gives ~mm depth resolution out near the 95 m max orbit),
+ * Keep the shadow midway between the plates. A slope-dependent depth bias
+ * pulls it through the paving at shallow angles.
  * depthWrite=false so it never occludes anything, no raycast.
  */
 function ContactShadow() {
@@ -243,7 +244,7 @@ function ContactShadow() {
   return (
     <mesh
       geometry={geometry}
-      position={[0, 0.029, 0]}
+      position={[0, 0.025, 0]}
       rotation={[-Math.PI / 2, 0, 0]}
       renderOrder={-1}
       castShadow={false}
@@ -254,9 +255,6 @@ function ContactShadow() {
         map={texture}
         transparent
         depthWrite={false}
-        polygonOffset
-        polygonOffsetFactor={-2}
-        polygonOffsetUnits={-2}
       />
     </mesh>
   );

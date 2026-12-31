@@ -19,6 +19,8 @@ def https(monkeypatch):
     monkeypatch.setattr(main, "OTP_DEBUG", False)
     monkeypatch.setattr(main, "OTP_STORE", main.OtpStore())
     monkeypatch.setenv("OTP_SMS_PROVIDER", "infobip")
+    monkeypatch.setenv("INFOBIP_MODE", "trial")
+    monkeypatch.setenv("INFOBIP_ALLOW_PAID", "0")
     monkeypatch.setenv("INFOBIP_API_KEY", API_KEY)
     monkeypatch.setenv("OTP_SMS_PREFIXES", "+84")
     monkeypatch.setenv("INFOBIP_TRIAL_TO", PHONE)
@@ -74,7 +76,10 @@ def test_default_route_and_expiry(https, monkeypatch):
     assert not sms_delivery.send_sms(PHONE, '123456')
     https.assert_not_called()
     monkeypatch.delenv('INFOBIP_API_KEY')
-    assert sms_delivery.provider() == 'twilio'
+    assert sms_delivery.provider() == 'infobip'
+    assert sms_delivery.sms_prefixes() == []
+    assert not sms_delivery.send_sms(PHONE, '123456')
+    https.assert_not_called()
 
 
 def receipt(**changes):
@@ -146,7 +151,50 @@ def test_failed_delivery_never_activates_code_or_resends(client, https, failure)
 
 
 def test_unlisted_trial_number_skips_transport(client, https):
-    assert client.post("/auth/request-otp", json={"phone": OTHER}).status_code == 503
+    assert client.get('/auth/otp-options').json()['sms_trial'] is True
+    for _ in range(2):
+        reply = client.post('/auth/request-otp', json={'phone': OTHER})
+        assert reply.status_code == 503 and reply.json()['detail'] == 'SMS_TRIAL_RESTRICTED'
+        assert 'retry-after' not in reply.headers and OTHER not in reply.text
+    https.assert_not_called()
+
+
+@pytest.mark.parametrize('live', [False, True])
+def test_two_vn_numbers_independent(client, https, monkeypatch, live):
+    if live:
+        monkeypatch.setenv('INFOBIP_MODE', 'live')
+        monkeypatch.setenv('INFOBIP_ALLOW_PAID', '1')
+        monkeypatch.setenv('INFOBIP_SENDER', 'QueueLess')
+        monkeypatch.delenv('INFOBIP_TRIAL_UNTIL')
+        monkeypatch.delenv('INFOBIP_TRIAL_TO')
+    else:
+        monkeypatch.setenv('INFOBIP_TRIAL_TO', PHONE + ', ' + OTHER)
+    options = client.get('/auth/otp-options').json()
+    assert options['prefixes'] == ['+84'] and bool(options.get('sms_trial')) != live
+    conn = https.return_value
+    for number in (PHONE, OTHER):
+        conn.getresponse.return_value.read.return_value = receipt(destination=number[1:])
+        assert client.post('/auth/request-otp', json={'phone': number}).status_code == 200
+        msg = json.loads(conn.request.call_args.args[2])['messages'][0]
+        assert msg['sender'] == ('QueueLess' if live else 'ServiceSMS')
+        assert msg['destinations'] == [{'to': number[1:]}]
+        code = re.search(r'[0-9]{6}', msg['content']['text'])[0]
+        if live:
+            assert msg['content']['text'] == (
+                f'QueueLess: Ma OTP dang nhap ung dung QueueLess la {code}. Khong chia se ma nay.')
+        assert client.post('/auth/verify-otp', json={'phone': number, 'code': code}).status_code == 200
+    assert conn.request.call_count == 2
+    assert not sms_delivery.send_sms('+919000004321', '123456')
+    assert conn.request.call_count == 2
+
+
+@pytest.mark.parametrize('key,value', [('MODE','wrong'), ('SENDER','ServiceSMS'), ('SENDER',''),
+    ('ALLOW_PAID','0'), ('TRIAL_TO', PHONE), ('TRIAL_UNTIL','quota')])
+def test_no_accidental_live_sms(https, monkeypatch, key, value):
+    for k,v in dict(MODE='live', SENDER='QueueLess', ALLOW_PAID='1', TRIAL_TO='', TRIAL_UNTIL='').items():
+        monkeypatch.setenv('INFOBIP_' + k, v)
+    monkeypatch.setenv('INFOBIP_' + key, value)
+    assert not sms_delivery.send_sms(OTHER, '123456')
     https.assert_not_called()
 
 

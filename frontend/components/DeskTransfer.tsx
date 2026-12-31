@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { portalFetch } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
-import type { ReceptionVisit, RoomSummary, VisitJourney } from "@/lib/rooms";
+import type { DispatchTicket, RoomSummary, VisitJourney } from "@/lib/rooms";
 
 const reasons = ["overload", "closed", "request", "other"] as const;
 export type Reason = typeof reasons[number];
@@ -40,7 +40,7 @@ export function SourceFilter({ code, clear }: { code: string; clear: () => void 
 }
 
 export function DeskTransfer({ visit, source, rooms, suggested, busy, confirm, cancel }: {
-  visit: ReceptionVisit; source: RoomSummary; rooms: RoomSummary[]; suggested?: string; busy: boolean;
+  visit: DispatchTicket; source: RoomSummary; rooms: RoomSummary[]; suggested?: string; busy: boolean;
   confirm: (room: RoomSummary, reason: Reason) => void; cancel: () => void;
 }) {
   const { locale, t } = useI18n();

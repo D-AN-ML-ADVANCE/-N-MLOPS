@@ -78,35 +78,29 @@ const LOGIN_MAX_ATTEMPTS: usize = 8;
 const LOGIN_WINDOW: Duration = Duration::from_secs(60);
 const AVERAGE_CONSULTATION_TIME: i64 = 8;
 
-/// Naive UTC timestamp for midnight today in hospital timezone (IST, UTC+5:30),
+const ICT_OFFSET: chrono::Duration = chrono::Duration::hours(7);
+
+/// Naive UTC timestamp for midnight today in hospital timezone (ICT, UTC+7:00),
 /// mirroring Python `today_start_utc()` in backend/main.py. Patient rows store
 /// naive UTC `created_at`, so day-scoped queries use `created_at >= ?` bound
 /// with this instead of SQLite UTC-day matching.
 fn today_start_utc_at(now_utc: chrono::DateTime<chrono::Utc>) -> chrono::NaiveDateTime {
-    use chrono::{Duration as ChronoDuration, FixedOffset};
-    const IST_OFFSET_SECS: i32 = 5 * 3600 + 30 * 60;
-    let ist = FixedOffset::east_opt(IST_OFFSET_SECS).expect("fixed IST offset");
-    let local_now = now_utc.with_timezone(&ist);
-    let local_midnight = local_now.date_naive().and_hms_opt(0, 0, 0).unwrap_or_default();
-    local_midnight - ChronoDuration::seconds(i64::from(IST_OFFSET_SECS))
+    let local = now_utc.naive_utc() + ICT_OFFSET;
+    local.date().and_hms_opt(0, 0, 0).unwrap() - ICT_OFFSET
 }
 
 fn today_start_utc() -> chrono::NaiveDateTime {
     today_start_utc_at(chrono::Utc::now())
 }
-/// IST calendar day ('YYYY-MM-DD') of a naive-UTC datetime, mirroring
-/// database.ist_day_of in Python (UTC+5:30 date). Pure: testable at the
-/// IST midnight boundary (18:30 UTC) without a clock freeze.
-fn ist_day_of(dt_utc_naive: chrono::NaiveDateTime) -> String {
-    use chrono::{FixedOffset, TimeZone};
-    const IST_OFFSET_SECS: i32 = 5 * 3600 + 30 * 60;
-    let ist = FixedOffset::east_opt(IST_OFFSET_SECS).expect("fixed IST offset");
-    let aware = ist.from_utc_datetime(&dt_utc_naive);
-    aware.date_naive().format("%Y-%m-%d").to_string()
+/// ICT calendar day ('YYYY-MM-DD') of a naive-UTC datetime, mirroring
+/// database.ict_day_of in Python (UTC+7:00 date). Pure: testable at the
+/// ICT midnight boundary (17:00 UTC) without a clock freeze.
+fn ict_day_of(dt_utc_naive: chrono::NaiveDateTime) -> String {
+    (dt_utc_naive + ICT_OFFSET).format("%Y-%m-%d").to_string()
 }
-fn ist_today_str() -> String { ist_day_of(chrono::Utc::now().naive_utc()) }
+fn ict_today_str() -> String { ict_day_of(chrono::Utc::now().naive_utc()) }
 
-/// Current (called/consulting) token for a department today (IST scope).
+/// Current (called/consulting) token for a department today (ICT scope).
 /// `context` is the calling handler name, preserved verbatim in the warn
 /// log so existing log text is unchanged per call-site.
 async fn current_token_for_department(pool: &DbPool, dept_lower: &str, context: &str) -> Option<i64> {
@@ -631,7 +625,7 @@ pub async fn register_patient(State(state): State<Arc<AppState>>, headers: Heade
         insert = sqlx::query("INSERT INTO patients (name, age, phone, department, token_number, status, symptoms, priority, created_at, token_day) SELECT ?, ?, ?, ?, COALESCE((SELECT MAX(token_number) FROM patients WHERE LOWER(department) = ? AND created_at >= ?), 0) + 1, 'waiting', ?, ?, CURRENT_TIMESTAMP, ? WHERE NOT EXISTS (SELECT 1 FROM patients WHERE phone = ? AND status IN ('waiting','called','consulting') AND created_at >= ?)")
             .bind(payload.name.trim()).bind(payload.age).bind(&clean_phone).bind(&dept_lower)
             .bind(&dept_lower).bind(start)
-            .bind(&symptoms).bind(&priority).bind(ist_today_str())
+            .bind(&symptoms).bind(&priority).bind(ict_today_str())
             .bind(&clean_phone).bind(start)
             .execute(&state.pool).await;
         match &insert { Ok(_) => break, Err(e) if format!("{e}").contains("locked") || format!("{e}").contains("busy") => { tokio::time::sleep(std::time::Duration::from_millis(50 * (attempt + 1))).await; } _ => break }
@@ -877,7 +871,7 @@ pub async fn requeue_patient(State(state): State<Arc<AppState>>, headers: Header
         let last: Option<(i64,)> = sqlx::query_as("SELECT token_number FROM patients WHERE LOWER(department) = LOWER(?) AND created_at >= ? ORDER BY token_number DESC LIMIT 1").bind(&p.department).bind(start).fetch_optional(&state.pool).await.unwrap_or_else(|e| { tracing::warn!("handlers.rs requeue_patient: last-token query failed: {e}"); None });
         let new_token = last.map(|(t,)| t + 1).unwrap_or(1);
         let now = chrono::Utc::now().naive_utc();
-        match sqlx::query("UPDATE patients SET token_number = ?, created_at = ?, token_day = ? WHERE id = ?").bind(new_token).bind(now).bind(ist_day_of(now)).bind(id).execute(&state.pool).await {
+        match sqlx::query("UPDATE patients SET token_number = ?, created_at = ?, token_day = ? WHERE id = ?").bind(new_token).bind(now).bind(ict_day_of(now)).bind(id).execute(&state.pool).await {
             Ok(_) => {}
             Err(e) if format!("{e}").contains("locked") || format!("{e}").contains("busy") => return err(StatusCode::CONFLICT, "Room is contended right now. Refresh and try again."),
             Err(_) => return db_err(),
@@ -986,7 +980,7 @@ pub async fn queue_status(State(state): State<Arc<AppState>>, headers: HeaderMap
     let status = status_str(&p);
     let priority = p.priority.clone().unwrap_or_else(|| "regular".to_string());
     // Mirror Python: is_today = created_at is not None and >= today_start_utc()
-    // (IST). A yesterday ghost called/consulting patient is historical, not "your turn".
+    // (ICT). A yesterday ghost called/consulting patient is historical, not "your turn".
     let is_today = p.created_at.map(|c| c >= today_start_utc()).unwrap_or(false);
 
     if is_today && (status == "called" || status == "consulting") {
@@ -1033,7 +1027,7 @@ async fn today_count_today(state: &AppState, sql: &str) -> i64 {
     sqlx::query_as::<_, (i64,)>(sql).bind(today_start_utc()).fetch_one(&state.pool).await.map(|r| r.0).unwrap_or_else(|e| { tracing::warn!("handlers.rs today_count_today: count query failed, fallback 0: {e}"); 0 })
 }
 
-fn ist_day_start_utc_iso() -> String {
+fn ict_day_start_utc_iso() -> String {
     today_start_utc().format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
@@ -1063,7 +1057,7 @@ pub async fn admin_overview(State(state): State<Arc<AppState>>, headers: HeaderM
         "open_opds": open_opds,
         "avg_wait_minutes": avg_wait,
         "avg_consultation_time": AVERAGE_CONSULTATION_TIME,
-        "day_start_utc": ist_day_start_utc_iso(),
+        "day_start_utc": ict_day_start_utc_iso(),
     })).into_response()
 }
 
@@ -1134,8 +1128,8 @@ pub async fn admin_analytics(State(state): State<Arc<AppState>>, headers: Header
     let created_rows: Vec<(Option<chrono::NaiveDateTime>,)> = sqlx::query_as("SELECT created_at FROM patients WHERE created_at >= ?").bind(today_start_utc()).fetch_all(&state.pool).await.unwrap_or_else(|e| { tracing::warn!("handlers.rs admin_analytics: patients query failed, fallback default: {e}"); Default::default() });
     for (created,) in created_rows {
         if let Some(ts) = created {
-            let ist_hour = ((ts.hour() as i32 + 5) % 24 + if ts.minute() >= 30 { 1 } else { 0 }) % 24;
-            let label = format!("{ist_hour:02}:00");
+            let ict_hour = (ts + ICT_OFFSET).hour();
+            let label = format!("{ict_hour:02}:00");
             if let Some(v) = buckets.get_mut(label.as_str()) { *v += 1; }
         }
     }
@@ -1182,9 +1176,9 @@ pub async fn admin_export_today_csv(State(state): State<Arc<AppState>>, headers:
     if let Err(resp) = require_role(&headers, &state.jwt_secret, &["admin"]) { return resp.into_response(); }
     let mut rows: Vec<Patient> = sqlx::query_as("SELECT * FROM patients WHERE created_at >= ?").bind(today_start_utc()).fetch_all(&state.pool).await.unwrap_or_else(|e| { tracing::warn!("handlers.rs admin_export_today_csv: patients query failed, fallback default: {e}"); Default::default() });
     rows.sort_by(|a, b| a.department.cmp(&b.department).then(a.token_number.cmp(&b.token_number)));
-    let mut out = String::from("token_number,department,patient_name,age,phone,priority,status,symptoms,registered_at_ist\n");
+    let mut out = String::from("token_number,department,patient_name,age,phone,priority,status,symptoms,registered_at_ict\n");
     for r in &rows {
-        let registered = r.created_at.map(|ts| (ts + chrono::Duration::seconds(5 * 3600 + 30 * 60)).format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default();
+        let registered = r.created_at.map(|ts| (ts + ICT_OFFSET).format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default();
         let cells = [
             r.token_number.to_string(), r.department.clone(), r.name.clone(), r.age.to_string(), r.phone.clone(),
             r.priority.clone().unwrap_or_default(), r.status.clone().unwrap_or_default(), r.symptoms.clone().unwrap_or_default(), registered,
@@ -1192,10 +1186,10 @@ pub async fn admin_export_today_csv(State(state): State<Arc<AppState>>, headers:
         out.push_str(&cells.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
         out.push('\n');
     }
-    let today_ist = (chrono::Utc::now() + chrono::Duration::seconds(5 * 3600 + 30 * 60)).format("%Y-%m-%d").to_string();
+    let today_ict = ict_today_str();
     let mut resp_headers = HeaderMap::new();
     resp_headers.insert(axum::http::header::CONTENT_TYPE, HeaderValue::from_static("text/csv"));
-    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"queueless-today-{today_ist}.csv\"")) {
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"queueless-today-{today_ict}.csv\"")) {
         resp_headers.insert(axum::http::header::CONTENT_DISPOSITION, v);
     }
     (StatusCode::OK, resp_headers, out).into_response()
@@ -1674,7 +1668,7 @@ mod tests {
 
     #[tokio::test]
     async fn test_queue_status_ghost_called_yesterday_not_your_turn() {
-        // Mirror Python is_today gate: called before IST today_start is historical
+        // Mirror Python is_today gate: called before ICT today_start is historical
         // (position null, no your-turn); called today keeps position 1 + your-turn. 10-key shape kept.
         let state = setup_test_state().await;
         let start = today_start_utc();
@@ -1732,17 +1726,17 @@ mod tests {
     }
 
     #[test]
-    fn test_today_start_utc_ist_boundaries() {
-        // IST midnight = 18:30 UTC previous day. Just after IST midnight (00:30 IST = 19:00 UTC prev day):
-        assert_eq!(today_start_utc_at(utc(2026, 1, 1, 19, 0, 0)), naive(2026, 1, 1, 18, 30, 0));
-        // 23:30 IST same IST day = 18:00 UTC: start still that IST day's midnight.
-        assert_eq!(today_start_utc_at(utc(2026, 1, 1, 18, 0, 0)), naive(2025, 12, 31, 18, 30, 0));
-        // Exactly IST midnight rolls to new IST day.
-        assert_eq!(today_start_utc_at(utc(2026, 1, 1, 18, 30, 0)), naive(2026, 1, 1, 18, 30, 0));
-        // One minute before IST midnight stays previous IST day.
-        assert_eq!(today_start_utc_at(utc(2026, 1, 1, 18, 29, 59)), naive(2025, 12, 31, 18, 30, 0));
-        // Mid-UTC-day (12:00 UTC = 17:30 IST): IST day already started previous UTC evening.
-        assert_eq!(today_start_utc_at(utc(2026, 6, 15, 12, 0, 0)), naive(2026, 6, 14, 18, 30, 0));
+    fn test_today_start_utc_ict_boundaries() {
+        // ICT midnight = 17:00 UTC previous day. Just after ICT midnight (02:00 ICT = 19:00 UTC prev day):
+        assert_eq!(today_start_utc_at(utc(2026, 1, 1, 19, 0, 0)), naive(2026, 1, 1, 17, 0, 0));
+        // 23:30 ICT same ICT day = 16:30 UTC: start still that ICT day's midnight.
+        assert_eq!(today_start_utc_at(utc(2026, 1, 1, 16, 30, 0)), naive(2025, 12, 31, 17, 0, 0));
+        // Exactly ICT midnight rolls to new ICT day.
+        assert_eq!(today_start_utc_at(utc(2026, 1, 1, 17, 0, 0)), naive(2026, 1, 1, 17, 0, 0));
+        // One second before ICT midnight stays previous ICT day.
+        assert_eq!(today_start_utc_at(utc(2026, 1, 1, 16, 59, 59)), naive(2025, 12, 31, 17, 0, 0));
+        // Mid-UTC-day (12:00 UTC = 19:00 ICT): ICT day already started previous UTC evening.
+        assert_eq!(today_start_utc_at(utc(2026, 6, 15, 12, 0, 0)), naive(2026, 6, 14, 17, 0, 0));
         // today_start_utc() must equal pure helper at ~now (allow the helper computed before the call).
         let before = today_start_utc_at(chrono::Utc::now());
         let got = today_start_utc();
@@ -1750,9 +1744,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_today_scope_ist_boundary_excludes_yesterday_ist() {
-        // Relative to real now: today_start is exactly 18:30 UTC yesterday (IST midnight today).
-        // A row at today_start (00:00 IST) counts; one second before (23:59:59 IST yesterday) does not,
+    async fn test_today_scope_ict_boundary_excludes_yesterday_ict() {
+        // Relative to real now: today_start is exactly 17:00 UTC yesterday (ICT midnight today).
+        // A row at today_start (00:00 ICT) counts; one second before (23:59:59 ICT yesterday) does not,
         // even though both may share a UTC date. This proves >= bound, not UTC DATE() equality.
         let state = setup_test_state().await;
         let start = today_start_utc();
@@ -1766,11 +1760,11 @@ mod tests {
         let body = axum::body::to_bytes(res.into_response().into_body(), usize::MAX).await.expect("body");
         let rows: Value = serde_json::from_slice(&body).expect("json");
         let names: Vec<&str> = rows.as_array().expect("array").iter().filter_map(|r| r.get("name").and_then(|v| v.as_str())).collect();
-        assert_eq!(names, vec!["AtStart"], "IST today-scope must include start, exclude 1s before: {rows}");
-        // Cross-check with the exact task example via pure helper: 19:00 UTC Jan1 = 00:30 IST Jan2 is >= Jan2 IST start (Jan1 18:30 UTC); 18:00 UTC Jan1 = 23:30 IST Jan1 is < it.
+        assert_eq!(names, vec!["AtStart"], "ICT today-scope must include start, exclude 1s before: {rows}");
+        // Cross-check with the exact task example via pure helper: 19:00 UTC Jan1 = 02:00 ICT Jan2 is >= Jan2 ICT start (Jan1 17:00 UTC); 16:30 UTC Jan1 = 23:30 ICT Jan1 is < it.
         let jan2_start = today_start_utc_at(utc(2026, 1, 1, 19, 0, 0));
         assert!(naive(2026, 1, 1, 19, 0, 0) >= jan2_start);
-        assert!(naive(2026, 1, 1, 18, 0, 0) < jan2_start);
+        assert!(naive(2026, 1, 1, 16, 30, 0) < jan2_start);
     }
 
     fn admin_headers(state: &AppState) -> HeaderMap {
@@ -1866,7 +1860,7 @@ mod tests {
         let start = today_start_utc();
         let before = start - chrono::Duration::seconds(1);
         // (token, dept, status, created_at): consulting outranks called (status DESC, token DESC);
-        // yesterday-IST consulting token 99 and waiting token must be ignored.
+        // yesterday-ICT consulting token 99 and waiting token must be ignored.
         let rows: [(i64, &str, &str, chrono::NaiveDateTime); 4] = [
             (5, "Cardiology", "called", start),
             (7, "cardiology", "consulting", start),
@@ -1969,12 +1963,12 @@ mod tests {
         assert_eq!(v.get("token_number").and_then(|x| x.as_i64()), Some(2), "{v}");
     }
 
-    // ---- Loop2 B: IST midnight boundary — yesterday's patients/tokens never leak into today ----
+    // ---- Loop2 B: ICT midnight boundary — yesterday's patients/tokens never leak into today ----
     #[tokio::test]
-    async fn test_ist_boundary_yesterday_excluded_and_token_restarts() {
+    async fn test_ict_boundary_yesterday_excluded_and_token_restarts() {
         let state = setup_test_state().await;
-        let start = today_start_utc();               // 00:00 IST today, as naive UTC
-        let before = start - chrono::Duration::seconds(1); // 23:59:59 IST yesterday
+        let start = today_start_utc();               // 00:00 ICT today, as naive UTC
+        let before = start - chrono::Duration::seconds(1); // 23:59:59 ICT yesterday
         // yesterday waiting token 7 + yesterday called token 9 (ghost), today token 1 waiting
         for (nm, ph, tok, st, created) in [("YestWait","9500000001",7i64,"waiting",before),("YestCalled","9500000002",9,"called",before),("TodayWait","9500000003",1,"waiting",start)] {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at) VALUES (?,30,?,'cardiology',?,?, 'regular',?)")
@@ -2171,7 +2165,7 @@ mod tests {
 
     // ---- Loop4 C: register next-day token restart through the atomic INSERT path ----
     #[tokio::test]
-    async fn test_loop4_register_after_ist_midnight_restarts_token() {
+    async fn test_loop4_register_after_ict_midnight_restarts_token() {
         // Seed yesterday's max token=8 today-scope-excluded, plus today's=3;
         // a fresh registration must get 4 (today MAX+1), never 9.
         let state = setup_test_state().await;
@@ -2911,11 +2905,17 @@ mod tests {
             department: "cardiology".into(), symptoms: Some("fever 😀".into()), priority: None,
         })).await.into_response();
         assert_eq!(r.status(), StatusCode::CREATED);
+        let midnight = today_start_utc();
+        sqlx::query("UPDATE patients SET created_at = ? WHERE phone = '9930000001'")
+            .bind(midnight).execute(&state.pool).await.expect("set ICT midnight");
         let admin = create_staff_token("1", "admin", Some("Adm"), &state.jwt_secret).expect("at");
         let r = admin_export_today_csv(State(state.clone()), bearer_header(&admin)).await.into_response();
         assert_eq!(r.status(), StatusCode::OK);
         let body = axum::body::to_bytes(r.into_body(), usize::MAX).await.expect("b");
         let csv = String::from_utf8_lossy(&body);
+        assert!(csv.lines().next().unwrap().ends_with(",registered_at_ict"));
+        let expected = format!(",{} 00:00:00", midnight.date().succ_opt().unwrap());
+        assert!(csv.lines().any(|line| line.ends_with(&expected)), "{csv}");
         assert!(csv.contains("\"😀 \"\"Quote\"\" Patient, Jr\""), "CSV cell must be quoted with doubled quotes: {csv}");
         assert!(csv.contains("fever 😀"), "{csv}");
         // timing gate counts chars incl emoji: 3 emoji pass, 61 fail
@@ -3383,17 +3383,17 @@ mod tests {
         assert_eq!(parse_path_id("9223372036854775807"), Some(i64::MAX));
     }
 
-    // ---- Parity vòng 2 C: IST token_day. Pure boundary + DB-visible token_day + unique index + cross-day requeue + yesterday freeze ----
+    // ---- Parity vòng 2 C: ICT token_day. Pure boundary + DB-visible token_day + unique index + cross-day requeue + yesterday freeze ----
     #[test]
-    fn test_parity2_ist_day_of_boundary() {
-        // IST midnight = 18:30 UTC. 18:29:59 UTC -> still previous IST day; 18:30:00 -> new IST day.
-        assert_eq!(ist_day_of(naive(2026, 1, 1, 18, 29, 59)), "2026-01-01");
-        assert_eq!(ist_day_of(naive(2026, 1, 1, 18, 30, 0)), "2026-01-02");
-        assert_eq!(ist_day_of(naive(2026, 1, 1, 0, 0, 0)), "2026-01-01");
-        assert_eq!(ist_day_of(naive(2026, 6, 15, 12, 0, 0)), "2026-06-15");
-        // ist_today_str tracks the pure helper at ~now
-        let expect = ist_day_of(chrono::Utc::now().naive_utc());
-        assert_eq!(ist_today_str(), expect);
+    fn test_parity2_ict_day_of_boundary() {
+        // ICT midnight = 17:00 UTC. 16:59:59 UTC -> still previous ICT day; 17:00:00 -> new ICT day.
+        assert_eq!(ict_day_of(naive(2026, 1, 1, 16, 59, 59)), "2026-01-01");
+        assert_eq!(ict_day_of(naive(2026, 1, 1, 17, 0, 0)), "2026-01-02");
+        assert_eq!(ict_day_of(naive(2026, 1, 1, 0, 0, 0)), "2026-01-01");
+        assert_eq!(ict_day_of(naive(2026, 6, 15, 12, 0, 0)), "2026-06-15");
+        // ict_today_str tracks the pure helper at ~now
+        let expect = ict_day_of(chrono::Utc::now().naive_utc());
+        assert_eq!(ict_today_str(), expect);
     }
     #[tokio::test]
     async fn test_parity2_token_day_and_cross_day_requeue() {
@@ -3401,18 +3401,18 @@ mod tests {
         // unique index uq_patients_dept_day_token exists (Python database.py parity)
         let idx: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='uq_patients_dept_day_token'").fetch_one(&state.pool).await.expect("idx");
         assert_eq!(idx.0, 1);
-        // register today -> token_day = IST today
+        // register today -> token_day = ICT today
         let pt = create_patient_token("9960000001", &state.jwt_secret).expect("pt");
         let r = register_patient(State(state.clone()), bearer_header(&pt), ApiJson(PatientRegisterRequest { name: "Today".into(), age: 30, phone: "9960000001".into(), department: "cardiology".into(), symptoms: None, priority: None })).await.into_response();
         assert_eq!(r.status(), StatusCode::CREATED);
         let (td, tok): (Option<String>, i64) = sqlx::query_as("SELECT token_day, token_number FROM patients WHERE phone='9960000001'").fetch_one(&state.pool).await.expect("row");
-        assert_eq!(td.as_deref(), Some(ist_today_str().as_str()));
+        assert_eq!(td.as_deref(), Some(ict_today_str().as_str()));
         assert_eq!(tok, 1);
         // seed a previous-day skipped visit in cardiology (token 7 yesterday) + one today waiting (token 1 above)
         let start = today_start_utc();
         let yday = start - chrono::Duration::seconds(3600);
         let yday_str = yday.format("%Y-%m-%d %H:%M:%S").to_string();
-        sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('Yday',40,'9960000002','cardiology',7,'skipped','regular',?,?)").bind(&yday_str).bind(ist_day_of(yday)).execute(&state.pool).await.expect("seed yday");
+        sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('Yday',40,'9960000002','cardiology',7,'skipped','regular',?,?)").bind(&yday_str).bind(ict_day_of(yday)).execute(&state.pool).await.expect("seed yday");
         // yesterday transitions are frozen (require_today parity): complete on yesterday skipped -> 409 previous-day, not status 409
         let r = complete_patient(State(state.clone()), staff_headers(&state), Path("2".to_string())).await.into_response();
         // id 2 is the seeded row only if registration took id 1; assert via body detail instead of assuming
@@ -3425,7 +3425,7 @@ mod tests {
         let (tok2, status2, td2): (i64, String, Option<String>) = sqlx::query_as("SELECT token_number, status, token_day FROM patients WHERE id=?").bind(yid.0).fetch_one(&state.pool).await.expect("row2");
         assert_eq!(tok2, 2, "fresh token from today's sequence (today max=1)");
         assert_eq!(status2, "waiting");
-        assert_eq!(td2.as_deref(), Some(ist_today_str().as_str()));
+        assert_eq!(td2.as_deref(), Some(ict_today_str().as_str()));
         // same-day requeue keeps original token
         sqlx::query("UPDATE patients SET status='skipped' WHERE id=?", ).bind(yid.0).execute(&state.pool).await.expect("skip today");
         let r = requeue_patient(State(state.clone()), staff_headers(&state), Path(yid.0.to_string())).await.into_response();

@@ -397,7 +397,9 @@ export function createClinicControls(opts: ClinicControlsOptions): ClinicControl
     } else {
       const item = (event as CustomEvent<FurnitureObject | null>).detail;
       if (!item || floor!==1 || wheeled() || container.dataset.paused === 'true') return;
-      if (!item.doorSeat && !['outdoor','p004','p005','p203','p204','p303','p404','p405','p604'].includes(item.roomId) && container.dataset.granted!==item.roomId.toUpperCase())return;
+      if (!item.doorSeat && !['outdoor','p004','p005','p203','p204','p303','p404','p405','p604'].includes(item.roomId) &&
+          container.dataset.granted !== item.roomId.toUpperCase() &&
+          !container.dataset.cardRooms?.split(',').includes(item.roomId.toUpperCase())) return;
       const recline = item.kind === 'bed' || item.kind === 'exam_table';
       if (!recline && !['seat_bank', 'waiting_chair', 'bench_stone'].includes(item.kind)) return;
       const pos = { x: item.cx + (item.kind === 'seat_bank' ? .295 : 0), z: item.cz };

@@ -14,6 +14,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import {
+  type Directory,
+  eligibleStaff,
   checkInShift,
   createRoom,
   createShift,
@@ -60,8 +62,9 @@ function localInputValue(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-export default function RoomShifts() {
-  const { t } = useI18n();
+export default function RoomShifts({ directory, onCreated }: { directory?: Directory; onCreated?: () => void } = {}) {
+  const { t, locale } = useI18n();
+  const [department, setDepartment] = useState(directory?.departments[0]?.code ?? "");
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -73,7 +76,7 @@ export default function RoomShifts() {
   // Room form
   const [roomCode, setRoomCode] = useState("");
   const [roomName, setRoomName] = useState("");
-  const [roomService, setRoomService] = useState("general");
+  const [roomService, setRoomService] = useState<string>(() => SERVICE_OPTIONS.find(o => o.code === department)?.code ?? "general");
   const [roomAvg, setRoomAvg] = useState("6");
 
   // Shift form
@@ -84,6 +87,8 @@ export default function RoomShifts() {
   const [acceptsNew, setAcceptsNew] = useState(true);
   const [lastShift, setLastShift] = useState<RoomShiftInfo | null>(null);
 
+  const candidates = directory ? eligibleStaff(directory, rooms.find(r => r.id === Number(shiftRoomId))?.department_code) : [];
+  const assignee = candidates.find(s => s.id === Number(staffName));
   const tRef = useRef(t);
   useEffect(() => {
     tRef.current = t;
@@ -141,13 +146,15 @@ export default function RoomShifts() {
         const created = await createRoom({
           code: roomCode.trim(),
           name: roomName.trim(),
-          department_code: roomService,
+          department_code: directory ? department : roomService,
           services: [{ service_code: roomService, avg_minutes: avg.value }],
         });
         setMessage({ text: t("roomShifts.created", { code: created.code }), kind: "success" });
         setRoomCode("");
         setRoomName("");
         setShiftRoomId(String(created.id));
+        if (directory) setStaffName("");
+        onCreated?.();
         setLastShift(null);
         await loadRooms();
       } catch (err) {
@@ -165,7 +172,7 @@ export default function RoomShifts() {
     if (
       !Number.isFinite(roomIdNum) ||
       roomIdNum <= 0 ||
-      !staffName.trim() ||
+      (directory ? !assignee : !staffName.trim()) ||
       !isValidShiftWindow(openAt, closeAt)
     ) {
       setMessage({ text: t("roomShifts.errorOpenShift"), kind: "error" });
@@ -177,14 +184,16 @@ export default function RoomShifts() {
       try {
         const created = await createShift({
           room_id: roomIdNum,
-          staff_name: staffName.trim(),
+          staff_name: assignee?.name ?? staffName.trim(),
+          assigned_user_id: assignee?.id,
           open_at: new Date(openAt).toISOString(),
           close_at: new Date(closeAt).toISOString(),
           accepts_new: acceptsNew,
         });
         setLastShift(created);
+        onCreated?.();
         setMessage({
-          text: t("roomShifts.shiftOpened", { id: created.id }),
+          text: directory ? t("roomShifts.latestNotChecked", { id: created.id, room: created.room_id, staff: created.staff_name }) : t("roomShifts.shiftOpened", { id: created.id }),
           kind: "success",
         });
       } catch (err) {
@@ -268,6 +277,15 @@ export default function RoomShifts() {
               className={inputClass}
             />
           </div>
+          {directory && <label className="text-xs font-bold text-slate-700">{t("common.department")}
+            <select required className={inputClass} value={department} onChange={e => {
+              const next = e.target.value;
+              setDepartment(next);
+              if (SERVICE_OPTIONS.some(o => o.code === next)) setRoomService(next);
+            }}>
+              {directory.departments.map(d => <option key={d.id} value={d.code}>{d.name} ({d.code})</option>)}
+            </select>
+          </label>}
           <div>
             <label htmlFor="room-service" className="text-xs font-bold text-slate-700">
               {t("admin.colService")}
@@ -359,6 +377,7 @@ export default function RoomShifts() {
                   value={shiftRoomId}
                   onChange={(e) => {
                     setShiftRoomId(e.target.value);
+                    if (directory) setStaffName("");
                     setLastShift(null);
                   }}
                   required
@@ -375,14 +394,18 @@ export default function RoomShifts() {
                 <label htmlFor="shift-staff" className="text-xs font-bold text-slate-700">
                   {t("roomShifts.staffOnDuty")}
                 </label>
-                <input
+                {directory ? <select required id="shift-staff" name="assigned_user_id" value={assignee?.id ?? ""}
+                  className={inputClass} onChange={e => setStaffName(e.target.value)}>
+                  <option value="">{candidates.length ? t("roomShifts.staffOnDuty") : locale === "vi" ? "Chưa có nhân viên đủ quyền trực trong khoa" : "No eligible staff in this department"}</option>
+                  {candidates.map(s => <option key={s.id} value={s.id}>{s.name} (#{s.id})</option>)}
+                </select> : <input
                   id="shift-staff"
                   name="staff_name"
                   value={staffName}
                   onChange={(e) => setStaffName(e.target.value)}
                   required
                   className={inputClass}
-                />
+                />}
               </div>
               <div>
                 <label htmlFor="shift-open" className="text-xs font-bold text-slate-700">
@@ -432,16 +455,16 @@ export default function RoomShifts() {
               >
                 {t("roomShifts.openButton")}
               </button>
-              <button
+              {!directory && <button
                 type="button"
                 disabled={busy || !lastShift || Boolean(lastShift.checked_in_at)}
                 onClick={() => void handleCheckIn()}
                 className="inline-flex min-h-11 items-center rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
               >
                 {t("roomShifts.checkInLatest")}
-              </button>
+              </button>}
             </div>
-            {lastShift && (
+            {!directory && lastShift && (
               <p className="text-xs text-ink-subtle">
                 {t(
                   lastShift.checked_in_at

@@ -148,11 +148,13 @@ elif _is_postgres_url(DATABASE_URL):
     # LockNotAvailable instead of hanging the request (and its pool slot)
     # indefinitely. 5s mirrors the SQLite busy_timeout=5000 below, keeping
     # both dialects' contention semantics comparable. Deliberately NO
-    # statement_timeout: legitimate snapshot/live aggregates may run
-    # longer; only lock acquisition is bounded. Pool sizing stays at
-    # SQLAlchemy defaults (5+10 overflow, 30s checkout): Render free runs
-    # --workers 1, and SSE opens a short-lived session per frame, so the
-    # default pool is ample - no redesign warranted (see DB-3 audit).
+    # statement_timeout: legitimate snapshot/live aggregates may run longer.
+    # Each Uvicorn worker has its own pool. No unbounded overflow.
+    pool_size = int(os.getenv('DB_POOL_SIZE', '5'))
+    overflow = int(os.getenv('DB_MAX_OVERFLOW', '10'))
+    if not 1 <= pool_size <= 100 or not 0 <= overflow <= 100:
+        raise RuntimeError('Invalid DB_POOL_SIZE or DB_MAX_OVERFLOW')
+    engine_kwargs.update(pool_size=pool_size, max_overflow=overflow, hide_parameters=True)
     # loop5-B: bound NEW connection attempts (boot, pool refill/reconnect
     # after a discarded conn) to 5s instead of libpq defaults that left
     # /ready hanging >120s in the paused-PG probe. Note: an already-pooled
@@ -195,16 +197,16 @@ INTAKE_KEY_INDEX_NAME = "uq_patients_intake_key"
 
 TOKEN_INDEX_NAME = "uq_patients_dept_day_token"
 
-_HOSPITAL_TZ = timezone(timedelta(hours=5, minutes=30))  # IST
+_HOSPITAL_TZ = timezone(timedelta(hours=7))  # ICT
 
 
-def ist_today():
-    """Current IST calendar day (date) for token_day allocation."""
+def ict_today():
+    """Current ICT calendar day (date) for token_day allocation."""
     return datetime.now(_HOSPITAL_TZ).date()
 
 
-def ist_day_of(dt):
-    """IST calendar day of a naive-UTC (or aware) datetime, or None.
+def ict_day_of(dt):
+    """ICT calendar day of a naive-UTC (or aware) datetime, or None.
 
     A plain ``date`` (e.g. a stored token_day re-read from the DB) is
     already a calendar day: return it unchanged instead of crashing on
@@ -217,6 +219,11 @@ def ist_day_of(dt):
     if getattr(dt, "tzinfo", None) is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(_HOSPITAL_TZ).date()
+
+
+# Compatibility for existing callers of the hospital-day helpers.
+ist_day_of = ict_day_of
+ist_today = ict_today
 
 
 def _phone_lock_key(phone: str) -> int:
@@ -558,11 +565,11 @@ def doctor_report(bind=None) -> dict:
     -- the shape read paths treat as one service, detection-only: exact
     duplicates keep the long-standing key + cleanup semantics), duplicate
     RoomService rows, and
-    duplicate (department, IST-day, token_number) patient tokens. The
+    duplicate (department, ICT-day, token_number) patient tokens. The
     token check groups by the stored ``token_day`` column when present
     (chunk-D: uses uq_patients_dept_day_token instead of an expression
     seq scan, and reports the day the unique actually enforces); the
-    IST-expression form remains the fallback for pre-token_day DBs. The
+    ICT-expression form remains the fallback for pre-token_day DBs. The
     token check is detection-only in this lane (no constraint/backfill
     yet -- see design note in cleanup_duplicate_room_services docs).
     Never writes and never repairs; safe on any DB state.
@@ -762,7 +769,7 @@ def doctor_report(bind=None) -> dict:
         # the unique index enforces. Grouping by it can use
         # uq_patients_dept_day_token (measured 772ms seq/hash -> index-only
         # group aggregate path on 100k PG) and never disagrees with the
-        # constraint. Pre-token_day DBs keep the IST-expression fallback.
+        # constraint. Pre-token_day DBs keep the ICT-expression fallback.
         if {"department", "token_number", "token_day"} <= patient_cols:
             with bind.connect() as conn:
                 duplicate_tokens = [
@@ -780,9 +787,9 @@ def doctor_report(bind=None) -> dict:
                     )).all()
                 ]
         elif {"department", "token_number", "created_at"} <= patient_cols:
-            # Hospital day is IST (UTC+5:30): a token belongs to the IST
+            # Hospital day is ICT (UTC+7): a token belongs to the ICT
             # calendar day of created_at, matching _today_start_utc() in
-            # main.py/rooms_api.py. Portable: shift by +19800s in SQL.
+            # main.py/rooms_api.py. Portable: shift by +25200s in SQL.
             with bind.connect() as conn:
                 duplicate_tokens = [
                     {
@@ -793,9 +800,9 @@ def doctor_report(bind=None) -> dict:
                     }
                     for dept, day, token, count in conn.execute(text(
                         "SELECT department, "
-                        "DATE(created_at, '+19800 seconds'), token_number, COUNT(*) "
+                        "DATE(substr(created_at,1,19), '+25200 seconds'), token_number, COUNT(*) "
                         "FROM patients WHERE created_at IS NOT NULL "
-                        "GROUP BY department, DATE(created_at, '+19800 seconds'), token_number "
+                        "GROUP BY department, DATE(substr(created_at,1,19), '+25200 seconds'), token_number "
                         "HAVING COUNT(*) > 1 ORDER BY department, token_number"
                     )).all()
                 ] if bind.dialect.name == "sqlite" else []
@@ -810,9 +817,9 @@ def doctor_report(bind=None) -> dict:
                             }
                             for dept, day, token, count in conn2.execute(text(
                                 "SELECT department, "
-                                "(created_at + INTERVAL '19800 seconds')::date, token_number, COUNT(*) "
+                                "(created_at + INTERVAL '25200 seconds')::date, token_number, COUNT(*) "
                                 "FROM patients WHERE created_at IS NOT NULL "
-                                "GROUP BY department, (created_at + INTERVAL '19800 seconds')::date, token_number "
+                                "GROUP BY department, (created_at + INTERVAL '25200 seconds')::date, token_number "
                                 "HAVING COUNT(*) > 1 ORDER BY department, token_number"
                             )).all()
                         ]
@@ -1017,34 +1024,34 @@ def ensure_missing_columns(bind=None) -> int:
             conn.execute(text(
                 "UPDATE patients SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL"
             ))
-        # token_day backfill (every run): IST day of created_at. NULL
+        # token_day backfill (every run): ICT day of created_at. NULL
         # created_at was just healed to CURRENT_TIMESTAMP above in this
-        # txn, so residual NULL token_day falls back to current IST day
+        # txn, so residual NULL token_day falls back to current ICT day
         # (deterministic rule, documented in TOKEN_UNIQUENESS_DESIGN).
         patient_cols = {c["name"] for c in inspector.get_columns("patients")}
         if "patients" in tables and "token_day" in patient_cols:
             if "created_at" in patient_cols:
                 if bind.dialect.name == "postgresql":
                     conn.execute(text(
-                        "UPDATE patients SET token_day = ((created_at + INTERVAL '19800 seconds')::date) "
+                        "UPDATE patients SET token_day = ((created_at + INTERVAL '25200 seconds')::date) "
                         "WHERE token_day IS NULL AND created_at IS NOT NULL"
                     ))
                 else:
                     conn.execute(text(
-                        "UPDATE patients SET token_day = DATE(created_at, '+19800 seconds') "
+                        "UPDATE patients SET token_day = DATE(substr(created_at,1,19), '+25200 seconds') "
                         "WHERE token_day IS NULL AND created_at IS NOT NULL"
                     ))
             # Residual NULLs (no created_at column at all on very old DBs,
-            # or created_at still NULL) heal to current IST day instead of
+            # or created_at still NULL) heal to current ICT day instead of
             # staying NULL forever behind the token unique (chunk 5).
             if bind.dialect.name == "postgresql":
                 conn.execute(text(
-                    "UPDATE patients SET token_day = ((now() + INTERVAL '19800 seconds')::date) "
+                    "UPDATE patients SET token_day = ((now() + INTERVAL '25200 seconds')::date) "
                     "WHERE token_day IS NULL"
                 ))
             else:
                 conn.execute(text(
-                    "UPDATE patients SET token_day = DATE('now', '+19800 seconds') WHERE token_day IS NULL"
+                    "UPDATE patients SET token_day = DATE('now', '+25200 seconds') WHERE token_day IS NULL"
                 ))
     return added
 
@@ -1226,9 +1233,9 @@ def tighten_not_null_columns(bind=None) -> dict:
 
 
 TOKEN_UNIQUENESS_DESIGN = (
-    "Implemented: patients.token_day (DATE, nullable) = IST day of created_at, "
+    "Implemented: patients.token_day (DATE, nullable) = ICT day of created_at, "
     "backfilled in ensure_missing_columns (NULL created_at first healed to "
-    "CURRENT_TIMESTAMP, then IST day; any residual NULL -> current IST day). "
+    "CURRENT_TIMESTAMP, then ICT day; any residual NULL -> current ICT day). "
     "Unique uq_patients_dept_day_token(department, token_day, token_number) "
     "is CRITICAL: dirty DBs with pre-existing duplicates skip it + ERROR log "
     "in ensure_indexes (no crash boot, no silent renumber). Both writers "

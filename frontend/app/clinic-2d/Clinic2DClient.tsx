@@ -5,7 +5,7 @@ import Link from "next/link";
 import RoomIdentity from "./RoomIdentity";
 import RoomActions from "./RoomActions";
 import SkipLink from "@/components/SkipLink";
-import RoomDirectory, { DirectoryButton, openDirectory } from "./RoomDirectory";
+import RoomDirectory, { DirectoryButton } from "./RoomDirectory";
 import { useI18n } from "@/lib/i18n";
 import {
   ArrowLeft, Check, Clock3, MapPin, Maximize2, Minus, Navigation, Plus,
@@ -1023,7 +1023,7 @@ function mapBackdropFor(copy: MapCopy) {
             {/* zone labels */}
             <text x={117} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#713f12" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">{copy.zoneWest}</text>
             <text x={632} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#1e293b" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">{copy.zoneMain}</text>
-            <text x={1040} y={58} textAnchor="middle" fontSize={15} fontWeight={800} fill="#7f1d1d" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">{copy.zoneEast}</text>
+            <text x={1101} y={58} textAnchor="middle" textLength={166} lengthAdjust="spacingAndGlyphs" fontSize={14} fontWeight={800} fill="#7f1d1d" stroke="#ffffff" strokeWidth={4} paintOrder="stroke">{copy.zoneEast}</text>
 
 
             <rect x={215} y={790} width={840} height={250} rx={12} fill="#f8fafc" />
@@ -1887,15 +1887,12 @@ export default function Clinic2DClient() {
     <>
       <SkipLink />
       <main id="main" lang={locale} className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
-      <a href="#clinic-room-list" onClick={e => { e.preventDefault(); openDirectory(); }} className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">{t("clinic.skipRoomList")}</a>
       <style>{`
         @keyframes dashmove { to { stroke-dashoffset: 0; } }
         .route-line { animation: dashmove 1.1s linear infinite; }
         @media (prefers-reduced-motion: reduce) {
-          .route-line { animation: none !important; } .skip-link { transition: none !important; }
+          .route-line { animation: none !important; }
         }
-        .skip-link { position: absolute; left: 1rem; top: -4rem; z-index: 50; transition: top .15s ease-in-out; }
-        .skip-link:focus-visible { top: 1rem; }
         /* v102: on short viewports (landscape phones, 200% zoom) the sticky
            header is taller than half the screen and covers the 2D map while
            scrolling (80-100% of the map hidden), so keep it in flow. Same rule

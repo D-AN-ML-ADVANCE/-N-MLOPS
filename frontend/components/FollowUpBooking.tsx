@@ -42,7 +42,7 @@ const states = {
 const clock = () => Date.now();
 
 function start(day: string, time: string) {
-  return Date.parse(`${day}T${time}:00+05:30`);
+  return Date.parse(`${day}T${time}:00+07:00`);
 }
 
 export default function FollowUpBooking(props: Props) {
@@ -161,7 +161,7 @@ function Booking({ visit, day, department, calendar, children }: Props) {
   return <>
     <div role="status" className="mt-1">
       {notice && <p>{notice === "conflict" ? conflict : cancelled}</p>}
-      <strong className="tabular-nums">{labels[data.status]}{data.booked && ` · ${data.booked} IST`}</strong>
+      <strong className="tabular-nums">{labels[data.status]}{data.booked && ` · ${data.booked} ICT`}</strong>
       {needsReception && <p>{reception}</p>}
       {status === "saving" && <p>{t("common.loading")}</p>}
     </div>
@@ -171,10 +171,10 @@ function Booking({ visit, day, department, calendar, children }: Props) {
         <button type="button" className={action + " hover:underline"} onClick={() => setConfirming(false)}>{keep}</button>
       </> : <>
         {available.length ? <>
-          <select aria-label={`${choose} (IST)`} className="min-h-11 max-w-full rounded-lg border border-border bg-surface px-2 tabular-nums focus-visible:outline-blue-700"
+          <select aria-label={`${choose} (ICT)`} className="min-h-11 max-w-full rounded-lg border border-border bg-surface px-2 tabular-nums focus-visible:outline-blue-700"
             value={selection} onChange={e => setSelection(e.target.value)}>
-            <option value="">{choose} (IST)</option>
-            {available.map(time => <option key={time} value={time}>{time} IST</option>)}
+            <option value="">{choose} (ICT)</option>
+            {available.map(time => <option key={time} value={time}>{time} ICT</option>)}
           </select>
           <button type="button" disabled={!available.includes(selection)} className={action + " bg-blue-700 text-white hover:bg-blue-800 disabled:bg-slate-600 disabled:cursor-not-allowed"}
             onClick={() => save(selection)}>{data.booked ? change : book}</button>

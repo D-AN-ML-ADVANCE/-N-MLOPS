@@ -21,7 +21,7 @@ const copy = {
     title: "Follow-up appointments", empty: "No appointments for this date.", age: "Age",
     action: "Check in", confirm: "Confirm this patient has arrived?", done: "Checked in",
     next: "Check-in only records arrival. Register the visit separately to issue a token.",
-    today: "Check-in is available only on the appointment date (IST).",
+    today: "Check-in is available only on the appointment date (ICT).",
     loadError: "Could not load appointments. Refresh to retry.",
     saveError: "Could not verify check-in. Refresh and check the appointment before retrying.",
   },
@@ -30,7 +30,7 @@ const copy = {
     title: "Lịch tái khám", empty: "Không có lịch hẹn ngày này.", age: "Tuổi",
     action: "Ghi nhận đã đến", confirm: "Xác nhận bệnh nhân này đã đến?", done: "Đã đến",
     next: "Thao tác này chỉ ghi nhận bệnh nhân đã đến. Đăng ký lượt khám riêng để cấp số.",
-    today: "Chỉ ghi nhận đã đến vào ngày hẹn (IST).",
+    today: "Chỉ ghi nhận đã đến vào ngày hẹn (ICT).",
     loadError: "Không tải được lịch hẹn. Làm mới để thử lại.",
     saveError: "Chưa xác minh được trạng thái đã đến. Làm mới và kiểm tra lịch hẹn trước khi thử lại.",
   },
@@ -39,7 +39,7 @@ const copy = {
     title: "फ़ॉलो-अप अपॉइंटमेंट", empty: "इस तारीख को कोई अपॉइंटमेंट नहीं है।", age: "आयु",
     action: "चेक इन करें", confirm: "पुष्टि करें कि यह मरीज़ आ गया है?", done: "चेक इन हो गया",
     next: "चेक इन से केवल आगमन दर्ज होता है। टोकन देने के लिए विज़िट का अलग से पंजीकरण करें।",
-    today: "चेक इन केवल अपॉइंटमेंट की तारीख (IST) पर उपलब्ध है।",
+    today: "चेक इन केवल अपॉइंटमेंट की तारीख (ICT) पर उपलब्ध है।",
     loadError: "अपॉइंटमेंट लोड नहीं हुए। रीफ़्रेश करें।",
     saveError: "चेक इन की पुष्टि नहीं हुई। फिर से कोशिश करने से पहले रीफ़्रेश करके अपॉइंटमेंट जाँचें।",
   },
@@ -48,7 +48,7 @@ const copy = {
     title: "Rendez-vous de suivi", empty: "Aucun rendez-vous à cette date.", age: "Âge",
     action: "Noter l’arrivée", confirm: "Confirmer l’arrivée de ce patient ?", done: "Arrivée notée",
     next: "Seule l’arrivée est notée. Enregistrez la visite séparément pour délivrer un ticket.",
-    today: "L’arrivée peut être notée uniquement le jour du rendez-vous (IST).",
+    today: "L’arrivée peut être notée uniquement le jour du rendez-vous (ICT).",
     loadError: "Impossible de charger les rendez-vous. Actualisez la liste.",
     saveError: "Arrivée non vérifiée. Actualisez et vérifiez le rendez-vous avant de réessayer.",
   },
@@ -57,7 +57,7 @@ const copy = {
     title: "Citas de seguimiento", empty: "No hay citas para esta fecha.", age: "Edad",
     action: "Registrar llegada", confirm: "¿Confirma que ha llegado este paciente?", done: "Llegada registrada",
     next: "Solo se registra la llegada. Registre la visita por separado para emitir un turno.",
-    today: "Solo se puede registrar la llegada el día de la cita (IST).",
+    today: "Solo se puede registrar la llegada el día de la cita (ICT).",
     loadError: "No se pudieron cargar las citas. Actualice la lista.",
     saveError: "No se pudo verificar la llegada. Actualice y revise la cita antes de volver a intentarlo.",
   },
@@ -66,14 +66,14 @@ const copy = {
     title: "复诊预约", empty: "当天没有预约。", age: "年龄",
     action: "签到", confirm: "确认这位患者已到达？", done: "已签到",
     next: "签到仅记录到达情况。请另行登记就诊以发放排队号。",
-    today: "仅可在预约当天（印度标准时间）签到。",
+    today: "仅可在预约当天（ICT）签到。",
     loadError: "无法加载预约，请刷新重试。",
     saveError: "无法核实签到状态。请刷新并核对预约后再试。",
   },
 };
 
-function todayIST() {
-  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Kolkata" }).format(new Date());
+function todayICT() {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
 }
 
 async function appointments(day: string, signal?: AbortSignal): Promise<Appointment[]> {
@@ -87,7 +87,7 @@ async function appointments(day: string, signal?: AbortSignal): Promise<Appointm
 }
 
 function canCheckIn(row: Appointment) {
-  return !row.checked_in && row.date === todayIST() &&
+  return !row.checked_in && row.date === todayICT() &&
     (row.status === "booked" || row.status === "due" || row.status === "late");
 }
 
@@ -96,8 +96,8 @@ const button = "min-h-11 rounded-xl px-4 font-semibold focus-visible:outline-2 f
 export default function AppointmentDesk() {
   const { t, locale } = useI18n();
   const c = copy[locale];
-  const [day, setDay] = useState(todayIST);
-  const [today, setToday] = useState(todayIST);
+  const [day, setDay] = useState(todayICT);
+  const [today, setToday] = useState(todayICT);
   const [revision, setRevision] = useState(0);
   const [rows, setRows] = useState<Appointment[] | null>(null);
   const [error, setError] = useState<"loadError" | "saveError" | null>(null);
@@ -116,7 +116,7 @@ export default function AppointmentDesk() {
     }
     async function load(quiet = false) {
       if (!navigator.onLine) return disconnect();
-      setToday(todayIST());
+      setToday(todayICT());
       if (!day || saving !== null || document.hidden || pending.current) return;
       if (quiet && list.current?.contains(document.activeElement)) return;
       const controller = new AbortController();
@@ -162,13 +162,13 @@ export default function AppointmentDesk() {
     }
     setError(null);
     setDay(date);
-    setToday(todayIST());
+    setToday(todayICT());
     setRevision(n => n + 1);
   }
 
   async function checkIn(row: Appointment, department: string) {
     if (saving !== null || error || offline || !navigator.onLine || !canCheckIn(row)) return;
-    if (!window.confirm(`${c.confirm}\n${row.name} · ${c.age}: ${row.age} · #${row.patient_id}\n${department} · ${row.date} ${row.time} IST\n${c.next}`)) return;
+    if (!window.confirm(`${c.confirm}\n${row.name} · ${c.age}: ${row.age} · #${row.patient_id}\n${department} · ${row.date} ${row.time} ICT\n${c.next}`)) return;
     if (!navigator.onLine || !canCheckIn(row)) return refresh(day);
     pending.current?.abort();
     setSaving(row.patient_id);
@@ -205,7 +205,7 @@ export default function AppointmentDesk() {
         <h2 id="appointment-title" className="mr-auto font-black">{c.title}</h2>
         <label className="flex min-w-0 items-center gap-2 font-semibold">
           <input type="date" aria-labelledby="appointment-title" value={day} disabled={saving !== null}
-            onChange={e => refresh(e.target.value)} className="min-h-11 min-w-0 rounded-xl border border-border px-3 tabular-nums" /> IST
+            onChange={e => refresh(e.target.value)} className="min-h-11 min-w-0 rounded-xl border border-border px-3 tabular-nums" /> ICT
         </label>
         <button type="button" className={`${button} border border-border hover:bg-slate-50`} disabled={!day || offline || saving !== null} onClick={() => refresh(day)}>{t("common.refresh")}</button>
       </div>

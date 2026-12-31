@@ -23,15 +23,28 @@ def enabled() -> bool:
 
 
 def send(email: str, code: str) -> bool:
+    if not re.fullmatch(r"[0-9]{6}", code):
+        return False
+    return _deliver(email, "QueueLess verification code / Mã xác minh",
+                    f"Mã xác minh / Verification code: {code}. Không chia sẻ mã này. Do not share this code.")
+
+
+def staff_alert(email: str) -> bool:
+    return _deliver(email, "QueueLess: xác minh đăng nhập / Sign-in alert",
+                    "Mã nhân viên và PIN vừa được nhập đúng. Nếu không phải bạn, hãy yêu cầu quản trị viên khóa tài khoản ngay. Không chia sẻ OTP. "
+                    "Your employee code and PIN were accepted. If this was not you, ask IT to disable access immediately. Never share your OTP.")
+
+
+def _deliver(email: str, subject: str, message: str) -> bool:
     key, sender = _credentials()
-    if not key or not re.fullmatch(_ADDRESS, email) or not re.fullmatch(r"[0-9]{6}", code):
+    if not key or not re.fullmatch(_ADDRESS, email):
         return False
     body = json.dumps(
         {
             "from": sender,
             "to": [email],
-            "subject": "QueueLess verification code / Mã xác minh",
-            "text": f"Mã xác minh / Verification code: {code}. Không chia sẻ mã này. Do not share this code.",
+            "subject": subject,
+            "text": message,
         }
     )
     conn = http.client.HTTPSConnection("api.resend.com", timeout=6)

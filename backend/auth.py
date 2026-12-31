@@ -9,6 +9,7 @@
   secret is configured.
 """
 
+from contextvars import ContextVar
 import hashlib
 import hmac
 import os
@@ -18,9 +19,9 @@ from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 import jwt
-from sqlalchemy import Column, Integer, String
+from sqlalchemy import BigInteger, Boolean, Column, DateTime, Integer, String, func, text
 from sqlalchemy.exc import IntegrityError
-from database import Base
+from database import Base, engine
 from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -173,6 +174,8 @@ def create_token(
     phone: str | None = None,
     minutes: int | None = None,
     revision: int = 0,
+    factor_tag: str | None = None,
+    phone_verified: bool = False,
 ) -> str:
     if kind not in {"staff", "patient"}:
         raise ValueError(f"unknown token kind: {kind!r}")
@@ -196,6 +199,10 @@ def create_token(
         "iat": now,
         "exp": now + timedelta(minutes=minutes),
     }
+    if phone_verified and kind == 'patient':
+        payload['phone_verified'] = True
+    if factor_tag and kind == 'staff':
+        payload['mfa'] = factor_tag
     if revision:
         payload['revision'] = revision
     if role is not None:
@@ -241,10 +248,17 @@ def _active_employee(claims: dict) -> bool:
     if not 0 < employee_id <= 2147483647:
         return False
     with SessionLocal() as session:
-        row = (session.query(User.id, PortalAccess.revision)
+        row = (session.query(User.id, User.employee_code, PortalAccess.revision)
                .outerjoin(PortalAccess, PortalAccess.user_id == User.id)
                .filter(User.id == employee_id, User.role == claims.get('role'), User.is_active.is_(True)).first())
-        return row is not None and claims.get('revision', 0) == (row.revision or 0)
+        if row is None or claims.get('revision', 0) != (row.revision or 0):
+            return False
+        from staff_mfa import factor_for
+        try:
+            factor = factor_for(row.employee_code, claims['role'], session, row.id)
+        except HTTPException:
+            return False
+        return claims.get('mfa') == (factor.tag if factor else None)
 
 
 def require_role(*roles: str):
@@ -364,6 +378,59 @@ def claims_may_access(claims: dict, patient) -> bool:
 # LOGIN RATE LIMITING
 # --------------------------------------------------
 
+class LoginAttempt(Base):
+    __tablename__ = "staff_login_attempts"
+
+    id = Column(BigInteger, primary_key=True)
+    bucket = Column(String(64), nullable=False, index=True)
+    expires_at = Column(DateTime(timezone=True), nullable=False, index=True)
+    pending = Column(Boolean, nullable=False)
+
+
+# Both synchronous PIN handlers check before verifying, then record or reset.
+# Reserve a slot before verification so concurrent workers cannot all pass.
+_reservation = ContextVar("login_reservation", default=None)
+
+
+def _pg_login(key: str, action: str) -> None:
+    digest = hashlib.sha256(key.encode()).digest()
+    bucket = digest.hex()
+    reservation = _reservation.get()
+    _reservation.set(None)
+    with SessionLocal.begin() as db:
+        db.execute(text("SELECT pg_advisory_xact_lock(:key)"),
+                   {"key": int.from_bytes(digest[:8], "big", signed=True)})
+        now = db.scalar(func.clock_timestamp())
+        expiry = now + timedelta(seconds=LOGIN_WINDOW_SECONDS)
+        attempts = db.query(LoginAttempt).filter(LoginAttempt.bucket == bucket)
+        if action == "reset":
+            # Other workers may still be verifying their own PINs.
+            attempts.filter((LoginAttempt.pending.is_(False)) |
+                            (LoginAttempt.id == reservation)).delete(synchronize_session=False)
+            return
+        if action == "failure" and reservation is not None:
+            if attempts.filter(LoginAttempt.id == reservation).update(
+                {LoginAttempt.pending: False, LoginAttempt.expires_at: expiry},
+                synchronize_session=False,
+            ):
+                return
+        if action == "check" and attempts.filter(LoginAttempt.expires_at > now).count() >= LOGIN_MAX_ATTEMPTS:
+            raise HTTPException(429, "Too many attempts. Wait a minute and try again.")
+        # Bound cleanup work even after a burst of unknown employee codes.
+        db.execute(text("""
+            DELETE FROM staff_login_attempts WHERE id IN (
+                SELECT id FROM staff_login_attempts WHERE expires_at <= :now
+                ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
+            )
+        """), {"now": now})
+        row = LoginAttempt(bucket=bucket, expires_at=expiry, pending=action == "check")
+        db.add(row)
+        db.flush()
+        row_id = row.id
+    if action == "check":
+        _reservation.set(row_id)
+
+
 _login_attempts: dict[str, list[float]] = {}
 _login_lock = Lock()
 
@@ -391,6 +458,8 @@ def check_login_rate_limit(employee_code: str) -> None:
         # shared bucket -- no real account has an empty code, and the
         # handler rejects it as bad credentials anyway.
         return
+    if engine.dialect.name == "postgresql":
+        return _pg_login(key, "check")
     now = time.monotonic()
     with _login_lock:
         _prune_stale_locked(now)
@@ -414,6 +483,8 @@ def record_login_failure(employee_code: str) -> None:
     key = _rate_limit_key(employee_code)
     if not key:
         return  # see check_login_rate_limit: '' is never a bucket
+    if engine.dialect.name == "postgresql":
+        return _pg_login(key, "failure")
     now = time.monotonic()
     with _login_lock:
         _prune_stale_locked(now)
@@ -427,5 +498,10 @@ def record_login_failure(employee_code: str) -> None:
 
 
 def reset_login_attempts(employee_code: str) -> None:
+    if engine.dialect.name == "postgresql":
+        key = _rate_limit_key(employee_code)
+        if key:
+            _pg_login(key, "reset")
+        return
     with _login_lock:
         _login_attempts.pop(_rate_limit_key(employee_code), None)

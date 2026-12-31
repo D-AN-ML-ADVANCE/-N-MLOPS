@@ -1,5 +1,6 @@
 "use client";
 
+import ThemePicker from "@/components/ThemePicker";
 import { useEffect } from "react";
 
 /**
@@ -29,8 +30,10 @@ export default function GlobalError({
   }, [error]);
 
   return (
-    <html lang="en" style={{ colorScheme: "light" }}>
+    <html lang="en" suppressHydrationWarning>
+      <head><style>{`html {color-scheme:light} html[data-theme=dark] {color-scheme:dark}`}</style></head>
       <body style={{ margin: 0 }}>
+        <ThemePicker locale="en" />
         <main
           role="alert"
           style={{
@@ -43,8 +46,8 @@ export default function GlobalError({
             textAlign: "center",
             fontFamily:
               'system-ui, -apple-system, "Segoe UI", Roboto, Arial, Helvetica, sans-serif',
-            background: "#f6f9fc",
-            color: "#0f172a",
+            background: "light-dark(#f6f9fc, #0b1220)",
+            color: "light-dark(#0f172a, #e5ecf6)",
           }}
         >
           <div style={{ width: "100%", maxWidth: "28rem" }}>
@@ -77,7 +80,7 @@ export default function GlobalError({
                 margin: "0.75rem 0 0",
                 fontSize: "0.875rem",
                 lineHeight: 1.6,
-                color: "#45556c",
+                color: "light-dark(#45556c, #bdcbe0)",
               }}
             >
               This screen could not finish loading. Try again, or go back to a
@@ -119,8 +122,8 @@ export default function GlobalError({
                   boxSizing: "border-box",
                   borderRadius: "0.75rem",
                   border: "1px solid #e2e8f0",
-                  background: "#ffffff",
-                  color: "#45556c",
+                  background: "light-dark(#ffffff, #152239)",
+                  color: "light-dark(#45556c, #bdcbe0)",
                   padding: "0.75rem 1.25rem",
                   fontSize: "0.875rem",
                   fontWeight: 700,
@@ -139,8 +142,8 @@ export default function GlobalError({
                   boxSizing: "border-box",
                   borderRadius: "0.75rem",
                   border: "1px solid #e2e8f0",
-                  background: "#ffffff",
-                  color: "#45556c",
+                  background: "light-dark(#ffffff, #152239)",
+                  color: "light-dark(#45556c, #bdcbe0)",
                   padding: "0.75rem 1.25rem",
                   fontSize: "0.875rem",
                   fontWeight: 700,

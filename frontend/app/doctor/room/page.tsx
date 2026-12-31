@@ -1,6 +1,6 @@
 "use client";
 
-import PortalGuard from "@/lib/PortalGuard";
+import PortalGuard, { usePortalOperations } from "@/lib/PortalGuard";
 
 /**
  * Doctor room console (UC03): call / consult / complete / skip for one
@@ -46,8 +46,14 @@ export default function DoctorRoomPage() {
 }
 
 function Workspace() {
+  const ops = usePortalOperations();
+  const can = (cap: string) => !ops?.enabled || ops.capabilities.includes(cap);
+  const doctor = can('doctor');
+  const clinical = can('clinical');
+  const queueAccess = can('queue');
+  const department = ops?.enabled ? ops.department_code ?? '' : null;
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const tRef = useRef(t);
   useEffect(() => {
     tRef.current = t;
@@ -93,7 +99,10 @@ function Workspace() {
     const req = ++reqSeq.current;
     activeReq.current = req;
     try {
-      const snap = await getSnapshot("general");
+      const snap = await getSnapshot(department || 'general');
+      if (department !== null) {
+        snap.rooms = snap.rooms.filter(room => department && room.department_code?.trim().toLowerCase() === department);
+      }
       if (reqSeq.current !== req) return;
       setSnapshot(snap);
       hasSnapshotRef.current = true;
@@ -121,7 +130,7 @@ function Workspace() {
         setLoading(false);
       }
     }
-  }, [roomId]);
+  }, [roomId, department]);
 
   useEffect(() => {
     // Supersede any in-flight poll from the previous room so a new selection
@@ -169,7 +178,7 @@ function Workspace() {
     setClinicalSteps([]);
     setClinicalLoadedFor(null);
     setClinicalNote("");
-    if (nextId === null) return;
+    if (nextId === null || (!clinical && !doctor)) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -187,7 +196,7 @@ function Workspace() {
     return () => {
       cancelled = true;
     };
-  }, [activeVisit?.id]);
+  }, [activeVisit?.id, clinical, doctor]);
 
   /** Serialize mutating actions: guards a fast double click before re-render. */
   async function withBusy(action: () => Promise<void>) {
@@ -207,7 +216,8 @@ function Workspace() {
       setBanner(null);
       try {
         const step = await createClinicalOrder(visitId, { type: "lab", note: clinicalNote.trim() || null });
-        setClinicalSteps((s) => [...s, step]); setClinicalNote("");
+        setClinicalNote("");
+        await refresh();
         setBanner({ text: t("doctorRoom.stepCreated", { id: step.id }), kind: "success" });
       } catch (err) {
         setBanner({ text: errorText(err, t("doctorRoom.errorCreateStep"), t), kind: "error" });
@@ -229,7 +239,11 @@ function Workspace() {
   }
 
   async function handleEvent(patientId: number, type: VisitEventType) {
-    if (type === "complete" && hasPendingClinical) return;
+    if (type === "complete") {
+      if (hasPendingClinical || activeVisit?.id !== patientId || activeVisit.status !== "consulting") return;
+      const room = snapshot?.rooms.find(r => r.room_id === roomId);
+      if (!window.confirm(`${t("doctor.confirmComplete")} · ${room?.code ?? ""} · #${activeVisit.token_number}`)) return;
+    }
     if (type === "call" && activeVisit) return;
     await withBusy(async () => {
       setBanner(null);
@@ -398,7 +412,7 @@ function Workspace() {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {activeVisit.status === "called" && (
+                    {doctor && activeVisit.status === "called" && (
                       <button
                         type="button"
                         disabled={busy}
@@ -410,7 +424,7 @@ function Workspace() {
                     )}
                     <button
                       type="button"
-                      disabled={busy || hasPendingClinical}
+                      disabled={!doctor || activeVisit.status !== "consulting" || busy || hasPendingClinical}
                       aria-describedby={hasPendingClinical ? "complete-clinical-reason" : undefined}
                       title={hasPendingClinical ? t("doctorRoom.clinicalHint") : undefined}
                       onClick={() => void handleEvent(activeVisit.id, "complete")}
@@ -420,7 +434,7 @@ function Workspace() {
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={!queueAccess || busy}
                       onClick={() => void handleEvent(activeVisit.id, "skip")}
                       className="inline-flex min-h-11 items-center rounded-xl border border-border bg-surface px-4 py-2.5 text-xs font-bold text-ink-muted hover:bg-slate-50 disabled:opacity-50"
                     >
@@ -444,7 +458,7 @@ function Workspace() {
                           <li key={s.id} className="flex items-center justify-between gap-2">
                             <span>#{s.id} {s.type ?? "lab"}{s.note ? ` · ${s.note}` : ""} · {stepStatusLabel(s.status)}</span>
                             {s.status !== "done" && s.status !== "completed" && (
-                              <button type="button" disabled={busy} onClick={() => void handleCompleteClinical(s.id)}
+                              <button type="button" disabled={!clinical || busy} onClick={() => void handleCompleteClinical(s.id)}
                                 className="inline-flex min-h-11 items-center rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-bold text-success disabled:opacity-50">{t("doctorRoom.completeStep")}</button>
                             )}
                             <span>{s.completed_by ? t("doctorRoom.by", { who: s.completed_by }) : ""}</span>
@@ -461,7 +475,7 @@ function Workspace() {
                         aria-label={t("doctorRoom.notePlaceholder")}
                         className="min-h-11 min-w-0 flex-1 rounded-lg border border-border px-2 py-1.5 text-xs"
                       />
-                      <button type="button" disabled={busy} onClick={() => void handleCreateClinical(activeVisit.id)}
+                      <button type="button" disabled={!doctor || activeVisit.status !== "consulting" || busy || hasPendingClinical} onClick={() => void handleCreateClinical(activeVisit.id)}
                         className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{t("doctorRoom.addLabOrder")}</button>
                     </div>
                   </div>
@@ -490,6 +504,9 @@ function Workspace() {
                     <li key={visit.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                       <span className="min-w-0 break-words text-sm font-bold text-slate-800">
                         #{visit.token_number} {visit.name}
+                        {visit.visit_step === "returned" && <span className="ml-2 text-xs text-success">{{
+                          vi: "Đã có kết quả", en: "Results ready", hi: "रिपोर्ट तैयार", fr: "Résultats prêts", es: "Resultados listos", zh: "结果已出",
+                        }[locale]}</span>}
                         <span className="ml-2 text-xs font-semibold text-ink-subtle">
                           {priorityLabel(visit.priority)}
                           {visit.symptoms ? ` · ${visit.symptoms}` : ""}
@@ -497,7 +514,7 @@ function Workspace() {
                       </span>
                       <button
                         type="button"
-                        disabled={busy || Boolean(activeVisit)}
+                        disabled={!queueAccess || busy || Boolean(activeVisit)}
                         aria-describedby={activeVisit ? "doctor-call-blocked-reason" : undefined}
                         title={activeVisit ? t("doctorRoom.waitingHint") : undefined}
                         onClick={() => void handleEvent(visit.id, "call")}

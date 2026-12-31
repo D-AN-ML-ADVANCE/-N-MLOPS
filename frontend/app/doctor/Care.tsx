@@ -17,7 +17,7 @@ const rooms = ["p202", "p205", "p304"];
 const control = "min-h-11 max-w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink hover:bg-canvas disabled:opacity-50";
 const primary = "min-h-11 rounded-lg bg-blue-700 px-4 py-2 text-sm font-bold text-white hover:bg-blue-800 disabled:opacity-50";
 export type Visit = { id: number; name: string; age: number; department: string; token_number: number };
-type Step = Visit & { step_id: number; target: string; care_remaining?: string[] };
+type Step = Visit & { note?: string; step_id: number; target: string; care_remaining?: string[] };
 type Actions = { busy: boolean; submit: (visit: Visit, target: string, step?: number, next?: string[]) => void };
 
 export function useCareLabels() {
@@ -102,12 +102,18 @@ function Pending({ filter, busy, submit }: Actions & { filter: string }) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    portalFetch("/care/pending", { signal }).then(async response => {
+    let timer: number | undefined;
+    const load = () => portalFetch("/care/pending", { signal }).then(async response => {
       const list: Step[] = await response.json();
       if (!response.ok || !Array.isArray(list)) throw new Error();
       if (!signal.aborted) setRows(list.filter(row => rooms.includes(row.target)));
     }).catch(() => { if (!signal.aborted) setRows(null); });
-    return () => controller.abort();
+    const poll = async () => {
+      if (!document.hidden) await load();
+      if (!signal.aborted) timer = window.setTimeout(poll, 5000);
+    };
+    void poll();
+    return () => { controller.abort(); window.clearTimeout(timer); };
   }, []);
   if (rows === undefined) return <p role="status">{c.t("common.loading")}</p>;
   if (!rows) return <p role="alert">{c.unavailable}</p>;
@@ -115,7 +121,7 @@ function Pending({ filter, busy, submit }: Actions & { filter: string }) {
   if (!visible.length) return <p role="status">{c.empty}</p>;
   return <ul key={filter} className="max-h-96 overflow-auto">
     {visible.map(row => <li key={row.step_id} className="flex flex-wrap items-center justify-between gap-3 border-t border-border py-3">
-      <p className="min-w-0 break-words"><strong>{c.label(row.target)}</strong> · {c.identity(row)}{row.care_remaining?.length ? ' → '+row.care_remaining.map(c.label).join(' → ') : ''}</p>
+      <p className="min-w-0 break-words"><strong>{c.label(row.target)}</strong> · {c.identity(row)}{row.note && <span className="block font-semibold">{row.note}</span>}{row.care_remaining?.length ? ' → '+row.care_remaining.map(c.label).join(' → ') : ''}</p>
       <details name="return-review" onToggle={event => { if (!event.currentTarget.open) event.currentTarget.querySelector("form")?.reset(); }}>
         <summary className="cursor-pointer py-3 font-semibold">{row.care_remaining?.length ? c.advance : c.review}</summary>
         <form className="space-y-3" onSubmit={event => {

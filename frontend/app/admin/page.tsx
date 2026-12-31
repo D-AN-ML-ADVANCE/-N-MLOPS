@@ -7,7 +7,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { API_BASE_URL } from "@/lib/api";
-import { formatClock } from "@/lib/format";
+import { formatClock, hospitalDate } from "@/lib/format";
 import { signOutPortalSession, portalFetch } from "@/lib/auth";
 import { classifyFailure } from "@/lib/fetch-state";
 import SkipLink from "@/components/SkipLink";
@@ -369,7 +369,7 @@ function Workspace() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `queueless-today-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.download = `queueless-today-${hospitalDate()}.csv`;
       document.body.appendChild(link);
       link.click();
       link.remove();

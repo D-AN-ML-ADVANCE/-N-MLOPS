@@ -1,4 +1,6 @@
 "use client";
+import { watchTicket } from "./watchTicket";
+import QueueWait, { type WaitSnapshot } from "./QueueWait";
 import CarePreview from '@/components/CarePreview';
 import MyAftercare from "@/components/MyAftercare";
 
@@ -48,14 +50,13 @@ type Patient = {
   priority: string;
 };
 
-type QueueStatus = {
+type QueueStatus = WaitSnapshot & {
   care_target?: string;
   care_remaining?: string[];
   your_token: number;
   current_token: number | null;
   queue_position: number | null;
   patients_ahead: number;
-  estimated_wait_minutes: number;
 };
 
 const REFRESH_INTERVAL_MS = 5000;
@@ -125,7 +126,7 @@ function cancelErrorMessage(
 
 function AssignedRoom({ patient }: { patient: Patient }) {
   const owner = usePatientSession();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [room, setRoom] = useState<string | null>(null);
   useEffect(() => {
     if (!owner || owner.phone !== patient.phone) return;
@@ -154,10 +155,10 @@ function AssignedRoom({ patient }: { patient: Patient }) {
   }, [owner, patient]);
   const destination = room && roomById(room);
 
-  if (!owner || owner.phone !== patient.phone || !destination) return null;
+  if (!owner || owner.phone !== patient.phone || !room) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 bg-success-surface px-6 py-2 font-bold text-ink">
-      {destination && <Link prefetch={false} className="inline-flex min-h-11 items-center text-blue-700 underline" href={`/clinic-2d?room=${destination.id}&visit=${patient.id}`}>{destination.code} · {t("clinic.mapLink")}</Link>}
+    <div role="status" data-assigned-room={room.toUpperCase()} className="flex flex-wrap items-center justify-between gap-2 bg-success-surface px-6 py-2 font-bold text-ink">
+      {destination ? <Link prefetch={false} className="inline-flex min-h-11 items-center text-blue-700 underline" href={`/clinic-2d?room=${destination.id}&visit=${patient.id}`}>{destination.code} · {t("clinic.mapLink")}</Link> : <span>{locale === "vi" ? "Phòng khám" : "Room"} {room.toUpperCase()}</span>}
     </div>
   );
 }
@@ -342,7 +343,13 @@ export default function QueueClient() {
           announceStatusKey ? t(announceStatusKey) : patientData.status
         );
       }
-      setQueueStatus(queueData);
+      // The two requests can straddle a call or a referral. Never pair a
+      // stale room countdown with a newer visit, even for one poll.
+      const matches = (queueData.patient_id == null || queueData.patient_id === patientData.id)
+        && (queueData.status == null || queueData.status === patientData.status)
+        && (queueData.your_token == null || queueData.your_token === patientData.token_number)
+        && (queueData.department == null || queueData.department === patientData.department);
+      setQueueStatus(matches ? { ...queueData, receivedAt: performance.now() } : null);
       setFailure(null);
       setNotFound(false);
       setLastUpdated(new Date());
@@ -409,6 +416,7 @@ export default function QueueClient() {
     fetchQueueData();
 
     let interval: ReturnType<typeof setInterval> | null = null;
+    let stream: AbortController | undefined;
 
     const poll = () => {
       if (terminalRef.current) {
@@ -421,11 +429,18 @@ export default function QueueClient() {
     const start = () => {
       if (interval === null) {
         interval = setInterval(poll, REFRESH_INTERVAL_MS);
+        if (patientSession && !document.hidden) {
+          stream = new AbortController();
+          void watchTicket(patientId, patientSession.token, stream.signal, poll).catch(() => {
+            // Old API, offline or blocked streaming: the existing poll still runs.
+          });
+        }
       }
     };
 
     const stop = () => {
       if (interval !== null) {
+        stream?.abort();
         clearInterval(interval);
         interval = null;
       }
@@ -454,7 +469,7 @@ export default function QueueClient() {
       // abortRef and skips the shared guards, so clear them here.
       inFlight.current = false;
     };
-  }, [fetchQueueData, isValidId, hydrated, browserPathname, patientSession, router]);
+  }, [fetchQueueData, isValidId, hydrated, browserPathname, patientSession, patientId, router]);
 
   const handleCancelVisit = async () => {
     if (!patient || stale || !activeToday(patient)) return;
@@ -637,9 +652,13 @@ export default function QueueClient() {
 
   const statusKey = VISIT_STATUS_KEYS[patient.status];
   const family = familyCopy[locale];
-  const testing = patient.visit_step === "care_pending" && patient.status === "awaiting_assignment";
+  const clinicalPending = patient.visit_step === "clinical_pending" && patient.status === "awaiting_assignment";
+  const testing = clinicalPending || (patient.visit_step === "care_pending" && patient.status === "awaiting_assignment");
   const room = testing && queueStatus?.care_target && roomById(queueStatus.care_target);
-  const statusLabel = testing ? t("journey.title") : statusKey ? t(statusKey) : patient.status;
+  const statusLabel = clinicalPending ? {
+    vi: "Chờ xét nghiệm", en: "Waiting for tests", es: "En espera de pruebas",
+    fr: "En attente d’examens", hi: "जाँच की प्रतीक्षा है", zh: "等待检验",
+  }[locale] : testing ? t("journey.title") : statusKey ? t(statusKey) : patient.status;
   const movement = patient.status === "waiting" && (patient.visit_step === "returned" || patient.visit_step === "referred")
     ? (patient.visit_step === "returned" ? family[6] : family[7]) + " · " + department : "";
 
@@ -744,7 +763,7 @@ export default function QueueClient() {
           {!stale && activeToday(patient) && testing && (
             <div role="status" className="grid gap-2 bg-success-surface px-5 py-4 text-ink">
               {room ? <><strong>{family[4]} {room.code}</strong><CarePreview remaining={queueStatus?.care_remaining}/>
-                <Link href={`/clinic-2d?room=${room.id}&visit=${patient.id}`} className="inline-flex min-h-11 items-center font-bold underline">{t("clinic.mapLink")} · {room.code}</Link></> : t("journey.title")}
+                <Link href={`/clinic-2d?room=${room.id}&visit=${patient.id}`} className="inline-flex min-h-11 items-center font-bold underline">{t("clinic.mapLink")} · {room.code}</Link></> : statusLabel}
             </div>
           )}
           {!stale && !isTerminal && !testing && (
@@ -783,7 +802,7 @@ export default function QueueClient() {
               <Printer className="mr-2 inline" size={17} aria-hidden />{t("common.print").replace(/^🖨️?\s*/u, "")}
             </button>
 
-            {!stale && activeToday(patient) && patient.status === "waiting" && queueStatus && queueStatus.estimated_wait_minutes != null && (
+            {!stale && activeToday(patient) && patient.status === "waiting" && queueStatus?.room_code?.trim() && (queueStatus.estimated_wait_minutes ?? 0) > 0 && (
               <button
                 type="button"
                 onClick={() => {
@@ -793,7 +812,7 @@ export default function QueueClient() {
                     position: queueStatus.queue_position
                       ? `#${queueStatus.queue_position}`
                       : "—",
-                    wait: String(queueStatus.estimated_wait_minutes ?? 0),
+                    wait: String(queueStatus.estimated_wait_minutes),
                     link: new URL("/opds", window.location.origin).href,
                   });
                   // wa.me's redirect re-encodes the query and corrupts 4-byte
@@ -970,20 +989,7 @@ export default function QueueClient() {
                   </p>
                 </div>
 
-                <div className="rounded-2xl bg-emerald-50 p-5">
-                  <p className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                    {t("queue.estWait")}
-                  </p>
-
-                  <p
-                    className="mt-2 text-3xl font-black text-emerald-600"
-                    aria-live="off"
-                  >
-                    {queueStatus?.estimated_wait_minutes != null
-                      ? `${queueStatus.estimated_wait_minutes} ${t("common.minutes")}`
-                      : t("live.noEstimate")}
-                  </p>
-                </div>
+                <QueueWait snapshot={queueStatus} />
               </div>
             )}
 

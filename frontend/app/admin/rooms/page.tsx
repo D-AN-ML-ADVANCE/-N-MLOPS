@@ -1,6 +1,7 @@
 "use client";
 
-import PortalGuard from "@/lib/PortalGuard";
+import OperationsDesk from "@/components/OperationsDesk";
+import PortalGuard, { usePortalOperations } from "@/lib/PortalGuard";
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,6 +22,7 @@ export default function AdminRoomsPage() {
 
 function Workspace() {
   const router = useRouter();
+  const ops = usePortalOperations();
   const { t } = useI18n();
   return (
     <>
@@ -38,8 +40,8 @@ function Workspace() {
               <h1 className="text-lg font-black text-slate-950">{t("rooms.title")}</h1>
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-ink-subtle">
-              <Link href="/reception" className="inline-flex min-h-11 items-center hover:text-blue-600">
-                {t("rooms.navReception")}
+              <Link href={ops?.enabled ? "/admin" : "/reception"} className="inline-flex min-h-11 items-center hover:text-blue-600">
+                {ops?.enabled ? t("admin.title") : t("rooms.navReception")}
               </Link>
               <Link href="/reception/twin" className="inline-flex min-h-11 items-center hover:text-blue-600">
                 {t("rooms.navTwin")}
@@ -60,7 +62,7 @@ function Workspace() {
         </header>
 
         <div className="mx-auto max-w-7xl px-6 py-8">
-          <RoomShifts />
+          {ops?.enabled ? <OperationsDesk /> : <RoomShifts />}
         </div>
       </main>
     </>

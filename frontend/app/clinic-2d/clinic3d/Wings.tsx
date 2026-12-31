@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { CanvasTexture, Color, InstancedMesh, Matrix4, MeshBasicMaterial, SRGBColorSpace } from 'three';
+import Foliage from './Foliage';
 import { wards, seats, seatWidth, bedOffsets, aisles, slab, itemsFor, byCode } from './wards';
 
 type Ward = (typeof wards)[number];
@@ -101,12 +102,8 @@ function furnish(kind: string, color: string, box: (...block: Block) => void) {
     case 'garden':
       box(7.21, .28, 0, 1.05, .56, 4.16, oak);
       box(7.21, .57, 0, .91, .05, 4, '#614631');
-      for (let i = 0; i < 7; i++) {
-        const z = (i - 3) * .56, h = .49 + (i % 3) * .29;
-        box(7.2, .59 + h / 2, z, .07, h, .07, '#54733b');
-        box(7.2, .59 + h, z, .55, .62, .52, i % 2 ? '#468455' : '#79aa56');
-        box(7.1, .98 + h, z, .33, .23, .35, '#96bf63');
-      }
+      box(6.68, .49, 0, .055, .08, 4.18, '#f5dfbc');
+      box(6.68, .09, 0, .035, .13, 4.12, '#614631');
       break;
     case 'meeting': case 'training':
       box(7.38, .77, 0, .79, .09, 3.7, oak);
@@ -212,6 +209,7 @@ export default function Wings({ floor, night, onRoom, zone, values, onItem, onSe
         return <mesh key={id} position={[x,y,z]} onClick={e=>{e.stopPropagation();onItem(id)}}><boxGeometry args={[w,h,d]}/><meshBasicMaterial color={values[id]&&id!=='window'?'#fff3ca':color} transparent opacity={id==='window'&&!values[id]?0.06:1}/></mesh>;
       })}
     </group>}
+    <Foliage rooms={rooms} />
     <Batch blocks={chairs} chairs={targets} pick={onSeat} />
     <Batch blocks={solid} /><Batch blocks={lit} lit />
     {rooms.map(room => <Sign key={room.code} room={room} onRoom={onRoom} />)}

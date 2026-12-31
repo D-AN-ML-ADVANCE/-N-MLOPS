@@ -6,12 +6,12 @@ import { patientFetch, usePatientSession } from '@/lib/auth';
 import { DEPARTMENT_KEYS, VISIT_STATUS_KEYS, useI18n } from '@/lib/i18n';
 
 const copy = {
-  vi: ['Lịch sử lượt khám', 'Đã qua ngày khám · không còn trong hàng chờ', 'Chưa có lượt cũ được lưu.', 'Tối đa 20 lượt gần nhất đã kết thúc hoặc qua ngày. Giờ bệnh viện UTC+05:30.'],
-  en: ['Visit history', 'Past visit day · no longer in queue', 'No archived visits.', 'Up to 20 recent closed or past-day tickets. Hospital time UTC+05:30.'],
-  es: ['Historial de visitas', 'Día pasado · fuera de la cola', 'No hay visitas anteriores.', 'Hasta 20 visitas cerradas o de días anteriores. Hora del hospital UTC+05:30.'],
-  fr: ['Historique des visites', 'Date passée · hors file', 'Aucune visite archivée.', '20 dernières visites closes ou passées au maximum. Heure de l’hôpital UTC+05:30.'],
-  zh: ['就诊历史','就诊日已过 · 已不在队列中','暂无历史记录。','最多显示20条已结束或过期的记录。医院时间 UTC+05:30。'],
-  hi: ['विज़िट इतिहास','दिन बीत गया · कतार में नहीं','पुरानी विज़िट नहीं मिली।','अधिकतम 20 पुरानी या समाप्त विज़िट। अस्पताल का समय UTC+05:30।'],
+  vi: ['Lịch sử lượt khám', 'Đã qua ngày khám · không còn trong hàng chờ', 'Chưa có lượt cũ được lưu.', 'Tối đa 20 lượt gần nhất đã kết thúc hoặc qua ngày. Giờ bệnh viện UTC+07:00.'],
+  en: ['Visit history', 'Past visit day · no longer in queue', 'No archived visits.', 'Up to 20 recent closed or past-day tickets. Hospital time UTC+07:00.'],
+  es: ['Historial de visitas', 'Día pasado · fuera de la cola', 'No hay visitas anteriores.', 'Hasta 20 visitas cerradas o de días anteriores. Hora del hospital UTC+07:00.'],
+  fr: ['Historique des visites', 'Date passée · hors file', 'Aucune visite archivée.', '20 dernières visites closes ou passées au maximum. Heure de l’hôpital UTC+07:00.'],
+  zh: ['就诊历史','就诊日已过 · 已不在队列中','暂无历史记录。','最多显示20条已结束或过期的记录。医院时间 UTC+07:00。'],
+  hi: ['विज़िट इतिहास','दिन बीत गया · कतार में नहीं','पुरानी विज़िट नहीं मिली।','अधिकतम 20 पुरानी या समाप्त विज़िट। अस्पताल का समय UTC+07:00।'],
 };
 
 type Row = { id: number; created_at: string; token_number: number; department: string; status: string; name: string };
@@ -46,7 +46,7 @@ function HistoryRows() {
   },[revision]);
   if (!rows) return <p role="status">{t('common.loading')}</p>;
   if (rows==='error') return <p role="alert">{t('verify.errorUnreachable')} <button type="button" className="min-h-11 underline" onClick={()=>{set(null);retry(n=>n+1);}}>{t('common.retry')}</button></p>;
-  const format = new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Kolkata'});
+  const format = new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Ho_Chi_Minh'});
   return <div data-history-rows className="pb-3">
     <p className="text-ink-muted">{rows.length ? caption : empty}</p>
     {rows.map(row=><article key={row.id} className="mt-2 border-t border-border py-2">

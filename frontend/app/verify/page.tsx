@@ -20,7 +20,7 @@ import { familyDestination, patientLandingRoute, setPatientSession } from "@/lib
 import type { PhoneConfig } from "@/lib/firebase-phone";
 import { channelCopy } from "@/lib/channel-copy";
 
-type Channel = "sms" | "firebase" | "whatsapp";
+type Channel = "email" | "sms" | "firebase" | "whatsapp";
 const backupCopy = {
   vi: ["Dự phòng", "SMS chính chưa khả dụng. Chọn kênh dự phòng nếu bạn muốn tiếp tục."],
   en: ["Backup", "Primary SMS is unavailable. Select a backup method to continue."],
@@ -28,6 +28,14 @@ const backupCopy = {
   fr: ["Secours", "SMS principal indisponible. Sélectionnez une solution de secours pour continuer."],
   hi: ["वैकल्पिक", "मुख्य SMS सेवा उपलब्ध नहीं है। जारी रखने के लिए विकल्प चुनें।"],
   zh: ["备用", "主短信服务不可用。请选择备用方式继续。"],
+};
+const trialCopy = {
+  vi: "SMS Infobip đang dùng thử, chỉ gửi đến số đã xác minh trước. Với số khác, hãy chọn kênh dự phòng nếu có hoặc liên hệ quầy tiếp đón.",
+  en: "Infobip trial SMS is limited to pre-verified numbers. For other numbers, choose a backup method if available or contact reception.",
+  es: "Los SMS de prueba de Infobip solo llegan a números verificados previamente. Elige otra opción disponible o contacta con recepción.",
+  fr: "Les SMS d’essai Infobip sont réservés aux numéros déjà vérifiés. Choisissez une autre option disponible ou contactez l’accueil.",
+  hi: "Infobip परीक्षण SMS केवल पहले से सत्यापित नंबरों के लिए है। दूसरा उपलब्ध विकल्प चुनें या रिसेप्शन से संपर्क करें।",
+  zh: "Infobip 试用短信仅发送给预先验证的号码。其他号码请选择可用的备用方式或联系接待处。",
 };
 const RESEND_COOLDOWN_SECONDS = 30;
 
@@ -63,7 +71,23 @@ function VerifyFlow() {
   const copy = channelCopy[locale];
   const [firebase, setFirebase] = useState<PhoneConfig | null>(null);
   const [whatsapp, setWhatsapp] = useState<string[]>([]);
-  const [choice, setChoice] = useState<Channel>("sms");
+  const [smsTrial, setSmsTrial] = useState(false);
+  const [emailEnabled, setEmailEnabled] = useState(false);
+  const [email, setEmail] = useState("");
+  const [choice, setChoice] = useState<Channel | null>(null);
+  const emailCopy = locale === "vi" ? {
+    title: "Đăng nhập bằng email",
+    label: "Email đã liên kết",
+    hint: "Lần đầu sử dụng? Chọn kênh dự phòng để xác minh số điện thoại, sau đó vào trang đăng ký hoặc vé khám trong 15 phút và chọn “Liên kết email đăng nhập”. SMS không được gửi tự động.",
+    check: "Nếu email này đã liên kết với số điện thoại, hãy kiểm tra hộp thư đến và thư rác để tìm mã OTP.",
+    change: "Đổi thông tin hoặc chọn kênh dự phòng",
+  } : {
+    title: "Sign in by email",
+    label: "Linked email address",
+    hint: "First time? Choose a backup method to verify your phone, then within 15 minutes open registration or your ticket and select “Link login email”. No SMS is sent automatically.",
+    check: "If this email is linked to your phone number, check your inbox and spam folder for the code.",
+    change: "Change details or choose a backup method",
+  };
   const captcha = useRef<HTMLDivElement>(null);
   const confirm = useRef<((code: string) => Promise<string>) | null>(null);
 
@@ -77,13 +101,21 @@ function VerifyFlow() {
   const [probe, setProbe] = useState(0);
   const dial = REGIONS.find(region => region.code === country)?.dial;
   const [backup, unavailable] = backupCopy[locale];
-  const labels = { sms: "SMS", firebase: "Firebase SMS · " + backup, whatsapp: "WhatsApp" };
+  const labels = {
+    email: "Email",
+    sms: emailEnabled ? "SMS · " + backup : "SMS",
+    firebase: "Firebase SMS · " + backup,
+    whatsapp: emailEnabled ? "WhatsApp · " + backup : "WhatsApp",
+  };
   const channels: Channel[] = [];
+  if (emailEnabled) channels.push("email");
   if (dial && options?.includes(dial)) channels.push("sms");
   if (dial && whatsapp.includes(dial)) channels.push("whatsapp");
   if (dial && firebase?.prefixes.includes(dial)) channels.push("firebase");
   // A fallback is never implicit, even when Firebase is the only option.
-  const channel = channels.includes(choice) ? choice : null;
+  const preferred = choice ?? (emailEnabled ? "email" : "sms");
+  const channel = channels.includes(preferred) ? preferred : null;
+  const useEmail = channel === "email";
   const offline = options?.length === 0 && !whatsapp.length && !firebase;
   const available = channels.length > 0;
   useEffect(() => {
@@ -94,6 +126,8 @@ function VerifyFlow() {
       .then(data => {
         if (controller.signal.aborted) return;
         setFirebase(Array.isArray(data?.firebase?.prefixes) && data.firebase.apiKey && data.firebase.projectId && data.firebase.appId ? data.firebase : null);
+        setEmailEnabled(data?.email === true);
+        setSmsTrial(data?.sms_trial === true);
         setWhatsapp(Array.isArray(data?.whatsapp) ? data.whatsapp : []);
         setOptions(data?.debug === true ? REGIONS.map(region => region.dial)
           : Array.isArray(data?.prefixes) ? data.prefixes : []);
@@ -129,7 +163,8 @@ function VerifyFlow() {
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   const [cooldown, setCooldown] = useState({ phone: "", until: 0 });
-  const waiting = phone === cooldown.phone && resendIn > 0;
+  const cooldownKey = useEmail ? `email:${phone}` : phone;
+  const waiting = cooldownKey === cooldown.phone && resendIn > 0;
   const phoneInputRef = useRef<HTMLInputElement | null>(null);
   const otpInputRef = useRef<HTMLInputElement | null>(null);
   const restoreAfterProbe = useRef(false);
@@ -178,7 +213,7 @@ function VerifyFlow() {
   }, [cooldown.until]);
 
   function delaySend(seconds: number) {
-    setCooldown({ phone, until: Date.now() + seconds * 1000 });
+    setCooldown({ phone: cooldownKey, until: Date.now() + seconds * 1000 });
     setResendIn(seconds);
   }
 
@@ -211,28 +246,33 @@ function VerifyFlow() {
         delaySend(RESEND_COOLDOWN_SECONDS);
         return;
       }
-      const response = await fetchWithTimeout(apiUrl("/auth/request-otp"), {
+      const response = await fetchWithTimeout(apiUrl(useEmail ? "/auth/email/login/request" : "/auth/request-otp"), {
         signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(channel === "sms" ? { phone } : { phone, channel }),
+        body: JSON.stringify(useEmail ? { phone, email: email.trim() } : channel === "sms" ? { phone } : { phone, channel }),
       });
 
       const data = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
 
       if (!response.ok) {
+        if (channel === "sms" && response.status === 503 && data?.detail === "SMS_TRIAL_RESTRICTED") {
+          setSmsTrial(true);
+          setError("verify.smsUnavailable");
+          return;
+        }
         if (response.status === 429 || response.status === 503) {
           const retry = Number(response.headers.get("Retry-After"));
           delaySend(Number.isSafeInteger(retry) && retry > 0 ? retry : RESEND_COOLDOWN_SECONDS);
         }
-        setError(response.status === 503 || response.status === 422 ? "verify.smsUnavailable" : apiErrorMessage(response.status, "verify.errorPhone"));
+        setError(useEmail ? apiErrorMessage(response.status, "verify.errorVerify") : response.status === 503 || response.status === 422 ? "verify.smsUnavailable" : apiErrorMessage(response.status, "verify.errorPhone"));
         return;
       }
 
       // Old servers created a code but never submitted an SMS. Fail closed.
       if (data?.delivery !== channel && !(channel === "sms" && data?.delivery === "debug" && typeof data.dev_code === "string" && /^[0-9]{6}$/.test(data.dev_code))) {
-        setError("verify.smsUnavailable");
+        setError(useEmail ? "verify.errorUnreachable" : "verify.smsUnavailable");
         return;
       }
       if (!Number.isSafeInteger(data?.expires_in_seconds) || data.expires_in_seconds <= 0) {
@@ -282,8 +322,8 @@ function VerifyFlow() {
     active.current = controller;
     try {
       const useFirebase = channel === "firebase";
-      const payload = useFirebase ? { phone, id_token: await confirm.current?.(otp) } : { phone, code: otp };
-      const response = await fetchWithTimeout(apiUrl(useFirebase ? "/auth/firebase" : "/auth/verify-otp"), {
+      const payload = useEmail ? { phone, email: email.trim(), code: otp } : useFirebase ? { phone, id_token: await confirm.current?.(otp) } : { phone, code: otp };
+      const response = await fetchWithTimeout(apiUrl(useEmail ? "/auth/email/login/verify" : useFirebase ? "/auth/firebase" : "/auth/verify-otp"), {
         signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -333,14 +373,13 @@ function VerifyFlow() {
   const busy = sending || verifying;
   const errorLine = error && <FieldError>{error === "verify.smsUnavailable" && channel === "whatsapp" ? copy[6] : t(error === "verify.errorEnterOtp" ? "verify.otpPlaceholder" : error)}</FieldError>;
   return (
-    <PhoneShell title={t(otpSent ? "verify.otpLabel" : "verify.title")}>
+    <PhoneShell title={useEmail && !otpSent ? emailCopy.title : t(otpSent ? "verify.otpLabel" : "verify.title")}>
       {!otpSent ? (
         <form aria-busy={sending} onSubmit={event => { event.preventDefault(); void requestOtp(); }}>
           <PhoneField country={country} showInput={available}
-            setCountry={value => { setChoice("sms"); setCountry(value); }} inputRef={phoneInputRef}
+            setCountry={value => { setChoice(null); setCountry(value); }} inputRef={phoneInputRef}
             value={draft} disabled={sending} invalid={error === "verify.errorPhone"}
             onChange={value => {
-              setChoice("sms");
               setDraft(value);
               setError("");
               setNetFailure(null);
@@ -355,7 +394,14 @@ function VerifyFlow() {
                   </label>
                 ))}</div>
               </fieldset>}
-              <div className="mb-4 mt-2 text-sm text-ink-muted">{errorLine || (!channel ? unavailable : channel === "firebase" ? copy[1] : t("verify.sendHint"))}</div>
+              {useEmail && <label className="mt-4 block text-sm font-semibold">
+                {emailCopy.label}
+                <input type="email" name="email" autoComplete="email" required disabled={sending} value={email}
+                  className="focus-ring mt-2 w-full rounded-xl border border-border-strong px-3 py-3 text-base"
+                  onChange={event => { setEmail(event.target.value); setError(""); setNetFailure(null); }} />
+              </label>}
+              {smsTrial && channel === "sms" && <p role="status" className="mt-2 text-sm font-semibold">{trialCopy[locale]}</p>}
+              <div className="mb-4 mt-2 text-sm text-ink-muted">{errorLine || (useEmail ? emailCopy.hint : !channel ? unavailable : channel === "firebase" ? copy[1] : t("verify.sendHint"))}</div>
               <button type="submit" disabled={sending || waiting || !channel} className={primaryAction}>
                 {waiting ? t("verify.resendIn", { seconds: resendIn }) : t(sending ? "verify.sending" : "verify.sendOtp")}
               </button>
@@ -387,9 +433,15 @@ function VerifyFlow() {
       ) : (
         <form aria-busy={busy} onSubmit={event => { event.preventDefault(); void handleVerifyOtp(); }}>
           <div role="status" className="mb-4 text-sm leading-6 text-ink-muted tabular-nums">
+            {useEmail ? <>
+              <p className="break-all font-semibold text-ink">{email.trim()}</p>
+              <p>{emailCopy.check}</p>
+              <p className="mt-2">{emailCopy.hint}</p>
+            </> : <>
             <p className="font-semibold text-ink">{t("verify.sentTo", { phone: displayPhone(sentPhone, true) })}</p>
             {channel && channel !== "sms" && <p className="font-semibold text-info">{labels[channel]}</p>}
             <p>{devCode ? t("verify.devOtp", { code: devCode }) : t("verify.checkMessages")}</p>
+            </>}
           </div>
           <label htmlFor="otp" className="sr-only">{t("verify.otpPlaceholder")}</label>
           <input ref={otpInputRef} id="otp" name="otp" type="text" inputMode="numeric" autoComplete="one-time-code"
@@ -410,7 +462,7 @@ function VerifyFlow() {
           </button>
           <span role="status" className="sr-only">{!waiting && !busy ? t("verify.resend") : ""}</span>
           <button type="button" disabled={busy} onClick={() => {
-            setChoice("sms");
+            setChoice(null);
             confirm.current = null;
             setSentPhone("");
             setOtp("");
@@ -418,7 +470,7 @@ function VerifyFlow() {
             setError("");
             setNetFailure(null);
           }} className="focus-ring min-h-11 w-full rounded-xl border border-border text-sm font-semibold hover:bg-canvas">
-            {t("verify.changeNumber")}
+            {useEmail ? emailCopy.change : t("verify.changeNumber")}
           </button>
         </form>
       )}

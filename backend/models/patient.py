@@ -57,10 +57,10 @@ class Patient(Base):
         # NULL intake_key rows (all legacy visits) remain valid.
         Index("uq_patients_intake_key", "intake_key", unique=True),
         # Token backstop (concurrent intake race): one token_number per
-        # (department, IST day). token_day is nullable for old DBs; NULLs
+        # (department, ICT day). token_day is nullable for old DBs; NULLs
         # are distinct in PG/SQLite uniques, so legacy NULL rows never block
         # the index. ensure_indexes() backfills token_day from created_at
-        # (IST) before creating it and skips + logs on dirty DBs.
+        # (ICT) before creating it and skips + logs on dirty DBs.
         Index("uq_patients_dept_day_token", "department", "token_day", "token_number", unique=True),
     )
 
@@ -77,7 +77,7 @@ class Patient(Base):
     phone = Column(String, nullable=False)
     department = Column(String, nullable=False)
     token_number = Column(Integer, nullable=False)
-    # IST calendar day of created_at (UTC+5:30). Nullable: old DBs gain the
+    # ICT calendar day of created_at (UTC+7). Nullable: old DBs gain the
     # column via ensure_missing_columns + backfill; writers always set it.
     token_day = Column(Date, nullable=True)
     # Nullable for backward compat with existing rows; server-default fill.

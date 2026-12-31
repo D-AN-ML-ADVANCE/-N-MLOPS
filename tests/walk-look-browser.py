@@ -58,6 +58,10 @@ def check(page, base, touch):
         page.keyboard.press('m')
         expect(view).to_have_attribute('data-look', 'drag')
         page.wait_for_timeout(350)
+        # The lock button can scroll the page. Drag on the current canvas, not its old coordinates.
+        canvas.scroll_into_view_if_needed()
+        box = canvas.bounding_box()
+        assert canvas.evaluate('(c, pt) => document.elementFromPoint(...pt) === c', point(.35, .5))
         paused = pose()
         page.mouse.move(*point(.35, .5), steps=3)
         page.wait_for_timeout(300)

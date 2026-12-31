@@ -52,11 +52,14 @@ def test_options(client, monkeypatch):
     r = client.get("/auth/otp-options")
     assert r.headers["cache-control"] == "no-store"
     assert r.json() == {"debug": False, "prefixes": []}
+    monkeypatch.setenv('OTP_SMS_PROVIDER', 'infobip')
+    monkeypatch.setenv('INFOBIP_MODE', 'trial')
     monkeypatch.setattr(main, "sms_prefixes", lambda: ["+84"])
-    assert client.get("/auth/otp-options").json() == {"debug": False, "prefixes": ["+84"]}
+    assert client.get("/auth/otp-options").json() == {"debug": False, "prefixes": ["+84"], "sms_trial": True}
 
 
 def test_gateway_transport(monkeypatch):
+    monkeypatch.setenv('OTP_SMS_PROVIDER', 'twilio')  # isolated legacy adapter test only
     factory = Mock()
     monkeypatch.setattr(sms_delivery.http.client, "HTTPSConnection", factory)
     monkeypatch.setenv("TWILIO_ACCOUNT_SID", "AC" + "a" * 32)

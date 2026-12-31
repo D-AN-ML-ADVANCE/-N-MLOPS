@@ -337,11 +337,14 @@ export async function portalFetch(path: string, init: RequestInit = {}): Promise
     headers,
   });
   if (owner !== readPortal()) throw new DOMException("Portal session changed", "AbortError");
+  if (owner && response.status === 403 && typeof window !== 'undefined' && path !== '/operations/me') {
+    window.dispatchEvent(new Event('queueless:forbidden'));
+  }
   // A forbidden operation need not invalidate an otherwise valid session.
   // A denied workspace read, however, must also remove previously loaded data.
   const workspaceRead = /^(?:\/admin\/(?:overview|department-load|analytics)|\/hospital\/overview|\/patients|\/rooms(?:\/(?:snapshot|awaiting|\d+\/queue))?)(?:\?|$)/.test(path)
     && (init.method ?? "GET").toUpperCase() === "GET";
-  if (owner && (response.status === 401 || (response.status === 403 && workspaceRead))) {
+  if (owner && (response.status === 401 || (response.status === 403 && workspaceRead && response.headers.get('X-Operations-Policy') !== 'v2'))) {
     clearPortalSession();
   }
   return response;
@@ -361,8 +364,8 @@ export async function patientFetch(path: string, init: RequestInit = {}): Promis
   return response;
 }
 
-// The API stores naive UTC dates and uses IST for the hospital day.
-const hospitalDay = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata" });
+// The API stores naive UTC dates and uses ICT for the hospital day.
+const hospitalDay = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh" });
 
 export function isTodayVisit(created: unknown): boolean {
   if (typeof created !== "string") return false;

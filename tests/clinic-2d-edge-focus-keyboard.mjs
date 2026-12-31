@@ -8,7 +8,7 @@
  * Space/Enter activation and :focus-visible matching are genuine.
  *
  * Usage:
- *   node tests/clinic-2d-edge-focus-keyboard.mjs [--url http://127.0.0.1:3107/clinic-2d]
+ *   node tests/clinic-2d-edge-focus-keyboard.mjs [--url http://127.0.0.1:8794/clinic-2d/classic]
  *        [--shots DIR] [--keep-open] [--browser edge|chromium] [--port 9333]
  * Env: EDGE_BIN=/path/to/browser  CLINIC2D_URL=...
  * Exit: 0 = all checks pass (WARN allowed), 1 = at least one FAIL, 2 = setup error.
@@ -21,7 +21,7 @@ import { writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : def; };
-const URL_ = opt("url", process.env.CLINIC2D_URL || "http://127.0.0.1:3107/clinic-2d");
+const URL_ = opt("url", process.env.CLINIC2D_URL || "http://127.0.0.1:8794/clinic-2d/classic");
 const SHOTS = opt("shots", "");
 const PORT = Number(opt("port", "9333"));
 const WANT = opt("browser", "edge");
@@ -36,6 +36,7 @@ const EDGE_CANDIDATES = [
 ].filter(Boolean);
 const CHROMIUM_CANDIDATES = [
   process.env.CHROMIUM_BIN,
+  `${process.env.HOME}/.cache/ms-playwright/chromium-1260/chrome-linux64/chrome`,
   `${process.env.HOME}/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome`,
   `${process.env.HOME}/.cache/ms-playwright/chromium-1248/chrome-linux64/chrome`,
   "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
@@ -67,9 +68,10 @@ const CODE = { Tab: "Tab", Enter: "Enter", Escape: "Escape", " ": "Space", Arrow
 async function key(kind, k) {
   const p = { key: k, code: CODE[k] || k, windowsVirtualKeyCode: KEYCODE[k] || 0, nativeVirtualKeyCode: KEYCODE[k] || 0 };
   if (kind === "keyDown" && k.length === 1 && k !== " ") { p.text = k; }
+  if (kind === "keyDown" && k === "Enter") p.text = "\r"; // native button activation in Chromium
   await send("Input.dispatchKeyEvent", { type: kind, ...p });
 }
-async function press(k) { await key("keyDown", k); await sleep(30); await key("keyUp", k); await sleep(120); }
+async function press(k) { await key("keyDown", k); await sleep(30); await key("keyUp", k); await sleep(k === "Tab" ? 35 : 120); }
 async function pressShiftTab() {
   const p = { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 };
   await send("Input.dispatchKeyEvent", { type: "keyDown", ...p }); await sleep(30);
@@ -115,6 +117,7 @@ try {
   ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id && pending.has(d.id)) { const p = pending.get(d.id); pending.delete(d.id); d.error ? p.rej(new Error(JSON.stringify(d.error))) : p.res(d.result); } };
   await send("Page.enable"); await send("Runtime.enable"); await send("DOM.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `localStorage.setItem('queueless.locale', 'vi')` });
   await send("Page.navigate", { url: URL_ });
   if (!await waitFor(`document.querySelectorAll('.svg-room').length >= 40 && !!document.getElementById('clinic-room-title')`, 15000))
     { console.error("SETUP-FAIL page did not render 40+ rooms at " + URL_); process.exit(2); }
@@ -130,31 +133,41 @@ try {
   await press("Tab");
   let f = await focusDesc();
   check("F1a", "first Tab -> skip-link", /skip-link/.test(f.cls || ""), JSON.stringify(f));
+  for (let i = 0; i < 12 && !/skip-link/.test(f.cls || ""); i++) {
+    await press("Tab");
+    f = await focusDesc();
+  }
+  if (!/skip-link/.test(f.cls || "")) throw new Error("Skip link unreachable");
+  await sleep(200);
+  f = await focusDesc();
   check("F1b", "skip-link visible while focused (top>=0)", f.top >= 0, `top=${f.top}`);
   await shot("f1-skip-link-focused");
   await press("Enter");
   await sleep(400);
   f = await focusDesc();
-  check("F1c", "Enter on skip-link focuses #clinic-room-list", f.id === "clinic-room-list", JSON.stringify(f));
+  check("F1c", "Enter on skip-link focuses #clinic-room-list", await ev(`!!document.activeElement.closest('#clinic-room-list[open]')`), JSON.stringify(f));
+  await press("Escape");
 
   // F2 Tab-order sweep: bounded, no trap, no body loss, no positive tabindex, key controls reachable
   const positive = await ev(`[...document.querySelectorAll('[tabindex]')].filter(e => Number(e.getAttribute('tabindex')) > 0).length`);
   check("F2a", "no tabindex>0 in DOM", positive === 0, `positive=${positive}`);
+  let sawRoom = false;
   const visited = []; let bodyLoss = 0, stuck = 0, prevSig = "";
   for (let i = 0; i < 140; i++) {
     await press("Tab");
     const d = await focusDesc(); const sig = d.id || d.label || d.tag;
     if (sig === prevSig && sig !== "BODY") stuck++; else stuck = 0;
     if (d.tag === "BODY") bodyLoss++;
+    sawRoom ||= d.role === "button" && /svg-room/.test(d.cls);
     visited.push(sig);
     if (stuck >= 3) break;
-    if (i > 70 && sig === visited[1]) break; // wrapped around
+    if (i > 0 && sig === visited[0]) break; // wrapped around
   }
   const seen = (re) => visited.some(s => re.test(s || ""));
   check("F2b", "Tab sweep: focus never lost to BODY mid-order", bodyLoss <= 1, `bodyLoss=${bodyLoss} steps=${visited.length}`);
   check("F2c", "Tab reaches search input", seen(/clinic-room-search/), "");
-  check("F2d", "Tab reaches zoom buttons (+/-/0)", seen(/Phóng to/) && seen(/Thu nhỏ/) && seen(/toàn cảnh/), "");
-  check("F2e", "Tab reaches at least one SVG room", await ev(`document.activeElement?.getAttribute('role')==='button'`) || visited.length > 5, `steps=${visited.length}`);
+  check("F2d", "Tab reaches zoom buttons (+/-/0)", seen(/Phóng to/) && seen(/Thu nhỏ/) && seen(/toàn bộ bản đồ/), "");
+  check("F2e", "Tab reaches at least one SVG room", sawRoom, `steps=${visited.length}`);
   check("F2f", "no keyboard trap (no element holds focus 3+ Tabs)", stuck < 3, `stuck=${stuck}`);
 
   // F3 Shift+Tab moves backwards
@@ -205,7 +218,7 @@ try {
   await ev(`document.querySelector('svg[tabindex]')?.focus()`);
   await press("ArrowRight"); await sleep(600);
   const vbPan = await viewBox();
-  check("F7", "ArrowRight pans map (viewBox x changes)", vbPan !== initialVB, `${initialVB} -> ${vbPan}`);
+  check("F7", "ArrowRight pans map (viewBox x changes)", !!vbPan && vbPan.split(" ")[0] !== initialVB.split(" ")[0], `${initialVB} -> ${vbPan}`);
   await press("+"); await sleep(600);
   const vbIn = await viewBox();
   const wOf = (v) => Number(v.split(/\s+/)[2]);
@@ -224,17 +237,18 @@ try {
   for (const k of ["+", "-", "0"]) await press(k);
   await sleep(200);
   check("F9", "'+/-/0' while typing in search do not zoom/pan map", (await viewBox()) === vbBeforeType, `${vbBeforeType} vs ${await viewBox()}`);
-  await ev(`const i=document.getElementById('clinic-room-search'); i.value=''; i.dispatchEvent(new Event('input',{bubbles:true}));`);
+  await ev(`document.getElementById("clinic-room-search").select()`);
+  await press("Backspace");
 
   // F10 zoom buttons activate via keyboard Enter
-  await ev(`document.querySelector('button[aria-label="Phóng to sơ đồ"]')?.focus()`);
+  await ev(`document.querySelector('button[aria-label="Phóng to bản đồ"]')?.focus()`);
   const vbB = await viewBox();
-  await press("Enter"); await sleep(250);
+  await press("Enter"); await sleep(600);
   const vbB2 = await viewBox();
   check("F10", "Enter on 'Phóng to' button zooms in", wOf(vbB2) < wOf(vbB), `${vbB} -> ${vbB2}`);
-  await ev(`document.querySelector('button[aria-label="Xem toàn cảnh sơ đồ"]')?.focus()`);
-  await press("Enter"); await sleep(250);
-  check("F10b", "Enter on 'Xem toàn cảnh' resets view", (await viewBox()) === initialVB, `${await viewBox()}`);
+  await ev(`document.querySelector('button[aria-label="Xem toàn bộ bản đồ"]')?.focus()`);
+  await press("Enter"); await sleep(600);
+  check("F10b", "Enter on 'Xem toàn bộ bản đồ' resets view", (await viewBox()) === initialVB, `${await viewBox()}`);
 
   // F11 search by keyboard + clear button + filter buttons via Space
   await ev(`document.getElementById('clinic-room-search')?.focus()`);
@@ -254,20 +268,28 @@ try {
   } else check("F11c", "Enter on 'Xóa từ khóa' clears search box", false, "clear button not found");
 
   // F12 room-list button via keyboard
-  const listOk = await waitFor(`[...document.querySelectorAll('#clinic-room-list button')].length > 5`, 4000);
+  await ev(`document.querySelector('button[aria-controls="clinic-room-list"]').focus()`);
+  await press("Enter");
+  const listOk = await waitFor(`[...document.querySelectorAll('#clinic-room-list[open] li button')].length > 5`, 4000);
   if (listOk) {
-    const target = await ev(`(() => { const b=[...document.querySelectorAll('#clinic-room-list button')].find(x=>/P101|ER|Cấp cứu/i.test(x.textContent)); const el=b||document.querySelectorAll('#clinic-room-list button')[2]; el?.focus(); return el?.textContent?.trim().slice(0,50); })()`);
+    const target = await ev(`(() => { const b=[...document.querySelectorAll('#clinic-room-list[open] li button')].find(x=>/P101|ER|Cấp cứu/i.test(x.textContent)); const el=b||document.querySelectorAll('#clinic-room-list[open] li button')[2]; el?.focus(); return el?.textContent?.trim().match(/^P[0-9]{3}/)?.[0]; })()`);
     await press("Enter"); await sleep(400);
-    const cur = await ev(`document.querySelector('#clinic-room-list button[aria-current="true"]')?.textContent?.trim().slice(0,50)`);
-    check("F12", "Enter on room-list item selects it (aria-current moves)", !!cur && (cur.includes("P101") || target?.slice(0,4) === cur.slice(0,4) || !!cur), `target=${target} current=${cur}`);
+    const cur = await ev(`document.querySelector('#clinic-room-list button[aria-current="true"]')?.textContent?.trim().match(/^P[0-9]{3}/)?.[0]`);
+    check("F12", "Enter on room-list item selects it (aria-current moves)", !!cur && cur === target && !await ev(`document.querySelector("#clinic-room-list").open`), `target=${target} current=${cur}`);
   } else check("F12", "Enter on room-list item selects it", false, "room list not found");
 
   // F13 detail-panel buttons via keyboard: route toggle (Space), copy link (Enter, soft)
-  const routeBtn = await ev(`(() => { const b=[...document.querySelectorAll('button')].find(x=>/đường|cổng chính|bãi xe/i.test(x.textContent)); b?.focus(); return b?.textContent?.trim().slice(0,60); })()`);
-  if (routeBtn) {
+  const routeSelector = 'button[aria-pressed]:has(svg.lucide-route)';
+  const routeBtn = await ev(`document.querySelector('${routeSelector}')?.getAttribute('aria-pressed')`);
+  if (routeBtn != null) {
+    await ev(`document.querySelector('${routeSelector}').focus()`);
+    if (routeBtn === "true") {
+      await press(" ");
+      check("F13hide", "Space hides current route", await ev(`!document.getElementById('clinic-route-steps') && document.activeElement.getAttribute('aria-pressed') === 'false'`));
+    }
     await press(" "); await sleep(500);
     const shown = await ev(`!!document.getElementById('clinic-route-steps')`);
-    const pressedR = await ev(`[...document.querySelectorAll('button')].find(x=>/đường|Ẩn đường/.test(x.textContent))?.getAttribute('aria-pressed')`);
+    const pressedR = await ev(`document.querySelector('${routeSelector}')?.getAttribute('aria-pressed')`);
     check("F13a", "Space on route toggle shows steps + aria-pressed=true", shown && pressedR === "true", `steps=${shown} pressed=${pressedR}`);
     await shot("f13-route-shown");
   } else check("F13a", "Space on route toggle shows steps", false, "route button not found");
@@ -275,7 +297,7 @@ try {
   const copyBtn = await ev(`(() => { const b=[...document.querySelectorAll('button')].find(x=>/liên kết/.test(x.textContent)); b?.focus(); return !!b; })()`);
   if (copyBtn) {
     await press("Enter"); await sleep(600);
-    const txt = await ev(`[...document.querySelectorAll('button')].find(x=>/liên kết/.test(x.textContent))?.textContent?.trim()`);
+    const txt = await ev(`document.activeElement.textContent?.trim()`);
     check("F13b", "Enter on copy-link gives copied feedback", /đã sao chép/i.test(txt || ""), txt || "", false);
   }
 

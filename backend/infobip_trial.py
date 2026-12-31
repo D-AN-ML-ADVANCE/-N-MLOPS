@@ -1,4 +1,4 @@
-"""Infobip SMS v3: shared trial sender, explicit recipients, UTC stop date."""
+"""Infobip SMS v3. Trial by default; paid delivery requires explicit opt-in."""
 import http.client
 import json
 import os
@@ -49,8 +49,26 @@ def _quota(*, refresh: bool) -> bool:
         return _quota_ok
 
 
+def trial_mode() -> bool:
+    return os.getenv('INFOBIP_MODE', 'trial').strip().lower() == 'trial'
+
+
+def live_sender() -> str:
+    # Never infer approval for charges from credit, a missing list or expired trial.
+    if (os.getenv('INFOBIP_MODE', 'trial').strip().lower() != 'live'
+            or os.getenv('INFOBIP_ALLOW_PAID') != '1'
+            or os.getenv('INFOBIP_TRIAL_TO', '').strip()
+            or os.getenv('INFOBIP_TRIAL_UNTIL', '').strip()
+            or not re.fullmatch(r'[!-~]+', os.getenv('INFOBIP_API_KEY', '').strip())):
+        return ''
+    sender = os.getenv('INFOBIP_SENDER', '').strip()
+    if sender.lower() in {'servicesms', 'infosms', 'democompany'}:
+        return ''
+    return sender if re.fullmatch(r'[A-Za-z][A-Za-z0-9]{0,10}|[1-9][0-9]{3,14}', sender) else ''
+
+
 def recipients(*, check_quota: bool = True) -> set[str]:
-    if not re.fullmatch(r'[!-~]+', os.getenv('INFOBIP_API_KEY', '').strip()):
+    if not trial_mode() or not re.fullmatch(r'[!-~]+', os.getenv('INFOBIP_API_KEY', '').strip()):
         return set()
     try:
         stop = os.getenv('INFOBIP_TRIAL_UNTIL', '').strip()
@@ -69,12 +87,15 @@ def recipients(*, check_quota: bool = True) -> set[str]:
 
 
 def send(destination: str, text: str) -> bool:
-    if destination not in recipients(check_quota=False):
-        return False
-    if os.getenv('INFOBIP_TRIAL_UNTIL', '').strip() == 'quota' and not _quota(refresh=True):
-        return False
+    sender = live_sender()
+    if not sender:
+        if destination not in recipients(check_quota=False):
+            return False
+        if os.getenv('INFOBIP_TRIAL_UNTIL', '').strip() == 'quota' and not _quota(refresh=True):
+            return False
+        sender = 'ServiceSMS'
     digits = destination[1:]
-    body = json.dumps({'messages': [{'sender': 'ServiceSMS', 'destinations': [{'to': digits}],
+    body = json.dumps({'messages': [{'sender': sender, 'destinations': [{'to': digits}],
                                      'content': {'text': text}}]})
     conn = http.client.HTTPSConnection('api.infobip.com', timeout=6)
     try:

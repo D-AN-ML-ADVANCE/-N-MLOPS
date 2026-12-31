@@ -75,7 +75,7 @@ function Reminder({ day, time }: { day: string; time: string | null }) {
   function download() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
     const utc = (date: Date) => date.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
-    const start = time ? Date.parse(`${day}T${time}:00+05:30`) : null;
+    const start = time ? Date.parse(`${day}T${time}:00+07:00`) : null;
     const dates = start === null ? ["DTSTART;VALUE=DATE:" + day.replaceAll("-", "")] : [
       "DTSTART:" + utc(new Date(start)), "DTEND:" + utc(new Date(start + 30 * 60000)), "CLASS:PRIVATE",
     ];
@@ -122,7 +122,7 @@ function CompletedPlans({ patientId }: Props) {
   if (!rows.length) return <p className="pb-3 text-ink-muted">{empty}</p>;
 
   const department = (code: string) => DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : code;
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Kolkata" });
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" });
   return rows.map(p => (
     <article key={p.patient_id} className="border-t border-border py-3 [overflow-wrap:anywhere]">
       <strong>{p.name} · {p.age}</strong>

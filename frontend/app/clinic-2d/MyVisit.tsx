@@ -12,6 +12,7 @@ import type { VisitJourney } from "@/lib/rooms";
 const selectionKey = "queueless.selectedVisit";
 type Active = { id: number; name: string; age: number; token_number: number; status: string };
 type Visit = {
+  refreshing?: boolean;
   grant?:string;
   id: number;
   status: string;
@@ -132,7 +133,14 @@ export function useMapVisit() {
     function move(event: Event) {
       const detail = (event as CustomEvent<{visit:number; target:string}>).detail;
       if (!detail || !Number.isSafeInteger(detail.visit) || typeof detail.target!=='string') return;
-      setVisit(null);
+      // Keep only the pinned identity while revalidating. The event cannot grant access.
+      setVisit(previous => {
+        const visit = previous?.visit;
+        if (!visit || previous.owner !== owner || visit.id !== detail.visit) return null;
+        return { owner: previous.owner, choices: [], visit: {
+          id: visit.id, token: visit.token, refreshing: true, status: "refreshing", room: null, minutes: null,
+        } };
+      });
       void refresh();
     }
     window.addEventListener("ql:room-moved", move);
@@ -203,7 +211,7 @@ function VisitChecklist({minor,status,room,department}:{department?:string|null;
 
 export default function MyVisit({ model, hours, onLocate }: { model: ReturnType<typeof useMapVisit>; hours?: string; onLocate: (id: string) => void }) {
   const { locale, t } = useI18n();
-  if (!model) return null;
+  if (!model || model.visit?.refreshing) return null;
   const canChoose = model.choices.length > 1 || (!model.selected && model.choices.length > 0);
   if (model.unavailable || (!model.visit && model.selected)) {
     const current = model.selected;

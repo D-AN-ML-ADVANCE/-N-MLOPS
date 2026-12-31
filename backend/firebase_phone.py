@@ -63,7 +63,7 @@ def prefixes() -> list[str]:
     return settings[0] if settings else []
 
 
-def verify(phone: str, token: str) -> None:
+def verify(phone: str, token: str, *, not_before: int = 0) -> None:
     settings = _settings()
     if not settings:
         raise HTTPException(503, _UNAVAILABLE)
@@ -99,6 +99,7 @@ def verify(phone: str, token: str) -> None:
         or firebase.get("tenant")
         or claims.get("phone_number") != destination
         or type(signed_in) is not int
+        or signed_in < not_before
         or not -_CLOCK_SKEW_SECONDS <= now - signed_in < _MAX_AGE
     ):
         raise HTTPException(400, _INVALID)

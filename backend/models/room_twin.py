@@ -112,6 +112,9 @@ class RoomShift(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     room_id = Column(Integer, ForeignKey("rooms.id"), nullable=False)
+    assigned_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    pending_user_id = Column(Integer, ForeignKey("users.id"), nullable=True)
+    checked_in_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     staff_name = Column(String, nullable=False)
     open_at = Column(DateTime, nullable=False, index=True)
     close_at = Column(DateTime, nullable=False, index=True)

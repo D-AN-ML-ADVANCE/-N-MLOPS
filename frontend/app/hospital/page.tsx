@@ -1,6 +1,9 @@
 "use client";
 
-import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
+import OperationsDesk from "@/components/OperationsDesk";
+import { operationCopy, type OperationContext } from "@/components/OperationContext";
+
+import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/PortalGuard";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -21,6 +24,7 @@ type Doctor = {
   specialization: string | null;
   room_number: string;
   is_available: boolean;
+  availability_version: number;
 };
 
 type DepartmentRow = {
@@ -34,12 +38,18 @@ type DepartmentRow = {
 };
 
 export default function HospitalPage() {
-  return <PortalGuard access="hospital"><Workspace /></PortalGuard>;
+  return <PortalGuard access="hospital"><GuardedWorkspace /></PortalGuard>;
 }
 
-function Workspace() {
+function GuardedWorkspace() {
+  const ops = usePortalOperations();
+  return ops ? <Workspace ops={ops} /> : null;
+}
+
+function Workspace({ ops }: { ops: OperationContext }) {
   const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const canManage = !ops.enabled || ops.role === "hospital";
   // Localized department label: known department codes come from the shared
   // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
   const deptLabel = (code: string | null | undefined, fallback: string) =>
@@ -262,7 +272,7 @@ function Workspace() {
     body?: unknown,
     onSuccess?: () => void | Promise<void>
   ): Promise<boolean> {
-    if (inFlightActions.current[key]) return false;
+    if (!canManage || inFlightActions.current[key]) return false;
     inFlightActions.current[key] = true;
     setBusyKey(key);
     try {
@@ -272,6 +282,13 @@ function Workspace() {
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       if (!response.ok) {
+        if (response.status === 409 && path.endsWith("/availability")) {
+          if (await load()) {
+            setError(operationCopy[locale].conflict);
+            setRetryAction(() => load);
+          }
+          return false;
+        }
         setError(t("hospital.errorSave"));
         // Retry re-runs the request AND its success follow-up (reload/close
         // panel): without the reload the UI stayed stale after a successful
@@ -341,6 +358,7 @@ function Workspace() {
         </div>
 
         <PortalNavigation />
+        <OperationsDesk />
         {error && !editingDoctor && (
           <div
             ref={errorBannerRef}
@@ -363,7 +381,7 @@ function Workspace() {
         )}
 
         {/* ADD DEPARTMENT */}
-        <div className="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm">
+        {canManage && (!ops.enabled || ops.department_id === null) && <div className="mb-6 rounded-2xl border border-border bg-surface p-5 shadow-sm">
           {!showAddDept ? (
             <button type="button"
               // The trigger unmounts while the panel is open, so a stable ref callback keeps
@@ -437,7 +455,7 @@ function Workspace() {
               </div>
             </div>
           )}
-        </div>
+        </div>}
 
         {/* DEPARTMENTS */}
         <p className="mb-3 text-xs font-bold uppercase tracking-widest text-ink-subtle">
@@ -482,7 +500,7 @@ function Workspace() {
                     </span>
                   </div>
 
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  {canManage && <div className="flex min-w-0 flex-wrap items-center gap-2">
                     {confirmDeactivateId === dept.id ? (
                       <span role="group" className="flex min-w-0 flex-wrap items-center gap-2">
                         <span className="min-w-0 break-words text-xs font-semibold text-ink">
@@ -537,7 +555,7 @@ function Workspace() {
                         {dept.is_active ? t("hospital.deactivate") : t("hospital.activate")}
                       </button>
                     )}
-                  </div>
+                  </div>}
                 </div>
 
                 {dept.description && (
@@ -558,7 +576,7 @@ function Workspace() {
                       name={`dept_timing_${dept.id}`}
                       aria-required="true"
                       value={timingDrafts[dept.id] ?? ""}
-                      disabled={dept.doctors.length === 0}
+                      disabled={!canManage || dept.doctors.length === 0}
                       onChange={(e) =>
                         setTimingDrafts({ ...timingDrafts, [dept.id]: e.target.value })
                       }
@@ -566,7 +584,7 @@ function Workspace() {
                       className="mt-1.5 w-full max-w-56 rounded-lg border border-border bg-surface px-3 py-2 text-sm font-semibold text-ink placeholder:text-ink-subtle outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 disabled:opacity-50"
                     />
                   </div>
-                  <button type="button"
+                  {canManage && <button type="button"
                     disabled={
                       busyKey === `timing-${dept.id}` ||
                       !timingDrafts[dept.id] ||
@@ -585,7 +603,7 @@ function Workspace() {
                     className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-bold text-white transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
                     {t("hospital.save")}
-                  </button>
+                  </button>}
                   {dept.doctors.length === 0 && (
                     <span className="text-xs font-medium text-warning">
                       {t("hospital.needDoctorForTiming")}
@@ -599,7 +617,7 @@ function Workspace() {
                     <p className="text-xs font-bold uppercase tracking-wider text-ink-subtle">
                       {t("hospital.doctors")}
                     </p>
-                    <button type="button"
+                    {canManage && <button type="button"
                       onClick={(e) => {
                         panelTriggerRef.current = e.currentTarget;
                         setAddDoctorFor(addDoctorFor === dept.id ? null : dept.id);
@@ -609,7 +627,7 @@ function Workspace() {
                       className="inline-flex min-h-6 items-center text-xs font-bold text-blue-600 hover:text-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                     >
                       + {t("hospital.addDoctor")}
-                    </button>
+                    </button>}
                   </div>
 
                   {dept.doctors.length === 0 ? (
@@ -622,7 +640,7 @@ function Workspace() {
                           className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface p-4"
                         >
                           <div className="min-w-0">
-                            <p className="break-words text-sm font-bold text-ink">{doc.name}</p>
+                            <p className="break-words text-sm font-bold text-ink">{doc.name} · #{doc.id}</p>
                             <p className="break-words text-xs text-ink-subtle">
                               {doc.specialization || "—"} ·{" "}
                               {/* Seeded rooms already carry the "Room" prefix; only add it when missing. */}
@@ -640,16 +658,16 @@ function Workspace() {
                               {doc.is_available ? t("hospital.available") : t("status.onBreak")}
                             </span>
                           </div>
-                          <div className="flex flex-col gap-1.5">
+                          {canManage && <div className="flex flex-col gap-1.5">
                             <button type="button"
-                              disabled={busyKey === `toggle-${doc.id}`}
+                              disabled={Boolean(busyKey) || !Number.isInteger(doc.availability_version)}
                               onClick={async () => {
                                 await action(
                                   `toggle-${doc.id}`,
-                                  `/doctors/${doc.id}/toggle-availability`,
+                                  `/doctors/${doc.id}/availability`,
                                   "PUT",
-                                  undefined,
-                                  () => void load()
+                                  { is_available: !doc.is_available, expected_version: doc.availability_version },
+                                  async () => { await load(); }
                                 );
                               }}
                               className="inline-flex min-h-6 items-center rounded-lg border border-border px-3 py-1 text-[11px] font-bold text-ink-muted transition hover:border-blue-300 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
@@ -673,7 +691,7 @@ function Workspace() {
                             >
                               {t("hospital.edit")}
                             </button>
-                          </div>
+                          </div>}
                         </div>
                       ))}
                     </div>

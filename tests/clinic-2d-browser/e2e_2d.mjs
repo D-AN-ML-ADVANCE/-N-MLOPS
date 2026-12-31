@@ -1,8 +1,8 @@
-import { chromium } from "playwright-core";
+const { chromium } = await import(process.env.PLAYWRIGHT_CORE || "playwright-core");
 
-const BASE = process.env.E2E_BASE || "http://127.0.0.1:3123";
+const BASE = process.env.E2E_BASE || "http://127.0.0.1:8794";
 const TAG = process.env.E2E_TAG || "before";
-const EXE = "/home/vuduytien/.cache/ms-playwright/chromium-1259/chrome-linux64/chrome";
+const EXE = process.env.CHROMIUM_BIN ?? chromium.executablePath();
 
 const browser = await chromium.launch({ executablePath: EXE, args: ["--no-sandbox"] });
 const results = [];
@@ -16,10 +16,11 @@ async function shotSafe(page, path) {
 }
 
 async function openPage(width, height) {
-  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext({ locale: "vi", hasTouch: width < 600, viewport: { width, height }, deviceScaleFactor: 1 });
+  await ctx.addInitScript(() => localStorage.setItem("queueless.locale", "vi"));
   const page = await ctx.newPage();
   page.on("pageerror", (e) => console.log("PAGEERROR", e.message));
-  await page.goto(`${BASE}/clinic-2d`, { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.goto(`${BASE}/clinic-2d/classic`, { waitUntil: "domcontentloaded", timeout: 120000 });
   await page.waitForSelector('[aria-label^="P101"]', { timeout: 120000 });
   await page.waitForTimeout(800);
   return { ctx, page };
@@ -36,13 +37,17 @@ async function openPage(width, height) {
   // Search ranking: exact code first after typing P101
   await page.fill("#clinic-room-search", "P101");
   await page.waitForTimeout(500);
+  const directory = page.locator('button[aria-controls="clinic-room-list"]').first();
+  await directory.click();
   const firstRow = await page.locator("#clinic-room-list li button span span").first().innerText().catch(() => "");
   check("desktop: search P101 first row is P101", firstRow.includes("P101"), `first=${firstRow}`);
+  await page.keyboard.press("Escape");
   await page.fill("#clinic-room-search", "");
   await page.waitForTimeout(300);
 
   // Select ICU from list -> detail + route steps + URL param
-  await page.getByRole("button", { name: /P601/ }).first().click();
+  await directory.click();
+  await page.locator("#clinic-room-list li button").filter({ hasText: "P601" }).click();
   await page.waitForTimeout(900);
   const h2 = await page.locator("#clinic-room-title").innerText();
   check("desktop: ICU selected", h2.includes("Hồi sức"), h2);
@@ -80,7 +85,7 @@ async function openPage(width, height) {
   check("desktop: east zone label centered ~1101", zoneCenter !== null && zoneCenter >= 1090 && zoneCenter <= 1112, `center=${zoneCenter}`);
 
   // Open-only filter toggle -> 46 open rooms
-  const openBtn = page.getByRole("button", { name: "Chỉ hiện phòng đang mở cửa" });
+  const openBtn = page.getByRole("button", { name: "Chỉ hiện phòng đang mở" });
   const openBtnCount = await openBtn.count();
   check("desktop: open-only toggle exists", openBtnCount > 0, `count=${openBtnCount}`);
   if (openBtnCount > 0) {
@@ -109,7 +114,7 @@ async function openPage(width, height) {
   check("desktop: Ctrl+K focuses search", active2 === "clinic-room-search", `active=${active2}`);
 
   // Fullscreen map enter/exit
-  const fsEnter = page.getByRole("button", { name: "Phóng toàn màn hình bản đồ" });
+  const fsEnter = page.getByRole("button", { name: "Mở bản đồ toàn màn hình" });
   const fsEnterCount = await fsEnter.count();
   check("desktop: fullscreen enter button exists", fsEnterCount > 0, `count=${fsEnterCount}`);
   if (fsEnterCount > 0) {
@@ -123,7 +128,7 @@ async function openPage(width, height) {
       // The header one is outside the fullscreen subtree and gets
       // intercepted by the map section, so scope to the map section
       // (the fullscreen element) and click its overlay button.
-      const fsExit = page.locator('section[aria-label="Sơ đồ mặt bằng tầng 1"]').getByRole("button", { name: "Thoát toàn màn hình" });
+      const fsExit = page.locator(':fullscreen').getByRole("button", { name: "Thoát chế độ toàn màn hình" });
       const exitCount = await fsExit.count();
       console.log("FS EXIT in-map count=", exitCount);
       if (exitCount > 0) {
@@ -147,9 +152,8 @@ async function openPage(width, height) {
   check("mobile: search input >=16px (no iOS zoom)", parseFloat(inputSize) >= 16, `font=${inputSize}`);
   const hOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("mobile: no horizontal overflow", hOverflow <= 1, `overflow=${hOverflow}px`);
-  await page.getByRole("button", { name: /P201/ }).first().tap().catch(async () => {
-    await page.getByRole("button", { name: /P201/ }).first().click();
-  });
+  await page.locator('button[aria-controls="clinic-room-list"]').first().tap();
+  await page.locator("#clinic-room-list li button").filter({ hasText: "P201" }).tap();
   await page.waitForTimeout(800);
   const h2 = await page.locator("#clinic-room-title").innerText();
   check("mobile: tap P201 selects Nhi khoa", h2.includes("Nhi khoa"), h2);

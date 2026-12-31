@@ -63,6 +63,13 @@ def sdk(monkeypatch, tmp_path, account):
     engine.dispose()
 
 
+def test_staff_requires_new_sign_in(sdk):
+    with pytest.raises(HTTPException) as exc:
+        adapter.verify(PHONE, 'private-token', not_before=NOW)
+    assert exc.value.status_code == 400
+    adapter.verify(PHONE, 'private-token', not_before=NOW-1)
+
+
 def exchange(token):
     try:
         assert adapter.verify(PHONE, token) is None

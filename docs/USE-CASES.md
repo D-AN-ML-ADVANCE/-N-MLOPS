@@ -63,6 +63,8 @@
 
 ## UC05 • Lập và nhận ca phòng
 
+> [V2](OPERATIONS-V2.md): Manager lập ca đích danh, Staff nhận và báo hiệu; bàn giao tạm ngừng nhận mới. Phần dưới mô tả luồng cũ.
+
 **Tác nhân:** Admin lập ca; staff hoặc admin nhận ca. HĐ08, HĐ04. Cần phòng đã cấu hình từ UC09.
 
 **Luồng chính:** POST /rooms/shifts khai báo khung giờ và khả năng nhận. POST /rooms/shifts/{id}/check-in xác nhận có mặt. POST /rooms/{id}/signal ghi tín hiệu. Quầy kiểm tra lại khả năng nhận trên snapshot trước khi phân.
@@ -95,6 +97,8 @@
 
 ## UC08 • Giám sát tải và đề nghị phân lại
 
+> [V2](OPERATIONS-V2.md): Xem tải không cấp quyền điều phối. Staff cần dispatch và phạm vi phù hợp. Phần dưới mô tả luồng cũ.
+
 **Tác nhân:** Staff, admin và hospital đọc tổng quan qua API; staff hoặc admin lấy đề xuất. HĐ07.
 
 **Luồng chính:** GET /rooms/live, /rooms/snapshot và /rooms/stream cung cấp dữ liệu giám sát. So sánh số chờ, vị trí đang giữ, thời gian dự kiến và tuổi tín hiệu. Khi phòng quá tải, GET /rooms/transfer-suggestions gợi ý phòng thay thế và số phút có thể tiết kiệm. Dùng gợi ý ở /reception chỉ lọc theo phòng nguồn và điền trước phòng đích. Quầy kiểm tra lại từng lượt và thực hiện UC04 nếu phù hợp.
@@ -102,6 +106,8 @@
 **Kiểm tra:** Đọc đề xuất không di chuyển bệnh nhân. Không lấy dữ liệu mẫu trên bản đồ làm bằng chứng một phòng đang nhận. Bảng tổng hợp không phải danh sách chỉ định; dùng /care/pending cho UC06B.
 
 ## UC09 • Cấu hình phòng và quyền
+
+> [V2](OPERATIONS-V2.md): Manager cấu hình phòng và ca, Admin quản trị danh tính và thẻ 3D. Ngoại lệ tạo ca cần PIN, lý do và nhật ký. Phần dưới mô tả luồng cũ.
 
 **Tác nhân:** Admin cấu hình phòng; hospital quản lý khoa và giờ khám qua cổng bệnh viện. HĐ08.
 

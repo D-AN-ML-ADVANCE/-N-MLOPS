@@ -6,7 +6,7 @@ reception intake (UC01), twin-based room suggestion with estimated wait W
 (UC02), per-room call handling (UC03), transfer of waiting visits (UC04),
 room shifts (UC05), load snapshot (UC08) and the patient journey (UC07).
 
-Day-scoping helpers intentionally mirror main.py (hospital day in IST) and
+Day-scoping helpers intentionally mirror main.py (hospital day in ICT) and
 are kept local to avoid a circular import.
 """
 
@@ -33,15 +33,16 @@ from sqlalchemy.orm import Session, selectinload as _selectinload
 
 from auth import decode_token, _active_employee, _secret_is_valid, claims_may_access, require_patient_or_role, require_role
 from database import get_db
-from database import ist_day_of as _ist_day_of_created, is_token_unique_violation as _is_token_violation, phone_intake_lock as _phone_intake_lock
+from database import _HOSPITAL_TZ as HOSPITAL_TIMEZONE, ict_day_of as _ict_day_of_created, is_token_unique_violation as _is_token_violation, phone_intake_lock as _phone_intake_lock
 from models.department import Department
 from models.patient import Patient
+from models.user import User
+import operations
 from phone_numbers import PatientPhone
 from models.room_twin import Assignment, ClinicalStep, Room, RoomEvent, RoomService, RoomShift, RoomStaffAssignment, RoomState
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
 
-HOSPITAL_TIMEZONE = timezone(timedelta(hours=5, minutes=30))  # IST, as in main.py
 ACTIVE_STATUSES = ("waiting", "called", "consulting")
 AWAITING = "awaiting_assignment"
 PRIORITY_ORDER = {"emergency": 1, "elderly": 2, "pregnant": 2, "follow_up": 3, "regular": 4}
@@ -121,6 +122,7 @@ def _qr_sign(payload_str: str) -> str:
     return hmac.new(_qr_secret().encode(), payload_str.encode(), hashlib.sha256).hexdigest()
 def _qr_encode(patient):
     obj={"visit_id":patient.id,"patient_id":patient.id,"token_number":patient.token_number,"token":patient.token_number,"phone":patient.phone,"department":patient.department,"service":patient.department,"status":patient.status}
+    obj["created_at"] = _iso(patient.created_at)
     raw=json.dumps(obj,sort_keys=True,separators=(",",":")).encode()
     payload=base64.urlsafe_b64encode(raw).decode().rstrip("=")
     return payload,_qr_sign(payload)
@@ -295,10 +297,12 @@ def _seen_event(db: Session, patient_id: int, key: str | None):
     )
 
 
-def _replay_assignment_by_key(db: Session, key: str | None):
+def _replay_assignment_by_key(db: Session, key: str | None, patient_id=None, room_id=None):
     if not key:
         return None
     existing = db.query(Assignment).filter(Assignment.idempotency_key == key).first()
+    if existing and (existing.patient_id != patient_id or existing.room_id != room_id):
+        raise HTTPException(409, 'Assignment request changed.')
     return existing
 
 
@@ -422,6 +426,7 @@ def _summary_context(db: Session, room_ids: list[int], now: datetime) -> dict:
     by_room: dict[int, list] = {}
     for rid, alist in ctx["active_assigned"].items():
         by_room[rid] = [ctx["patients"][a.patient_id] for a in alist if a.patient_id in ctx["patients"]]
+    ctx["verified_shifts"] = operations.valid_duty_ids(db, ctx["shifts"].values())
     ctx["patients_by_room"] = by_room
     for st in db.query(RoomState).filter(RoomState.room_id.in_(room_ids)).all():
         ctx["versions"][st.room_id] = st.version
@@ -438,7 +443,7 @@ def _room_eligible(db: Session, room: Room, service_code: str, now: datetime):
     has_service, _avg = _room_service_fetch(db, room.id, service_code)
     eligible = bool(
         room.is_active and shift is not None and has_service and shift.accepts_new
-        and shift.checked_in_at is not None
+        and shift.id in operations.valid_duty_ids(db, [shift])
     )
     return eligible, shift
 
@@ -493,19 +498,21 @@ def _room_summary(db: Session, room: Room, service_code: str, now: datetime, dur
     elif called:
         remaining = avg
 
+    verified = ctx["verified_shifts"] if ctx is not None else operations.valid_duty_ids(db, [shift])
+    confirmed = shift is not None and shift.id in verified
     eligible = (
         room.is_active
         and shift is not None
         and has_service
         and shift.accepts_new
-        and shift.checked_in_at is not None
+        and confirmed
     )
 
     if shift is None:
         position = "closed"
     elif not shift.accepts_new:
         position = "paused"
-    elif shift.checked_in_at is None:
+    elif not confirmed:
         position = "unconfirmed"
     elif consulting:
         position = "busy"
@@ -537,7 +544,8 @@ def _room_summary(db: Session, room: Room, service_code: str, now: datetime, dur
         "has_active_shift": shift is not None,
         "shift_id": shift.id if shift else None,
         "accepts_new": shift.accepts_new if shift else False,
-        "staff_checked_in": bool(shift and shift.checked_in_at is not None),
+        "staff_checked_in": confirmed,
+        "supports_service": has_service,
         "waiting_count": len(waiting),
         "called_token": called[0].token_number if called else None,
         "consulting_token": consulting[0].token_number if consulting else None,
@@ -612,11 +620,26 @@ def _durations_by_room(db: Session, service_code: str | None = None) -> dict:
     return {rid: float(med) for rid, med in rows if med is not None}
 
 
-def _snapshot_payload(db: Session, service_code: str, now: datetime) -> dict:
+def _snapshot_payload(db: Session, service_code: str, now: datetime, claims=None) -> dict:
     rooms = db.query(Room).filter(Room.is_active == True).all()  # noqa: E712
     durations_by_room = _durations_by_room(db, _normalize_service(service_code))
     ctx = _summary_context(db, [r.id for r in rooms], now)
     summaries = [_room_summary(db, room, service_code, now, durations_by_room, ctx=ctx) for room in rooms]
+    # Load counts remain visible for coordination; called tokens do not.
+    # Error snapshots without an authenticated viewer fail closed as well.
+    if operations.enabled():
+        scope = None
+        if claims and claims['role'] == 'staff':
+            operations.require_any(db, claims, 'queue', 'doctor', 'clinical', 'dispatch', 'intake', 'shift')
+            scope = operations.department_code(db, claims)
+        foreign = set()
+        if scope:
+            foreign = {rid for rid, in db.query(Assignment.room_id).join(Patient, Patient.id == Assignment.patient_id).filter(
+                Assignment.status == 'active', Patient.status.in_(('called','consulting')),
+                func.lower(func.trim(func.coalesce(Patient.department, ''))) != scope)}
+        for summary in summaries:
+            if not scope or (summary['department_code'] or '').strip().lower() != scope or summary['room_id'] in foreign:
+                summary['called_token'] = summary['consulting_token'] = None
     eligible = [s for s in summaries if s["eligible"]]
     eligible.sort(
         key=lambda s: (
@@ -637,7 +660,7 @@ def _snapshot_payload(db: Session, service_code: str, now: datetime) -> dict:
     }
 
 
-def _transfer_suggestions_payload(db: Session, service_code: str, now: datetime) -> dict:
+def _transfer_suggestions_payload(db: Session, service_code: str, now: datetime, department=None) -> dict:
     """Advisory only: suggest moving waiting visits to a less loaded room.
 
     Reuses _room_summary (eligibility + estimated wait W). Only eligible
@@ -646,7 +669,10 @@ def _transfer_suggestions_payload(db: Session, service_code: str, now: datetime)
     like _snapshot_payload: wait asc, waiting asc, oldest last_assigned.
     Never mutates assignments.
     """
-    rooms = db.query(Room).filter(Room.is_active == True).all()  # noqa: E712
+    rooms = db.query(Room).filter(Room.is_active.is_(True))
+    if department is not None:
+        rooms = rooms.filter(func.lower(func.trim(Room.department_code)) == department)
+    rooms = rooms.all()
     durations_by_room = _durations_by_room(db, _normalize_service(service_code))
     ctx = _summary_context(db, [r.id for r in rooms], now)
     summaries = [_room_summary(db, room, service_code, now, durations_by_room, ctx=ctx) for room in rooms]
@@ -725,6 +751,9 @@ def _shift_out(shift: RoomShift) -> dict:
         "id": shift.id,
         "room_id": shift.room_id,
         "staff_name": shift.staff_name,
+        "assigned_user_id": shift.assigned_user_id,
+        "pending_user_id": shift.pending_user_id,
+        "checked_in_by": shift.checked_in_by,
         "open_at": _iso(shift.open_at),
         "close_at": _iso(shift.close_at),
         "accepts_new": shift.accepts_new,
@@ -820,9 +849,31 @@ class RoomCreate(BaseModel):
     _ctrl_display = field_validator("name_vi", "name_en", "doctor_display", "hours_display", "department_code", "services_display", mode="before")(lambda cls, v: _reject_control(v))
 
 
-@router.post("", status_code=201, dependencies=[Depends(require_role("admin"))])
-def create_room(payload: RoomCreate, db: Session = Depends(get_db)):
+def _manager_rooms(db, claims, query):
+    if operations.manager_scope(db, claims) is not None:
+        query = query.filter(func.lower(func.trim(Room.department_code)) == operations.department_code(db, claims))
+    return query
+
+
+def _manage_room(db, claims, action, target, department):
+    scope = None
+    if operations.enabled() and not (action == "shift.create" and claims.get("exception") is True):
+        operations.require_department(db, claims, department)
+        scope = operations.manager_scope(db, claims)
+    operations.manage(db, claims, action, target, department_id=scope)
+
+
+@router.post("", status_code=201)
+def create_room(payload: RoomCreate, db: Session = Depends(get_db),
+                 claims: dict = Depends(require_role("admin", "hospital"))):
+    if not operations.enabled() and isinstance(claims, dict) and claims["role"] != "admin":
+        raise HTTPException(403, "Admin required.")
     code = payload.code.strip().upper()
+    department = (payload.department_code or "").strip().lower() if operations.enabled() else _normalize_service(payload.department_code)
+    _manage_room(db, claims, "room.create", code, department)
+    if operations.enabled() and not db.query(Department.id).filter(
+            func.lower(Department.code) == department, Department.is_active.is_(True)).first():
+        raise HTTPException(422, 'An active department is required.')
     if not code or any(ord(c) < 32 or ord(c) == 127 for c in code):
         raise HTTPException(status_code=422, detail="Room code cannot be empty or contain control characters.")
     if not payload.name.strip() or any((ord(c) < 32 and c not in "\t") or ord(c) == 127 for c in payload.name):
@@ -843,7 +894,7 @@ def create_room(payload: RoomCreate, db: Session = Depends(get_db)):
         doctor_display=payload.doctor_display,
         hours_display=payload.hours_display,
         services_display=json.dumps(payload.services_display or [], ensure_ascii=False) if payload.services_display else None,
-        department_code=(_normalize_service(payload.department_code) if (payload.department_code or "").strip() else None),
+        department_code=department or None,
         map_x=payload.map_x,
         map_y=payload.map_y,
         is_active=True,
@@ -894,16 +945,15 @@ def create_room(payload: RoomCreate, db: Session = Depends(get_db)):
     }
 
 
-@router.get("", dependencies=[Depends(require_role(*STAFF))])
-def list_rooms(db: Session = Depends(get_db)):
+@router.get("")
+def list_rooms(db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF, "hospital"))):
+    if isinstance(claims, dict) and claims["role"] == "hospital" and not operations.enabled():
+        raise HTTPException(403, "Staff or admin required.")
     # Lane DEEP2-4: selectinload services in ONE extra query (was room.services
     # lazy-load per room).
-    rooms = (
-        db.query(Room)
-        .options(_selectinload(Room.services))
-        .filter(Room.is_active == True)  # noqa: E712
-        .all()
-    )
+    rooms = db.query(Room).options(_selectinload(Room.services)).filter(Room.is_active.is_(True))
+    if operations.enabled() and claims["role"] == "hospital":
+        rooms = _manager_rooms(db, claims, rooms)
     return [
         {
             "id": room.id,
@@ -924,6 +974,7 @@ def list_rooms(db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 class ShiftCreate(BaseModel):
+    assigned_user_id: int | None = Field(None, gt=0, le=2147483647)
     room_id: int
     staff_name: str = Field(..., min_length=1, max_length=120)
     open_at: datetime
@@ -931,8 +982,11 @@ class ShiftCreate(BaseModel):
     accepts_new: bool = True
 
 
-@router.post("/shifts", status_code=201, dependencies=[Depends(require_role("admin"))])
-def create_shift(payload: ShiftCreate, db: Session = Depends(get_db)):
+@router.post("/shifts", status_code=201)
+def create_shift(payload: ShiftCreate, db: Session = Depends(get_db),
+                 claims: dict = Depends(require_role("admin", "hospital"))):
+    if not operations.enabled() and isinstance(claims, dict) and claims["role"] != "admin":
+        raise HTTPException(403, "Admin required.")
     room = _get_room_or_404(db, payload.room_id)
     if not room.is_active:
         raise HTTPException(status_code=409, detail="Room is deactivated.")
@@ -954,6 +1008,9 @@ def create_shift(payload: ShiftCreate, db: Session = Depends(get_db)):
     overlap = None
     shift = None
     for _attempt in range(5):
+        _manage_room(db, claims, "shift.create", str(room.id), room.department_code)
+        if operations.enabled():
+            _validate_assignee(db, payload.assigned_user_id, room.id)
         try:
             expected_version = _reserve_room_version(db, room.id)
         except HTTPException:
@@ -980,12 +1037,13 @@ def create_shift(payload: ShiftCreate, db: Session = Depends(get_db)):
             )
         shift = RoomShift(
             room_id=room.id,
-            staff_name=payload.staff_name.strip(),
+            staff_name=db.get(User, payload.assigned_user_id).name if operations.enabled() else payload.staff_name.strip(),
+            assigned_user_id=payload.assigned_user_id if operations.enabled() else None,
             open_at=open_at,
             close_at=close_at,
             accepts_new=payload.accepts_new,
             status="open",
-            last_signal_at=_utcnow(),
+            last_signal_at=None if operations.enabled() else _utcnow(),
         )
         db.add(shift)
         db.flush()
@@ -999,8 +1057,131 @@ def create_shift(payload: ShiftCreate, db: Session = Depends(get_db)):
     return _shift_out(shift)
 
 
-@router.post("/shifts/{shift_id}/check-in", dependencies=[Depends(require_role(*STAFF))])
-def check_in_shift(shift_id: int, db: Session = Depends(get_db)):
+def _locked_shift(db, shift_id):
+    # SQLite has no SELECT FOR UPDATE. Acquire its writer lock before
+    # reading ownership, including for retries and handover acceptance.
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(update(RoomShift).where(RoomShift.id == shift_id).values(status=RoomShift.status))
+    shift = db.query(RoomShift).filter_by(id=shift_id).populate_existing().with_for_update().first()
+    if not shift:
+        raise HTTPException(404, "Shift not found")
+    return shift
+
+
+def _validate_assignee(db, user_id, room_id):
+    if not user_id or room_id not in operations.shift_rooms(db, user_id):
+        raise HTTPException(422, "Active staff with shift permission in this department required.")
+
+
+def _decision(room, shift, now, uid, permitted, action):
+    if not permitted:
+        return "CAPABILITY_DENIED"
+    if not room.is_active:
+        return "ROOM_INACTIVE"
+    if not shift:
+        return "NO_SHIFT"
+    successor = shift.pending_user_id == uid and action == "check_in"
+    if not successor and shift.assigned_user_id != uid:
+        return "NOT_ASSIGNED"
+    if shift.status != "open" or not shift.open_at <= now < shift.close_at:
+        return "SHIFT_INACTIVE"
+    if not successor and shift.checked_in_at and shift.checked_in_by != uid:
+        return "ALREADY_CLAIMED"
+    if action == "signal" and not shift.checked_in_at:
+        return "CHECK_IN_REQUIRED"
+    return "OK"
+
+
+def _actions(room, shift, now, uid, permitted):
+    result = {}
+    for action in ("check_in", "signal"):
+        reason = _decision(room, shift, now, uid, permitted, action)
+        result[action] = {"allowed": reason == "OK", "reason_code": reason}
+    return result
+
+
+def _authorize_shift(db, claims, room, shift, now, action):
+    operations.require_cap(db, claims, "shift", room_id=room.id)
+    uid = int(claims["sub"])
+    reason = _decision(room, shift, now, uid, claims["role"] == "staff", action)
+    if reason != "OK":
+        raise HTTPException(403 if reason in ("NOT_ASSIGNED", "CAPABILITY_DENIED", "ALREADY_CLAIMED") else 409, reason)
+    return uid
+
+
+def _shift_inventory(db, claims, mine):
+    if not operations.enabled():
+        raise HTTPException(404, "Not enabled")
+    uid = int(claims["sub"])
+    now = _utcnow()
+    query = db.query(RoomShift, Room).join(Room, Room.id == RoomShift.room_id).filter(
+        RoomShift.status == "open", RoomShift.close_at > now)
+    allowed = set()
+    if mine:
+        allowed = operations.shift_rooms(db, uid)
+        query = query.filter((RoomShift.assigned_user_id == uid) | (RoomShift.pending_user_id == uid))
+    else:
+        query = _manager_rooms(db, claims, query)
+    return {"shifts": [dict(_shift_out(s), room_code=r.code, room_name=r.name,
+                            actions=_actions(r, s, now, uid, r.id in allowed))
+                       for s, r in query.order_by(RoomShift.open_at, RoomShift.id)]}
+
+
+@router.get("/shifts/mine")
+def my_shifts(db: Session = Depends(get_db), claims: dict = Depends(require_role("staff"))):
+    return _shift_inventory(db, claims, True)
+
+
+@router.get("/shifts")
+def managed_shifts(db: Session = Depends(get_db), claims: dict = Depends(require_role("hospital"))):
+    return _shift_inventory(db, claims, False)
+
+
+class HandoverIn(BaseModel):
+    assigned_user_id: int | None = Field(..., gt=0, le=2147483647)
+
+
+@router.post("/shifts/{shift_id}/handover")
+def handover_shift(shift_id: int, payload: HandoverIn, db: Session = Depends(get_db),
+                   claims: dict = Depends(require_role("hospital"))):
+    if not operations.enabled():
+        raise HTTPException(404, "Not enabled")
+    shift = _locked_shift(db, shift_id)
+    room = _get_room_or_404(db, shift.room_id)
+    _manage_room(db, claims, "shift.handover", str(shift.id), room.department_code)
+    if not room.is_active or shift.status != "open" or shift.close_at <= _utcnow():
+        raise HTTPException(409, "SHIFT_INACTIVE")
+    if payload.assigned_user_id is not None:
+        _validate_assignee(db, payload.assigned_user_id, room.id)
+        if payload.assigned_user_id == shift.assigned_user_id:
+            raise HTTPException(409, "Already assigned.")
+    shift.pending_user_id = payload.assigned_user_id
+    shift.accepts_new = False
+    _bump_room_version(db, room.id)
+    db.commit()
+    return _shift_out(shift)
+
+
+@router.post("/shifts/{shift_id}/check-in")
+def check_in_shift(shift_id: int, db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
+    if operations.enabled():
+        shift = _locked_shift(db, shift_id)
+        room = _get_room_or_404(db, shift.room_id)
+        now = _utcnow()
+        uid = _authorize_shift(db, claims, room, shift, now, "check_in")
+        if shift.pending_user_id == uid:
+            shift.assigned_user_id = uid
+            shift.staff_name = db.get(User, uid).name
+            shift.pending_user_id = None
+            shift.accepts_new = True
+        elif shift.checked_in_at is not None:
+            return _shift_out(shift)
+        shift.checked_in_by = uid
+        shift.checked_in_at = shift.last_signal_at = now
+        operations.audit(db, claims, "shift.check_in", str(shift.id))
+        _bump_room_version(db, room.id)
+        db.commit()
+        return _shift_out(shift)
     shift = db.query(RoomShift).filter(RoomShift.id == shift_id).first()
     if not shift:
         raise HTTPException(status_code=404, detail="Shift not found")
@@ -1045,8 +1226,9 @@ def check_in_shift(shift_id: int, db: Session = Depends(get_db)):
 # ---------------------------------------------------------------------------
 
 @router.get("/snapshot", dependencies=[Depends(require_role("staff", "admin", "hospital"))])
-def get_snapshot(service: str = Query(..., max_length=MAX_SERVICE_LEN), db: Session = Depends(get_db)):
-    return _snapshot_payload(db, _bounded_service(service), _utcnow())
+def get_snapshot(service: str = Query(..., max_length=MAX_SERVICE_LEN), db: Session = Depends(get_db),
+                 claims: dict = Depends(require_role('staff','admin','hospital'))):
+    return _snapshot_payload(db, _bounded_service(service), _utcnow(), claims)
 
 
 def _catalog_services_display(room: Room) -> list:
@@ -1108,8 +1290,20 @@ def get_rooms_live(db: Session = Depends(get_db)):
 
 
 @router.get("/transfer-suggestions", dependencies=[Depends(require_role(*STAFF))])
-def get_transfer_suggestions(service: str = Query(..., max_length=MAX_SERVICE_LEN), db: Session = Depends(get_db)):
-    return _transfer_suggestions_payload(db, _bounded_service(service), _utcnow())
+def get_transfer_suggestions(service: str = Query(..., max_length=MAX_SERVICE_LEN), db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
+    operations.require_any(db, claims, "dispatch")
+    dept = operations.department_code(db, claims) if operations.enabled() else None
+    return _transfer_suggestions_payload(db, _bounded_service(service), _utcnow(), dept)
+
+
+def _needs_room(db):
+    # Online tickets join the department queue directly. Keep that status until
+    # an actual placement wins; a room queue also uses 'waiting'.
+    active = db.query(Assignment.id).filter(
+        Assignment.patient_id == Patient.id, Assignment.status == 'active'
+    ).exists()
+    return (Patient.status.in_((AWAITING, 'waiting')) & care.at_reception()
+            & (Patient.created_at >= _today_start_utc()) & ~active)
 
 
 @router.get("/awaiting", dependencies=[Depends(require_role(*STAFF))])
@@ -1117,7 +1311,9 @@ def list_awaiting(
     limit: int | None = Query(None, ge=1, le=500),
     offset: int = Query(0, ge=0),
     db: Session = Depends(get_db),
+    claims: dict = Depends(require_role(*STAFF)),
 ):
+    operations.require_any(db, claims, "intake", "dispatch")
     # BUILD10 pagination (coordinator-approved BUILD9 proposal):
     # no limit -> today's plain list byte-identical (no count query).
     # With limit -> SQL ORDER BY created_at,token,id + LIMIT/OFFSET;
@@ -1125,19 +1321,15 @@ def list_awaiting(
     # (same pattern as /patients BUILD7/8 and journey events_total).
     if limit is not None and not isinstance(limit, int):
         limit = None  # direct-call Query sentinel unwrap (BUILD4 pattern)
-    if limit is None:
-        rows = (
-            db.query(Patient)
-            .filter(care.at_reception(), Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
-            .order_by(Patient.created_at.asc(), Patient.token_number.asc())
-            .all()
-        )
-        return [_visit_out(p) for p in rows]
     q = (
         db.query(Patient)
-        .filter(care.at_reception(), Patient.status == AWAITING, Patient.created_at >= _today_start_utc())
+        .filter(_needs_room(db))
         .order_by(Patient.created_at.asc(), Patient.token_number.asc(), Patient.id.asc())
     )
+    if operations.enabled():
+        q = q.filter(func.lower(func.trim(Patient.department)) == operations.department_code(db, claims))
+    if limit is None:
+        return [_visit_out(p) for p in q]
     total = q.count()
     page = q.limit(limit).offset(offset).all()
     out = [_visit_out(p) for p in page]
@@ -1146,9 +1338,37 @@ def list_awaiting(
     return out
 
 
+@router.get('/dispatch-board')
+def dispatch_board(service: str = Query(..., max_length=MAX_SERVICE_LEN),
+                   db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
+    """One authenticated refresh for live room load and transferable tickets, not N requests."""
+    operations.require_any(db, claims, 'dispatch')
+    scope = operations.department_code(db, claims) if operations.enabled() else None
+    snapshot = _snapshot_payload(db, _bounded_service(service), _utcnow(), claims)
+    if scope:
+        rooms = [r for r in snapshot['rooms'] if (r['department_code'] or '').strip().lower() == scope]
+        snapshot['rooms'] = rooms
+        snapshot['eligible_rooms'] = [r for r in rooms if r['eligible']]
+        snapshot['recommended_room_code'] = next((r['code'] for r in rooms if r['eligible']), None)
+    ids = [r['room_id'] for r in snapshot['rooms']]
+    queues = {rid: [] for rid in ids}
+    if ids:
+        rows = (db.query(Patient, Assignment).join(Assignment, Assignment.patient_id == Patient.id)
+                .filter(Assignment.status == 'active', Assignment.room_id.in_(ids),
+                        Patient.status == 'waiting', care.at_reception(), Patient.created_at >= _today_start_utc()))
+        if scope:
+            rows = rows.filter(func.lower(func.trim(Patient.department)) == scope)
+        for p, a in rows.order_by(Patient.created_at, Patient.id):
+            queues[a.room_id].append(dict(id=p.id, patient_id=p.id, name=p.name, service=p.department,
+                token_number=p.token_number, status=p.status, assignment_id=a.id, room_id=a.room_id))
+    return {'snapshot': snapshot, 'queues': queues}
+
+
 @router.get("/{room_id}/queue", dependencies=[Depends(require_role(*STAFF))])
-def room_queue(room_id: int, db: Session = Depends(get_db)):
-    _get_room_or_404(db, room_id)
+def room_queue(room_id: int, db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
+    operations.require_any(db, claims, "queue", "doctor", "clinical", "dispatch")
+    room = _get_room_or_404(db, room_id)
+    operations.require_department(db, claims, room.department_code)
     # Lane DEEP2-4: SQL-side priority ordering (emergency<elderly/
     # pregnant<follow_up<regular<other, then token) + JOIN patients and
     # their active assignment in ONE query (was: patients JOIN (1) +
@@ -1170,6 +1390,9 @@ def room_queue(room_id: int, db: Session = Depends(get_db)):
         .order_by(_prio.asc(), Patient.token_number.asc())
         .all()
     )
+    if operations.enabled():
+        scope = operations.department_code(db, claims)
+        rows = [(p, a) for p, a in rows if (p.department or '').strip().lower() == scope]
     return [_visit_out(p, a) for p, a in rows]
 
 
@@ -1192,6 +1415,11 @@ class VisitCreate(BaseModel):
 
 @router.post("/visits")
 def create_reception_visit(payload: VisitCreate, db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
+    if operations.enabled():
+        operations.require_cap(db, claims, 'intake')
+        operations.require_department(db, claims, _bounded_service(payload.service))
+        if payload.priority not in (None, 'regular'):
+            operations.require_cap(db, claims, 'priority')
     if payload.priority not in (None, "regular") and claims["role"] != "staff":
         raise HTTPException(403, "Priority assessment requires clinical staff.")
     # Unified phone lock: serialize idempotency check + active-visit check
@@ -1211,6 +1439,8 @@ def _create_reception_visit_locked(payload: VisitCreate, db: Session = Depends(g
     from schemas.patient import check_family_intake, member_name
 
     def replay(row):
+        if operations.enabled() and row.department != _bounded_service(payload.service):
+            raise HTTPException(409, 'Intake request changed.')
         if row.phone != payload.phone or member_name(row.name) != member_name(payload.name) or row.age != payload.age:
             raise HTTPException(409, "Intake key already used for another patient.")
         return _visit_out(row)
@@ -1237,7 +1467,7 @@ def _create_reception_visit_locked(payload: VisitCreate, db: Session = Depends(g
 
     today_start = _today_start_utc()
     created_now = _utcnow()
-    token_day = _ist_day_of_created(created_now)
+    token_day = _ict_day_of_created(created_now)
     visits = db.query(Patient).filter(
         Patient.phone == payload.phone,
         Patient.status.in_(ACTIVE_STATUSES + (AWAITING,)),
@@ -1293,16 +1523,24 @@ class AssignmentCreate(BaseModel):
 
 
 @router.post("/assignments", dependencies=[Depends(require_role(*STAFF))])
-def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
+def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db),
+        claims: dict = Depends(require_role(*STAFF))):
+    if operations.enabled():
+        operations.require_cap(db, claims, 'dispatch', room_id=payload.room_id)
+        operations.visit_scope(db, claims, _get_patient_or_404(db, payload.patient_id), 'dispatch')
     key = payload.idempotency_key.strip()
     existing = (
         db.query(Assignment).filter(Assignment.idempotency_key == key).first()
     )
     if existing:
+        if (existing.patient_id != payload.patient_id or existing.room_id != payload.room_id):
+            raise HTTPException(409, 'Assignment request changed.')
         return _assignment_out(existing, db, _get_patient_or_404(db, existing.patient_id))
 
     patient = _get_patient_or_404(db, payload.patient_id)
-    if patient.status != AWAITING or patient.visit_step == care.HOLD:
+    if (patient.status not in (AWAITING, 'waiting') or patient.visit_step == care.HOLD
+            or _to_naive_utc(patient.created_at) < _today_start_utc()
+            or _active_assignment(db, patient.id) is not None):
         raise HTTPException(
             status_code=409,
             detail=(
@@ -1341,21 +1579,20 @@ def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
         idempotency_key=key,
         assigned_at=now,
     )
-    db.add(assignment)
-    # CAS patient status awaiting->waiting; rowcount 0 = race lost -> replay/409
+    # Claim the patient before staging the INSERT: autoflush must not make
+    # our own pending assignment satisfy the active-assignment exclusion.
     try:
         cas = db.execute(
             update(Patient)
-            .where(Patient.id == patient.id, Patient.status == AWAITING, care.at_reception())
+            .where(Patient.id == patient.id, _needs_room(db), Patient.department == patient.department,
+                   Patient.token_number == patient.token_number)
             .values(status="waiting")
+            .execution_options(synchronize_session=False)
         )
     except IntegrityError:
-        # PG race: autoflush of the pending active assignment (triggered by
-        # the CAS execute) can hit the one-active-per-patient unique index
-        # before the CAS runs -- the winner committed first. Same
-        # replay-or-snapshot-409 semantics as the commit path below.
+        # A lost claim must not generate a second assignment.
         db.rollback()
-        existing2 = _replay_assignment_by_key(db, key)
+        existing2 = _replay_assignment_by_key(db, key, payload.patient_id, payload.room_id)
         if existing2:
             return _assignment_out(existing2, db, _get_patient_or_404(db, existing2.patient_id))
         raise _conflict_with_snapshot(
@@ -1364,10 +1601,11 @@ def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
         )
     if cas.rowcount == 0:
         db.rollback()
-        existing2 = _replay_assignment_by_key(db, key)
+        existing2 = _replay_assignment_by_key(db, key, payload.patient_id, payload.room_id)
         if existing2:
             return _assignment_out(existing2, db, _get_patient_or_404(db, existing2.patient_id))
         raise HTTPException(status_code=409, detail=f"Visit #{patient.token_number} is no longer awaiting assignment.")
+    db.add(assignment)
     try:
         _bump_room_version(db, room.id, expected_version=payload.expected_room_version)
     except HTTPException:
@@ -1380,7 +1618,7 @@ def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
         # Lane A: bump's internal flush can hit R2/idempotency unique -
         # treat exactly like the commit-path IntegrityError below.
         db.rollback()
-        existing2 = _replay_assignment_by_key(db, key)
+        existing2 = _replay_assignment_by_key(db, key, payload.patient_id, payload.room_id)
         if existing2:
             return _assignment_out(existing2, db, _get_patient_or_404(db, existing2.patient_id))
         raise _conflict_with_snapshot(
@@ -1391,7 +1629,7 @@ def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
         db.commit()
     except IntegrityError:
         db.rollback()
-        existing2 = _replay_assignment_by_key(db, key)
+        existing2 = _replay_assignment_by_key(db, key, payload.patient_id, payload.room_id)
         if existing2:
             return _assignment_out(existing2, db, _get_patient_or_404(db, existing2.patient_id))
         # R2: a concurrent active assignment for this patient won (partial
@@ -1408,6 +1646,7 @@ def create_assignment(payload: AssignmentCreate, db: Session = Depends(get_db)):
 class TransferCreate(BaseModel):
     patient_id: int
     to_room_id: int
+    expected_assignment_id: int | None = Field(default=None, gt=0)
     expected_from_version: int
     expected_to_version: int
     reason: str | None = Field(default=None, max_length=500)
@@ -1417,7 +1656,11 @@ class TransferCreate(BaseModel):
 
 
 @router.post("/assignments/transfer", dependencies=[Depends(require_role(*STAFF))])
-def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
+def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db),
+        claims: dict = Depends(require_role(*STAFF))):
+    if operations.enabled():
+        operations.require_cap(db, claims, 'dispatch', room_id=payload.to_room_id)
+        operations.visit_scope(db, claims, _get_patient_or_404(db, payload.patient_id), 'dispatch')
     if payload.idempotency_key:
         existing = (
             db.query(Assignment)
@@ -1425,6 +1668,8 @@ def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
             .first()
         )
         if existing:
+            if (existing.patient_id != payload.patient_id or existing.room_id != payload.to_room_id):
+                raise HTTPException(409, 'Transfer request changed.')
             return _assignment_out(
                 existing, db, _get_patient_or_404(db, existing.patient_id)
             )
@@ -1435,6 +1680,8 @@ def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
         raise HTTPException(
             status_code=409, detail="Visit has no active room assignment to transfer."
         )
+    if payload.expected_assignment_id is not None and current.id != payload.expected_assignment_id:
+        raise HTTPException(409, 'Room assignment changed. Refresh and select the visit again.')
     if patient.status != "waiting":
         raise HTTPException(
             status_code=409,
@@ -1467,6 +1714,7 @@ def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
         )
 
     source = _get_room_or_404(db, current.room_id)
+    operations.require_department(db, claims, source.department_code)
     shift = _active_shift(db, target.id, now)
     # Lane A: lock both RoomStates in increasing room_id order BEFORE the
     # flush, so the whole flush+bump+commit region below is serialized
@@ -1505,6 +1753,9 @@ def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
             "A room changed since you looked. Review the fresh snapshot.",
             db, patient.department, now,
         )
+    db.refresh(patient, with_for_update=True)
+    if patient.status != 'waiting' or patient.visit_step == care.HOLD:
+        raise HTTPException(409, 'Visit is no longer waiting for transfer.')
     current = _fresh_current
     current.status = "closed"
     current.closed_at = now
@@ -1521,7 +1772,7 @@ def transfer_visit(payload: TransferCreate, db: Session = Depends(get_db)):
     _tkey = payload.idempotency_key.strip() if payload.idempotency_key else None
 
     def _transfer_replay_or_409():
-        existing2 = _replay_assignment_by_key(db, _tkey)
+        existing2 = _replay_assignment_by_key(db, _tkey, payload.patient_id, payload.to_room_id)
         if existing2:
             result2 = _assignment_out(existing2, db, _get_patient_or_404(db, existing2.patient_id))
             result2["from_room_code"] = source.code
@@ -1585,9 +1836,15 @@ class VisitEventCreate(BaseModel):
 
 
 @router.post("/visits/{patient_id}/events", dependencies=[Depends(require_role(*STAFF))])
-def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session = Depends(get_db)):
+def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session = Depends(get_db),
+        claims: dict = Depends(require_role(*STAFF))):
     patient = _get_patient_or_404(db, patient_id)
     assignment = _active_assignment(db, patient.id)
+    if operations.enabled():
+        action = 'doctor' if payload.type in ('consult', 'complete') else 'queue'
+        operations.visit_scope(db, claims, patient, action)
+        if assignment:
+            operations.require_room_duty(db, claims, assignment.room_id)
 
     if payload.idempotency_key:
         seen = (
@@ -1806,14 +2063,18 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
         _allowed, _new_status = ("called", "consulting"), "consulting"
         _vals = {} if patient.consulted_at is not None else {"consulted_at": now}
     elif payload.type == "complete":
-        if patient.status not in ("called", "consulting"):
+        if claims.get('role') != 'staff':
+            operations.deny()
+        if patient.status != "consulting":
             raise HTTPException(
                 status_code=409, detail=f"Cannot complete a visit in status '{patient.status}'."
             )
         _pending=db.query(ClinicalStep).filter(ClinicalStep.patient_id==patient.id, ClinicalStep.status=="pending").all()
         if _pending:
             raise HTTPException(status_code=409, detail={"message":"Clinical steps pending: complete them before completing visit.","pending_step_ids":[s.id for s in _pending]})
-        _allowed, _new_status, _vals = ("called", "consulting"), "completed", {"completed_at": now}
+        _allowed, _new_status, _vals = ("consulting",), "completed", {"completed_at": now}
+        if operations.enabled():
+            operations.audit(db, claims, 'visit.complete', patient.id, f'room:{assignment.room_id};assignment:{assignment.id}')
     elif payload.type == "cancel":
         if patient.status not in ("waiting","called","consulting","awaiting_assignment"):
             raise HTTPException(status_code=409, detail=f"Cannot cancel a visit in status '{patient.status}'.")
@@ -1940,6 +2201,7 @@ def get_journey(
     if not history:
         raise HTTPException(404, 'Patient not found')
     patient = history[0][0]
+    operations.visit_scope(db, claims, patient)
     if not claims_may_access(claims, patient):
         raise HTTPException(status_code=403, detail="This record belongs to a different patient.")
 
@@ -2044,8 +2306,8 @@ def get_journey(
 
 
 # --- Batch B/C endpoints ---
-@router.get("/permission-matrix", dependencies=[Depends(require_role(*STAFF))])
-def permission_matrix(db: Session = Depends(get_db)):
+@router.get("/permission-matrix")
+def permission_matrix(db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
     # Lane A: one IN query for all rooms' staff assignments, grouped in
     # Python (was N+1 with a bare except swallowing real DB errors).
     # Guard only for a pre-migration DB missing the table.
@@ -2058,16 +2320,30 @@ def permission_matrix(db: Session = Depends(get_db)):
         for a in db.query(RoomStaffAssignment).filter(RoomStaffAssignment.room_id.in_(room_ids)).all():
             assigns_by_room.setdefault(a.room_id, []).append(a)
     rows = []
+    if operations.enabled():
+        uid = int(claims["sub"])
+        allowed = operations.shift_rooms(db, uid)
+        now = _utcnow()
+        shifts = {}
+        for shift in db.query(RoomShift).filter(RoomShift.status == "open", RoomShift.open_at <= now,
+                                                RoomShift.close_at > now).order_by(RoomShift.open_at.desc()):
+            shifts.setdefault(shift.room_id, shift)
     for room in rooms:
         assigns = assigns_by_room.get(room.id, [])
         rows.append({"room_id":room.id,"room_code":room.code,"code":room.code,
             "assignments":[{"id":a.id,"staff_name":a.staff_name,"employee_code":a.employee_code,"role":a.role,"user_id":a.user_id} for a in assigns],
-            "roles":{"admin":True,"hospital":True,"staff": bool(assigns) if assigns else True,"patient":False}})
-    return {"rooms":rows,"matrix":rows,"rows":rows,"roles":["admin","hospital","staff","patient"]}
+            "roles":{"admin":True,"hospital":True,"staff": True,"patient":False}})
+        if operations.enabled():
+            rows[-1]["actions"] = _actions(room, shifts.get(room.id), now, uid, room.id in allowed)
+            rows[-1]["roles"]["staff"] = any(a["allowed"] for a in rows[-1]["actions"].values())
+            if claims["role"] == "staff":
+                rows[-1]["assignments"] = [a for a in rows[-1]["assignments"] if a["user_id"] == uid]
+    return {"rooms": rows, "matrix": rows, "rows": rows, "roles": ["admin", "hospital", "staff", "patient"],
+            "roles_are_catalogue": True}
 
 @router.post("/seed-demo", dependencies=[Depends(require_role("admin"))])
 def seed_demo(db: Session = Depends(get_db)):
-    if _APP_ENV == "production":
+    if operations.enabled() or _APP_ENV == "production":
         raise HTTPException(status_code=403, detail="Demo seeding is disabled in production.")
     now=_utcnow()
     seeded=[]
@@ -2136,11 +2412,17 @@ def _require_room_scope(db: Session, claims: dict, room_id: int) -> None:
 
 @router.post("/{room_id}/signal", dependencies=[Depends(require_role(*STAFF))])
 def room_signal(room_id: int, db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
-    _require_room_scope(db, claims, room_id)
+    if not operations.enabled():
+        _require_room_scope(db, claims, room_id)
     room=_get_room_or_404(db,room_id); now=_utcnow()
+    shift = _active_shift(db, room.id, now)
+    if operations.enabled():
+        if shift:
+            shift = _locked_shift(db, shift.id)
+        now = _utcnow()
+        _authorize_shift(db, claims, room, shift, now, "signal")
     if not room.is_active:
         return {"room_id":room.id,"code":room.code,"last_signal_at":None,"signal_age_seconds":None,"signal_fresh":False,"cadence_seconds":SIGNAL_CADENCE_NORMAL,"shift_id":None}
-    shift=_active_shift(db,room.id,now)
     if shift is None:
         _holders=[p for p in _room_patients(db,room.id) if p.status in ("called","consulting")]
         _cad=SIGNAL_CADENCE_URGENT if _holders else SIGNAL_CADENCE_NORMAL
@@ -2159,12 +2441,16 @@ def room_signal(room_id: int, db: Session = Depends(get_db), claims: dict = Depe
             cadence=SIGNAL_CADENCE_URGENT if holders else SIGNAL_CADENCE_NORMAL
             return {"room_id":room.id,"code":room.code,"last_signal_at":_iso(shift.last_signal_at),"signal_age_seconds":age,"signal_fresh":True,"cadence_seconds":cadence,"shift_id":shift.id}
     shift.last_signal_at=now
+    if operations.enabled():
+        operations.audit(db, claims, "shift.signal", str(shift.id))
     try:
         _bump_room_version(db,room.id); db.commit()
     except (HTTPException, IntegrityError):
         # Lane A: heartbeat lost the bump CAS (or hit an integrity race) -
         # rollback and ack fresh from stored state; never 409/500 a signal.
         db.rollback()
+        if operations.enabled():
+            raise HTTPException(409, "Signal conflict.")
         _fresh = db.query(RoomShift).filter(RoomShift.id == shift.id).first()
         _stored = _fresh.last_signal_at if _fresh else None
         holders=[p for p in _room_patients(db,room.id) if p.status in ("called","consulting")]
@@ -2176,8 +2462,10 @@ def room_signal(room_id: int, db: Session = Depends(get_db), claims: dict = Depe
     return {"room_id":room.id,"code":room.code,"last_signal_at":_iso(now),"signal_age_seconds":0.0,"signal_fresh":True,"cadence_seconds":cadence,"shift_id":shift.id}
 
 @router.get("/visits/{patient_id}/qr", dependencies=[Depends(require_role(*STAFF))])
-def visit_qr(patient_id: int, db: Session = Depends(get_db)):
+def visit_qr(patient_id: int, db: Session = Depends(get_db),
+        claims: dict = Depends(require_role(*STAFF))):
     patient=_get_patient_or_404(db,patient_id)
+    operations.visit_scope(db, claims, patient, "intake")
     payload,signature=_qr_encode(patient)
     return {"visit_id":patient.id,"patient_id":patient.id,"payload":payload,"signature":signature,"token_number":patient.token_number,"phone":patient.phone,"service":patient.department}
 
@@ -2266,7 +2554,8 @@ class QrVerifyIn(BaseModel):
     visit_id: int | None = None
 
 @router.post("/visits/qr/verify", dependencies=[Depends(require_role(*STAFF))])
-def verify_qr(payload_in: QrVerifyIn, db: Session = Depends(get_db)):
+def verify_qr(payload_in: QrVerifyIn, db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
+    operations.require_any(db, claims, "intake")
     payload=payload_in.payload or ""
     signature=payload_in.signature or ""
     if not payload or not signature:
@@ -2285,35 +2574,27 @@ def verify_qr(payload_in: QrVerifyIn, db: Session = Depends(get_db)):
         if not _ticket_live(patient) or not hmac.compare_digest(
                 _ticket_signature(payload, patient), signature):
             return invalid
+        operations.require_department(db, claims, patient.department)
         return {'valid': True, 'verified': True, 'visit_id': visit_id, 'payload': {'visit_id': visit_id}}
-    expected=_qr_sign(payload)
+    invalid = {"valid": False, "verified": False, "visit_id": None, "payload": None}
+    if not payload.isascii() or not signature.isascii() or not hmac.compare_digest(_qr_sign(payload), signature):
+        return invalid
     try:
-        valid=hmac.compare_digest(expected,signature)
-    except TypeError:
-        valid=False  # non-ASCII signature can never equal a hex digest
-    decoded=None
-    if valid:
-        try:
-            padded=payload+"="*(-len(payload)%4)
-            decoded=json.loads(base64.urlsafe_b64decode(padded.encode()))
-        except Exception:
-            valid=False
-        if valid and not isinstance(decoded, dict):
-            # _qr_encode only ever emits a JSON object; a correctly-signed
-            # non-object payload is not a legitimate QR - invalidate instead
-            # of crashing on decoded.get() below.
-            valid=False
-            decoded=None
-        if valid:
-            # _qr_encode always carries visit_id/patient_id as the int patient
-            # id (patient.id); a correctly-signed claim of any other type (or
-            # missing/bool/non-positive) is not an issued QR - reject cleanly
-            # instead of accepting it as valid.
-            _vid=decoded.get("visit_id")
-            if not isinstance(_vid, int) or isinstance(_vid, bool) or _vid <= 0:
-                valid=False
-                decoded=None
-    return {"valid":valid,"verified":valid,"visit_id":(decoded.get("visit_id") if decoded else payload_in.visit_id),"payload":decoded}
+        decoded = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    except (ValueError, RecursionError):
+        return invalid
+    visit_id = decoded.get("visit_id") if isinstance(decoded, dict) else None
+    if type(visit_id) is not int or not 0 < visit_id <= 2147483647 or payload_in.visit_id not in (None, visit_id):
+        return invalid
+    patient = db.get(Patient, visit_id)
+    if not _ticket_live(patient):
+        return invalid
+    operations.require_department(db, claims, patient.department)
+    # A signed snapshot must still describe this exact visit, even after ID reuse.
+    if _qr_encode(patient)[0] != payload:
+        return invalid
+    return {"valid": True, "verified": True, "visit_id": visit_id, "payload": decoded}
+
 
 class ClinicalOrderIn(BaseModel):
     type: str = Field(..., pattern=r"^[a-z][a-z0-9_-]{0,49}$")
@@ -2325,20 +2606,39 @@ def _clinical_out(s):
     return {"id":s.id,"patient_id":s.patient_id,"visit_id":s.patient_id,"room_id":s.room_id,"type":s.type,"note":s.note,"status":s.status,"created_at":_iso(s.created_at),"completed_at":_iso(s.completed_at),"completed_by":s.completed_by}
 
 @router.post("/visits/{patient_id}/clinical/orders", status_code=201, dependencies=[Depends(require_role(*STAFF))])
-def create_clinical_order(patient_id: int, payload: ClinicalOrderIn, db: Session = Depends(get_db)):
+def create_clinical_order(patient_id: int, payload: ClinicalOrderIn, db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
     from aftercare import has_plan
     db.query(Patient).filter_by(id=patient_id).update({Patient.status: Patient.status}, synchronize_session=False)
     patient=_get_patient_or_404(db,patient_id)
+    assignment = _active_assignment(db, patient.id)
+    operations.require_cap(db, claims, "doctor", room_id=assignment.room_id if assignment else None)
+    if assignment:
+        operations.require_room_duty(db, claims, assignment.room_id)
+    operations.require_department(db, claims, patient.department)
     if has_plan(db, patient_id):
         raise HTTPException(409, 'Visit already planned.')
     if patient.visit_step == care.HOLD:
         raise HTTPException(409, 'Functional step in progress.')
     if patient.status in ("completed", "cancelled", "absent", "skipped"):
         raise HTTPException(status_code=409, detail=f"Cannot add a clinical step to a {patient.status} visit.")
-    assignment=_active_assignment(db,patient.id)
     step=ClinicalStep(patient_id=patient.id, room_id=(assignment.room_id if assignment else None), assignment_id=(assignment.id if assignment else None), type=payload.type.strip().lower(), note=payload.note, status="pending", created_at=_utcnow())
     db.add(step)
-    patient.visit_step="clinical_pending"
+    if payload.type in ("lab", "imaging", "echo"):
+        if claims.get('role') != 'staff':
+            operations.deny()
+        if patient.status != 'consulting' or patient.created_at < _today_start_utc() or patient.visit_step == 'clinical_pending':
+            raise HTTPException(409, 'Start consultation and finish outstanding orders first.')
+        target = {'lab': 'p202', 'imaging': 'p205', 'echo': 'p304'}[payload.type]
+        care._ensure_open(db, [target])
+        if assignment:
+            _reserve_room_version(db, assignment.room_id)
+        care._activate(db, patient, [target], str(claims['sub']), step.created_at)
+        patient.status, patient.visit_step = AWAITING, care.HOLD
+        patient.called_at = patient.consulted_at = None
+        if operations.enabled():
+            operations.audit(db, claims, 'care.send', patient.id)
+    else:
+        patient.visit_step="clinical_pending"
     try:
         db.commit()
     except IntegrityError:
@@ -2351,8 +2651,24 @@ def create_clinical_order(patient_id: int, payload: ClinicalOrderIn, db: Session
 def complete_clinical(step_id: int, db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
     step=db.query(ClinicalStep).filter(ClinicalStep.id==step_id).first()
     if not step: raise HTTPException(status_code=404, detail="Clinical step not found")
+    operations.require_cap(db, claims, "clinical", room_id=step.room_id)
+    if operations.enabled():
+        operations.require_department(db, claims, _get_patient_or_404(db, step.patient_id).department)
     if step.status == "done":
         # Replaying the completion is a no-op, not an error.
+        return _clinical_out(step)
+    # Both technician entry points use the same transactional return and
+    # conditional handoff update. Never promote a ticket directly to consulting.
+    patient = _get_patient_or_404(db, step.patient_id)
+    if patient.visit_step == care.HOLD:
+        if claims.get('role') != 'staff':
+            operations.deny()
+        handoff = db.query(care.Handoff).filter_by(patient_id=patient.id, returned_at=None,
+            created_at=step.created_at).filter(care.Handoff.target.in_(care.FUNCTIONS)).one_or_none()
+        if not handoff:
+            raise HTTPException(409, 'Clinical destination changed.')
+        care.return_results(handoff.id, claims=claims, db=db)
+        db.refresh(step)
         return _clinical_out(step)
     _now=_utcnow()
     _by=claims.get("name") or claims.get("sub")
@@ -2384,8 +2700,12 @@ def complete_clinical(step_id: int, db: Session = Depends(get_db), claims: dict 
     return _clinical_out(step)
 
 @router.get("/visits/{patient_id}/clinical/orders", dependencies=[Depends(require_role(*STAFF))])
-def list_clinical_orders(patient_id: int, db: Session = Depends(get_db)):
-    _get_patient_or_404(db,patient_id)
+def list_clinical_orders(patient_id: int, db: Session = Depends(get_db), claims: dict = Depends(require_role(*STAFF))):
+    patient = _get_patient_or_404(db, patient_id)
+    if operations.enabled():
+        assignment = _active_assignment(db, patient_id)
+        operations.require_any(db, claims, "clinical", "doctor")
+        operations.require_department(db, claims, patient.department)
     return [_clinical_out(s) for s in db.query(ClinicalStep).filter(ClinicalStep.patient_id==patient_id).order_by(ClinicalStep.id.asc()).all()]
 
 
@@ -2411,7 +2731,8 @@ async def snapshot_stream(service: str, max_frames: int, request=None):
                     break
             except Exception:  # noqa: BLE001 - disconnect check must not kill stream on odd transports
                 logger.exception("snapshot_stream: is_disconnected check failed")
-        if count and isinstance(request, Request):
+        claims = None
+        if isinstance(request, Request):
             try:
                 token = request.headers.get('authorization', '').partition(' ')[2]
                 claims = await asyncio.to_thread(decode_token, token, 'staff')
@@ -2421,7 +2742,7 @@ async def snapshot_stream(service: str, max_frames: int, request=None):
                 return
         db = next(get_db())
         try:
-            payload = _snapshot_payload(db, _normalize_service(service), _utcnow())
+            payload = _snapshot_payload(db, _normalize_service(service), _utcnow(), claims)
             data = json.dumps(payload)
         except HTTPException as exc:
             data = json.dumps({"error": str(exc.detail), "service": service})

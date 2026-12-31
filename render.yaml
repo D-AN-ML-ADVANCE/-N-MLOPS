@@ -17,12 +17,20 @@ services:
     region: singapore
     rootDir: backend
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1 --timeout-graceful-shutdown 30 --no-server-header
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT --workers $WEB_CONCURRENCY --timeout-graceful-shutdown 30 --no-server-header
     # Explicitly mirrors --timeout-graceful-shutdown 30 above (Render
     # default is also 30s, but pinning keeps the two from drifting).
     maxShutdownDelaySeconds: 30
     healthCheckPath: /health
     envVars:
+      # Limit: 2 workers x (3 persistent + 2 overflow) = 10 connections per instance.
+      - key: WEB_CONCURRENCY
+        value: "2"
+      - key: DB_POOL_SIZE
+        value: "3"
+      - key: DB_MAX_OVERFLOW
+        value: "2"
+      # Set STAFF_MFA_STORE=database and secrets separately AFTER enrollment planning.
       - key: DATABASE_URL
         fromDatabase:
           name: queueless-db
@@ -36,6 +44,8 @@ services:
           property: host
       - key: AUTH_SECRET
         generateValue: true
+      - key: OTP_SMS_PROVIDER
+        value: infobip
       - key: OTP_DEBUG
         value: "false"
       - key: OTP_REQUEST_IP_LIMIT

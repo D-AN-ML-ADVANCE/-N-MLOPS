@@ -15,6 +15,12 @@ with sync_playwright() as pw:
         p.on('console',lambda m: errors.append(m.text[:300]) if 'Shader Error' in m.text else None)
         p.route('**/opds',lambda r:r.fulfill(json=[],headers={'Access-Control-Allow-Origin':'*'}))
         p.add_init_script("localStorage.setItem('queueless.region','VN')")
+        def access(route):
+            grant = dict(role='member', key_id='MB-TEST', effective_rooms=['P702'], default_rooms=[])
+            data = grant if route.request.url.endswith('/auth/map-access') else []
+            route.fulfill(json=data, headers={'Access-Control-Allow-Origin':'*', 'Access-Control-Allow-Headers':'authorization,content-type'})
+        p.route('**/*.onrender.com/**', access)
+        p.add_init_script("localStorage.setItem('queueless.patient',JSON.stringify({phone:'9876543210',token:'fixture'}))")
         code=1
         def fixture(r):
             if code<0: return r.abort()
@@ -52,7 +58,8 @@ with sync_playwright() as pw:
         expect(p.locator('[data-look]')).to_have_attribute('data-room','p702')
         closed=shot('closed')
         p.get_by_role('button',name='Open door',exact=True).click()
-        p.wait_for_timeout(4100)
+        p.locator('[data-scan-card]').click()
+        expect(p.locator('[data-look]')).to_have_attribute('data-clear','p702',timeout=45000)
         opened=shot('opened')
         diff=ImageChops.difference(closed,opened)
         assert diff.crop((diff.width//3,diff.height//3,2*diff.width//3,2*diff.height//3)).getbbox(), 'static shutter'

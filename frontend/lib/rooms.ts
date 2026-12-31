@@ -39,6 +39,7 @@ export type RoomSummary = {
   shift_id: number | null;
   accepts_new: boolean;
   staff_checked_in: boolean;
+  supports_service?: boolean;
   waiting_count: number;
   called_token: number | null;
   consulting_token: number | null;
@@ -56,6 +57,7 @@ export type RoomSummary = {
 };
 
 export type RoomSnapshot = {
+  forecast?: { version: number; minutes: number; fallback: boolean };
   service: string;
   generated_at: string;
   recommended_room_code: string | null;
@@ -310,6 +312,7 @@ export async function createRoom(payload: {
 }
 
 export async function createShift(payload: {
+assigned_user_id?: number;
   room_id: number;
   staff_name: string;
   open_at: string;
@@ -342,8 +345,16 @@ export async function getTransferSuggestions(service: string): Promise<TransferS
   );
 }
 
+export type DispatchTicket = Pick<ReceptionVisit, 'id' | 'patient_id' | 'token_number' | 'name' | 'service' | 'status' | 'room_id' | 'assignment_id'>;
+export type DispatchQueues = Record<number, DispatchTicket[]>;
+
+export function dispatchBoard(service: string) {
+  return jsonRequest<{snapshot: RoomSnapshot; queues: DispatchQueues}>(
+    '/rooms/dispatch-board?service=' + encodeURIComponent(service), { method: 'GET', cache: 'no-store' });
+}
+
 export async function listAwaiting(): Promise<ReceptionVisit[]> {
-  return jsonRequest<ReceptionVisit[]>("/rooms/awaiting", { method: "GET" });
+  return jsonRequest<ReceptionVisit[]>("/rooms/awaiting", { method: "GET", cache: "no-store" });
 }
 
 export async function getRoomQueue(roomId: number): Promise<ReceptionVisit[]> {
@@ -383,6 +394,7 @@ export async function createAssignment(payload: {
 export async function transferVisit(payload: {
   patient_id: number;
   to_room_id: number;
+  expected_assignment_id?: number;
   expected_from_version: number;
   expected_to_version: number;
   reason?: string | null;
@@ -549,4 +561,64 @@ export function openSnapshotStream(
   })();
 
   return () => controller.abort();
+}
+
+export type StaffAssignment = {
+  id: number;
+  name: string;
+  department_id: number | null;
+  doctor_id: number | null;
+  capabilities: string[];
+  revision: number;
+};
+export type Directory = {
+  staff: StaffAssignment[];
+  doctors: { id: number; name: string; department_id: number }[];
+  departments: { id: number; name: string; code: string }[];
+};
+export type OperationalShift = RoomShiftInfo & {
+  room_code: string;
+  room_name: string;
+  assigned_user_id: number | null;
+  pending_user_id: number | null;
+  checked_in_by: number | null;
+  actions: Record<"check_in" | "signal", { allowed: boolean; reason_code: string }>;
+};
+export type AuditEntry = {
+  id: number;
+  actor_id: number;
+  action: string;
+  target: string;
+  reason: string;
+  created_at: string;
+};
+
+export function eligibleStaff(directory: Directory, departmentCode?: string | null) {
+  const department = directory.departments.find(d => d.code === departmentCode);
+  return directory.staff.filter(s => s.department_id === department?.id && s.capabilities.includes("shift"));
+}
+
+export const getDirectory = () => jsonRequest<Directory>("/operations/directory", {});
+export const getAudit = (filters = "") => jsonRequest<AuditEntry[]>(
+  "/operations/audit" + (filters ? "?" + filters : ""), { cache: "no-store" });
+export const listShifts = (mine: boolean) =>
+  jsonRequest<{ shifts: OperationalShift[] }>(mine ? "/rooms/shifts/mine" : "/rooms/shifts", {});
+
+export function saveAssignment(id: number, payload: Omit<StaffAssignment, "id" | "name">) {
+  return jsonRequest(`/operations/staff/${id}`, { method: "PUT", ...jsonBody(payload) });
+}
+export function handover(id: number, assigned_user_id: number | null) {
+  return jsonRequest(`/rooms/shifts/${id}/handover`, {
+    method: "POST", ...jsonBody({ assigned_user_id }),
+  });
+}
+export function createException(payload: {
+  admin_pin: string;
+  reason: string;
+  room_id: number;
+  assigned_user_id: number;
+  open_at: string;
+  close_at: string;
+}) {
+  return jsonRequest("/operations/exception", { method: "POST", ...jsonBody(payload) });
 }

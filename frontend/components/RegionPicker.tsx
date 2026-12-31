@@ -1,5 +1,6 @@
 "use client";
 
+import { HOSPITAL_TIME_ZONE } from "@/lib/format";
 import { MapPin } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useHydrated } from "@/lib/auth";
@@ -37,8 +38,8 @@ export default function RegionPicker() {
         </select>
       </label>
       <div className="flex flex-wrap gap-x-3 tabular-nums">
-        {region.zone !== REGIONS[0].zone && <span>{region.code === "VN" && locale === "vi" ? "TP.HCM" : region.zone.split("/").pop()?.replaceAll("_", " ")} · {time(region.zone)}</span>}
-        <span>{hospital} · {time(REGIONS[0].zone)} (UTC+5:30)</span>
+        {region.zone !== HOSPITAL_TIME_ZONE && <span>{region.code === "VN" && locale === "vi" ? "TP.HCM" : region.zone.split("/").pop()?.replaceAll("_", " ")} · {time(region.zone)}</span>}
+        <span>{hospital} · {time(HOSPITAL_TIME_ZONE)} (ICT UTC+7)</span>
       </div>
     </div>
   );

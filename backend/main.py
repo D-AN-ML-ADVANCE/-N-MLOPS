@@ -42,7 +42,7 @@ from sqlalchemy import case, func, inspect, text
 from sqlalchemy.orm import Session
 
 from database import engine, Base, get_db, SessionLocal, ensure_indexes
-from database import ist_day_of as _ist_day_of_created, is_token_unique_violation as _is_token_violation
+from database import _HOSPITAL_TZ as HOSPITAL_TIMEZONE, ict_day_of as _ict_day_of_created, is_token_unique_violation as _is_token_violation
 from models import (
     Department,
     DemoImportMeta,
@@ -62,11 +62,19 @@ import whatsapp_cloud
 from pydantic import EmailStr
 from typing import Literal
 import care
+import ticket_stream
 import aftercare
 import presence
 import appointments
 import accounts
+import staff_mfa
+import pg_otp
+import operations
+import operations_migration
+from fastapi.exceptions import RequestValidationError
+from fastapi.exception_handlers import request_validation_exception_handler
 from phone_numbers import PatientPhone
+import infobip_trial
 from sms_delivery import send_sms, sms_prefixes, provider as sms_provider
 from schemas.patient import PatientCreate, PriorityUpdate
 from schemas.department import DepartmentCreate, DepartmentOut
@@ -92,7 +100,15 @@ from auth import (
 # --------------------------------------------------
 
 try:
-    Base.metadata.create_all(bind=engine)
+    if engine.dialect.name == 'postgresql':
+        with engine.begin() as bootstrap:
+            bootstrap.execute(text('SELECT pg_advisory_xact_lock(71024033)'))
+            operations_migration.check_policy_schema(bootstrap)
+            Base.metadata.create_all(bind=bootstrap)
+    else:
+        operations_migration.check_policy_schema(engine)
+        Base.metadata.create_all(bind=engine)
+    operations_migration.migrate(engine)
 except Exception:
     # Operator-facing boot context: the raw SQLAlchemy/psycopg2 trace does
     # not say which configured value is wrong. Log (without any credential:
@@ -291,6 +307,8 @@ def seed_initial_data():
     from sqlalchemy.exc import IntegrityError
     db = SessionLocal()
     try:
+        if engine.dialect.name == 'postgresql':
+            db.execute(text('SELECT pg_advisory_xact_lock(71024034)'))
         if db.query(Department).count() == 0:
             departments_seed = [
                 ("cardiology", "Cardiology", "Heart and cardiovascular care", "Dr. Sharma", "Cardiologist", "Room 204", "9 AM - 5 PM"),
@@ -472,6 +490,8 @@ def seed_portal_users():
     from sqlalchemy.exc import IntegrityError
     db = SessionLocal()
     try:
+        if engine.dialect.name == 'postgresql':
+            db.execute(text('SELECT pg_advisory_xact_lock(71024035)'))
         for role, prefix, default_code, default_name in PORTAL_SEEDS:
             code = os.getenv(f"{prefix}_CODE", default_code).strip().upper()
             # Production must set every *_PIN explicitly: never seed the
@@ -560,6 +580,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["X-Operations-Policy"],
 )
 
 
@@ -731,9 +752,12 @@ class SecurityHeadersMiddleware:
                 message = dict(message)
                 kept = [(k, v) for k, v in message.get("headers") or []
                         if k.lower() not in self._strip]
-                if scope.get('path', '').startswith(('/aftercare/', '/auth/', '/patients/')) and scope['path'] != '/auth/otp-options':
+                if scope.get('path', '').startswith(('/aftercare/', '/auth/', '/patients/', '/rooms', '/operations/', '/care/')) and scope['path'] != '/auth/otp-options':
                     kept = [(k, v) for k, v in kept if k.lower() != b'cache-control']
-                    kept.append((b'cache-control', b'private, no-store'))
+                    kept.append((b'cache-control', b'no-store' if scope['path'].startswith('/rooms') else b'private, no-store'))
+                if operations.enabled() and message.get('status') == 403:
+                    kept = [(k,v) for k,v in kept if k.lower() != b'x-operations-policy']
+                    kept.append((b'x-operations-policy', b'v2'))
                 message["headers"] = kept + list(self._headers)
             await send(message)
 
@@ -788,10 +812,12 @@ from rooms_api import router as rooms_router  # noqa: E402
 
 app.include_router(rooms_router)
 app.include_router(care.router)
+app.include_router(ticket_stream.router)
 app.include_router(aftercare.router)
 app.include_router(appointments.router)
 app.include_router(presence.router)
 app.include_router(accounts.router)
+app.include_router(operations.router)
 app.post('/auth/logout')(sign_out)
 
 
@@ -809,7 +835,6 @@ PRIORITY_ORDER = {
     "regular": 4
 }
 
-HOSPITAL_TIMEZONE = timezone(timedelta(hours=5, minutes=30))  # IST
 ACTIVE_STATUSES = ("waiting", "called", "consulting")
 # Loop21-A: one-live-visit-per-phone must span both intake surfaces.
 # The rooms reception intake (rooms_api.create_reception_visit) mints
@@ -897,6 +922,15 @@ def transition_status(
     the current state.
     """
     require_status(patient, allowed, action)
+    if new_status in TERMINAL_STATUSES or (operations.enabled() and new_status == 'called'):
+        # Serialize with self-registration placement, which preserves 'waiting'.
+        # Recheck after acquiring the write lock, before closing any assignment.
+        db.query(Patient).filter(Patient.id == patient.id).update(
+            {Patient.status: Patient.status}, synchronize_session=False)
+        db.refresh(patient)
+        require_status(patient, allowed, action)
+        if new_status == 'called':
+            operations.require_unassigned(db, patient.id)
 
     if new_status in TERMINAL_STATUSES:
         # Loop22-B: a terminal legacy transition (complete/skip/cancel)
@@ -1058,7 +1092,14 @@ class OtpStore:
                 entry.checking = False
 
 
-OTP_STORE = OtpStore()
+def otp_store(scope):
+    if engine.dialect.name == 'postgresql':
+        return pg_otp.PgOtpStore(scope, OtpChallenge, OTP_TTL_MINUTES, OTP_RESEND_SECONDS,
+                                 OTP_MAX_ATTEMPTS, OTP_MAX_PROVIDER_FAILURES)
+    return OtpStore()
+
+
+OTP_STORE = otp_store('sms')
 
 
 class OtpRequest(BaseModel):
@@ -1075,8 +1116,7 @@ class OtpVerify(BaseModel):
 # PER-IP OTP THROTTLE
 #
 # The OTP endpoints are anonymous, so the per-phone limits can be sidestepped
-# by rotating phone numbers. This in-memory sliding window caps requests per
-# client IP per process; it needs no extra infrastructure.
+# by rotating phone numbers. Share this window across PostgreSQL workers.
 # --------------------------------------------------
 
 def _parse_ip_limit(var_name: str, default: int) -> int:
@@ -1139,6 +1179,8 @@ def _client_ip(request: Request) -> str:
 
 def _enforce_ip_rate(request: Request, scope: str, limit: int) -> None:
     key = f"{scope}:{_client_ip(request)}"
+    if engine.dialect.name == 'postgresql':
+        return pg_otp.throttle(key, limit, OTP_IP_WINDOW_SECONDS)
     now = time.time()
     with _ip_lock:
         # Opportunistic prune of keys whose whole window has elapsed.
@@ -1241,6 +1283,8 @@ def otp_options():
     prefixes = verify_sdk.prefixes() if sms_provider() == "twilio" and verify_sdk.enabled() else sms_prefixes()
     options = {"debug": OTP_DEBUG, "prefixes": [] if OTP_DEBUG else prefixes}
     if not OTP_DEBUG:
+        if prefixes and sms_provider() == 'infobip' and infobip_trial.trial_mode():
+            options['sms_trial'] = True
         if whatsapp := whatsapp_cloud.prefixes():
             options["whatsapp"] = whatsapp
         if config := firebase_web():
@@ -1271,6 +1315,11 @@ def request_otp(payload: OtpRequest, request: Request):
         destination = verify_sdk.mobile_destination(payload.phone)
         if whatsapp and not destination.startswith(tuple(whatsapp_cloud.prefixes())):
             raise HTTPException(503, "WhatsApp unavailable")
+        if not whatsapp and sms_provider() == 'infobip' and infobip_trial.trial_mode():
+            trial = infobip_trial.recipients(check_quota=False)
+            if trial and destination not in trial:
+                # No message attempted: do not create a challenge or block a manual backup channel.
+                raise HTTPException(503, detail='SMS_TRIAL_RESTRICTED')
     challenge, retry_after = OTP_STORE.issue(payload.phone, managed)
 
     if challenge is None:
@@ -1320,7 +1369,22 @@ def firebase_sign_in(payload: FirebaseSignIn, request: Request):
     return _patient_session(payload.phone)
 
 
-EMAIL_STORE = OtpStore()
+EMAIL_STORE = otp_store('email')
+EMAIL_LOGIN_STORE = otp_store('email-login')
+
+
+def _link_owner(claims):
+    if not claims.get('phone_verified') or datetime.now(timezone.utc).timestamp() - claims['iat'] > 900:
+        raise HTTPException(403, 'Verify your phone again before linking an email')
+    return claims['phone']
+
+
+def _email_key(phone):
+    return pg_otp.digest('patient-email-owner', phone)
+
+
+def _email_binding(phone, email):
+    return pg_otp.digest('patient-email-address', phone, email)
 
 
 class EmailRequest(BaseModel):
@@ -1336,8 +1400,8 @@ def request_email(payload: EmailRequest, request: Request, claims: dict = Depend
     _enforce_ip_rate(request, "email-request", OTP_REQUEST_IP_LIMIT)
     if OTP_DEBUG or not resend_mail.enabled():
         raise HTTPException(503, "Email unavailable")
-    phone = claims["phone"]
-    challenge, retry = EMAIL_STORE.issue(phone, False, payload.email)
+    phone = _link_owner(claims)
+    challenge, retry = EMAIL_STORE.issue(phone, False, _email_binding(phone, payload.email))
     if not challenge:
         raise HTTPException(429, "Please wait", headers={"Retry-After": str(retry)})
     if not challenge.code or not resend_mail.send(payload.email, challenge.code) or not EMAIL_STORE.accept(phone, challenge, None):
@@ -1346,23 +1410,83 @@ def request_email(payload: EmailRequest, request: Request, claims: dict = Depend
 
 
 @app.post("/auth/email/verify")
-def verify_email(payload: EmailVerify, request: Request, claims: dict = Depends(require_patient_token)):
+def verify_email(payload: EmailVerify, request: Request, claims: dict = Depends(require_patient_token),
+                 db: Session = Depends(get_db)):
     _enforce_ip_rate(request, "email-verify", OTP_VERIFY_IP_LIMIT)
-    EMAIL_STORE.verify(claims["phone"], payload.code, payload.email)
+    phone = _link_owner(claims)
+    if OTP_DEBUG or not resend_mail.enabled():
+        raise HTTPException(503, 'Email unavailable')
+    binding = _email_binding(phone, payload.email)
+    EMAIL_STORE.verify(phone, payload.code, binding)
+    db.merge(pg_otp.PatientEmailLink(key=_email_key(phone), binding=binding, generation=secrets.token_hex(16)))
+    db.commit()
     return {"email_verified": True}
 
 
-def _patient_session(phone: str):
+class EmailLogin(EmailRequest):
+    phone: PatientPhone
+
+
+class EmailLoginProof(EmailLogin):
+    code: str = Field(pattern=r'^[0-9]{6}$')
+
+
+def _linked_destination(db, payload):
+    if OTP_DEBUG or not resend_mail.enabled():
+        raise HTTPException(503, 'Email unavailable')
+    link = db.get(pg_otp.PatientEmailLink, _email_key(payload.phone))
+    if link and hmac.compare_digest(link.binding, _email_binding(payload.phone, payload.email)):
+        return link.generation
+    return None
+
+
+@app.post('/auth/email/login/request')
+def request_email_login(payload: EmailLogin, request: Request, db: Session = Depends(get_db)):
+    _enforce_ip_rate(request, 'email-login-request', OTP_REQUEST_IP_LIMIT)
+    destination = _linked_destination(db, payload)
+    db.close()  # never hold a connection across the provider call
+    result = {'delivery': 'email', 'expires_in_seconds': OTP_TTL_MINUTES * 60}
+    # Unmatched pairs get the same cooldown, but can never displace a real OTP.
+    key = payload.phone if destination else _email_binding(payload.phone, payload.email)
+    challenge, retry = EMAIL_LOGIN_STORE.issue(key, False, destination)
+    if not challenge:
+        raise HTTPException(429, 'Please wait', headers={'Retry-After': str(retry)})
+    if not destination:
+        return result
+    if (not challenge.code or not resend_mail.send(payload.email, challenge.code)
+            or not EMAIL_LOGIN_STORE.accept(payload.phone, challenge, None)):
+        raise HTTPException(503, 'Email unavailable', headers={'Retry-After': str(OTP_RESEND_SECONDS)})
+    return result
+
+
+@app.post('/auth/email/login/verify')
+def verify_email_login(payload: EmailLoginProof, request: Request, db: Session = Depends(get_db)):
+    _enforce_ip_rate(request, 'email-login-verify', OTP_VERIFY_IP_LIMIT)
+    destination = _linked_destination(db, payload)
+    if not destination:
+        raise HTTPException(400, 'Request an OTP before verifying.')
+    EMAIL_LOGIN_STORE.verify(payload.phone, payload.code, destination)
+    return _patient_session(payload.phone, phone_verified=False)
+
+
+def _patient_session(phone: str, *, phone_verified: bool = True):
     # This token is the patient's session: it unlocks registration, queue
     # lookups, and self-service cancellation for this mobile number only.
     patient_token = create_token(
-        kind="patient", subject=phone, phone=phone
+        kind="patient", subject=phone, phone=phone, phone_verified=phone_verified
     )
     return {
         "verified": True,
         "phone": phone,
         "patient_token": patient_token,
     }
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.rstrip('/').endswith(('/auth/staff-login', '/auth/staff-verify')):
+        return JSONResponse({'detail': 'Invalid sign-in request.'}, status_code=422)
+    return await request_validation_exception_handler(request, exc)
 
 
 class StaffLoginRequest(BaseModel):
@@ -1381,6 +1505,10 @@ def staff_login(payload: StaffLoginRequest, db: Session = Depends(get_db)):
            .outerjoin(accounts.PortalAccess, accounts.PortalAccess.user_id == User.id)
            .filter(User.employee_code == code, User.is_active.is_(True)).first())
     user, revision = row if row else (None, 0)
+    if engine.dialect.name == 'postgresql':
+        if user:
+            db.expunge(user)
+        db.rollback()  # return the checkout before PIN hashing and the separate limit transaction
 
     if not user or not verify_pin(payload.pin, user.pin_hash):
         record_login_failure(code)
@@ -1389,8 +1517,21 @@ def staff_login(payload: StaffLoginRequest, db: Session = Depends(get_db)):
     reset_login_attempts(code)
     if payload.portal and payload.portal != user.role:
         return JSONResponse({'role': user.role}, status_code=403)
+    factor = staff_mfa.factor_for(code, user.role, db, user.id)
+    if factor:
+        return staff_mfa.begin(db, user, revision or 0, factor, firebase_web() if factor.method == 'firebase' else None)
+    return _staff_session(user, revision or 0, None)
+
+
+@app.post('/auth/staff-verify')
+def verify_staff(payload: staff_mfa.Proof, db: Session = Depends(get_db)):
+    return _staff_session(*staff_mfa.finish(db, payload))
+
+
+def _staff_session(user, revision, factor_tag):
     token = create_token(
-        kind="staff", subject=str(user.id), role=user.role, name=user.name, revision=revision or 0
+        kind="staff", subject=str(user.id), role=user.role, name=user.name, revision=revision,
+        factor_tag=factor_tag
     )
     return {
         "access_token": token,
@@ -1410,6 +1551,9 @@ def get_departments(db: Session = Depends(get_db)):
     return db.query(Department).filter(Department.is_active == True).all()
 
 
+import doctor_state
+
+
 @app.get("/doctors")
 def get_doctors(db: Session = Depends(get_db)):
     doctors = (
@@ -1424,6 +1568,7 @@ def get_doctors(db: Session = Depends(get_db)):
             "specialization": doc.specialization,
             "room_number": doc.room_number,
             "is_available": doc.is_available,
+            "availability_version": doc.availability_version,
             "department_id": doc.department_id,
             "department_name": dept.name if dept else None,
             "department_code": dept.code if dept else None,
@@ -1432,14 +1577,31 @@ def get_doctors(db: Session = Depends(get_db)):
     ]
 
 
-@app.put("/doctors/{doctor_id}/toggle-availability", dependencies=[Depends(require_role("staff", "hospital", "admin"))])
-def toggle_doctor_availability(doctor_id: int, db: Session = Depends(get_db)):
-    if not (-2**63 <= doctor_id < 2**63):
-        raise HTTPException(status_code=404, detail="Doctor not found")
-    doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
-    if not doctor:
-        raise HTTPException(status_code=404, detail="Doctor not found")
-    doctor.is_available = not doctor.is_available
+@app.put("/doctors/{doctor_id}/availability")
+def set_doctor_availability(
+    doctor_id: int,
+    payload: doctor_state.Availability,
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("staff", "hospital", "admin")),
+):
+    doctor = doctor_state.lookup(db, doctor_id)
+    result = doctor_state.set_available(db, claims, doctor, payload)
+    db.commit()
+    return result
+
+
+@app.put("/doctors/{doctor_id}/toggle-availability")
+def toggle_doctor_availability(
+    doctor_id: int,
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("staff", "hospital", "admin")),
+):
+    if operations.enabled():
+        raise HTTPException(410, "Use the versioned availability endpoint.")
+    doctor = doctor_state.lookup(db, doctor_id)
+    doctor_state.set_available(db, claims, doctor, doctor_state.Availability(
+        is_available=not doctor.is_available, expected_version=doctor.availability_version,
+    ))
     db.commit()
     db.refresh(doctor)
     return doctor
@@ -1507,7 +1669,7 @@ def _create_patient_locked(patient, claims, db):
     # Exhaustion is a clean 409, never a 500.
     from sqlalchemy.exc import IntegrityError as _IntegrityError, OperationalError as _OperationalError
     _created = datetime.now(timezone.utc).replace(tzinfo=None)
-    _token_day = _ist_day_of_created(_created)
+    _token_day = _ict_day_of_created(_created)
     new_patient = None
     for _attempt in range(40):  # Loop2: widened from 12 for the locked-retry path below; token-race exhaustion still ends in a clean 409
         # Rollback releases PostgreSQL's transaction lock, so lock and check anew.
@@ -1692,15 +1854,21 @@ def get_opd_status(db: Session = Depends(get_db)):
 # GET ALL PATIENTS
 # --------------------------------------------------
 
-@app.get("/patients", dependencies=[Depends(require_role("staff", "admin"))])
+@app.get("/patients")
 def get_patients(
     department: str | None = None,
     status: str | None = None,
     today: bool = False,
     limit: int | None = Query(None, ge=1, le=500),
     offset: int = Query(0, ge=0),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("staff", "admin")),
 ):
+    if operations.enabled():
+        operations.require_any(db, claims, 'queue', 'intake', 'dispatch', 'priority', 'doctor')
+        if department:
+            operations.require_department(db, claims, department)
+        department = operations.department_code(db, claims)
     # BUILD7 pagination (coordinator-approved BUILD5/6 proposal):
     # no limit -> today's behavior byte-identical (plain list, no
     # count query). With limit -> cut AFTER the existing Python sort
@@ -1847,6 +2015,7 @@ def get_patient_by_phone(
     # Full records require an OTP-verified session for this number (or staff
     # credentials); anonymous callers only learn that a record exists.
     if claims_may_access(claims, patient):
+        operations.visit_scope(db, claims, patient)
         return patient
 
     return {"id": patient.id, "requires_verification": True, "phone": phone}
@@ -1862,6 +2031,8 @@ def get_patient(
     claims: dict = Depends(require_patient_or_role("staff", "admin")),
     db: Session = Depends(get_db)
 ):
+    if operations.enabled() and claims.get('kind') == 'staff':
+        operations.visit_scope(db, claims, get_patient_or_404(db, patient_id))
 
     # Via get_patient_or_404 so >int64 route ids 404 cleanly instead of
     # overflowing the SQLite driver (500) on a direct id query.
@@ -1884,6 +2055,8 @@ def update_patient_priority(
     claims: dict = Depends(require_role("staff")),
     db: Session = Depends(get_db),
 ):
+    if operations.enabled():
+        operations.visit_scope(db, claims, get_patient_or_404(db, patient_id), 'priority')
     start = today_start_utc()
     # Check eligibility and the staff member's snapshot in the same write.
     updated = db.query(Patient).filter(
@@ -1909,8 +2082,12 @@ def update_patient_priority(
 @app.put("/patients/{patient_id}/call", dependencies=[Depends(require_role("staff", "admin"))])
 def call_patient(
     patient_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("staff", "admin")),
 ):
+    if operations.enabled():
+        operations.visit_scope(db, claims, get_patient_or_404(db, patient_id), 'queue')
+        operations.require_unassigned(db, patient_id)
     # Race fix (test_race_queue.py, PG+SQLite): the room-owner check +
     # transition below interleave across concurrent "Call Now" requests for
     # *different* patients - CAS only guards the patient's own row, so both
@@ -1960,8 +2137,12 @@ def _call_patient_locked(patient_id: int, db: Session):
 @app.put("/patients/{patient_id}/consult", dependencies=[Depends(require_role("staff", "admin"))])
 def consult_patient(
     patient_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("staff", "admin")),
 ):
+    if operations.enabled():
+        operations.visit_scope(db, claims, get_patient_or_404(db, patient_id), 'doctor')
+        operations.require_unassigned(db, patient_id)
 
     patient = get_patient_or_404(db, patient_id)
     require_today(patient, "start a consultation for")
@@ -1976,15 +2157,23 @@ def consult_patient(
 @app.put("/patients/{patient_id}/complete", dependencies=[Depends(require_role("staff", "admin"))])
 def complete_patient(
     patient_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("staff", "admin")),
 ):
+    if operations.enabled():
+        operations.visit_scope(db, claims, get_patient_or_404(db, patient_id), 'doctor')
+        operations.require_unassigned(db, patient_id)
 
     patient = get_patient_or_404(db, patient_id)
     require_today(patient, "complete")
     from models.room_twin import ClinicalStep
     if db.query(ClinicalStep).filter_by(patient_id=patient.id, status="pending").first():
         raise HTTPException(409, "Pending clinical orders.")
-    return transition_status(db, patient, ("called", "consulting"), "completed", "complete")
+    if claims.get('role') != 'staff':
+        operations.deny()
+    if operations.enabled():
+        operations.audit(db, claims, 'visit.complete', patient.id)
+    return transition_status(db, patient, ("consulting",), "completed", "complete")
 
 
 # --------------------------------------------------
@@ -1994,8 +2183,12 @@ def complete_patient(
 @app.put("/patients/{patient_id}/skip", dependencies=[Depends(require_role("staff", "admin"))])
 def skip_patient(
     patient_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("staff", "admin")),
 ):
+    if operations.enabled():
+        operations.visit_scope(db, claims, get_patient_or_404(db, patient_id), 'queue')
+        operations.require_unassigned(db, patient_id)
 
     patient = get_patient_or_404(db, patient_id)
     require_today(patient, "skip")
@@ -2014,6 +2207,8 @@ def cancel_patient(
     claims: dict = Depends(require_patient_or_role("staff", "admin")),
     db: Session = Depends(get_db)
 ):
+    if operations.enabled() and claims.get('kind') == 'staff':
+        operations.visit_scope(db, claims, get_patient_or_404(db, patient_id), 'intake')
 
     patient = get_patient_or_404(db, patient_id)
     if not claims_may_access(claims, patient):
@@ -2029,8 +2224,12 @@ def cancel_patient(
 @app.put("/patients/{patient_id}/requeue", dependencies=[Depends(require_role("staff", "admin"))])
 def requeue_patient(
     patient_id: int,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("staff", "admin")),
 ):
+    if operations.enabled():
+        operations.visit_scope(db, claims, get_patient_or_404(db, patient_id), 'queue')
+        operations.require_unassigned(db, patient_id)
     # Intake lock serialises the cross-day token re-allocation below
     # against concurrent registrations allocating the same token.
     from database import phone_intake_lock
@@ -2091,7 +2290,7 @@ def _requeue_patient_locked(patient_id: int, db: Session):
         )
         patient.token_number = care.next_number(db, patient.department, today_start_utc(), _last.token_number if _last else 0)
         patient.created_at = _now
-        patient.token_day = _ist_day_of_created(_now)
+        patient.token_day = _ict_day_of_created(_now)
         db.flush()  # Keep the phone lock through the status transition.
 
     room_owner = (
@@ -2124,13 +2323,21 @@ def _requeue_patient_locked(patient_id: int, db: Session):
 @app.put("/patients/call-next", dependencies=[Depends(require_role("staff", "admin"))])
 def call_next_patient(
     department: str,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("staff", "admin")),
 ):
+    if operations.enabled():
+        operations.require_cap(db, claims, 'queue')
+        operations.require_department(db, claims, department)
     with _call_next_lock:
         return _call_next_patient_locked(department, db)
 
 
 def _call_next_patient_locked(department: str, db: Session):
+    from models.room_twin import Assignment
+    in_department_queue = (~db.query(Assignment.id).filter(
+        Assignment.patient_id == Patient.id, Assignment.status == 'active').exists()
+        if operations.enabled() else True)
     dept = department.strip().lower()  # Loop9-D
     today_start = today_start_utc()
 
@@ -2173,6 +2380,7 @@ def _call_next_patient_locked(department: str, db: Session):
             Patient.department == dept,
             Patient.status == "waiting",
             Patient.created_at >= today_start,
+            in_department_queue,
         )
         .order_by(_prio.asc(), Patient.token_number.asc())
         .first()
@@ -2183,6 +2391,7 @@ def _call_next_patient_locked(department: str, db: Session):
             "message": "No waiting patients"
         }
 
+    operations.require_unassigned(db, patient.id)
     return transition_status(
         db, patient, ("waiting",), "called", "call"
     )
@@ -2198,6 +2407,8 @@ def get_queue_status(
     claims: dict = Depends(require_patient_or_role("staff", "admin")),
     db: Session = Depends(get_db)
 ):
+    if operations.enabled() and claims.get('kind') == 'staff':
+        operations.visit_scope(db, claims, get_patient_or_404(db, patient_id))
 
     patient = get_patient_or_404(db, patient_id)
 
@@ -2210,6 +2421,12 @@ def get_queue_status(
                     status=patient.status, priority=patient.priority, current_token=None,
                     care_target=step.target if step else None, care_remaining=care.future(step), queue_position=None,
                     patients_ahead=None, estimated_wait_minutes=None, message='Functional service in progress.')
+
+    from queue_eta import snapshot
+    live = snapshot(db, patient, datetime.now(timezone.utc).replace(tzinfo=None), today_start_utc())
+    if live is not None:
+        return dict(patient_id=patient.id, your_token=patient.token_number, department=patient.department,
+                    status=patient.status, priority=patient.priority, message='Room queue.', **live)
 
     # Find patient currently being served. Day-scoped so stale called/
     # consulting rows from previous hospital days don't bleed into today's
@@ -2266,39 +2483,22 @@ def get_queue_status(
             "message": f"Your visit is currently {patient.status}."
         }
 
-    # If waiting, calculate position. Day-scoped: only today's waiting visits
-    # participate in today's queue ordering.
-    waiting_patients = (
-        db.query(Patient)
-        .filter(
-            Patient.department == patient.department,
-            Patient.status == "waiting",
-            Patient.created_at >= today_start_utc(),
-        )
-        .all()
-    )
-
-    waiting_patients.sort(
-        key=lambda p: (
-            PRIORITY_ORDER.get(
-                p.priority,
-                4
-            ),
-            p.token_number
-        )
-    )
-
+    # Count in SQL instead of materializing and sorting every patient on each refresh.
     position = None
-
-    for index, p in enumerate(waiting_patients):
-        if p.id == patient.id:
-            position = index + 1
-            break
-
-    if position is not None:
-        patients_ahead = position - 1
-    else:
-        patients_ahead = 0
+    patients_ahead = 0
+    if patient.status == 'waiting':
+        rank = case(PRIORITY_ORDER, value=Patient.priority, else_=4)
+        mine = PRIORITY_ORDER.get(patient.priority, 4)
+        earlier = (Patient.token_number < patient.token_number) | (
+            (Patient.token_number == patient.token_number) & (Patient.id < patient.id)
+        )
+        patients_ahead = db.query(func.count(Patient.id)).filter(
+            Patient.department == patient.department,
+            Patient.status == 'waiting',
+            Patient.created_at >= today_start_utc(),
+            (rank < mine) | ((rank == mine) & earlier),
+        ).scalar()
+        position = patients_ahead + 1
 
     estimated_wait = (
         patients_ahead *
@@ -2629,7 +2829,7 @@ def export_today_csv(db: Session = Depends(get_db)):
     except Exception:
         # TEXT created_at breaks the ORM date processor for the whole
         # query; fall back to raw columns (created_at as text) so good
-        # rows still export and degenerate rows get an empty IST cell.
+        # rows still export and degenerate rows get an empty ICT cell.
         db.rollback()
         _start = today_start_utc().strftime("%Y-%m-%d %H:%M:%S")
         _raw = db.execute(text(
@@ -2656,16 +2856,16 @@ def export_today_csv(db: Session = Depends(get_db)):
     writer = _csv.writer(buffer)
     writer.writerow([
         "token_number", "department", "patient_name", "age", "phone",
-        "priority", "status", "symptoms", "registered_at_ist",
+        "priority", "status", "symptoms", "registered_at_ict",
     ])
-    ist = HOSPITAL_TIMEZONE
+    ict = HOSPITAL_TIMEZONE
     for row in rows:
         # Degenerate created_at (TEXT/date/int in a legacy DB) must not
-        # 500 the export: only real datetimes get IST formatting.
+        # 500 the export: only real datetimes get ICT formatting.
         registered = None
         if isinstance(row.created_at, datetime):
             _ca = row.created_at
-            registered = (_ca if _ca.tzinfo else _ca.replace(tzinfo=timezone.utc)).astimezone(ist)
+            registered = (_ca if _ca.tzinfo else _ca.replace(tzinfo=timezone.utc)).astimezone(ict)
         writer.writerow([
             _csv_cell(row.token_number), _csv_cell(row.department),
             _csv_cell(row.name), _csv_cell(row.age), _csv_cell(row.phone),
@@ -2674,7 +2874,7 @@ def export_today_csv(db: Session = Depends(get_db)):
             _csv_cell(registered.strftime("%Y-%m-%d %H:%M:%S") if registered else ""),
         ])
 
-    filename = f"queueless-today-{datetime.now(ist).strftime('%Y-%m-%d')}.csv"
+    filename = f"queueless-today-{datetime.now(ict).strftime('%Y-%m-%d')}.csv"
     from fastapi import Response as FastAPIResponse
     return FastAPIResponse(
         content=buffer.getvalue(),
@@ -2992,10 +3192,16 @@ class DoctorUpdate(BaseModel):
         return v
 
 
-@app.get("/hospital/overview", dependencies=[Depends(require_role("hospital", "admin"))])
-def get_hospital_overview(db: Session = Depends(get_db)):
+@app.get("/hospital/overview")
+def get_hospital_overview(
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("hospital", "admin")),
+):
     """Everything the hospital manager edits: departments, hours, doctors."""
-    departments = db.query(Department).order_by(Department.id.asc()).all()
+    scope = operations.manager_scope(db, claims)
+    departments = db.query(Department).order_by(Department.id.asc())
+    if scope is not None:
+        departments = departments.filter(Department.id == scope)
 
     timing_by_dept: dict[int, str] = {}
     for schedule in (
@@ -3012,6 +3218,7 @@ def get_hospital_overview(db: Session = Depends(get_db)):
                 "specialization": doc.specialization,
                 "room_number": doc.room_number,
                 "is_available": doc.is_available,
+                "availability_version": doc.availability_version,
             }
         )
 
@@ -3032,9 +3239,12 @@ def get_hospital_overview(db: Session = Depends(get_db)):
 @app.post(
     "/hospital/departments",
     status_code=201,
-    dependencies=[Depends(require_role("hospital", "admin"))],
 )
-def create_hospital_department(payload: DepartmentCreate, db: Session = Depends(get_db)):
+def create_hospital_department(
+    payload: DepartmentCreate,
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("hospital", "admin")),
+):
     code = payload.code.strip().lower()
     if not code or not payload.name.strip():
         raise HTTPException(status_code=422, detail="Department code and name must not be blank.")
@@ -3045,6 +3255,7 @@ def create_hospital_department(payload: DepartmentCreate, db: Session = Depends(
     if db.query(Department).filter(Department.code == code).first():
         raise HTTPException(status_code=409, detail=f"Department code '{code}' already exists.")
 
+    operations.manage(db, claims, "department.create", code)
     dept = Department(
         code=code,
         name=payload.name.strip(),
@@ -3059,12 +3270,12 @@ def create_hospital_department(payload: DepartmentCreate, db: Session = Depends(
 
 @app.put(
     "/hospital/departments/{department_id}",
-    dependencies=[Depends(require_role("hospital", "admin"))],
 )
 def update_hospital_department(
     department_id: int,
     payload: DepartmentUpdate,
     db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("hospital", "admin")),
 ):
     if not (-2**63 <= department_id < 2**63):
         raise HTTPException(status_code=404, detail="Department not found")
@@ -3072,6 +3283,7 @@ def update_hospital_department(
     if not dept:
         raise HTTPException(status_code=404, detail="Department not found")
 
+    operations.manage(db, claims, "department.update", f"department:{department_id}", department_id)
     if payload.name is not None:
         if any(ord(c) < 32 or ord(c) == 127 for c in payload.name):
             raise HTTPException(status_code=422, detail="Department name cannot contain control characters.")  # Loop5-C
@@ -3092,12 +3304,12 @@ def update_hospital_department(
 
 @app.put(
     "/hospital/departments/{department_id}/schedule",
-    dependencies=[Depends(require_role("hospital", "admin"))],
 )
 def update_hospital_schedule(
     department_id: int,
     payload: ScheduleUpdate,
     db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("hospital", "admin")),
 ):
     if not (-2**63 <= department_id < 2**63):
         raise HTTPException(status_code=404, detail="Department not found")
@@ -3107,6 +3319,7 @@ def update_hospital_schedule(
     if _has_control_chars(payload.timing):
         raise HTTPException(status_code=422, detail="Schedule timing cannot contain control characters.")  # Loop6-A
 
+    operations.manage(db, claims, "schedule.update", f"department:{department_id}", department_id)
     appointments.protect_bookings(db, dept, payload.timing)
     schedule = (
         db.query(OPDSchedule)
@@ -3143,9 +3356,12 @@ def update_hospital_schedule(
 @app.post(
     "/hospital/doctors",
     status_code=201,
-    dependencies=[Depends(require_role("hospital", "admin"))],
 )
-def create_hospital_doctor(payload: DoctorCreate, db: Session = Depends(get_db)):
+def create_hospital_doctor(
+    payload: DoctorCreate,
+    db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("hospital", "admin")),
+):
     if not payload.name.strip() or not payload.room_number.strip():
         raise HTTPException(status_code=422, detail="Doctor name and room_number must not be blank.")
     if any(ord(c) < 32 or ord(c) == 127 for c in payload.name) or any(ord(c) < 32 or ord(c) == 127 for c in payload.room_number):
@@ -3156,6 +3372,7 @@ def create_hospital_doctor(payload: DoctorCreate, db: Session = Depends(get_db))
     if not dept:
         raise HTTPException(status_code=404, detail="Department not found")
 
+    operations.manage(db, claims, "doctor.create", f"department:{dept.id}", dept.id)
     doctor = Doctor(
         name=payload.name.strip(),
         specialization=(payload.specialization or "").strip() or None,
@@ -3171,25 +3388,22 @@ def create_hospital_doctor(payload: DoctorCreate, db: Session = Depends(get_db))
 
 @app.put(
     "/hospital/doctors/{doctor_id}",
-    dependencies=[Depends(require_role("hospital", "admin"))],
 )
 def update_hospital_doctor(
     doctor_id: int,
     payload: DoctorUpdate,
     db: Session = Depends(get_db),
+    claims: dict = Depends(require_role("hospital", "admin")),
 ):
-    # Loop23-D0: same int64 guard as toggle-doctor/update-department --
-    # beyond-int64 ids would OverflowError (500) in the SQLite driver.
-    if not (-2**63 <= doctor_id < 2**63):
-        raise HTTPException(status_code=404, detail="Doctor not found")
-    doctor = db.query(Doctor).filter(Doctor.id == doctor_id).first()
-    if not doctor:
-        raise HTTPException(status_code=404, detail="Doctor not found")
-
-    if payload.department_id is not None:
+    doctor = doctor_state.lookup(db, doctor_id)
+    operations.manage(db, claims, "doctor.update", f"doctor:{doctor_id}", doctor.department_id)
+    if payload.department_id is not None and payload.department_id != doctor.department_id:
         dept = db.query(Department).filter(Department.id == payload.department_id).first()
         if not dept:
             raise HTTPException(status_code=404, detail="Department not found")
+        if operations.enabled() and db.query(operations.StaffProfile).filter_by(doctor_id=doctor_id).first():
+            raise HTTPException(409, 'Unlink the doctor before moving departments.')
+        operations.manage(db, claims, "doctor.transfer", f"doctor:{doctor_id}", dept.id)
         doctor.department_id = dept.id
     if payload.name is not None:
         if any(ord(c) < 32 or ord(c) == 127 for c in payload.name):
@@ -3204,7 +3418,12 @@ def update_hospital_doctor(
             raise HTTPException(status_code=422, detail="Doctor room_number cannot contain control characters.")  # Loop5-C
         doctor.room_number = payload.room_number.strip()
     if payload.is_available is not None:
-        doctor.is_available = payload.is_available
+        if operations.enabled():
+            raise HTTPException(422, "Use the versioned availability endpoint.")
+        db.flush()
+        doctor_state.set_available(db, claims, doctor, doctor_state.Availability(
+            is_available=payload.is_available, expected_version=doctor.availability_version,
+        ))
 
     db.commit()
     db.refresh(doctor)

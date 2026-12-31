@@ -42,7 +42,9 @@ export default function EmailVerification() {
         body: JSON.stringify(check ? { email, code } : { email }),
       });
       const data = await response.json().catch(() => null);
-      if (response.status === 429) {
+      if (response.status === 403) {
+        setError(locale === "vi" ? "Hãy xác minh lại số điện thoại qua kênh dự phòng rồi liên kết trong 15 phút." : "Verify your phone using a backup channel, then link within 15 minutes.");
+      } else if (response.status === 429) {
         if (!check) setDelay(Number(response.headers.get("Retry-After")) || 30);
         setError(t("login.errorRateLimited"));
       } else if (response.ok && check && data?.email_verified === true) {

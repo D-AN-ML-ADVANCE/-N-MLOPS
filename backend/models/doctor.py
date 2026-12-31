@@ -12,6 +12,7 @@ class Doctor(Base):
     room_number = Column(String, nullable=False, index=True)
     # DB-DEEP2: NOT NULL for new DBs (backfill covers old DBs in ensure path).
     is_available = Column(Boolean, default=True, nullable=False, index=True)
+    availability_version = Column(Integer, default=0, server_default="0", nullable=False)
     # Queried by department in main.py (department_id == / .in_(...)).
     department_id = Column(Integer, ForeignKey("departments.id"), nullable=False, index=True)
 

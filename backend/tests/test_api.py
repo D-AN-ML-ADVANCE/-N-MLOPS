@@ -196,7 +196,9 @@ def test_only_one_patient_can_occupy_the_room(client):
     assert blocked.status_code == 409
     assert f"Token #{first['token_number']}" in blocked.json()["detail"]
 
-    client.put(f"/patients/{first['id']}/complete")
+    assert client.put(f"/patients/{first['id']}/complete").status_code == 409
+    assert client.put(f"/patients/{first['id']}/consult").is_success
+    assert client.put(f"/patients/{first['id']}/complete").is_success
     assert client.put("/patients/call-next", params={"department": "general"}).status_code == 200
 
 
@@ -226,7 +228,8 @@ def test_by_phone_prefers_the_active_visit(client):
     phone = "9000000040"
     first = _register(client, phone=phone).json()
     client.put(f"/patients/{first['id']}/call")
-    client.put(f"/patients/{first['id']}/complete")
+    assert client.put(f"/patients/{first['id']}/consult").is_success
+    assert client.put(f"/patients/{first['id']}/complete").is_success
 
     second = _register(client, phone=phone).json()
     found = client.get(f"/patients/by-phone/{phone}")
@@ -244,8 +247,8 @@ def test_tokens_restart_each_hospital_day(client, db):
     yesterday = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=1)
     for row in db.query(main.Patient).all():
         row.created_at = yesterday
-        from database import ist_day_of as _ist_day_of
-        row.token_day = _ist_day_of(yesterday)
+        from database import ict_day_of as _ict_day_of
+        row.token_day = _ict_day_of(yesterday)
     db.commit()
 
     fresh = _register(client, phone="9000000051")
@@ -577,8 +580,8 @@ def _backdate(db, patient_id: int, days: int = 1) -> None:
     assert row is not None
     row.created_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
     # token_day must move with created_at (unique backstop keys on it).
-    from database import ist_day_of as _ist_day_of
-    row.token_day = _ist_day_of(row.created_at)
+    from database import ict_day_of as _ict_day_of
+    row.token_day = _ict_day_of(row.created_at)
     db.commit()
 
 
@@ -660,6 +663,7 @@ def test_full_priority_dispatch_order(client):
         assert called.status_code == 200, called.text
         assert called.json()["id"] == created[priority]["id"]
         # Free the room before dispatching the next priority tier.
+        assert client.put(f"/patients/{created[priority]['id']}/consult").is_success
         assert (
             client.put(f"/patients/{created[priority]['id']}/complete").status_code == 200
         )

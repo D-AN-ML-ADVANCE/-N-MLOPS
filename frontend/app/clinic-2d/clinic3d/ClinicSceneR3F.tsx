@@ -34,6 +34,7 @@ import CallDisplays from './CallDisplays';
 import Glass from './Glass';
 import Hvac from './Hvac';
 import Building from './Building';
+import Foliage from './Foliage';
 import Target from './Target';
 import People from './People';
 import Avatar from './Avatar';
@@ -657,6 +658,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 <UpperDoors rooms={wards.filter(w=>w.floor===props.level.floor)} calls={Object.fromEntries(props.calls.map(c=>[c.code,c.token]))} open={props.wingOpen} ready={props.wingReady} onDoor={props.onWing} reduced={props.reducedMotion||prefs.steady}/>
               </>}
             </group>
+            {props.level.floor === 1 && <Foliage />}
             <Building mode={props.mode} exterior={props.exterior} night={props.night}/>
             <SceneBoundary onError={reportErrorOnce}>
               <CameraRig

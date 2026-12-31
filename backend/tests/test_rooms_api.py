@@ -146,6 +146,43 @@ def _assign(client, patient_id, room):
     return response.json()
 
 
+def test_self_registered_ticket_dispatch(client, registered):
+    _seeded_rooms(client)
+    ticket = registered()
+    pid = ticket['id']
+    waiting = client.get('/rooms/awaiting').json()
+    assert [(v['id'], v['token_number']) for v in waiting] == [(pid, ticket['token_number'])]
+    _, room = _snapshot_room(client, 'general', 'P101')
+    first = _assign(client, pid, room)
+    assert not client.get('/rooms/awaiting').json()
+    board = client.get('/rooms/dispatch-board?service=general').json()
+    row, = board['queues'][str(room['room_id'])]
+    assert row['id'] == pid and row['assignment_id'] == first['assignment_id'] and 'phone' not in row
+    _, src = _snapshot_room(client, 'general', 'P101')
+    _, dst = _snapshot_room(client, 'general', 'P102')
+    assert client.post('/rooms/assignments', json=dict(patient_id=pid, room_id=dst['room_id'],
+        expected_room_version=dst['room_version'], idempotency_key='duplicate-self')).status_code == 409
+    body = dict(patient_id=pid, to_room_id=dst['room_id'], expected_from_version=src['room_version'],
+                expected_to_version=dst['room_version'], reason='patient request')
+    move = '/rooms/assignments/transfer'
+    assert client.post(move, json=dict(**body, expected_assignment_id=row['assignment_id']+1)).status_code == 409
+    result = client.post(move, json=dict(**body, expected_assignment_id=row['assignment_id']))
+    assert result.status_code == 200 and result.json()['token_number'] == ticket['token_number']
+    journey = client.get(f'/rooms/visits/{pid}/journey', headers=patient_headers(client, '9000000001')).json()
+    assert journey['current_room_code'] == 'P102' and journey['visit']['id'] == pid
+    assert not client.get('/rooms/awaiting').json()
+
+
+def test_called_self_ticket_not_dispatchable(client, registered):
+    _seeded_rooms(client)
+    pid = registered()['id']
+    assert client.put(f'/patients/{pid}/call').status_code == 200
+    assert not client.get('/rooms/awaiting').json()
+    _, room = _snapshot_room(client, 'general', 'P101')
+    assert client.post('/rooms/assignments', json=dict(patient_id=pid, room_id=room['room_id'],
+        expected_room_version=room['room_version'], idempotency_key='called-self')).status_code == 409
+
+
 # --- UC05: shifts -----------------------------------------------------------
 
 
@@ -627,9 +664,11 @@ def test_qr_payload_contains_verifiable_signature(client):
     assert verify.status_code == 200, verify.text
 
 
-def test_clinical_flow_requires_completion_before_doctor_complete(client):
+@pytest.mark.parametrize('via_worklist', [True, False])
+def test_clinical_flow_requires_completion_before_doctor_complete(client, via_worklist):
     _seeded_rooms(client)
     visit = _intake(client, "9350000012").json()
+    second = _intake(client, "9350000013").json()
     _, room = _snapshot_room(client, "general", "P102")
     _assign(client, visit["id"], room)
     client.post(f"/rooms/visits/{visit['id']}/events", json={"type": "call"})
@@ -639,7 +678,29 @@ def test_clinical_flow_requires_completion_before_doctor_complete(client):
     step_id = sent.json()["id"]
     blocked = client.post(f"/rooms/visits/{visit['id']}/events", json={"type": "complete"})
     assert blocked.status_code == 409, blocked.text
-    assert client.post(f"/rooms/clinical/{step_id}/complete").status_code == 200
+    _, room = _snapshot_room(client, 'general', 'P102')
+    _assign(client, second['id'], room)
+    other = f"/rooms/visits/{second['id']}/events"
+    original = f"/rooms/visits/{visit['id']}/events"
+    assert client.post(other, json={'type':'call'}).is_success
+    assert client.post(other, json={'type':'complete'}).status_code == 409
+    assert client.post(other, json={'type':'consult'}).is_success
+    pending, = client.get('/care/pending').json()
+    assert pending['target'] == 'p202' and pending['id'] == visit['id']
+    assert pending['note'] == 'CBC'
+    back = f"/care/steps/{pending['step_id']}/return"
+    order = f"/rooms/clinical/{step_id}/complete"
+    assert client.post(back if via_worklist else order).is_success
+    assert client.post(back).status_code == 409
+    assert client.post(order).json()['status'] == 'done'
+    snapshot = client.get(f"/patients/{visit['id']}/queue-status").json()
+    assert snapshot['status'] == 'waiting' and snapshot['room_code'] == 'P102'
+    assert snapshot['your_token'] == visit['token_number']
+    assert snapshot['patients_ahead'] == 0 and snapshot['estimated_wait_minutes'] > 0
+    assert client.post(original, json={'type':'call'}).status_code == 409
+    assert client.post(other, json={'type':'complete'}).is_success
+    assert client.post(original, json={'type':'call'}).is_success
+    assert client.post(original, json={'type':'consult'}).is_success
     done = client.post(f"/rooms/visits/{visit['id']}/events", json={"type": "complete"})
     assert done.status_code == 200, done.text
 

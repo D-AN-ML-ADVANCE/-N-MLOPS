@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from aftercare import Aftercare, _check_id, _retained, staff
+import operations
 from auth import require_patient_token
 from database import Base, get_db
 from models import Department, OPDSchedule, Patient
@@ -166,10 +167,13 @@ def reserve(patient_id: int, body: Reservation, claims: dict = owner, db: Sessio
         raise HTTPException(409, 'Slot no longer available.')
 
 
-@router.get('/appointments', dependencies=[staff])
-def appointments(day: date, db: Session = Depends(get_db)):
+@router.get('/appointments')
+def appointments(day: date, claims: dict = staff, db: Session = Depends(get_db)):
+    operations.require_cap(db, claims, 'intake')
     rows = db.query(Appointment, Patient).join(Patient, Patient.id == Appointment.patient_id).filter(
         Appointment.day == day, Patient.status == 'completed', _retained()).order_by(Appointment.slot, Appointment.department)
+    if operations.enabled():
+        rows = rows.filter(Appointment.department == operations.department_code(db, claims))
     instant = now()
     return [dict(patient_id=p.id, name=p.name, age=p.age, date=a.day, department=a.department, status=_status(a, instant),
                  time=a.slot, checked_in=bool(a.checked_at)) for a, p in rows]
@@ -177,10 +181,15 @@ def appointments(day: date, db: Session = Depends(get_db)):
 
 @router.post('/visits/{patient_id}/check-in')
 def check_in(patient_id: int, body: CheckIn, claims: dict = staff, db: Session = Depends(get_db)):
+    operations.require_cap(db, claims, 'intake')
     _visit(db, patient_id, None, lock=True)
     row = db.get(Appointment, patient_id)
+    if row and operations.enabled():
+        operations.require_department(db, claims, row.department)
     if not row or row.day != now().date() or row.slot != body.time or row.checked_at:
         raise HTTPException(409, 'Appointment not due, changed or already checked in.')
+    if operations.enabled():
+        operations.audit(db, claims, 'appointment.check_in', str(patient_id))
     row.checked_by = str(claims['sub'])
     row.checked_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.commit()

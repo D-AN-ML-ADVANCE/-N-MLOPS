@@ -17,6 +17,11 @@ sys.path.insert(0, str(BACKEND_DIR))
 _TEMP_DIR = tempfile.mkdtemp(prefix="queueless-tests-")
 os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TEMP_DIR) / 'test.db'}"
 os.environ["OTP_DEBUG"] = "true"
+os.environ["APP_ENV"] = "test"
+os.environ["STAFF_MFA_JSON"] = ""
+os.environ["STAFF_MFA_STORE"] = "env"
+os.environ["STAFF_MFA_KEY"] = ""
+os.environ["STAFF_MFA_REQUIRED"] = "false"
 # Do not inherit any paid SMS route from a developer's shell or backend/.env.
 for _key in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_VERIFY_SERVICE_SID",
              "TWILIO_MESSAGING_SERVICE_SID", "OTP_SMS_PREFIXES", "RESEND_API_KEY",

@@ -54,6 +54,9 @@ def verify_admin(db, claims, payload):
     actor = db.get(User, int(claims['sub']))
     if not actor or actor.role != 'admin' or not actor.is_active:
         raise HTTPException(403, 'Access denied')
+    if db.get_bind().dialect.name == 'postgresql':
+        db.expunge(actor)
+        db.rollback()  # release pool slot before the independent throttle transaction
     check_login_rate_limit(actor.employee_code)
     pin = payload.admin_pin.get_secret_value()
     if not (4 <= len(pin) <= 8 and pin.isascii() and pin.isdigit() and verify_pin(pin, actor.pin_hash)):

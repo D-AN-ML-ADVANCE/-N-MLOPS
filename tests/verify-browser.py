@@ -29,7 +29,10 @@ def run(context, origin, case, locale):
     reply = SENT
     probes = []
     options = {'debug': False, 'prefixes': ['+91', '+84']}
-    if case in ('sms-firebase', 'firebase-only'):
+    if case == 'trial-restricted':
+        options['sms_trial'] = True
+        reply = (503, {'detail': 'SMS_TRIAL_RESTRICTED'})
+    if case in ('sms-firebase', 'firebase-only', 'trial-restricted'):
         options['firebase'] = {'prefixes': ['+91'], 'apiKey': 'mock', 'projectId': 'mock',
                                'authDomain': 'mock.invalid', 'appId': 'mock'}
         if case == 'firebase-only':
@@ -85,6 +88,18 @@ def run(context, origin, case, locale):
         return
     expect(phone).to_be_visible()
     expect(country).to_have_value('IN')
+    if case == 'trial-restricted':
+        phone.fill(PHONE)
+        expect(page.get_by_text('Infobip trial SMS', exact=False)).to_be_visible()
+        with page.expect_response('**/auth/request-otp'):
+            submit.click()
+        expect(submit).to_be_enabled()
+        firebase = page.locator('input[name=channel][value=firebase]')
+        expect(firebase).not_to_be_checked()
+        firebase.check()
+        expect(submit).to_be_enabled()
+        assert calls == [(SEND, {'phone': PHONE})], calls
+        return
     if case in ('sms-firebase', 'firebase-only'):
         sms = page.locator('input[name=channel][value=sms]')
         firebase = page.locator('input[name=channel][value=firebase]')
@@ -216,7 +231,7 @@ def main():
     origin = f'http://127.0.0.1:{parser.parse_args().port}'
     cases = [(case, 'en') for case in ('wrong', 'valid', 'rate', 'offline', 'paste',
                                         'bad-send', 'missing-token', 'bad-token', 'wrong-phone', 'resend', 'legacy-send', 'no-sms', 'probe-retry',
-                                        'sms-firebase', 'firebase-only')]
+                                        'sms-firebase', 'firebase-only', 'trial-restricted')]
     cases += [('country', lang) for lang in ('en', 'hi', 'vi', 'es', 'zh', 'fr')]
     cases.append(('prefix', 'vi'))
     failures = []

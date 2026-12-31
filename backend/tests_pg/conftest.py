@@ -49,6 +49,9 @@ if PG_AVAILABLE:
     # from DATABASE_URL at import time (hence the subprocess health test
     # also runs in its own process with this URL in its env).
     os.environ["DATABASE_URL"] = PG_URL
+    os.environ.update(STAFF_MFA_STORE='env', STAFF_MFA_JSON='', STAFF_MFA_KEY='', STAFF_MFA_REQUIRED='false',
+                      TWILIO_ACCOUNT_SID='', TWILIO_AUTH_TOKEN='',
+                      TWILIO_VERIFY_SERVICE_SID='', RESEND_API_KEY='', RESEND_FROM='')
     os.environ.setdefault("OTP_DEBUG", "false")
     os.environ.setdefault("AUTH_SECRET", "queueless-tests-pg-secret-0123456789abcdef")
     os.environ.setdefault("ADMIN_CODE", "ADM-001")
