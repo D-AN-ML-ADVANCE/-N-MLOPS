@@ -53,6 +53,7 @@ def me(claims=staff, db: Session = session):
     receipt = db.get(DutyReceipt, duty.id)
     return {
         "duty": dict(
+            employee_name=db.get(User, duty.employee).name,
             job=duty.job,
             blocked=blocked(db, duty),
             title=JOBS[duty.job],
@@ -87,12 +88,15 @@ def orders(claims=staff, db: Session = session):
     return [dict(id=s.id, token=p.token_number, visit=p.id, name=p.name, type=s.type, note=s.note) for s, p in entries]
 
 
-@router.get("/board")
-def board(days: int = period, claims=admin, db: Session = session):
+@router.get("/live")
+def live(claims=admin, db: Session = session):
+    """Refresh staffing and queue alerts without scanning report history or evaluating models."""
+    return live_state(db)
+
+
+def live_state(db):
     instant = now()
-    start = _today_start_utc() - timedelta(days=days - 1)
-    users = db.query(User).order_by(User.name).all()
-    directory = {u.id: u.employee_code for u in users}
+    users = db.query(User).filter_by(role="staff", is_active=True).order_by(User.name).all()
     departments = [d.code for d in db.query(Department).filter_by(is_active=True)]
     shifts = []
     services = defaultdict(set)
@@ -100,30 +104,23 @@ def board(days: int = period, claims=admin, db: Session = session):
         services[service.room_id].add(service.service_code)
     waiting = defaultdict(list)
     today = _today_start_utc()
-    stats = defaultdict(list)
-    visits = (
-        db.query(Patient.department, Patient.created_at, Patient.called_at, Patient.status, Assignment.room_id)
-        .outerjoin(Assignment, (Assignment.patient_id == Patient.id) & (Assignment.status == "active"))
-        .filter(Patient.created_at >= start)
-    )
-    for dept, created, called, status, room_id in visits:
-        stats[dept].append((status, (called - created).total_seconds() / 60 if called and called >= created else None))
-        if status == "waiting" and room_id and today <= created <= instant:
-            waiting[room_id].append(created)
+    for room_id, created in (
+        db.query(Assignment.room_id, Patient.created_at)
+        .join(Patient, Patient.id == Assignment.patient_id)
+        .filter(
+            Assignment.status == "active",
+            Patient.status == "waiting",
+            Patient.created_at >= today,
+            Patient.created_at <= instant,
+        )
+    ):
+        waiting[room_id].append(created)
     profiles = {x.employee: x.job for x in db.query(StaffProfile)}
-    limits = {
-        x.duty_id: x.blocked
-        for x in db.query(Restriction).join(Duty, Duty.id == Restriction.duty_id).filter(Duty.ended.is_(None))
-    }
-    receipts = dict(
-        db.query(DutyReceipt.duty_id, DutyReceipt.accepted)
-        .join(Duty, Duty.id == DutyReceipt.duty_id)
-        .filter(Duty.ended.is_(None))
-        .all()
-    )
     roster = defaultdict(list)
-    for duty in (
-        db.query(Duty)
+    for duty, accepted, limits in (
+        db.query(Duty, DutyReceipt.accepted, Restriction.blocked)
+        .outerjoin(DutyReceipt, DutyReceipt.duty_id == Duty.id)
+        .outerjoin(Restriction, Restriction.duty_id == Duty.id)
         .filter(Duty.ended.is_(None))
         .join(RoomShift, RoomShift.id == Duty.shift)
         .filter(RoomShift.close_at > instant)
@@ -131,8 +128,8 @@ def board(days: int = period, claims=admin, db: Session = session):
         roster[duty.shift].append(
             dict(
                 id=duty.id,
-                accepted=utc(receipts[duty.id]) if duty.id in receipts else None,
-                blocked=limits.get(duty.id, []),
+                accepted=utc(accepted) if accepted else None,
+                blocked=limits or [],
                 employee=duty.employee,
                 job=duty.job,
                 department=duty.department,
@@ -179,6 +176,28 @@ def board(days: int = period, claims=admin, db: Session = session):
                 duties=roster[shift.id],
             )
         )
+    return dict(
+        staff=[dict(id=u.id, job=profiles.get(u.id), name=u.name, code=u.employee_code) for u in users],
+        shifts=shifts,
+        departments=departments,
+        unstaffed=[
+            dict(room=r.code, waiting=len(waiting[r.id])) for r in db.query(Room).filter(Room.id.in_(list(waiting)))
+        ]
+        if waiting
+        else [],
+    )
+
+
+@router.get("/board")
+def board(days: int = period, claims=admin, db: Session = session):
+    start = _today_start_utc() - timedelta(days=days - 1)
+    directory = dict(db.query(User.id, User.employee_code).all())
+    stats = defaultdict(list)
+    visits = db.query(Patient.department, Patient.created_at, Patient.called_at, Patient.status).filter(
+        Patient.created_at >= start
+    )
+    for dept, created, called, status in visits:
+        stats[dept].append((status, (called - created).total_seconds() / 60 if called and called >= created else None))
     report = []
     for dept, rows in sorted(stats.items()):
         waits = sorted(w for _, w in rows if w is not None)
@@ -206,22 +225,11 @@ def board(days: int = period, claims=admin, db: Session = session):
         for a in events.order_by(Audit.id.desc()).limit(100)
     ]
     return dict(
+        **live_state(db),
         jobs=JOBS,
         functions={job: functions(job) for job in JOBS},
-        staff=[
-            dict(id=u.id, job=profiles.get(u.id), name=u.name, code=u.employee_code)
-            for u in users
-            if u.role == "staff" and u.is_active
-        ],
-        shifts=shifts,
-        departments=departments,
         report=report,
         audit=history,
-        unstaffed=[
-            dict(room=r.code, waiting=len(waiting[r.id])) for r in db.query(Room).filter(Room.id.in_(list(waiting)))
-        ]
-        if waiting
-        else [],
         activity=dict(total=sum(outcomes.values()), denied=outcomes.get("denied", 0)),
         models=wait_model.list_models(db),
     )

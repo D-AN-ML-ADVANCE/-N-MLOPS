@@ -30,7 +30,7 @@
 | Kỹ thuật viên | /doctor | Chỉ định tại phòng hoặc kết quả chuyển đến đúng phòng, theo khoa nguồn |
 | Dược sĩ | /doctor | Đơn chờ của khoa được giao và đối chiếu cấp thuốc |
 
-Backend kiểm tra lại ở mỗi yêu cầu. Giao diện cập nhật khi quay lại cửa sổ và mỗi 15 giây. Thông tin tải tổng hợp dùng chung cho các cổng nội bộ. Admin cấu hình ca và xem tải tổng hợp. Quyền tại quầy thuộc nhân viên được phân công. Quản trị không được gọi số, khám, chỉ định, trả kết quả hay cấp thuốc bằng vai trò admin.
+Backend kiểm tra lại ở mỗi yêu cầu. Khi đang trực, giao diện kiểm tra lại phân công sau mỗi giây và khi trở lại cửa sổ. Khi chuyển tab, màn hình ẩn nội dung cho đến khi kiểm tra lại thành công. Mất quyền sẽ đóng không gian làm việc. Quầy chỉ hiện biểu mẫu cấp số nếu là lễ tân có quyền tiếp nhận. Bàn khám lấy tên và phòng từ phân công. Nút đổi trạng thái của bác sĩ mẫu không áp dụng cho nhân viên trực theo ca. Thông tin tải tổng hợp dùng chung cho các cổng nội bộ. Admin cấu hình ca và xem tải tổng hợp. Quyền tại quầy thuộc nhân viên được phân công. Quản trị không được gọi số, khám, chỉ định, trả kết quả hay cấp thuốc bằng vai trò admin.
 
 ## Kiểm tra quầy khi nhiều khoa cùng mở
 
@@ -50,5 +50,7 @@ Mỗi lần tải bảng quản trị, hệ thống tính lại MAE cho các lư
 - Trước khi vận hành, kiểm tra phân công cho các tài khoản staff cũ. Chức danh gắn với tài khoản. Khoa, phòng và quyền thao tác gắn với ca. Mặc định không có ca hợp lệ thì không có quyền thao tác nghiệp vụ.
 - `ALLOW_DEMO_STAFF=1` được dùng trong bộ kiểm thử cũ cho tài khoản mẫu chưa từng có phân công. Không có hiệu lực khi chạy production. Để trống khi dùng bình thường.
 - Khi `APP_ENV=production`, API xuất CSV chi tiết chỉ nhận mã admin có trong `IDENTIFIED_EXPORT_ADMINS` (phân tách bằng dấu phẩy). Mặc định danh sách trống. Dùng CSV tổng hợp trong tab Báo cáo nếu không có quyền này.
-- Mốc tính ngày kế thừa backend là UTC+05:30. Cần thống nhất múi giờ bệnh viện trước khi sử dụng số liệu cho cơ sở ở Việt Nam.
+- Giờ bệnh viện là giờ Việt Nam (UTC+7). Nhập giờ ca theo giờ Việt Nam. Mốc 00:00 tương ứng 17:00 UTC ngày trước. Thời điểm lưu trong cơ sở dữ liệu vẫn theo UTC. Cột thời gian trong CSV chi tiết đổi từ `registered_at_ist` thành `registered_at_ict`.
+- Không tự đổi số thứ tự lịch sử. Trước khi nâng cấp dữ liệu cũ, đối chiếu các lượt 00:00–01:29 giờ Việt Nam với ngày cấp số cũ, đặc biệt khi có số trùng trong một khoa. Xác nhận lại giờ của các lịch hẹn cũ nếu trước đó dùng UTC+05:30.
+- Khi tab quản trị mở, phần ca và tải phòng gọi `GET /operations/live` mỗi 2 giây. Báo cáo, nhật ký và đánh giá ML được làm mới qua `GET /operations/board` mỗi 30 giây. Chu kỳ này chưa bao gồm thời gian mạng và xử lý.
 - Chạy kiểm thử từ thư mục backend bằng `python -m pytest tests/test_operations.py -q`. Bộ kiểm thử dùng SQLite riêng. Cần kiểm thử cạnh tranh trên PostgreSQL trước khi đưa vào vận hành thực tế.

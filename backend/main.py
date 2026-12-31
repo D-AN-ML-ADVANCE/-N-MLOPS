@@ -42,7 +42,7 @@ from sqlalchemy import case, func, inspect, text
 from sqlalchemy.orm import Session
 
 from database import engine, Base, get_db, SessionLocal, ensure_indexes
-from database import ist_day_of as _ist_day_of_created, is_token_unique_violation as _is_token_violation
+from database import HOSPITAL_TIMEZONE, hospital_day_of, is_token_unique_violation as _is_token_violation
 from models import (
     Department,
     DemoImportMeta,
@@ -813,7 +813,6 @@ PRIORITY_ORDER = {
     "regular": 4
 }
 
-HOSPITAL_TIMEZONE = timezone(timedelta(hours=5, minutes=30))  # IST
 ACTIVE_STATUSES = ("waiting", "called", "consulting")
 # Loop21-A: one-live-visit-per-phone must span both intake surfaces.
 # The rooms reception intake (rooms_api.create_reception_visit) mints
@@ -1516,7 +1515,7 @@ def _create_patient_locked(patient, claims, db):
     # Exhaustion is a clean 409, never a 500.
     from sqlalchemy.exc import IntegrityError as _IntegrityError, OperationalError as _OperationalError
     _created = datetime.now(timezone.utc).replace(tzinfo=None)
-    _token_day = _ist_day_of_created(_created)
+    _token_day = hospital_day_of(_created)
     new_patient = None
     for _attempt in range(40):  # Loop2: widened from 12 for the locked-retry path below; token-race exhaustion still ends in a clean 409
         # Rollback releases PostgreSQL's transaction lock, so lock and check anew.
@@ -2085,7 +2084,7 @@ def _requeue_patient_locked(patient_id: int, db: Session):
         )
         patient.token_number = care.next_number(db, patient.department, today_start_utc(), _last.token_number if _last else 0)
         patient.created_at = _now
-        patient.token_day = _ist_day_of_created(_now)
+        patient.token_day = hospital_day_of(_now)
         db.flush()  # Keep the phone lock through the status transition.
 
     room_owner = (
@@ -2623,7 +2622,7 @@ def export_today_csv(db: Session = Depends(get_db)):
     except Exception:
         # TEXT created_at breaks the ORM date processor for the whole
         # query; fall back to raw columns (created_at as text) so good
-        # rows still export and degenerate rows get an empty IST cell.
+        # rows still export and degenerate rows get an empty ICT cell.
         db.rollback()
         _start = today_start_utc().strftime("%Y-%m-%d %H:%M:%S")
         _raw = db.execute(text(
@@ -2650,16 +2649,15 @@ def export_today_csv(db: Session = Depends(get_db)):
     writer = _csv.writer(buffer)
     writer.writerow([
         "token_number", "department", "patient_name", "age", "phone",
-        "priority", "status", "symptoms", "registered_at_ist",
+        "priority", "status", "symptoms", "registered_at_ict",
     ])
-    ist = HOSPITAL_TIMEZONE
     for row in rows:
         # Degenerate created_at (TEXT/date/int in a legacy DB) must not
-        # 500 the export: only real datetimes get IST formatting.
+        # 500 the export: only real datetimes get ICT formatting.
         registered = None
         if isinstance(row.created_at, datetime):
             _ca = row.created_at
-            registered = (_ca if _ca.tzinfo else _ca.replace(tzinfo=timezone.utc)).astimezone(ist)
+            registered = (_ca if _ca.tzinfo else _ca.replace(tzinfo=timezone.utc)).astimezone(HOSPITAL_TIMEZONE)
         writer.writerow([
             _csv_cell(row.token_number), _csv_cell(row.department),
             _csv_cell(row.name), _csv_cell(row.age), _csv_cell(row.phone),
@@ -2668,7 +2666,7 @@ def export_today_csv(db: Session = Depends(get_db)):
             _csv_cell(registered.strftime("%Y-%m-%d %H:%M:%S") if registered else ""),
         ])
 
-    filename = f"queueless-today-{datetime.now(ist).strftime('%Y-%m-%d')}.csv"
+    filename = f"queueless-today-{datetime.now(HOSPITAL_TIMEZONE).strftime('%Y-%m-%d')}.csv"
     from fastapi import Response as FastAPIResponse
     return FastAPIResponse(
         content=buffer.getvalue(),

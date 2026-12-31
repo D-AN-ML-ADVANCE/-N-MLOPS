@@ -1,5 +1,6 @@
 "use client";
 
+import { HOSPITAL_TIME_ZONE } from "@/lib/format";
 import { useEffect, useState } from "react";
 import { portalFetch } from "@/lib/auth";
 import {
@@ -89,6 +90,7 @@ const button =
   "min-h-11 rounded-xl bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:opacity-50";
 const date = (iso: string) =>
   new Date(iso).toLocaleString("vi-VN", {
+    timeZone: HOSPITAL_TIME_ZONE,
     day: "2-digit",
     month: "2-digit",
     hour: "2-digit",
@@ -322,36 +324,60 @@ export default function Operations() {
   const [message, setMessage] = useState("");
   const [filter, setFilter] = useState("");
   const [shiftId, choose] = useState(0);
+  const [stale, setStale] = useState(false);
   useEffect(() => {
     const control = new AbortController();
-    function reload() {
-      read(days, control.signal)
-        .then((b) => {
-          if (!control.signal.aborted) {
-            setBoard(b);
-            choose(
-              (prev) =>
-                prev ||
-                Number(
-                  new URLSearchParams(window.location.search).get("shift"),
-                ),
-            );
-          }
-        })
-        .catch(() => {
-          if (!control.signal.aborted) {
-            setBoard(null);
-            setMessage("Không tải được dữ liệu. Hãy thử làm mới.");
-          }
-        });
+    let pending = false;
+    let fullAt = 0;
+    async function reload() {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        if (Date.now() >= fullAt) {
+          const b = await read(days, control.signal);
+          if (control.signal.aborted) return;
+          setBoard(b);
+          choose(
+            (prev) =>
+              prev ||
+              Number(new URLSearchParams(window.location.search).get("shift")),
+          );
+          fullAt = Date.now() + 30000;
+        } else {
+          const res = await portalFetch("/operations/live", {
+            signal: control.signal,
+            cache: "no-store",
+          });
+          if (!res.ok) throw Error();
+          const live: Pick<
+            Board,
+            "shifts" | "staff" | "departments" | "unstaffed"
+          > = await res.json();
+          if (control.signal.aborted) return;
+          setBoard((old) => old && { ...old, ...live });
+        }
+        setStale(false);
+      } catch {
+        if (!control.signal.aborted) {
+          setStale(true);
+          fullAt = 0;
+        }
+      } finally {
+        pending = false;
+      }
     }
-    reload();
-    const timer = setInterval(reload, 30000);
-    window.addEventListener("queueless:accounts-changed", reload);
+    function force() {
+      setRevision((v) => v + 1);
+    }
+    void reload();
+    const timer = setInterval(reload, 2000);
+    document.addEventListener("visibilitychange", reload);
+    window.addEventListener("queueless:accounts-changed", force);
     return () => {
       control.abort();
-      window.removeEventListener("queueless:accounts-changed", reload);
       clearInterval(timer);
+      document.removeEventListener("visibilitychange", reload);
+      window.removeEventListener("queueless:accounts-changed", force);
     };
   }, [days, revision]);
   const shift = board?.shifts.find((s) => s.id === shiftId) ?? board?.shifts[0];
@@ -419,7 +445,7 @@ export default function Operations() {
             {current.length} ca đang mở ·{" "}
             {current.filter((s) => s.issues.length).length +
               (board?.unstaffed.length ?? 0)}{" "}
-            phòng cần chú ý · Cập nhật mỗi 30 giây
+            phòng cần chú ý · Ca và tải phòng mỗi 2 giây · Báo cáo mỗi 30 giây
           </p>
         </div>
         <button className={input} onClick={refresh}>
@@ -444,6 +470,9 @@ export default function Operations() {
           </button>
         ))}
       </div>
+      {stale && (
+        <p role="alert">Mất kết nối. Dữ liệu có thể đã cũ, đang thử lại.</p>
+      )}
       {message && (
         <p role="status" className="my-3 font-medium">
           {message}

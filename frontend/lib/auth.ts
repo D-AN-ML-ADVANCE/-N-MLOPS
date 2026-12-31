@@ -1,5 +1,6 @@
 "use client";
 
+import { HOSPITAL_TIME_ZONE } from "@/lib/format";
 import { useSyncExternalStore } from "react";
 import { apiUrl, fetchWithTimeout } from "@/lib/api";
 import { phoneCountry } from "@/lib/phone";
@@ -361,8 +362,8 @@ export async function patientFetch(path: string, init: RequestInit = {}): Promis
   return response;
 }
 
-// The API stores naive UTC dates and uses IST for the hospital day.
-const hospitalDay = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata" });
+// The API stores naive UTC dates and uses UTC+7 for the hospital day.
+const hospitalDay = new Intl.DateTimeFormat("en-GB", { timeZone: HOSPITAL_TIME_ZONE });
 
 export function isTodayVisit(created: unknown): boolean {
   if (typeof created !== "string") return false;

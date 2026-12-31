@@ -1,5 +1,5 @@
 import os
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 from models.patient import Patient
 from models.room_twin import RoomShift
@@ -64,7 +64,18 @@ def test_scope_handover_and_overload(client, db):
     assert client.get("/operations/board", headers=first).status_code == 403
     board = client.get("/operations/board", headers=admin).json()
     assert "9000000021" not in str(board)
+    assert client.get("/operations/live", headers=first).status_code == 403
+    live = client.get("/operations/live", headers=admin).json()
+    assert (
+        [r["id"] for r in live["shifts"]] == [r["id"] for r in board["shifts"]]
+        and "models" not in live
+        and "report" not in live
+    )
+    assert client.get("/operations/me", headers=first).json()["duty"]["employee_name"] == "Test duty"
     s = next(x for x in board["shifts"] if x["id"] == shift["id"])
+    current = next(r for r in live["shifts"] if r["id"] == shift["id"])
+    assert current["waiting"] == s["waiting"] == 1
+    assert current["covered"] == ["general"] and current["duties"] == s["duties"]
     change = dict(shift=s["id"], version=s["version"], accepting=False, admin_pin=data["admin_pin"])
     assert client.post("/operations/intake", headers=admin, json=change).status_code == 200
     assert client.post("/operations/intake", headers=admin, json=change).status_code == 409
@@ -321,3 +332,15 @@ def test_cancel_future_shift_then_change_profession(client, db):
     assert client.get("/operations/me", headers=auth).status_code in (401, 403)
     db.query(Duty).filter_by(employee=uid).delete()
     db.commit()
+
+
+def test_vietnam_midnight():
+    from datetime import date, datetime
+
+    from database import hospital_day_of
+    from rooms_api import HOSPITAL_TIMEZONE
+
+    assert hospital_day_of(datetime(2026, 12, 31, 16, 59, 59)) == date(2026, 12, 31)
+    boundary = datetime(2026, 12, 31, 17, 0, tzinfo=UTC)
+    assert hospital_day_of(boundary) == date(2027, 1, 1)
+    assert boundary.astimezone(HOSPITAL_TIMEZONE).hour == 0

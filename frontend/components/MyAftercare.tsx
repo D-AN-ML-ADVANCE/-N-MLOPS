@@ -1,5 +1,6 @@
 "use client";
 
+import { HOSPITAL_OFFSET, HOSPITAL_TIME_ZONE, hospitalInstant } from "@/lib/format";
 import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { patientFetch, usePatientSession } from "@/lib/auth";
@@ -75,7 +76,7 @@ function Reminder({ day, time }: { day: string; time: string | null }) {
   function download() {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
     const utc = (date: Date) => date.toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
-    const start = time ? Date.parse(`${day}T${time}:00+05:30`) : null;
+    const start = time ? Date.parse(`${day}T${time}:00${HOSPITAL_OFFSET}`) : null;
     const dates = start === null ? ["DTSTART;VALUE=DATE:" + day.replaceAll("-", "")] : [
       "DTSTART:" + utc(new Date(start)), "DTEND:" + utc(new Date(start + 30 * 60000)), "CLASS:PRIVATE",
     ];
@@ -122,11 +123,11 @@ function CompletedPlans({ patientId }: Props) {
   if (!rows.length) return <p className="pb-3 text-ink-muted">{empty}</p>;
 
   const department = (code: string) => DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : code;
-  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Kolkata" });
+  const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: HOSPITAL_TIME_ZONE });
   return rows.map(p => (
     <article key={p.patient_id} className="border-t border-border py-3 [overflow-wrap:anywhere]">
       <strong>{p.name} · {p.age}</strong>
-      <p className="text-ink-muted">#{p.token_number} · {department(p.department)} · {date.format(new Date(p.created_at))}</p>
+      <p className="text-ink-muted">#{p.token_number} · {department(p.department)} · {date.format(hospitalInstant(p.created_at))}</p>
       {p.rx_ref && <div className="mt-2">
         <p>{rx}: <bdi className="font-mono">{p.rx_ref}</bdi> · {p.pharmacy_status === "dispensed" ? dispensed : pending}</p>
         {!!p.medicines?.length && <Medicines items={p.medicines} />}

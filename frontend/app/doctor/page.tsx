@@ -162,7 +162,7 @@ function Workspace() {
     ? departments.map(d => ({ id: d.code, name: d.name }))
     : DEPARTMENTS.map(d => ({ id: d.id, name: d.name }));
 
-  const assignedDoctor = doctors.find(
+  const assignedDoctor = duty ? undefined : doctors.find(
     (d) => d.department_code === selectedDept
   );
 
@@ -181,7 +181,7 @@ function Workspace() {
     // neutral placeholder instead of the sample constants' names, which read
     // as if "Dr. Sharma, Room 204" ran every department.
     doctor: assignedDoctor?.name || t("doctor.fallbackDoctor"),
-    room: assignedDoctor?.room_number || t("doctor.fallbackRoom"),
+    room: duty?.room || assignedDoctor?.room_number || t("doctor.fallbackRoom"),
   };
 
   const isDoctorAvailable = assignedDoctor ? assignedDoctor.is_available : true;
@@ -676,7 +676,7 @@ function Workspace() {
             {/* Current Department Badge: signed-in employee identity first,
                 then the department's on-duty doctor and room from the DB. */}
             <div className="hidden sm:flex items-center gap-2 rounded-xl bg-surface-muted px-3 py-1 text-xs font-semibold text-slate-700">
-              <span>🩺 {identityLabel(session?.name, currentOpd.doctor)}</span>
+              <span>🩺 {duty ? (duty.employee_name || session?.name || duty.title) : identityLabel(session?.name, currentOpd.doctor)}</span>
               {currentOpd.room !== t("doctor.fallbackRoom") && (
                 <>
                   <span className="text-ink-subtle">•</span>
@@ -699,7 +699,7 @@ function Workspace() {
             </div>
 
             {/* Doctor Availability Toggle */}
-            <button type="button"
+            {!duty && <button type="button"
               onClick={handleToggleAvailability}
               disabled={actionLoading}
               className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
@@ -710,7 +710,7 @@ function Workspace() {
             >
               <span className={`h-2 w-2 rounded-full ${isDoctorAvailable ? "bg-emerald-500" : "bg-amber-500"}`} />
               {isDoctorAvailable ? t("doctor.doctorAvailable") : t("doctor.doctorOnBreak")}
-            </button>
+            </button>}
 
             <button type="button"
               onClick={() => {

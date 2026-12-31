@@ -6,7 +6,7 @@ reception intake (UC01), twin-based room suggestion with estimated wait W
 (UC02), per-room call handling (UC03), transfer of waiting visits (UC04),
 room shifts (UC05), load snapshot (UC08) and the patient journey (UC07).
 
-Day-scoping helpers intentionally mirror main.py (hospital day in IST) and
+Day-scoping helpers intentionally mirror main.py (hospital day in ICT) and
 are kept local to avoid a circular import.
 """
 
@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session, selectinload as _selectinload
 import permissions
 from auth import decode_token, _active_employee, _secret_is_valid, claims_may_access, require_patient_or_role, require_role
 from database import get_db
-from database import ist_day_of as _ist_day_of_created, is_token_unique_violation as _is_token_violation, phone_intake_lock as _phone_intake_lock
+from database import HOSPITAL_TIMEZONE, hospital_day_of, is_token_unique_violation as _is_token_violation, phone_intake_lock as _phone_intake_lock
 from models.department import Department
 from models.patient import Patient
 from phone_numbers import PatientPhone
@@ -42,7 +42,6 @@ from models.room_twin import Assignment, ClinicalStep, Room, RoomEvent, RoomServ
 
 router = APIRouter(prefix="/rooms", tags=["rooms"])
 
-HOSPITAL_TIMEZONE = timezone(timedelta(hours=5, minutes=30))  # IST, as in main.py
 ACTIVE_STATUSES = ("waiting", "called", "consulting")
 AWAITING = "awaiting_assignment"
 PRIORITY_ORDER = {"emergency": 1, "elderly": 2, "pregnant": 2, "follow_up": 3, "regular": 4}
@@ -1272,7 +1271,7 @@ def _create_reception_visit_locked(payload: VisitCreate, db: Session = Depends(g
 
     today_start = _today_start_utc()
     created_now = _utcnow()
-    token_day = _ist_day_of_created(created_now)
+    token_day = hospital_day_of(created_now)
     visits = db.query(Patient).filter(
         Patient.phone == payload.phone,
         Patient.status.in_(ACTIVE_STATUSES + (AWAITING,)),

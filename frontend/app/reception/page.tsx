@@ -90,6 +90,7 @@ const familyConsent = {
 
 function Workspace() {
   const duty = useDuty();
+  const canIssue = duty?.job === "desk" && !duty.blocked.includes("visits");
   const router = useRouter();
   const { t, locale } = useI18n();
   const clinical = usePortalSession()?.role === "staff";
@@ -211,7 +212,7 @@ function Workspace() {
 
   async function handleIntake(event: React.FormEvent) {
     event.preventDefault();
-    if (busyRef.current || needsReview) return;
+    if (!canIssue || busyRef.current || needsReview) return;
     const canonicalPhone = patientPhone(phone, country);
     if (!canonicalPhone) {
       setBanner({ text: t("verify.errorPhone"), kind: "error" });
@@ -496,7 +497,7 @@ function Workspace() {
         )}
 
         <div className="grid gap-8 lg:grid-cols-12">
-          <section id="reception-intake" tabIndex={-1} className="scroll-mt-24 min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
+          {canIssue && <section id="reception-intake" tabIndex={-1} className="scroll-mt-24 min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
             <h2 className="text-sm font-black text-slate-950">{t("reception.issueToken")}</h2>
             <p className="mt-1 text-xs text-ink-subtle">
               {t("reception.issueHint")}
@@ -600,15 +601,15 @@ function Workspace() {
               </label>}
               <button
                 type="submit"
-                disabled={busy || duty?.job!=="desk" || duty.blocked.includes("visits") || needsReview}
+                disabled={busy || !canIssue || needsReview}
                 className="w-full rounded-xl bg-blue-600 py-3 text-xs font-bold text-white shadow-md shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50"
               >
                 {busy ? t("reception.working") : t("reception.issueButton")}
               </button>
             </form>
-          </section>
+          </section>}
 
-          <section className="min-w-0 lg:col-span-8 space-y-6">
+          <section className={`min-w-0 space-y-6 ${canIssue ? "lg:col-span-8" : "lg:col-span-12"}`}>
             <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>

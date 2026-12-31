@@ -1,4 +1,11 @@
-const HOSPITAL_TIME_ZONE = "Asia/Kolkata";
+export const HOSPITAL_TIME_ZONE = "Asia/Ho_Chi_Minh";
+export const HOSPITAL_OFFSET = "+07:00";
+
+const hospitalDay = new Intl.DateTimeFormat("sv-SE", { timeZone: HOSPITAL_TIME_ZONE });
+
+export function hospitalDate(days = 0) {
+  return hospitalDay.format(Date.now() + days * 86400000);
+}
 
 /**
  * Formatters are built once per module instead of per call. Constructing an
@@ -36,7 +43,7 @@ export function formatClock(value: Date | string | number | null | undefined): s
   if (value === null || value === undefined) return "";
   if (typeof value === "boolean") return "";
 
-  const date = value instanceof Date ? value : new Date(value);
+  const date = hospitalInstant(value);
   if (Number.isNaN(date.getTime())) return "";
 
   return CLOCK_FORMAT.format(date);
@@ -47,8 +54,16 @@ export function formatDateTime(value: Date | string | number | null | undefined)
   if (value === null || value === undefined) return "";
   if (typeof value === "boolean") return "";
 
-  const date = value instanceof Date ? value : new Date(value);
+  const date = hospitalInstant(value);
   if (Number.isNaN(date.getTime())) return "";
 
   return DATE_TIME_FORMAT.format(date);
+}
+
+// The API serializes naive UTC timestamps. Leave explicit offsets and date-only strings intact.
+export function hospitalInstant(value: Date | string | number) {
+  if (value instanceof Date) return value;
+  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(value))
+    return new Date(value + "Z");
+  return new Date(value);
 }

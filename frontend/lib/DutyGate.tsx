@@ -1,5 +1,6 @@
 "use client";
 
+import { HOSPITAL_TIME_ZONE } from "@/lib/format";
 import {
   createContext,
   useContext,
@@ -11,6 +12,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { portalFetch, signOutPortalSession } from "./auth";
 
 type Duty = {
+  employee_name: string;
   job: string;
   blocked: string[];
   title: string;
@@ -41,17 +43,44 @@ export default function DutyGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname();
   const [duty, setDuty] = useState<Duty | null>();
+  const [masked, setMasked] = useState(false);
   const [error, setError] = useState("");
   const [revision, reload] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    let request: AbortController | undefined;
+    let last = "";
+    let delay = 1000;
+    let timer: ReturnType<typeof setTimeout>;
+    function resume() {
+      clearTimeout(timer);
+      if (document.hidden) {
+        setMasked(true);
+        request?.abort();
+        request = undefined;
+        return;
+      }
+      if (!request) void refresh();
+    }
     async function refresh() {
+      if (document.hidden || cancelled) return;
+      const active = new AbortController();
+      request = active;
+      const timeout = setTimeout(() => active.abort(), 2500);
       try {
-        const res = await portalFetch("/operations/me", { cache: "no-store" });
+        const res = await portalFetch("/operations/me", {
+          cache: "no-store",
+          signal: request.signal,
+        });
         if (!res.ok) throw Error();
         const { duty: current }: { duty: Duty | null } = await res.json();
-        if (cancelled) return;
+        if (cancelled || request !== active) return;
+        setMasked(false);
         setError("");
+        delay = current?.ready ? 1000 : 2500;
+        const signature = JSON.stringify(current);
+        if (signature === last) return;
+        last = signature;
         setDuty(current);
         if (current && !allowed(current.job, path))
           router.replace(
@@ -62,19 +91,28 @@ export default function DutyGate({ children }: { children: ReactNode }) {
                 : "/doctor",
           );
       } catch {
-        if (!cancelled) {
+        if (!cancelled && request === active) {
+          last = "";
           setDuty(null);
           setError("Không tải được phân công ca.");
+        }
+      } finally {
+        clearTimeout(timeout);
+        if (request === active) {
+          request = undefined;
+          if (!cancelled) timer = setTimeout(refresh, delay);
         }
       }
     }
     void refresh();
-    const timer = setInterval(refresh, 15000);
-    window.addEventListener("focus", refresh);
+    window.addEventListener("focus", resume);
+    document.addEventListener("visibilitychange", resume);
     return () => {
       cancelled = true;
-      clearInterval(timer);
-      window.removeEventListener("focus", refresh);
+      request?.abort();
+      clearTimeout(timer);
+      window.removeEventListener("focus", resume);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [revision, path, router]);
 
@@ -86,9 +124,13 @@ export default function DutyGate({ children }: { children: ReactNode }) {
       >
         <p className="bg-blue-950 px-4 py-2 text-center text-sm text-white">
           {duty.title} · {duty.department} · {duty.room} · Đến{" "}
-          {new Date(duty.end).toLocaleTimeString("vi-VN")}
+          {new Date(duty.end).toLocaleTimeString("vi-VN", {
+            timeZone: HOSPITAL_TIME_ZONE,
+          })}
         </p>
-        {children}
+        <div hidden={masked} className={masked ? "hidden" : "contents"}>
+          {children}
+        </div>
       </Assigned.Provider>
     );
   }

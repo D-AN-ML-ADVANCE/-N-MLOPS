@@ -11,6 +11,7 @@
  * - Link to the roster for individual assignments.
  */
 
+import { HOSPITAL_OFFSET } from "@/lib/format";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import {
@@ -49,14 +50,13 @@ export function avgMinutesInput(raw: string): { ok: boolean; value: number | nul
 
 /** True only when both datetime-local values parse and close strictly after open. */
 export function isValidShiftWindow(openAt: string, closeAt: string): boolean {
-  const openMs = new Date(openAt).getTime();
-  const closeMs = new Date(closeAt).getTime();
+  const openMs = new Date(openAt + HOSPITAL_OFFSET).getTime();
+  const closeMs = new Date(closeAt + HOSPITAL_OFFSET).getTime();
   return Number.isFinite(openMs) && Number.isFinite(closeMs) && closeMs > openMs;
 }
 
 function localInputValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return new Date(date.getTime() + 7 * 3600000).toISOString().slice(0, 16);
 }
 
 export default function RoomShifts() {
@@ -177,8 +177,8 @@ export default function RoomShifts() {
         const created = await createShift({
           room_id: roomIdNum,
           staff_name: staffName.trim(),
-          open_at: new Date(openAt).toISOString(),
-          close_at: new Date(closeAt).toISOString(),
+          open_at: new Date(openAt + HOSPITAL_OFFSET).toISOString(),
+          close_at: new Date(closeAt + HOSPITAL_OFFSET).toISOString(),
           accepts_new: acceptsNew,
         });
         setLastShift(created);
@@ -368,7 +368,7 @@ export default function RoomShifts() {
               </div>
               <div>
                 <label htmlFor="shift-open" className="text-xs font-bold text-slate-700">
-                  {t("roomShifts.opensAt")}
+                  {t("roomShifts.opensAt")} (UTC+7)
                 </label>
                 <input
                   id="shift-open"
@@ -382,7 +382,7 @@ export default function RoomShifts() {
               </div>
               <div>
                 <label htmlFor="shift-close" className="text-xs font-bold text-slate-700">
-                  {t("roomShifts.closesAt")}
+                  {t("roomShifts.closesAt")} (UTC+7)
                 </label>
                 <input
                   id="shift-close"
