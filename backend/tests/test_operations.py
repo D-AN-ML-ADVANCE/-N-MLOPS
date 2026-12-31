@@ -190,3 +190,39 @@ def test_profession_and_restricted_duty(client, db):
     assert client.put(f"/patients/{pid}/consult", headers=auth).status_code == 403
     db.query(Duty).filter_by(employee=staff["id"]).delete()
     db.commit()
+
+
+def test_desk_scope_with_shared_room(client, db):
+    from models.room_twin import Assignment, RoomService
+
+    admin = _role_header(client, "admin")
+    desk = _create_room(client, "P850", "general")
+    other = _create_room(client, "P851", "dental")
+    shared = _create_room(client, "P852", "dental")
+    shift = _open_checked_in_shift(client, desk["id"])
+    db.add(RoomService(room_id=shared["id"], service_code="general", avg_minutes=8))
+    db.commit()
+    visible = _intake(client, "9000000075", service="general").json()["id"]
+    private = _intake(client, "9000000076", service="dental").json()["id"]
+    for pid in [visible, private]:
+        db.add(Assignment(room_id=shared["id"], patient_id=pid, status="active"))
+    db.query(Patient).filter(Patient.id.in_([visible, private])).update({"status": "waiting"})
+    db.commit()
+    for job in ("desk", "dispatch", "nurse"):
+        uid, auth = employee(client, admin)
+        payload = dict(
+            admin_pin=os.environ["ADMIN_PIN"], shift=shift["id"], employee=uid, job=job, department="general"
+        )
+        assert client.post("/operations/roster", headers=admin, json=payload).status_code == 200
+        directory = client.get("/rooms", headers=auth).json()
+        expected = {desk["id"]} if job == "nurse" else {desk["id"], shared["id"]}
+        assert {r["id"] for r in directory} == expected
+        assert client.get(f"/rooms/{other['id']}/queue", headers=auth).status_code == 403
+        queue = client.get(f"/rooms/{shared['id']}/queue", headers=auth)
+        if job == "nurse":
+            assert queue.status_code == 403
+        else:
+            assert [item["id"] for item in queue.json()] == [visible]
+            assert "9000000076" not in queue.text
+        db.query(Duty).filter_by(employee=uid).delete()
+        db.commit()

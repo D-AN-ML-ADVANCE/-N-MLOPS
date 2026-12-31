@@ -158,10 +158,22 @@ function Workspace() {
       ]);
       // A fetch for an older service (or after unmount) must not overwrite state.
       if (seq !== refreshSeq.current) return;
+      // The live snapshot covers the entire hospital. Only request patient
+      // queues for rooms returned by the authenticated room directory.
+      const ids = new Set(roomList.map((room) => room.id));
+      const codes = new Set(roomList.map((room) => room.code));
       setRooms(roomList);
-      setSnapshot(snap);
+      setSnapshot({
+        ...snap,
+        rooms: snap.rooms.filter((room) => ids.has(room.room_id)),
+        eligible_rooms: snap.eligible_rooms.filter((room) => ids.has(room.room_id)),
+        recommended_room_code: snap.recommended_room_code && codes.has(snap.recommended_room_code)
+          ? snap.recommended_room_code : null,
+      });
       setAwaiting(waitingList);
-      setSuggestions(suggestionData?.suggestions ?? []);
+      setSuggestions((suggestionData?.suggestions ?? []).filter(
+        (item) => codes.has(item.source_room_code) && codes.has(item.target_room_code),
+      ));
       setLoadError(null);
       setLastRefreshed(new Date());
     } catch (err) {
@@ -396,9 +408,6 @@ function Workspace() {
             </span>
             <Link href="/reception/twin" className="inline-flex min-h-6 items-center text-blue-600 hover:text-info font-bold">
               {t("rooms.navTwin")}
-            </Link>
-            <Link href="/doctor/room" className="inline-flex min-h-6 items-center hover:text-blue-600">
-              {t("rooms.navDoctorRoom")}
             </Link>
             <LanguageSwitcher className="shrink-0" />
             <button
@@ -800,6 +809,7 @@ function Workspace() {
                   </span>
                   <button
                     type="button"
+                    disabled={duty?.blocked.includes("transfer")}
                     onClick={() => applySuggestion(s)}
                     className="min-h-11 rounded-lg border border-blue-200 bg-surface px-2 py-1 font-bold text-info hover:bg-blue-100"
                   >

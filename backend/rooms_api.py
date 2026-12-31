@@ -900,12 +900,7 @@ def create_room(payload: RoomCreate, db: Session = Depends(get_db)):
 def list_rooms(db: Session = Depends(get_db)):
     # Lane DEEP2-4: selectinload services in ONE extra query (was room.services
     # lazy-load per room).
-    rooms = (
-        db.query(Room)
-        .options(_selectinload(Room.services))
-        .filter(Room.is_active == True)  # noqa: E712
-        .all()
-    )
+    rooms = permissions.room_scope(db, db.query(Room)).options(_selectinload(Room.services)).all()
     return [
         {
             "id": room.id,
@@ -1161,10 +1156,12 @@ def room_queue(room_id: int, db: Session = Depends(get_db)):
         (Patient.priority == "follow_up", 3),
         else_=4,
     )
+    duty = db.info.get("duty")
     rows = (
         db.query(Patient, Assignment)
         .join(Assignment, Assignment.patient_id == Patient.id)
         .filter(
+            Patient.department == duty.department if duty else True,
             Assignment.room_id == room_id,
             Assignment.status == "active",
             Patient.status.in_(ACTIVE_STATUSES),
@@ -1172,7 +1169,7 @@ def room_queue(room_id: int, db: Session = Depends(get_db)):
         .order_by(_prio.asc(), Patient.token_number.asc())
         .all()
     )
-    return [_visit_out(p, a) for p, a in rows if not db.info.get("duty") or p.department == db.info["duty"].department]
+    return [_visit_out(p, a) for p, a in rows]
 
 
 # ---------------------------------------------------------------------------

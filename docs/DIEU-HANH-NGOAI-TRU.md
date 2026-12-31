@@ -32,6 +32,10 @@
 
 Backend kiểm tra lại ở mỗi yêu cầu. Giao diện cập nhật khi quay lại cửa sổ và mỗi 15 giây. Thông tin tải tổng hợp dùng chung cho các cổng nội bộ. Admin cấu hình ca và xem tải tổng hợp. Quyền tại quầy thuộc nhân viên được phân công. Quản trị không được gọi số, khám, chỉ định, trả kết quả hay cấp thuốc bằng vai trò admin.
 
+## Kiểm tra quầy khi nhiều khoa cùng mở
+
+Ví dụ quầy Nội tổng hợp phục vụ khoa `general`. P101 phục vụ Nội tổng hợp, P102 chỉ phục vụ Răng hàm mặt và P103 phục vụ cả hai khoa. Quầy chỉ tải hàng đợi P101 và P103. Trong P103 chỉ hiện các lượt Nội tổng hợp. Kiểm tra phiên đăng nhập sau ít nhất hai lần làm mới. Màn hình tải tổng hợp vẫn có thể hiển thị các phòng của khoa khác, không kèm danh sách bệnh nhân.
+
 ## Mô hình dự báo
 
 Bấm **Huấn luyện** để tạo một phiên bản hồi quy dự báo phút chờ từ số đăng ký trong 30 phút trước đó của khoa. Chỉ sử dụng dữ liệu 90 ngày gần nhất với ít nhất 30 lượt được gọi hợp lệ. Dành 20% lượt cuối theo thời gian để kiểm định. Tập học phải có ít nhất 20 lượt đã được gọi trước thời điểm kiểm định. Với khoa có dưới 10 mẫu học, dùng hệ số chung.

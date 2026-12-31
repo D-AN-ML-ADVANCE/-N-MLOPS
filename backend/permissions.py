@@ -7,7 +7,7 @@ from auth import optional_access_token
 from database import Base, get_db
 from fastapi import Depends, HTTPException, Request
 from models.patient import Patient
-from models.room_twin import Assignment, ClinicalStep, Room, RoomShift
+from models.room_twin import Assignment, ClinicalStep, Room, RoomService, RoomShift
 from models.user import User
 from sqlalchemy import JSON, Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Session
@@ -167,6 +167,19 @@ def check_patient(db, patient):
         deny()
 
 
+def room_scope(db, query):
+    """Quầy dùng các phòng phục vụ khoa. Các chức danh khác chỉ thấy phòng trực."""
+    duty = db.info.get("duty")
+    query = query.filter(Room.is_active.is_(True))
+    if not duty:
+        return query
+    if duty.job not in DESK:
+        return query.filter(Room.id == db.info["room"].id)
+    return query.filter(
+        (Room.department_code == duty.department) | Room.services.any(RoomService.service_code == duty.department)
+    )
+
+
 def scoped(db, query):
     duty = db.info.get("duty")
     if duty:
@@ -266,15 +279,12 @@ def authorize(db, claims, request, path, data):
     if "room_id" in params and duty.job not in DESK and number(params["room_id"]) != room.id:
         deny()
     rid = params.get("room_id") or data.get("to_room_id") or data.get("room_id")
-    if rid is not None and duty.job in DESK:
-        target = db.get(Room, number(rid))
-        from models.room_twin import RoomService
-
-        if not target or (
-            (target.department_code or "").lower() != duty.department
-            and not db.query(RoomService.id).filter_by(room_id=target.id, service_code=duty.department).first()
-        ):
-            deny()
+    if (
+        rid is not None
+        and duty.job in DESK
+        and not room_scope(db, db.query(Room.id)).filter(Room.id == number(rid)).first()
+    ):
+        deny()
     if path == "/rooms/visits" and (
         str(data.get("service")).lower().strip() != duty.department or data.get("priority") not in (None, "regular")
     ):
