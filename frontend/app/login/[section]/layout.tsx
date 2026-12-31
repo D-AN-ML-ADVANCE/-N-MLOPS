@@ -41,6 +41,7 @@ export async function generateMetadata({
   const url = `/login/${section}`;
 
   return {
+    robots: { index: false, follow: false },
     title: meta.title,
     description: meta.description,
     openGraph: {

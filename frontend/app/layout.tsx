@@ -10,12 +10,7 @@ const geistSans = Geist({
   subsets: ["latin"],
 });
 
-// Coordinator-granted narrow exception for UI-FOUNDATION (round 2, item 1):
-// strip trailing slash / empty env exactly like app/robots.ts + app/sitemap.ts.
-// metadataBase: new URL("") throws, and a trailing slash yields double-slash
-// canonical/OG URLs. Rest of layout.tsx remains UI-HOME lane, untouched.
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://queueless-web-4i0a.onrender.com")
-  .replace(/\/+$/, "");
+import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

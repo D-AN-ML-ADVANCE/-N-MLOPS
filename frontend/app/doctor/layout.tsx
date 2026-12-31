@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 // metadata; this server layout segment supplies it. Canonical is set here
 // because app/layout.tsx's "/" canonical would otherwise be inherited.
 export const metadata: Metadata = {
+  robots: { index: false, follow: false },
   title: "Doctor Console",
   description:
     "Staff-only console for the live OPD queue: call the next patient, start and complete a " +

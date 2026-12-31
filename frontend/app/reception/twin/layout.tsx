@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 // because app/layout.tsx's "/" canonical would otherwise be inherited.
 // A deeper segment wins, so /reception/twin no longer inherits /reception.
 export const metadata: Metadata = {
+  robots: { index: false, follow: false },
   title: "Coordination Map | QueueLess",
   description:
     "Staff-only live coordination twin: room-by-room readiness, current tokens, and the " +

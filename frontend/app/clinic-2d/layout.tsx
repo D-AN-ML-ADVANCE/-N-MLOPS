@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   openGraph: {
     title: "3D Clinic Map — Floor 1",
     description:
-      "Interactive 3D map of the hospital's first floor: 48 clinics and service rooms, take an overview, walk into a room, and find your way from the main entrance.",
+      "Explore 48 clinics and service rooms on the hospital's first floor in 3D. Step inside a room or find your way from the main entrance.",
     url: "/clinic-2d",
     siteName: "QueueLess",
     type: "website",
@@ -17,7 +17,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "3D Clinic Map — Floor 1",
     description:
-      "Interactive 3D map of the hospital's first floor: 48 clinics and service rooms, take an overview, walk into a room, and find your way from the main entrance.",
+      "Explore 48 clinics and service rooms on the hospital's first floor in 3D. Step inside a room or find your way from the main entrance.",
   },
   alternates: {
     canonical: "/clinic-2d",

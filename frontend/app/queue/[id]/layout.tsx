@@ -17,6 +17,7 @@ export async function generateMetadata({
   const url = `/queue/${id}`;
 
   return {
+    robots: { index: false, follow: false },
     title,
     description,
     openGraph: {

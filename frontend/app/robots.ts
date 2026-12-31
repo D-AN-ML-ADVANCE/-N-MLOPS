@@ -1,10 +1,8 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site";
 
 // Required for `output: export` (Cloudflare Pages builds).
 export const dynamic = "force-static";
-
-const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL?.trim() || "https://queueless-web-4i0a.onrender.com")
-  .replace(/\/+$/, "");
 
 export default function robots(): MetadataRoute.Robots {
   return {
