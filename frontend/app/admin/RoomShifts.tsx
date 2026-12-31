@@ -8,13 +8,13 @@
  * - Create a logical room (code is stable, e.g. P101) with its services.
  * - Open a shift window for a room; the API rejects overlapping windows
  *   on the same room with 409 and keeps the original shift.
- * - Check in a freshly opened shift so the room becomes eligible.
+ * - Link to the roster for individual assignments.
  */
 
+import { HOSPITAL_OFFSET } from "@/lib/format";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import {
-  checkInShift,
   createRoom,
   createShift,
   errorText,
@@ -50,14 +50,13 @@ export function avgMinutesInput(raw: string): { ok: boolean; value: number | nul
 
 /** True only when both datetime-local values parse and close strictly after open. */
 export function isValidShiftWindow(openAt: string, closeAt: string): boolean {
-  const openMs = new Date(openAt).getTime();
-  const closeMs = new Date(closeAt).getTime();
+  const openMs = new Date(openAt + HOSPITAL_OFFSET).getTime();
+  const closeMs = new Date(closeAt + HOSPITAL_OFFSET).getTime();
   return Number.isFinite(openMs) && Number.isFinite(closeMs) && closeMs > openMs;
 }
 
 function localInputValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return new Date(date.getTime() + 7 * 3600000).toISOString().slice(0, 16);
 }
 
 export default function RoomShifts() {
@@ -178,8 +177,8 @@ export default function RoomShifts() {
         const created = await createShift({
           room_id: roomIdNum,
           staff_name: staffName.trim(),
-          open_at: new Date(openAt).toISOString(),
-          close_at: new Date(closeAt).toISOString(),
+          open_at: new Date(openAt + HOSPITAL_OFFSET).toISOString(),
+          close_at: new Date(closeAt + HOSPITAL_OFFSET).toISOString(),
           accepts_new: acceptsNew,
         });
         setLastShift(created);
@@ -190,23 +189,6 @@ export default function RoomShifts() {
       } catch (err) {
         setMessage({
           text: errorText(err, t("roomShifts.errorOpenShift"), t),
-          kind: "error",
-        });
-      }
-    });
-  }
-
-  async function handleCheckIn() {
-    if (!lastShift || lastShift.checked_in_at) return;
-    await withBusy(async () => {
-      setMessage(null);
-      try {
-        const checked = await checkInShift(lastShift.id);
-        setLastShift(checked);
-        setMessage({ text: t("roomShifts.checkedIn", { id: checked.id }), kind: "success" });
-      } catch (err) {
-        setMessage({
-          text: errorText(err, t("roomShifts.errorCheckIn"), t),
           kind: "error",
         });
       }
@@ -386,7 +368,7 @@ export default function RoomShifts() {
               </div>
               <div>
                 <label htmlFor="shift-open" className="text-xs font-bold text-slate-700">
-                  {t("roomShifts.opensAt")}
+                  {t("roomShifts.opensAt")} (UTC+7)
                 </label>
                 <input
                   id="shift-open"
@@ -400,7 +382,7 @@ export default function RoomShifts() {
               </div>
               <div>
                 <label htmlFor="shift-close" className="text-xs font-bold text-slate-700">
-                  {t("roomShifts.closesAt")}
+                  {t("roomShifts.closesAt")} (UTC+7)
                 </label>
                 <input
                   id="shift-close"
@@ -432,14 +414,11 @@ export default function RoomShifts() {
               >
                 {t("roomShifts.openButton")}
               </button>
-              <button
-                type="button"
-                disabled={busy || !lastShift || Boolean(lastShift.checked_in_at)}
-                onClick={() => void handleCheckIn()}
-                className="inline-flex min-h-11 items-center rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
-              >
-                {t("roomShifts.checkInLatest")}
-              </button>
+              {lastShift && (
+                <a href={`/admin?shift=${lastShift.id}#operations`} className="p-3 font-semibold underline">
+                  Phân công nhân viên
+                </a>
+              )}
             </div>
             {lastShift && (
               <p className="text-xs text-ink-subtle">

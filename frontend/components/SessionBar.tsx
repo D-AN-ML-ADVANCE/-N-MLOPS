@@ -31,7 +31,7 @@ export default function SessionBar({ fullscreen = false }: { fullscreen?: boolea
         {portal && <button type="button" className={action} onClick={() => exit("portal")}>
           <LogOut size={15} aria-hidden />{t("login.signOut")}: {t(`login.role.${portal.role}`)}
         </button>}
-        {path !== "/sections" && <Link href="/sections" className={action + " text-blue-700 dark:text-blue-300"}>
+        {path !== "/sections" && <Link prefetch={false} href="/sections" className={action + " text-blue-700 dark:text-blue-300"}>
           {active ? <Users size={16} aria-hidden /> : <LogIn size={16} aria-hidden />}
           {active ? t("sections.title") : t("login.submit")}
         </Link>}

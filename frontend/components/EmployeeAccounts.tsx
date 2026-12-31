@@ -117,8 +117,10 @@ type Account = {
   role: "staff" | "hospital" | "admin";
   rooms: string[];
   is_active: boolean;
+  job?: string;
+  protected: boolean;
 };
-type Mode = "create" | "reset" | "disable" | "rooms";
+type Mode = "profession" | "create" | "reset" | "disable" | "rooms";
 const input =
   "w-full min-h-11 rounded-xl border border-border-strong bg-surface px-3 text-base text-ink";
 const button =
@@ -127,9 +129,12 @@ const button =
 export default function EmployeeAccounts() {
   const { locale, t } = useI18n();
   const c = copy[locale];
+  const [role, setRole] = useState("staff");
   const [opened, open] = useState(false);
   const [data, save] = useState<{
     accounts: Account[];
+    owner: boolean;
+    jobs: Record<string, string>;
     room_codes: string[];
   }>();
   const [error, fail] = useState("");
@@ -141,7 +146,13 @@ export default function EmployeeAccounts() {
   const modal = useRef<HTMLDialogElement>(null);
   const seq = useRef(0);
   const submitting = useRef(false);
-  const title = { create: c[1], rooms: c[3], reset: c[4], disable: c[5] };
+  const title = {
+    profession: "Đổi chức danh",
+    create: c[1],
+    rooms: c[3],
+    reset: c[4],
+    disable: c[5],
+  };
   async function load() {
     const id = ++seq.current;
     fail("");
@@ -166,6 +177,7 @@ export default function EmployeeAccounts() {
     return () => document.removeEventListener("visibilitychange", hide);
   }, []);
   function start(mode: Mode, user?: Account) {
+    setRole("staff");
     findRoom("");
     fail("");
     show(undefined);
@@ -192,9 +204,11 @@ export default function EmployeeAccounts() {
             admin_pin: values.get("admin_pin"),
             rooms: values.getAll("rooms"),
             ...(user
-              ? { action: mode }
+              ? { action: mode, job: values.get("job") || undefined }
               : {
                   role: values.get("role"),
+                  job: values.get("job") || undefined,
+                  confirm_admin: values.has("confirm_admin"),
                   name: String(values.get("name")).trim(),
                 }),
           }),
@@ -202,6 +216,10 @@ export default function EmployeeAccounts() {
       );
       if (id !== seq.current) return;
       if (!res.ok) {
+        if (res.status === 409) {
+          fail((await res.json()).detail);
+          return;
+        }
         fail(
           res.status === 403
             ? c[14]
@@ -213,6 +231,7 @@ export default function EmployeeAccounts() {
       }
       const r = await res.json();
       if (id === seq.current) {
+        window.dispatchEvent(new Event("queueless:accounts-changed"));
         show(r);
         save(undefined);
         search("");
@@ -289,24 +308,40 @@ export default function EmployeeAccounts() {
                       <div className="mr-auto min-w-0 break-words">
                         <strong>{u.name}</strong> · {t(`login.role.${u.role}`)}
                         <p className="text-ink-muted">
-                          {u.employee_code} {!u.is_active && c[8]}
+                          {u.employee_code} {u.job && " · " + data.jobs[u.job]}{" "}
+                          {u.protected && " · Quản trị chính"}{" "}
+                          {!u.is_active && c[8]}
                         </p>
                       </div>
-                      {u.role !== "admin" && u.is_active && (
-                        <div className="flex flex-wrap gap-2">
-                          {(["rooms", "reset", "disable"] as const).map((m) => (
-                            <button
-                              key={m}
-                              className={button}
-                              disabled={busy}
-                              onClick={() => start(m, u)}
-                            >
-                              {title[m]}{" "}
-                              {m === "rooms" && "(" + u.rooms.length + ")"}
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                      {(u.role !== "admin" || (data.owner && !u.protected)) &&
+                        u.is_active && (
+                          <div className="flex flex-wrap gap-2">
+                            {(
+                              [
+                                "profession",
+                                "rooms",
+                                "reset",
+                                "disable",
+                              ] as const
+                            )
+                              .filter((m) =>
+                                m === "profession"
+                                  ? u.role === "staff"
+                                  : m !== "rooms" || u.role !== "admin",
+                              )
+                              .map((m) => (
+                                <button
+                                  key={m}
+                                  className={button}
+                                  disabled={busy}
+                                  onClick={() => start(m, u)}
+                                >
+                                  {title[m]}{" "}
+                                  {m === "rooms" && "(" + u.rooms.length + ")"}
+                                </button>
+                              ))}
+                          </div>
+                        )}
                     </li>
                   ))}
               </ul>
@@ -364,6 +399,28 @@ export default function EmployeeAccounts() {
                   void submit(e.currentTarget);
                 }}
               >
+                {task.mode === "profession" && (
+                  <label className="block">
+                    Chức danh mới
+                    <select
+                      required
+                      name="job"
+                      className={input}
+                      defaultValue=""
+                    >
+                      <option value="">Chọn chức danh</option>
+                      {Object.entries(data?.jobs ?? {})
+                        .filter(([key]) => key !== task.user?.job)
+                        .map(([key, label]) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ))}
+                    </select>
+                    Cần bàn giao các ca trước khi đổi. Nhân viên sẽ phải đăng
+                    nhập lại.
+                  </label>
+                )}
                 {task.mode === "create" && (
                   <>
                     <label className="block">
@@ -378,6 +435,8 @@ export default function EmployeeAccounts() {
                     </label>
                     <select
                       name="role"
+                      value={role}
+                      onChange={(e) => setRole(e.target.value)}
                       aria-label={t("portals.title")}
                       className={input}
                     >
@@ -385,10 +444,46 @@ export default function EmployeeAccounts() {
                       <option value="hospital">
                         {t("login.role.hospital")}
                       </option>
+                      {data?.owner && (
+                        <option value="admin">{t("login.role.admin")}</option>
+                      )}
                     </select>
+                    {role === "staff" && (
+                      <label className="block">
+                        Chức danh nghiệp vụ
+                        <select
+                          required
+                          className={input}
+                          defaultValue=""
+                          name="job"
+                        >
+                          <option value="">Chọn chức danh</option>
+                          {Object.entries(data?.jobs ?? {}).map(
+                            ([job, title]) => (
+                              <option key={job} value={job}>
+                                {title}
+                              </option>
+                            ),
+                          )}
+                        </select>
+                        <span className="text-sm text-ink-muted">
+                          Sau khi cấp mã, vào Ca & nhân sự để chọn khoa, phòng,
+                          ca và quyền thao tác.
+                        </span>
+                      </label>
+                    )}
                   </>
                 )}
-                {["rooms", "create"].includes(task.mode) ? (
+                {task.mode === "create" && role === "admin" ? (
+                  <label className="flex gap-3 rounded-xl border border-amber-500 p-4">
+                    <input type="checkbox" name="confirm_admin" required />
+                    <span>
+                      Tôi xác nhận cấp quyền quản trị tài khoản nhân viên, phân
+                      ca, xem báo cáo và quản lý mô hình. Admin phụ không được
+                      cấp quyền cho Admin khác hoặc thực hiện nghiệp vụ khám.
+                    </span>
+                  </label>
+                ) : ["rooms", "create"].includes(task.mode) ? (
                   <fieldset>
                     <legend className="font-bold">{c[3]}</legend>
                     <p className="my-1 text-ink-muted">{c[10]}</p>

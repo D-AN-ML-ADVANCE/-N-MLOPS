@@ -169,7 +169,7 @@ def reserve(patient_id: int, body: Reservation, claims: dict = owner, db: Sessio
 @router.get('/appointments', dependencies=[staff])
 def appointments(day: date, db: Session = Depends(get_db)):
     rows = db.query(Appointment, Patient).join(Patient, Patient.id == Appointment.patient_id).filter(
-        Appointment.day == day, Patient.status == 'completed', _retained()).order_by(Appointment.slot, Appointment.department)
+        Appointment.department == db.info["duty"].department if db.info.get("duty") else True, Appointment.day == day, Patient.status == 'completed', _retained()).order_by(Appointment.slot, Appointment.department)
     instant = now()
     return [dict(patient_id=p.id, name=p.name, age=p.age, date=a.day, department=a.department, status=_status(a, instant),
                  time=a.slot, checked_in=bool(a.checked_at)) for a, p in rows]

@@ -143,8 +143,9 @@ def send(patient_id: int, body: Send, claims: dict = Depends(require_role('staff
 def pending(db: Session = Depends(get_db)):
     from rooms_api import _today_start_utc
     rows = db.query(Handoff, Patient).join(Patient, Patient.id == Handoff.patient_id).filter(
+        Handoff.source == db.info["duty"].department if db.info.get("duty") else True,
         Patient.created_at >= _today_start_utc(), Patient.visit_step == HOLD,
-        Patient.status == 'awaiting_assignment', Handoff.target.in_(FUNCTIONS), Handoff.returned_at.is_(None)
+        Patient.status == 'awaiting_assignment', Handoff.target.in_([db.info["room"].code.lower()] if db.info.get("room") else FUNCTIONS), Handoff.returned_at.is_(None)
     ).order_by(Handoff.id).all()
     return [dict(step_id=h.id, id=p.id, name=p.name, age=p.age, department=p.department,
                  token_number=p.token_number, target=h.target, **({'care_remaining': future(h)} if h.sequence else {})) for h, p in rows]

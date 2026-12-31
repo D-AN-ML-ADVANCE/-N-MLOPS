@@ -1,3 +1,4 @@
+import { hospitalDate } from "@/lib/format";
 import { Medicines, useMedicineLabels, type Medicine } from '@/components/Medicines';
 import { useEffect, useState, type ReactNode } from 'react';
 import { portalFetch } from '@/lib/auth';
@@ -6,11 +7,11 @@ import { outpatient } from '../register/intake';
 import { useCareLabels, type Visit } from './Care';
 
 const copy = {
-  en: ['Aftercare', 'Signed external prescription ID', 'Follow-up date (IST, 1–90 days). You choose the date. The patient reserves a time slot.', 'Department', 'I verified identity and any signed prescription.', 'Finalize plan and lock transfers and orders', 'Pharmacy · awaiting dispensing', 'No pending prescriptions.', 'Enter the exact ID from the signed prescription', 'Confirm dispensed once', 'Cannot load. Refresh to retry.', 'Recorded', 'Not confirmed. Check the visit, pending tests and prescription before retrying.'],
-  hi: ['परामर्श के बाद की योजना', 'बाहरी हस्ताक्षरित पर्चे की आईडी', 'फ़ॉलो-अप की तारीख (IST, 1–90 दिन)। आप तारीख चुनें। मरीज़ समय बुक करेगा।', 'विभाग', 'मैंने पहचान और लागू होने पर हस्ताक्षरित पर्चे की जाँच की।', 'स्थायी योजना सहेजें और स्थानांतरण व जाँच आदेश रोकें', 'फ़ार्मेसी · वितरण लंबित', 'कोई पर्चा लंबित नहीं।', 'हस्ताक्षरित पर्चे की सटीक आईडी दर्ज करें', 'एक बार वितरण की पुष्टि करें', 'लोड नहीं हुआ। रीफ़्रेश करें।', 'दर्ज हुआ', 'पुष्टि नहीं हुई। फिर से प्रयास से पहले विज़िट, लंबित जाँच और पर्चा जाँचें।'],
-  vi: ['Sau khám', 'Mã đơn thuốc bên ngoài đã ký', 'Ngày tái khám (IST, 1–90 ngày). Bác sĩ chọn ngày, người bệnh đặt khung giờ.', 'Khoa', 'Tôi đã kiểm tra danh tính và đơn đã ký nếu có.', 'Chốt kế hoạch và khóa chuyển khoa, chỉ định', 'Nhà thuốc · chờ cấp thuốc', 'Không có đơn chờ.', 'Nhập đúng mã trên đơn đã ký', 'Xác nhận đã cấp một lần', 'Không tải được. Hãy làm mới.', 'Đã ghi nhận', 'Chưa xác nhận. Kiểm tra lượt khám, xét nghiệm chờ và đơn thuốc trước khi thử lại.'],
-  es: ['Seguimiento', 'ID de receta externa firmada', 'Fecha de seguimiento (IST, 1–90 días). Usted elige la fecha y el paciente reserva la hora.', 'Departamento', 'Verifiqué la identidad y la receta firmada si corresponde.', 'Guardar plan definitivo y bloquear traslados y órdenes', 'Farmacia · pendiente de entrega', 'Sin recetas pendientes.', 'Escriba el ID exacto de la receta firmada', 'Confirmar entrega única', 'No se pudo cargar. Actualice.', 'Registrado', 'Sin confirmar. Revise la visita, las pruebas pendientes y la receta antes de reintentar.'],
-  fr: ['Suivi', 'ID de l’ordonnance externe signée', 'Date de suivi (IST, 1–90 jours). Vous choisissez la date et le patient réserve un créneau.', 'Service', 'J’ai vérifié l’identité et toute ordonnance signée.', 'Enregistrer définitivement et bloquer transferts et examens', 'Pharmacie · à délivrer', 'Aucune ordonnance en attente.', 'Saisissez l’ID exact de l’ordonnance signée', 'Confirmer la délivrance unique', 'Chargement impossible. Actualisez.', 'Enregistré', 'Non confirmé. Vérifiez la visite, les examens en attente et l’ordonnance avant de réessayer.'],
+  en: ['Aftercare', 'Signed external prescription ID', 'Follow-up date (UTC+7, 1–90 days). You choose the date. The patient reserves a time slot.', 'Department', 'I verified identity and any signed prescription.', 'Finalize plan and lock transfers and orders', 'Pharmacy · awaiting dispensing', 'No pending prescriptions.', 'Enter the exact ID from the signed prescription', 'Confirm dispensed once', 'Cannot load. Refresh to retry.', 'Recorded', 'Not confirmed. Check the visit, pending tests and prescription before retrying.'],
+  hi: ['परामर्श के बाद की योजना', 'बाहरी हस्ताक्षरित पर्चे की आईडी', 'फ़ॉलो-अप की तारीख (UTC+7, 1–90 दिन)। आप तारीख चुनें। मरीज़ समय बुक करेगा।', 'विभाग', 'मैंने पहचान और लागू होने पर हस्ताक्षरित पर्चे की जाँच की।', 'स्थायी योजना सहेजें और स्थानांतरण व जाँच आदेश रोकें', 'फ़ार्मेसी · वितरण लंबित', 'कोई पर्चा लंबित नहीं।', 'हस्ताक्षरित पर्चे की सटीक आईडी दर्ज करें', 'एक बार वितरण की पुष्टि करें', 'लोड नहीं हुआ। रीफ़्रेश करें।', 'दर्ज हुआ', 'पुष्टि नहीं हुई। फिर से प्रयास से पहले विज़िट, लंबित जाँच और पर्चा जाँचें।'],
+  vi: ['Sau khám', 'Mã đơn thuốc bên ngoài đã ký', 'Ngày tái khám (UTC+7, 1–90 ngày). Bác sĩ chọn ngày, người bệnh đặt khung giờ.', 'Khoa', 'Tôi đã kiểm tra danh tính và đơn đã ký nếu có.', 'Chốt kế hoạch và khóa chuyển khoa, chỉ định', 'Nhà thuốc · chờ cấp thuốc', 'Không có đơn chờ.', 'Nhập đúng mã trên đơn đã ký', 'Xác nhận đã cấp một lần', 'Không tải được. Hãy làm mới.', 'Đã ghi nhận', 'Chưa xác nhận. Kiểm tra lượt khám, xét nghiệm chờ và đơn thuốc trước khi thử lại.'],
+  es: ['Seguimiento', 'ID de receta externa firmada', 'Fecha de seguimiento (UTC+7, 1–90 días). Usted elige la fecha y el paciente reserva la hora.', 'Departamento', 'Verifiqué la identidad y la receta firmada si corresponde.', 'Guardar plan definitivo y bloquear traslados y órdenes', 'Farmacia · pendiente de entrega', 'Sin recetas pendientes.', 'Escriba el ID exacto de la receta firmada', 'Confirmar entrega única', 'No se pudo cargar. Actualice.', 'Registrado', 'Sin confirmar. Revise la visita, las pruebas pendientes y la receta antes de reintentar.'],
+  fr: ['Suivi', 'ID de l’ordonnance externe signée', 'Date de suivi (UTC+7, 1–90 jours). Vous choisissez la date et le patient réserve un créneau.', 'Service', 'J’ai vérifié l’identité et toute ordonnance signée.', 'Enregistrer définitivement et bloquer transferts et examens', 'Pharmacie · à délivrer', 'Aucune ordonnance en attente.', 'Saisissez l’ID exact de l’ordonnance signée', 'Confirmer la délivrance unique', 'Chargement impossible. Actualisez.', 'Enregistré', 'Non confirmé. Vérifiez la visite, les examens en attente et l’ordonnance avant de réessayer.'],
   zh: ['诊后计划', '外部已签名处方编号', '复诊日期（印度时间，1–90 天）。医生选择日期，患者预约具体时段。', '科室', '我已核实身份及已签名处方（如有）。', '永久保存计划并锁定转诊和检查申请', '药房 · 待发药', '暂无待发药处方。', '请输入已签名处方上的准确编号', '确认已发药一次', '加载失败，请刷新。', '已记录', '未确认。请核对就诊信息、待处理检查和处方后重试。'],
 } satisfies Record<Locale, string[]>;
 
@@ -24,10 +25,6 @@ export type Save = (id: number, body: Request | {rx_ref: string}, success: strin
 type Actions = {busy: boolean; refresh: () => void; save: Save};
 const field = 'block w-full rounded-lg border border-border bg-surface p-2 text-ink min-h-11';
 const button = 'rounded-lg bg-blue-700 px-3 py-2 text-white min-h-11 disabled:opacity-50';
-
-function hospitalDate(days: number) {
-  return new Date(Date.now() + (days * 1440 + 330) * 60000).toISOString().slice(0, 10);
-}
 
 function useResource<T>(path: string, validate: (data: T) => boolean) {
   const [result, set] = useState<{data: T} | 'error'>();

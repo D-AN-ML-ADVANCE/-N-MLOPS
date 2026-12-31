@@ -1,5 +1,7 @@
 "use client";
 
+import RoomOrders from "./RoomOrders";
+import { useDuty } from "@/lib/DutyGate";
 import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
 
 import { useEffect, useState, useCallback, useRef } from "react";
@@ -81,6 +83,8 @@ export default function DoctorPortalPage() {
 }
 
 function Workspace() {
+  const duty = useDuty();
+  const blocked = (key:string) => !!duty?.blocked.includes(key);
   const router = useRouter();
   const { t, locale } = useI18n();
   // Localized department label: known department codes come from the shared
@@ -88,7 +92,7 @@ function Workspace() {
   const deptLabel = (code: string | null | undefined, fallback: string) =>
     code && DEPARTMENT_KEYS[code] ? t(DEPARTMENT_KEYS[code]) : fallback;
   const session = usePortalSession();
-  const [selectedDept, setSelectedDept] = useState("cardiology");
+  const [selectedDept, setSelectedDept] = useState(duty?.department ?? "cardiology");
   const [departments, setDepartments] = useState<DepartmentData[]>([]);
   const [doctors, setDoctors] = useState<DoctorData[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
@@ -158,7 +162,7 @@ function Workspace() {
     ? departments.map(d => ({ id: d.code, name: d.name }))
     : DEPARTMENTS.map(d => ({ id: d.id, name: d.name }));
 
-  const assignedDoctor = doctors.find(
+  const assignedDoctor = duty ? undefined : doctors.find(
     (d) => d.department_code === selectedDept
   );
 
@@ -177,7 +181,7 @@ function Workspace() {
     // neutral placeholder instead of the sample constants' names, which read
     // as if "Dr. Sharma, Room 204" ran every department.
     doctor: assignedDoctor?.name || t("doctor.fallbackDoctor"),
-    room: assignedDoctor?.room_number || t("doctor.fallbackRoom"),
+    room: duty?.room || assignedDoctor?.room_number || t("doctor.fallbackRoom"),
   };
 
   const isDoctorAvailable = assignedDoctor ? assignedDoctor.is_available : true;
@@ -244,8 +248,9 @@ function Workspace() {
   const retryInFlight = useRef(false);
   const recoveryFocusRef = useRef<HTMLHeadingElement | null>(null);
 
+  const support = duty?.job === "lab" || duty?.job === "pharmacy";
   const fetchDepartmentPatients = useCallback(async function fetchDepartmentPatientsImpl(): Promise<boolean> {
-    if (inFlight.current) return false;
+    if (support || inFlight.current) return false;
 
     inFlight.current = true;
     const controller = new AbortController();
@@ -290,7 +295,7 @@ function Workspace() {
         setLoading(false);
       }
     }
-  }, [selectedDept, t]);
+  }, [selectedDept, t, support]);
 
   // Staff console is gated: employees sign in with their code + PIN.
   useEffect(() => {
@@ -671,7 +676,7 @@ function Workspace() {
             {/* Current Department Badge: signed-in employee identity first,
                 then the department's on-duty doctor and room from the DB. */}
             <div className="hidden sm:flex items-center gap-2 rounded-xl bg-surface-muted px-3 py-1 text-xs font-semibold text-slate-700">
-              <span>🩺 {identityLabel(session?.name, currentOpd.doctor)}</span>
+              <span>🩺 {duty ? (duty.employee_name || session?.name || duty.title) : identityLabel(session?.name, currentOpd.doctor)}</span>
               {currentOpd.room !== t("doctor.fallbackRoom") && (
                 <>
                   <span className="text-ink-subtle">•</span>
@@ -694,7 +699,7 @@ function Workspace() {
             </div>
 
             {/* Doctor Availability Toggle */}
-            <button type="button"
+            {!duty && <button type="button"
               onClick={handleToggleAvailability}
               disabled={actionLoading}
               className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
@@ -705,7 +710,7 @@ function Workspace() {
             >
               <span className={`h-2 w-2 rounded-full ${isDoctorAvailable ? "bg-emerald-500" : "bg-amber-500"}`} />
               {isDoctorAvailable ? t("doctor.doctorAvailable") : t("doctor.doctorOnBreak")}
-            </button>
+            </button>}
 
             <button type="button"
               onClick={() => {
@@ -730,12 +735,13 @@ function Workspace() {
 
       {/* MAIN CONSOLE BODY */}
       <div className="mx-auto max-w-7xl px-6 py-8">
+        {!support && <>
         {/* DEPARTMENT SELECTOR TABS */}
         <div className="mb-6 flex flex-wrap items-center gap-2 border-b border-border pb-4">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-700 mr-2">
             {t("doctor.selectDepartment")}
           </span>
-          {deptList.map((dept) => {
+          {deptList.filter(dept=>!duty||dept.id===duty.department).map((dept) => {
             const isSelected = dept.id === selectedDept;
             return (
               <button type="button"
@@ -866,11 +872,15 @@ function Workspace() {
           </div>
         </div>
 
-        {session?.role === "staff" && <Pharmacy revision={careRevision} busy={actionLoading} refresh={refreshCare} save={saveAftercare} />}
-        {session?.role === "staff" && <CareWorklist
-          revision={careRevision} busy={actionLoading} submit={submitCare} refresh={refreshCare}
+        </>}
+        {duty?.job === "pharmacy" && <Pharmacy revision={careRevision} busy={actionLoading || blocked("dispense")} refresh={refreshCare} save={saveAftercare} />}
+        {duty?.job === "lab" && <RoomOrders />}
+        {support && message && <p role="status">{message.text}</p>}
+        {duty?.job === "lab" && <CareWorklist
+          revision={careRevision} busy={actionLoading || blocked("return")} submit={submitCare} refresh={refreshCare}
         />}
 
+        {!support && <>
         {/* GRID: LEFT ACTIVE SERVING CARD, RIGHT QUEUE LIST */}
         <div className="grid gap-8 lg:grid-cols-12">
           {/* LEFT: ACTIVE PATIENT CONSOLE (5 COLS) */}
@@ -946,7 +956,7 @@ function Workspace() {
                     {activePatient.status === "called" && (
                       <button type="button"
                         onClick={() => handleUpdateStatus(activePatient.id, "consult")}
-                        disabled={actionLoading}
+                        disabled={actionLoading || blocked("consult")}
                         className="w-full rounded-xl bg-primary py-3.5 text-xs font-bold text-white shadow-lg shadow-emerald-200 transition hover:bg-primary-hover disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t("doctor.btnStartConsult")}
@@ -956,9 +966,9 @@ function Workspace() {
                     {session?.role === "staff" && activePatient.status === "consulting" &&
                       activePatient.department === selectedDept && !confirmTarget && <Aftercare
                         key={`${activePatient.id}:${activePatient.department}:${activePatient.token_number}:${careRevision}`}
-                        visit={activePatient} departments={departments} busy={actionLoading} refresh={refreshCare} save={saveAftercare}
+                        visit={activePatient} departments={departments} busy={actionLoading || blocked("plan")} refresh={refreshCare} save={saveAftercare}
                       >
-                        <CareSend visit={activePatient} departments={departments} busy={actionLoading} submit={submitCare} />
+                        <CareSend visit={activePatient} departments={departments} busy={actionLoading || blocked("send")} submit={submitCare} />
                       </Aftercare>}
                     {activePatient.status === "consulting" && (
                       <button type="button"
@@ -966,7 +976,7 @@ function Workspace() {
                           confirmTriggerRef.current = e.currentTarget;
                           setConfirmTarget({ patientId: activePatient.id, action: "complete" });
                         }}
-                        disabled={actionLoading}
+                        disabled={actionLoading || blocked("complete")}
                         className="w-full rounded-xl bg-blue-600 py-3.5 text-xs font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t("doctor.btnComplete")}
@@ -979,7 +989,7 @@ function Workspace() {
                           confirmTriggerRef.current = e.currentTarget;
                           setConfirmTarget({ patientId: activePatient.id, action: "skip" });
                         }}
-                        disabled={actionLoading}
+                        disabled={actionLoading || blocked("skip")}
                         className="flex-1 rounded-xl border border-border bg-surface py-2.5 text-xs font-bold text-ink-muted hover:bg-canvas transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                       >
                         {t("doctor.btnSkip")}
@@ -1054,7 +1064,7 @@ function Workspace() {
 
               <button type="button"
                 onClick={handleCallNext}
-                disabled={actionLoading || waitingPatients.length === 0}
+                disabled={blocked("call") || actionLoading || waitingPatients.length === 0}
                 aria-busy={actionLoading}
                 className="mt-4 w-full rounded-2xl bg-blue-600 py-4 text-sm font-black text-white shadow-xl shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
@@ -1147,7 +1157,7 @@ function Workspace() {
                                   </span>
                                 )}
                               </div>
-                              {session?.role === "staff" && <PriorityReview
+                              {!blocked("priority") && session?.role === "staff" && <PriorityReview
                                 key={patient.priority}
                                 current={patient.priority}
                                 identity={`#${patient.token_number} ${patient.name}`}
@@ -1160,7 +1170,7 @@ function Workspace() {
                           <div className="flex items-center gap-2 shrink-0">
                             <button type="button"
                               onClick={() => handleUpdateStatus(patient.id, "call")}
-                              disabled={actionLoading}
+                              disabled={actionLoading || blocked("call")}
                               className="rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {t("doctor.btnCallNow")}
@@ -1220,7 +1230,7 @@ function Workspace() {
                               patient.status === "cancelled") && (
                               <button type="button"
                                 onClick={() => handleUpdateStatus(patient.id, "requeue")}
-                                disabled={actionLoading}
+                                disabled={actionLoading || blocked("requeue")}
                                 className="rounded-lg border border-blue-200 bg-blue-50/60 px-2.5 py-1 text-xs font-bold text-blue-700 transition hover:bg-blue-100 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                                 title={t("doctor.requeueTitle")}
                               >
@@ -1237,6 +1247,7 @@ function Workspace() {
             </div>
           </div>
         </div>
+        </>}
       </div>
       </main>
     </>

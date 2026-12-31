@@ -4,6 +4,7 @@ import PhoneField, { usePhoneCountry } from "@/components/PhoneField";
 import AppointmentDesk from "@/components/AppointmentDesk";
 import TicketScanner from "@/components/TicketScanner";
 import { patientPhone } from "@/lib/phone";
+import { useDuty } from "@/lib/DutyGate";
 import PortalGuard from "@/lib/PortalGuard";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -88,11 +89,13 @@ const familyConsent = {
 };
 
 function Workspace() {
+  const duty = useDuty();
+  const canIssue = duty?.job === "desk" && !duty.blocked.includes("visits");
   const router = useRouter();
   const { t, locale } = useI18n();
   const clinical = usePortalSession()?.role === "staff";
 
-  const [service, setService] = useState("general");
+  const [service, setService] = useState(duty?.department ?? "general");
   const [rooms, setRooms] = useState<RoomInfo[]>([]);
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [awaiting, setAwaiting] = useState<ReceptionVisit[]>([]);
@@ -156,10 +159,22 @@ function Workspace() {
       ]);
       // A fetch for an older service (or after unmount) must not overwrite state.
       if (seq !== refreshSeq.current) return;
+      // The live snapshot covers the entire hospital. Only request patient
+      // queues for rooms returned by the authenticated room directory.
+      const ids = new Set(roomList.map((room) => room.id));
+      const codes = new Set(roomList.map((room) => room.code));
       setRooms(roomList);
-      setSnapshot(snap);
+      setSnapshot({
+        ...snap,
+        rooms: snap.rooms.filter((room) => ids.has(room.room_id)),
+        eligible_rooms: snap.eligible_rooms.filter((room) => ids.has(room.room_id)),
+        recommended_room_code: snap.recommended_room_code && codes.has(snap.recommended_room_code)
+          ? snap.recommended_room_code : null,
+      });
       setAwaiting(waitingList);
-      setSuggestions(suggestionData?.suggestions ?? []);
+      setSuggestions((suggestionData?.suggestions ?? []).filter(
+        (item) => codes.has(item.source_room_code) && codes.has(item.target_room_code),
+      ));
       setLoadError(null);
       setLastRefreshed(new Date());
     } catch (err) {
@@ -197,7 +212,7 @@ function Workspace() {
 
   async function handleIntake(event: React.FormEvent) {
     event.preventDefault();
-    if (busyRef.current || needsReview) return;
+    if (!canIssue || busyRef.current || needsReview) return;
     const canonicalPhone = patientPhone(phone, country);
     if (!canonicalPhone) {
       setBanner({ text: t("verify.errorPhone"), kind: "error" });
@@ -395,9 +410,6 @@ function Workspace() {
             <Link href="/reception/twin" className="inline-flex min-h-6 items-center text-blue-600 hover:text-info font-bold">
               {t("rooms.navTwin")}
             </Link>
-            <Link href="/doctor/room" className="inline-flex min-h-6 items-center hover:text-blue-600">
-              {t("rooms.navDoctorRoom")}
-            </Link>
             <LanguageSwitcher className="shrink-0" />
             <button
               type="button"
@@ -414,8 +426,8 @@ function Workspace() {
       </header>
 
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-8" aria-busy={busy || loading}>
-        {clinical && <TicketScanner />}
-        {clinical && <AppointmentDesk />}
+        {clinical && !duty?.blocked.includes("verify") && <TicketScanner />}
+        {duty?.job === "desk" && !duty.blocked.includes("check-in") && <AppointmentDesk />}
         {banner && (
           <div
             ref={bannerRef}
@@ -485,7 +497,7 @@ function Workspace() {
         )}
 
         <div className="grid gap-8 lg:grid-cols-12">
-          <section id="reception-intake" tabIndex={-1} className="scroll-mt-24 min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
+          {canIssue && <section id="reception-intake" tabIndex={-1} className="scroll-mt-24 min-w-0 lg:col-span-4 rounded-3xl border border-border bg-surface p-6 shadow-sm h-fit">
             <h2 className="text-sm font-black text-slate-950">{t("reception.issueToken")}</h2>
             <p className="mt-1 text-xs text-ink-subtle">
               {t("reception.issueHint")}
@@ -527,7 +539,7 @@ function Workspace() {
                   </label>
                   <select
                     id="reception-priority"
-                    disabled={!clinical || busy}
+                    disabled={!!duty || !clinical || busy}
                     name="priority"
                     value={priority}
                     onChange={(e) => setPriority(e.target.value)}
@@ -572,7 +584,7 @@ function Workspace() {
                 <select
                   id="reception-service"
                   name="service"
-                  value={service}
+                  value={service} disabled={!!duty}
                   onChange={(e) => { resetMove(); setService(e.target.value); }}
                   className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                 >
@@ -589,15 +601,15 @@ function Workspace() {
               </label>}
               <button
                 type="submit"
-                disabled={busy || needsReview}
+                disabled={busy || !canIssue || needsReview}
                 className="w-full rounded-xl bg-blue-600 py-3 text-xs font-bold text-white shadow-md shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50"
               >
                 {busy ? t("reception.working") : t("reception.issueButton")}
               </button>
             </form>
-          </section>
+          </section>}
 
-          <section className="min-w-0 lg:col-span-8 space-y-6">
+          <section className={`min-w-0 space-y-6 ${canIssue ? "lg:col-span-8" : "lg:col-span-12"}`}>
             <div className="rounded-3xl border border-border bg-surface p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -612,7 +624,7 @@ function Workspace() {
                   {t("admin.colService")}{" "}
                   <select
                     aria-label={t("reception.serviceFilterAria")}
-                    value={service}
+                    value={service} disabled={!!duty}
                     onChange={(e) => { resetMove(); setService(e.target.value); }}
                     className="ml-2 min-h-11 rounded-lg border border-border px-2 py-1.5 text-xs font-semibold focus:border-blue-500 focus:outline-none"
                   >
@@ -668,7 +680,7 @@ function Workspace() {
                           priority: priorityLabel,
                           time: formatClock(visit.created_at) || "—",
                         })}
-                        <CancelControl visit={visit} busy={busy} onConfirm={(v) => void handleCancel(v)} />
+                        <CancelControl visit={visit} busy={busy || !!duty?.blocked.includes("cancel")} onConfirm={(v) => void handleCancel(v)} />
                       </span>
                     </li>
                     );
@@ -733,7 +745,7 @@ function Workspace() {
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
                             type="button"
-                            disabled={busy || !room.eligible || !selectedVisit || !!transferVisitRow || isSource}
+                            disabled={busy || duty?.blocked.includes("assignments") || !room.eligible || !selectedVisit || !!transferVisitRow || isSource}
                             onClick={() => void handleAssign(room)}
                             className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700 disabled:opacity-40"
                           >
@@ -798,6 +810,7 @@ function Workspace() {
                   </span>
                   <button
                     type="button"
+                    disabled={duty?.blocked.includes("transfer")}
                     onClick={() => applySuggestion(s)}
                     className="min-h-11 rounded-lg border border-blue-200 bg-surface px-2 py-1 font-bold text-info hover:bg-blue-100"
                   >
@@ -817,7 +830,7 @@ function Workspace() {
           </p>
           {receipt && <TransferReceipt key={receipt.assignment} receipt={receipt} />}
           {suggested && <SourceFilter code={suggested.source_room_code} clear={resetMove} />}
-          {transferFrom && transferVisitRow && <DeskTransfer key={transferVisitRow.id}
+          {!duty?.blocked.includes("transfer") && transferFrom && transferVisitRow && <DeskTransfer key={transferVisitRow.id}
             source={transferFrom} visit={transferVisitRow} rooms={allRooms}
             suggested={suggested?.target_room_code} busy={busy}
             confirm={handleTransfer} cancel={resetMove} />}
@@ -851,6 +864,7 @@ function WaitingTransfers({
   onTransfer: (visit: ReceptionVisit) => void;
   onCancel: (visit: ReceptionVisit) => void;
 }) {
+  const duty = useDuty();
   const { t } = useI18n();
   const [queues, setQueues] = useState<Record<number, ReceptionVisit[]>>({});
   const [error, setError] = useState<string | null>(null);
@@ -950,11 +964,11 @@ function WaitingTransfers({
                     #{visit.token_number} {visit.name}
                   </span>
                   <span className="flex shrink-0 gap-1.5">
-                    <button type="button" disabled={busy} onClick={() => onTransfer(visit)}
+                    <button type="button" disabled={busy || duty?.blocked.includes("transfer")} onClick={() => onTransfer(visit)}
                       className="min-h-11 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 font-bold text-info hover:bg-blue-100 disabled:opacity-50">
                       {t("reception.transferAction")}
                     </button>
-                    <CancelControl visit={visit} busy={busy} onConfirm={onCancel} />
+                    <CancelControl visit={visit} busy={busy || !!duty?.blocked.includes("cancel")} onConfirm={onCancel} />
                   </span>
                 </li>
               ))}

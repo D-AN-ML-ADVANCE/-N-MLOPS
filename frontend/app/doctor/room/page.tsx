@@ -1,5 +1,6 @@
 "use client";
 
+import { useDuty } from "@/lib/DutyGate";
 import PortalGuard from "@/lib/PortalGuard";
 
 /**
@@ -18,7 +19,6 @@ import { signOutPortalSession } from "@/lib/auth";
 import { formatClock } from "@/lib/format";
 import { PRIORITY_KEYS, useI18n, VISIT_STATUS_KEYS, type TranslationKey } from "@/lib/i18n";
 import {
-  completeClinicalStep,
   createClinicalOrder,
   errorText,
   getClinicalOrders,
@@ -46,6 +46,7 @@ export default function DoctorRoomPage() {
 }
 
 function Workspace() {
+  const duty = useDuty();
   const router = useRouter();
   const { t } = useI18n();
   const tRef = useRef(t);
@@ -73,7 +74,7 @@ function Workspace() {
   };
 
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
-  const [roomId, setRoomId] = useState<number | null>(null);
+  const [roomId, setRoomId] = useState<number | null>(duty?.room_id ?? null);
   const [queue, setQueue] = useState<ReceptionVisit[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -88,12 +89,13 @@ function Workspace() {
   // on every successful poll).
   const hasSnapshotRef = useRef(false);
 
+  const service = duty?.department ?? "general";
   const refresh = useCallback(async () => {
     if (activeReq.current !== 0) return;
     const req = ++reqSeq.current;
     activeReq.current = req;
     try {
-      const snap = await getSnapshot("general");
+      const snap = await getSnapshot(service);
       if (reqSeq.current !== req) return;
       setSnapshot(snap);
       hasSnapshotRef.current = true;
@@ -121,7 +123,7 @@ function Workspace() {
         setLoading(false);
       }
     }
-  }, [roomId]);
+  }, [roomId, service]);
 
   useEffect(() => {
     // Supersede any in-flight poll from the previous room so a new selection
@@ -164,14 +166,14 @@ function Workspace() {
 
   useEffect(() => {
     const nextId = activeVisit?.id ?? null;
-    if (clinicalVisitId.current === nextId) return;
+    if (duty?.job !== "doctor") return;
     clinicalVisitId.current = nextId;
     setClinicalSteps([]);
     setClinicalLoadedFor(null);
     setClinicalNote("");
     if (nextId === null) return;
     let cancelled = false;
-    void (async () => {
+    const loadOrders = async () => {
       try {
         const orders = await getClinicalOrders(nextId);
         if (!cancelled && clinicalVisitId.current === nextId) {
@@ -183,11 +185,14 @@ function Workspace() {
           setBanner({ text: errorText(err, tRef.current("doctorRoom.errorLoad"), tRef.current), kind: "error" });
         }
       }
-    })();
+    };
+    void loadOrders();
+    const timer=setInterval(loadOrders,10000);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
-  }, [activeVisit?.id]);
+  }, [activeVisit?.id, duty?.job]);
 
   /** Serialize mutating actions: guards a fast double click before re-render. */
   async function withBusy(action: () => Promise<void>) {
@@ -211,19 +216,6 @@ function Workspace() {
         setBanner({ text: t("doctorRoom.stepCreated", { id: step.id }), kind: "success" });
       } catch (err) {
         setBanner({ text: errorText(err, t("doctorRoom.errorCreateStep"), t), kind: "error" });
-      }
-    });
-  }
-
-  async function handleCompleteClinical(stepId: number) {
-    await withBusy(async () => {
-      setBanner(null);
-      try {
-        const done = await completeClinicalStep(stepId);
-        setClinicalSteps((s) => s.map((x) => (x.id === stepId ? { ...x, ...done } : x)));
-        setBanner({ text: t("doctorRoom.stepCompleted", { id: stepId }), kind: "success" });
-      } catch (err) {
-        setBanner({ text: errorText(err, t("doctorRoom.errorCompleteStep"), t), kind: "error" });
       }
     });
   }
@@ -355,7 +347,7 @@ function Workspace() {
             className="mt-2 min-h-11 w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm font-semibold focus:border-blue-500 focus:outline-none"
           >
             <option value="">{t("doctorRoom.selectRoom")}</option>
-            {(snapshot?.rooms ?? []).map((room) => (
+            {(snapshot?.rooms ?? []).filter(room=>!duty||room.room_id===duty.room_id).map((room) => (
               <option key={room.room_id} value={room.room_id}>
                 {t("doctorRoom.roomOption", {
                   code: room.code,
@@ -398,7 +390,7 @@ function Workspace() {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {activeVisit.status === "called" && (
+                    {duty?.job === "doctor" && !duty.blocked.includes("consult") && activeVisit.status === "called" && (
                       <button
                         type="button"
                         disabled={busy}
@@ -410,7 +402,7 @@ function Workspace() {
                     )}
                     <button
                       type="button"
-                      disabled={busy || hasPendingClinical}
+                      disabled={duty?.job !== "doctor" || duty.blocked.includes("complete") || busy || hasPendingClinical}
                       aria-describedby={hasPendingClinical ? "complete-clinical-reason" : undefined}
                       title={hasPendingClinical ? t("doctorRoom.clinicalHint") : undefined}
                       onClick={() => void handleEvent(activeVisit.id, "complete")}
@@ -420,14 +412,14 @@ function Workspace() {
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || duty?.blocked.includes("skip")}
                       onClick={() => void handleEvent(activeVisit.id, "skip")}
                       className="inline-flex min-h-11 items-center rounded-xl border border-border bg-surface px-4 py-2.5 text-xs font-bold text-ink-muted hover:bg-slate-50 disabled:opacity-50"
                     >
                       {t("doctorRoom.skip")}
                     </button>
                   </div>
-                  {hasPendingClinical && (
+                  {duty?.job === "doctor" && hasPendingClinical && (
                     <p
                       id="complete-clinical-reason"
                       className="text-[11px] font-semibold"
@@ -443,16 +435,12 @@ function Workspace() {
                         {clinicalSteps.map((s) => (
                           <li key={s.id} className="flex items-center justify-between gap-2">
                             <span>#{s.id} {s.type ?? "lab"}{s.note ? ` · ${s.note}` : ""} · {stepStatusLabel(s.status)}</span>
-                            {s.status !== "done" && s.status !== "completed" && (
-                              <button type="button" disabled={busy} onClick={() => void handleCompleteClinical(s.id)}
-                                className="inline-flex min-h-11 items-center rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 font-bold text-success disabled:opacity-50">{t("doctorRoom.completeStep")}</button>
-                            )}
                             <span>{s.completed_by ? t("doctorRoom.by", { who: s.completed_by }) : ""}</span>
                           </li>
                         ))}
                       </ul>
                     )}
-                    <div className="mt-3 flex gap-2">
+                    {duty?.job === "doctor" && !duty.blocked.includes("orders") && <div className="mt-3 flex gap-2">
                       <input
                         name="note"
                         value={clinicalNote}
@@ -463,7 +451,7 @@ function Workspace() {
                       />
                       <button type="button" disabled={busy} onClick={() => void handleCreateClinical(activeVisit.id)}
                         className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">{t("doctorRoom.addLabOrder")}</button>
-                    </div>
+                    </div>}
                   </div>
                 </div>
               ) : (
@@ -497,7 +485,7 @@ function Workspace() {
                       </span>
                       <button
                         type="button"
-                        disabled={busy || Boolean(activeVisit)}
+                        disabled={busy || duty?.blocked.includes("call") || Boolean(activeVisit)}
                         aria-describedby={activeVisit ? "doctor-call-blocked-reason" : undefined}
                         title={activeVisit ? t("doctorRoom.waitingHint") : undefined}
                         onClick={() => void handleEvent(visit.id, "call")}

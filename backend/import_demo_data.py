@@ -96,7 +96,7 @@ SERVICES = {
     },
 }
 
-HOSPITAL_TIMEZONE = timezone(timedelta(hours=5, minutes=30))
+HOSPITAL_TIMEZONE = timezone(timedelta(hours=7))
 
 
 class DemoDataError(RuntimeError):

@@ -1,13 +1,14 @@
 "use client";
 
 import EmployeeAccounts from "@/components/EmployeeAccounts";
+import Operations from "./Operations";
 import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { API_BASE_URL } from "@/lib/api";
-import { formatClock } from "@/lib/format";
+import { formatClock, hospitalDate } from "@/lib/format";
 import { signOutPortalSession, portalFetch } from "@/lib/auth";
 import { classifyFailure } from "@/lib/fetch-state";
 import SkipLink from "@/components/SkipLink";
@@ -369,7 +370,7 @@ function Workspace() {
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `queueless-today-${new Date().toISOString().slice(0, 10)}.csv`;
+      link.download = `queueless-today-${hospitalDate()}.csv`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -528,6 +529,7 @@ function Workspace() {
         </div>
       </header>
       <PortalNavigation />
+      <Operations />
       <EmployeeAccounts />
 
       {/* DASHBOARD CONTAINER */}
@@ -711,7 +713,7 @@ function Workspace() {
                       {t("admin.waitingHint", { n: fmtMetric(item.waiting), m: fmtMetric(item.avg_wait_minutes) })}
                     </span>
                     <Link
-                      href="/doctor"
+                      href="/hospital"
                       className="inline-flex min-h-6 items-center rounded-lg bg-warning px-3 py-1 text-xs font-bold text-white hover:bg-amber-900 transition motion-reduce:transition-none"
                     >
                       {t("admin.manageOpd")}
@@ -996,7 +998,7 @@ function Workspace() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <Link
-                        href="/doctor"
+                        href="/hospital"
                         className="rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-canvas transition shadow-sm"
                       >
                         {t("admin.openConsole")}
