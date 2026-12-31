@@ -3,6 +3,7 @@
 from collections import defaultdict
 from datetime import timedelta
 from statistics import mean
+from typing import Literal
 
 import wait_model
 from accounts import Mutation, verify_admin
@@ -13,8 +14,23 @@ from models.department import Department
 from models.patient import Patient
 from models.room_twin import Assignment, ClinicalStep, Room, RoomService, RoomShift, RoomState
 from models.user import User
-from permissions import JOBS, Audit, Duty, Restriction, StaffProfile, active, blocked, functions, log, now
+from permissions import (
+    JOBS,
+    Audit,
+    Duty,
+    DutyReceipt,
+    Restriction,
+    StaffProfile,
+    active,
+    blocked,
+    coverage,
+    functions,
+    handover_load,
+    log,
+    now,
+)
 from rooms_api import _bump_room_version, _today_start_utc
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/operations")
@@ -34,6 +50,7 @@ def me(claims=staff, db: Session = session):
     if not row:
         return {"duty": None}
     duty, shift, room = row
+    receipt = db.get(DutyReceipt, duty.id)
     return {
         "duty": dict(
             job=duty.job,
@@ -44,7 +61,8 @@ def me(claims=staff, db: Session = session):
             department=duty.department,
             shift=shift.id,
             end=utc(shift.close_at),
-            ready=bool(shift.checked_in_at),
+            ready=bool(receipt),
+            workload=receipt.workload if receipt else handover_load(db, duty, room.id),
         )
     }
 
@@ -52,7 +70,7 @@ def me(claims=staff, db: Session = session):
 @router.get("/orders")
 def orders(claims=staff, db: Session = session):
     row = active(db, int(claims["sub"]))
-    if not row or row[0].job != "lab" or not row[1].checked_in_at:
+    if not row or row[0].job != "lab" or not db.get(DutyReceipt, row[0].id):
         raise HTTPException(403, "Chỉ dành cho kỹ thuật viên trực phòng.")
     duty, _, room = row
     entries = (
@@ -81,6 +99,7 @@ def board(days: int = period, claims=admin, db: Session = session):
     for service in db.query(RoomService):
         services[service.room_id].add(service.service_code)
     waiting = defaultdict(list)
+    today = _today_start_utc()
     stats = defaultdict(list)
     visits = (
         db.query(Patient.department, Patient.created_at, Patient.called_at, Patient.status, Assignment.room_id)
@@ -89,13 +108,19 @@ def board(days: int = period, claims=admin, db: Session = session):
     )
     for dept, created, called, status, room_id in visits:
         stats[dept].append((status, (called - created).total_seconds() / 60 if called and called >= created else None))
-        if status == "waiting" and room_id:
+        if status == "waiting" and room_id and today <= created <= instant:
             waiting[room_id].append(created)
     profiles = {x.employee: x.job for x in db.query(StaffProfile)}
     limits = {
         x.duty_id: x.blocked
         for x in db.query(Restriction).join(Duty, Duty.id == Restriction.duty_id).filter(Duty.ended.is_(None))
     }
+    receipts = dict(
+        db.query(DutyReceipt.duty_id, DutyReceipt.accepted)
+        .join(Duty, Duty.id == DutyReceipt.duty_id)
+        .filter(Duty.ended.is_(None))
+        .all()
+    )
     roster = defaultdict(list)
     for duty in (
         db.query(Duty)
@@ -106,12 +131,14 @@ def board(days: int = period, claims=admin, db: Session = session):
         roster[duty.shift].append(
             dict(
                 id=duty.id,
+                accepted=utc(receipts[duty.id]) if duty.id in receipts else None,
                 blocked=limits.get(duty.id, []),
                 employee=duty.employee,
                 job=duty.job,
                 department=duty.department,
             )
         )
+    staffed = coverage(db, list(roster))
     for shift, room, state in (
         db.query(RoomShift, Room, RoomState)
         .join(Room, Room.id == RoomShift.room_id)
@@ -119,9 +146,20 @@ def board(days: int = period, claims=admin, db: Session = session):
         .filter(RoomShift.status == "open", RoomShift.close_at > instant, Room.is_active.is_(True))
         .order_by(RoomShift.open_at)
     ):
-        queue = waiting[room.id]
+        queue = waiting.pop(room.id, []) if shift.open_at <= instant else []
         oldest = int((instant - min(queue)).total_seconds() / 60) if queue else 0
         codes = services[room.id] | ({room.department_code} if room.department_code else set())
+        issues = []
+        if shift.open_at <= instant:
+            missing = codes - staffed.get(shift.id, set())
+            if missing:
+                issues.append("Thiếu bác sĩ đủ quyền đã nhận ca tại " + ", ".join(sorted(missing)))
+            if not shift.accepts_new:
+                issues.append("Đang tạm dừng phân lượt mới")
+            if len(queue) >= 10 or oldest >= 30:
+                issues.append("Quá tải")
+            if queue and shift.close_at <= instant + timedelta(minutes=15):
+                issues.append("Sắp hết ca, cần bàn giao hàng chờ")
         shifts.append(
             dict(
                 id=shift.id,
@@ -129,7 +167,9 @@ def board(days: int = period, claims=admin, db: Session = session):
                 start=utc(shift.open_at),
                 end=utc(shift.close_at),
                 current=shift.open_at <= instant,
-                checked=bool(shift.checked_in_at),
+                checked=bool(staffed.get(shift.id)),
+                issues=issues,
+                covered=sorted(staffed.get(shift.id, set())),
                 accepting=shift.accepts_new,
                 version=state.version if state else 0,
                 waiting=len(queue),
@@ -153,6 +193,8 @@ def board(days: int = period, claims=admin, db: Session = session):
                 p90=round(waits[(9 * len(waits) - 1) // 10], 1) if waits else None,
             )
         )
+    events = db.query(Audit).filter(Audit.at >= start)
+    outcomes = dict(events.with_entities(Audit.outcome, func.count(Audit.id)).group_by(Audit.outcome).all())
     history = [
         dict(
             at=utc(a.at),
@@ -161,7 +203,7 @@ def board(days: int = period, claims=admin, db: Session = session):
             target=a.target,
             outcome=a.outcome,
         )
-        for a in db.query(Audit).order_by(Audit.id.desc()).limit(100)
+        for a in events.order_by(Audit.id.desc()).limit(100)
     ]
     return dict(
         jobs=JOBS,
@@ -175,6 +217,12 @@ def board(days: int = period, claims=admin, db: Session = session):
         departments=departments,
         report=report,
         audit=history,
+        unstaffed=[
+            dict(room=r.code, waiting=len(waiting[r.id])) for r in db.query(Room).filter(Room.id.in_(list(waiting)))
+        ]
+        if waiting
+        else [],
+        activity=dict(total=sum(outcomes.values()), denied=outcomes.get("denied", 0)),
         models=wait_model.list_models(db),
     )
 
@@ -257,6 +305,11 @@ def assign(body: Roster, claims=admin, db: Session = session):
     duty = Duty(employee=user.id, shift=shift.id, job=body.job, department=body.department)
     db.add(duty)
     db.flush()
+    if body.replace and old.employee == user.id:
+        prior = db.get(DutyReceipt, old.id)
+        if prior:
+            db.add(DutyReceipt(duty_id=duty.id, accepted=prior.accepted, workload=prior.workload))
+    _bump_room_version(db, shift.room_id)
     if restrictions:
         db.add(Restriction(duty_id=duty.id, blocked=sorted(restrictions)))
     if body.job == "doctor":
@@ -282,7 +335,31 @@ def end_duty(body: EndDuty, claims=admin, db: Session = session):
     if not duty:
         raise HTTPException(409, "Phân công không còn hiệu lực.")
     duty.ended = now()
+    _bump_room_version(db, db.get(RoomShift, duty.shift).room_id)
     log(db, actor, "end duty", f"#{duty.shift} {duty.job} {duty.employee}")
+    db.commit()
+    return {"ok": True}
+
+
+class CancelShift(Mutation):
+    shift: int
+    version: int
+
+
+@router.post("/cancel-shift")
+def cancel_shift(body: CancelShift, claims=admin, db: Session = session):
+    actor = verify_admin(db, claims, body)
+    shift = db.query(RoomShift).filter_by(id=body.shift, status="open").with_for_update().first()
+    instant = now()
+    if not shift or shift.open_at <= instant or shift.checked_in_at:
+        raise HTTPException(409, "Chỉ hủy được ca chưa bắt đầu và chưa nhận.")
+    _bump_room_version(db, shift.room_id, body.version)
+    shift.status = "closed"
+    shift.accepts_new = False
+    ended = (
+        db.query(Duty).filter_by(shift=shift.id, ended=None).update({Duty.ended: instant}, synchronize_session=False)
+    )
+    log(db, actor, "shift.cancel", f"#{shift.id} room={shift.room_id} duties={ended}")
     db.commit()
     return {"ok": True}
 
@@ -291,6 +368,7 @@ class Intake(Mutation):
     shift: int
     version: int
     accepting: bool
+    reason: Literal["overload", "equipment", "staff", "resolved", "other"] = "other"
 
 
 @router.post("/intake")
@@ -301,7 +379,7 @@ def intake(body: Intake, claims=admin, db: Session = session):
         raise HTTPException(409, "Ca không hoạt động.")
     _bump_room_version(db, shift.room_id, body.version)
     shift.accepts_new = body.accepting
-    log(db, actor, "resume" if body.accepting else "pause", shift.id)
+    log(db, actor, "resume" if body.accepting else "pause", f"#{shift.id} room={shift.room_id} {body.reason}")
     db.commit()
     return {"ok": True}
 

@@ -120,7 +120,7 @@ type Account = {
   job?: string;
   protected: boolean;
 };
-type Mode = "create" | "reset" | "disable" | "rooms";
+type Mode = "profession" | "create" | "reset" | "disable" | "rooms";
 const input =
   "w-full min-h-11 rounded-xl border border-border-strong bg-surface px-3 text-base text-ink";
 const button =
@@ -146,7 +146,13 @@ export default function EmployeeAccounts() {
   const modal = useRef<HTMLDialogElement>(null);
   const seq = useRef(0);
   const submitting = useRef(false);
-  const title = { create: c[1], rooms: c[3], reset: c[4], disable: c[5] };
+  const title = {
+    profession: "Đổi chức danh",
+    create: c[1],
+    rooms: c[3],
+    reset: c[4],
+    disable: c[5],
+  };
   async function load() {
     const id = ++seq.current;
     fail("");
@@ -198,7 +204,7 @@ export default function EmployeeAccounts() {
             admin_pin: values.get("admin_pin"),
             rooms: values.getAll("rooms"),
             ...(user
-              ? { action: mode }
+              ? { action: mode, job: values.get("job") || undefined }
               : {
                   role: values.get("role"),
                   job: values.get("job") || undefined,
@@ -210,6 +216,10 @@ export default function EmployeeAccounts() {
       );
       if (id !== seq.current) return;
       if (!res.ok) {
+        if (res.status === 409) {
+          fail((await res.json()).detail);
+          return;
+        }
         fail(
           res.status === 403
             ? c[14]
@@ -306,9 +316,18 @@ export default function EmployeeAccounts() {
                       {(u.role !== "admin" || (data.owner && !u.protected)) &&
                         u.is_active && (
                           <div className="flex flex-wrap gap-2">
-                            {(["rooms", "reset", "disable"] as const)
-                              .filter(
-                                (m) => m !== "rooms" || u.role !== "admin",
+                            {(
+                              [
+                                "profession",
+                                "rooms",
+                                "reset",
+                                "disable",
+                              ] as const
+                            )
+                              .filter((m) =>
+                                m === "profession"
+                                  ? u.role === "staff"
+                                  : m !== "rooms" || u.role !== "admin",
                               )
                               .map((m) => (
                                 <button
@@ -380,6 +399,28 @@ export default function EmployeeAccounts() {
                   void submit(e.currentTarget);
                 }}
               >
+                {task.mode === "profession" && (
+                  <label className="block">
+                    Chức danh mới
+                    <select
+                      required
+                      name="job"
+                      className={input}
+                      defaultValue=""
+                    >
+                      <option value="">Chọn chức danh</option>
+                      {Object.entries(data?.jobs ?? {})
+                        .filter(([key]) => key !== task.user?.job)
+                        .map(([key, label]) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ))}
+                    </select>
+                    Cần bàn giao các ca trước khi đổi. Nhân viên sẽ phải đăng
+                    nhập lại.
+                  </label>
+                )}
                 {task.mode === "create" && (
                   <>
                     <label className="block">

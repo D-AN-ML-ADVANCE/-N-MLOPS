@@ -56,6 +56,7 @@ export type RoomSummary = {
 };
 
 export type RoomSnapshot = {
+  forecast?: { version: number; minutes: number; fallback: boolean };
   service: string;
   generated_at: string;
   recommended_room_code: string | null;

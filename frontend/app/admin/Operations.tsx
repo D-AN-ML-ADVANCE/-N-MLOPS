@@ -13,6 +13,7 @@ import {
 
 type Staff = { job?: string; id: number; name: string; code: string };
 type Duty = {
+  accepted: string | null;
   blocked: string[];
   id: number;
   employee: number;
@@ -20,6 +21,8 @@ type Duty = {
   department: string;
 };
 type Shift = {
+  covered: string[];
+  issues: string[];
   id: number;
   room: string;
   start: string;
@@ -35,6 +38,8 @@ type Shift = {
   duties: Duty[];
 };
 type Board = {
+  activity: { total: number; denied: number };
+  unstaffed: { room: string; waiting: number }[];
   staff: Staff[];
   jobs: Record<string, string>;
   functions: Record<string, Record<string, string>>;
@@ -58,6 +63,7 @@ type Board = {
   }[];
   models: {
     active: number;
+    monitoring: { samples: number; mae: number | null; alert: boolean } | null;
     forecasts: Record<string, number>;
     versions: {
       id: number;
@@ -127,7 +133,8 @@ function Roster({
           className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-blue-50 px-4 py-2 text-blue-950"
         >
           <span>
-            {name(d.employee)} · {board.jobs[d.job]} · {d.department}
+            {name(d.employee)} · {board.jobs[d.job]} · {d.department} ·{" "}
+            {d.accepted ? "Nhận lúc " + date(d.accepted) : "Chưa nhận ca"}
           </span>
           <button
             type="button"
@@ -320,7 +327,16 @@ export default function Operations() {
     function reload() {
       read(days, control.signal)
         .then((b) => {
-          if (!control.signal.aborted) setBoard(b);
+          if (!control.signal.aborted) {
+            setBoard(b);
+            choose(
+              (prev) =>
+                prev ||
+                Number(
+                  new URLSearchParams(window.location.search).get("shift"),
+                ),
+            );
+          }
         })
         .catch(() => {
           if (!control.signal.aborted) {
@@ -392,14 +408,18 @@ export default function Operations() {
     URL.revokeObjectURL(url);
   }
   return (
-    <section className="mx-auto my-5 max-w-7xl rounded-3xl border border-border bg-surface p-4 text-sm text-ink shadow-sm sm:p-6">
+    <section
+      id="operations"
+      className="mx-auto my-5 max-w-7xl rounded-3xl border border-border bg-surface p-4 text-sm text-ink shadow-sm sm:p-6"
+    >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold">Điều hành ngoại trú</h2>
           <p className="mt-1 text-ink-muted">
             {current.length} ca đang mở ·{" "}
-            {current.filter((s) => s.overloaded).length} phòng cần chú ý · Cập
-            nhật mỗi 30 giây
+            {current.filter((s) => s.issues.length).length +
+              (board?.unstaffed.length ?? 0)}{" "}
+            phòng cần chú ý · Cập nhật mỗi 30 giây
           </p>
         </div>
         <button className={input} onClick={refresh}>
@@ -436,14 +456,19 @@ export default function Operations() {
             e.preventDefault();
             if (busy) return;
             const form = e.currentTarget;
-            const pin = new FormData(form).get("pin");
+            const values = new FormData(form);
+            const pin = values.get("pin");
             form.reset();
             setBusy(true);
             try {
               const res = await portalFetch("/operations/" + change.path, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ ...change.payload, admin_pin: pin }),
+                body: JSON.stringify({
+                  ...change.payload,
+                  reason: values.get("reason") || undefined,
+                  admin_pin: pin,
+                }),
               });
               if (!res.ok) {
                 const err = await res.json();
@@ -464,6 +489,27 @@ export default function Operations() {
           }}
         >
           <strong>{change.label}</strong>
+          {change.path === "intake" && (
+            <select
+              name="reason"
+              aria-label="Lý do"
+              className={input}
+              required
+              defaultValue=""
+            >
+              <option value="">Chọn lý do</option>
+              {change.payload.accepting ? (
+                <option value="resolved">Đã xử lý</option>
+              ) : (
+                <>
+                  <option value="overload">Quá tải</option>
+                  <option value="equipment">Thiết bị</option>
+                  <option value="staff">Thiếu nhân lực</option>
+                </>
+              )}
+              <option value="other">Khác</option>
+            </select>
+          )}
           <input
             aria-label="PIN quản trị"
             className={input}
@@ -505,7 +551,8 @@ export default function Operations() {
                 {board.shifts.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.room} · {date(s.start)} – {date(s.end)} ·{" "}
-                    {s.checked ? "Đã nhận" : "Chưa nhận"}
+                    {s.duties.filter((d) => d.accepted).length}/
+                    {s.duties.length} đã nhận
                   </option>
                 ))}
               </select>
@@ -516,6 +563,25 @@ export default function Operations() {
               Lập ca tại Phòng khám
             </a>
           </div>
+          {shift && !shift.current && (
+            <button
+              className={input}
+              onClick={() =>
+                ask({
+                  path: "cancel-shift",
+                  label:
+                    "Hủy ca " +
+                    shift.room +
+                    " · " +
+                    date(shift.start) +
+                    " và thu hồi toàn bộ phân công",
+                  payload: { shift: shift.id, version: shift.version },
+                })
+              }
+            >
+              Hủy ca sắp tới
+            </button>
+          )}
           {shift && (
             <Roster
               key={shift.id + "-" + shift.duties.map((d) => d.id).join()}
@@ -535,6 +601,14 @@ export default function Operations() {
               Xem tải phòng →
             </a>
           </p>
+          {board.unstaffed.map((r) => (
+            <p className="my-2 text-red-700" key={r.room}>
+              {r.room} · {r.waiting} người chờ ngoài ca trực.{" "}
+              <a className="underline" href="/admin/rooms">
+                Kiểm tra lịch trực
+              </a>
+            </p>
+          ))}
           {!current.length && <p>Chưa có ca đang hoạt động.</p>}
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {current.map((s) => (
@@ -545,6 +619,14 @@ export default function Operations() {
                   : s.checked
                     ? "Đã nhận ca"
                     : "Chưa nhận ca"}
+                {s.issues.map((issue) => (
+                  <p className="text-amber-800" key={issue}>
+                    {issue}
+                  </p>
+                ))}
+                {s.covered.length > 0 && (
+                  <p>Bác sĩ sẵn sàng · {s.covered.join(", ")}</p>
+                )}
                 <p className="my-3">
                   {s.waiting} người chờ · Lâu nhất {minutes(s.oldest)}
                 </p>
@@ -644,7 +726,11 @@ export default function Operations() {
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
           />
-          <p className="my-2">100 sự kiện gần nhất</p>
+          <p className="my-2">
+            {days} ngày · {board.activity.total} sự kiện ·{" "}
+            {board.activity.denied} lần bị từ chối · Hiển thị tối đa 100 sự kiện
+            gần nhất
+          </p>
           {board.audit
             .filter((a) =>
               Object.values(a).join(" ").toLowerCase().includes(search),
@@ -700,6 +786,20 @@ export default function Operations() {
             >
               Tắt dự báo
             </button>
+          )}
+          {models.monitoring && (
+            <p
+              className={models.monitoring.alert ? "text-red-700" : "text-ink"}
+            >
+              Theo dõi v{models.active} sau huấn luyện trong 7 ngày gần nhất ·{" "}
+              {models.monitoring.samples} lượt đã gọi · MAE{" "}
+              {minutes(models.monitoring.mae)} ·{" "}
+              {models.monitoring.samples < 20
+                ? "Chưa đủ 20 mẫu để cảnh báo"
+                : models.monitoring.alert
+                  ? "Sai số tăng, cần xem lại phiên bản"
+                  : "Trong ngưỡng"}
+            </p>
           )}
           {Object.entries(models.forecasts).map(([dept, value]) => (
             <p key={dept}>

@@ -308,7 +308,7 @@ def _room_version(db: Session, room_id: int) -> int:
     return state.version if state else 0
 
 
-def _active_shift(db: Session, room_id: int, now: datetime) -> RoomShift | None:
+def _active_shift_query(db: Session, room_id: int, now: datetime):
     return (
         db.query(RoomShift)
         .filter(
@@ -318,8 +318,11 @@ def _active_shift(db: Session, room_id: int, now: datetime) -> RoomShift | None:
             RoomShift.close_at > now,
         )
         .order_by(RoomShift.open_at.desc())
-        .first()
     )
+
+
+def _active_shift(db: Session, room_id: int, now: datetime) -> RoomShift | None:
+    return _active_shift_query(db, room_id, now).first()
 
 
 def _room_service_fetch(db: Session, room_id: int, service_code: str):
@@ -388,6 +391,7 @@ def _summary_context(db: Session, room_ids: list[int], now: datetime) -> dict:
         .all()
     ):
         ctx["shifts"].setdefault(sh.room_id, sh)
+    ctx["coverage"] = permissions.coverage(db, [s.id for s in ctx["shifts"].values()])
     for svc in db.query(RoomService).filter(RoomService.room_id.in_(room_ids)).all():
         ctx["services"].setdefault(svc.room_id, []).append(svc)
     # Active assignments + their patients in ONE columns-only join
@@ -435,11 +439,16 @@ def _room_eligible(db: Session, room: Room, service_code: str, now: datetime):
     computation. Returns (eligible, summary_dict_or_None, shift). On
     ineligible the caller still needs the summary detail for its 409
     message - it calls _room_summary itself in that branch only."""
-    shift = _active_shift(db, room.id, now)
+    # Fetch the live shift and personal receipts together on the dispatch path.
+    duty = permissions.Duty
+    query = _active_shift_query(db, room.id, now).outerjoin(duty, duty.shift == RoomShift.id)
+    rows = permissions.with_receipts(query.add_columns(duty)).all()
+    shift = rows[0][0] if rows else None
+    ctx = {"coverage": permissions.coverage_rows(row[1:] for row in rows if row[1] is not None)}
     has_service, _avg = _room_service_fetch(db, room.id, service_code)
     eligible = bool(
         room.is_active and shift is not None and has_service and shift.accepts_new
-        and shift.checked_in_at is not None
+        and permissions.covered(db, shift, _normalize_service(service_code), ctx)
     )
     return eligible, shift
 
@@ -494,19 +503,20 @@ def _room_summary(db: Session, room: Room, service_code: str, now: datetime, dur
     elif called:
         remaining = avg
 
+    staffed = permissions.covered(db, shift, _normalize_service(service_code), ctx)
     eligible = (
         room.is_active
         and shift is not None
         and has_service
         and shift.accepts_new
-        and shift.checked_in_at is not None
+        and staffed
     )
 
     if shift is None:
         position = "closed"
     elif not shift.accepts_new:
         position = "paused"
-    elif shift.checked_in_at is None:
+    elif not staffed:
         position = "unconfirmed"
     elif consulting:
         position = "busy"
@@ -538,7 +548,7 @@ def _room_summary(db: Session, room: Room, service_code: str, now: datetime, dur
         "has_active_shift": shift is not None,
         "shift_id": shift.id if shift else None,
         "accepts_new": shift.accepts_new if shift else False,
-        "staff_checked_in": bool(shift and shift.checked_in_at is not None),
+        "staff_checked_in": staffed,
         "waiting_count": len(waiting),
         "called_token": called[0].token_number if called else None,
         "consulting_token": consulting[0].token_number if consulting else None,
@@ -614,6 +624,8 @@ def _durations_by_room(db: Session, service_code: str | None = None) -> dict:
 
 
 def _snapshot_payload(db: Session, service_code: str, now: datetime) -> dict:
+    from wait_model import forecast
+    estimate = forecast(db, _normalize_service(service_code), now)
     rooms = db.query(Room).filter(Room.is_active == True).all()  # noqa: E712
     durations_by_room = _durations_by_room(db, _normalize_service(service_code))
     ctx = _summary_context(db, [r.id for r in rooms], now)
@@ -632,6 +644,7 @@ def _snapshot_payload(db: Session, service_code: str, now: datetime) -> dict:
     return {
         "service": service_code,
         "generated_at": _iso(now),
+        **({"forecast":estimate} if estimate else {}),
         "recommended_room_code": eligible[0]["code"] if eligible else None,
         "eligible_rooms": eligible,
         "rooms": eligible + ineligible,
@@ -998,9 +1011,31 @@ def create_shift(payload: ShiftCreate, db: Session = Depends(get_db)):
 
 @router.post("/shifts/{shift_id}/check-in", dependencies=[Depends(require_role(*STAFF))])
 def check_in_shift(shift_id: int, db: Session = Depends(get_db)):
-    shift = db.query(RoomShift).filter(RoomShift.id == shift_id).first()
+    shift = db.query(RoomShift).filter(RoomShift.id == shift_id).with_for_update().first()
     if not shift:
         raise HTTPException(status_code=404, detail="Shift not found")
+    duty = db.info.get("duty")
+    if duty:
+        locked = db.query(permissions.Duty).filter_by(
+            id=duty.id, shift=shift.id, ended=None).with_for_update().first()
+        instant = _utcnow()
+        if not locked or shift.status != "open" or not shift.open_at <= instant < shift.close_at:
+            raise HTTPException(409, "Ca không còn hiệu lực.")
+        if not db.get(permissions.DutyReceipt, duty.id):
+            load = permissions.handover_load(db, duty, shift.room_id)
+            db.add(permissions.DutyReceipt(duty_id=duty.id, accepted=instant, workload=load))
+            permissions.log(db, duty.employee, "duty.accept", f"#{shift.id} {duty.job} {duty.department} {load or ''}")
+            if shift.checked_in_at is None:
+                shift.checked_in_at = instant
+            shift.last_signal_at = instant
+            try:
+                _bump_room_version(db, shift.room_id)
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                if not db.get(permissions.DutyReceipt, duty.id):
+                    raise HTTPException(409, "Phân công đã thay đổi.") from None
+        return _shift_out(shift)
     if shift.checked_in_at is not None:
         # Lane A: already checked in -> idempotent no-op ack, no extra bump.
         return _shift_out(shift)
@@ -2061,7 +2096,8 @@ def permission_matrix(db: Session = Depends(get_db)):
     instant = _utcnow()
     roster = db.query(permissions.Duty, RoomShift, User).join(
         RoomShift, RoomShift.id == permissions.Duty.shift).join(
-        User, User.id == permissions.Duty.employee).filter(
+        User, User.id == permissions.Duty.employee).join(
+        permissions.DutyReceipt, permissions.DutyReceipt.duty_id == permissions.Duty.id).filter(
         permissions.Duty.ended.is_(None), User.is_active.is_(True),
         RoomShift.open_at <= instant, RoomShift.close_at > instant, RoomShift.status == "open",
         RoomShift.checked_in_at.isnot(None))

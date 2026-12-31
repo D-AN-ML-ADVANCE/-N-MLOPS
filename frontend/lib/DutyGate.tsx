@@ -20,6 +20,12 @@ type Duty = {
   shift: number;
   end: string;
   ready: boolean;
+  workload?: {
+    waiting: number;
+    called: number;
+    consulting: number;
+    pending: number;
+  } | null;
 };
 const Assigned = createContext<Duty | null>(null);
 export const useDuty = () => useContext(Assigned);
@@ -97,6 +103,13 @@ export default function DutyGate({ children }: { children: ReactNode }) {
               ? duty.title + " · " + duty.room
               : "Chưa có phân công đang hiệu lực. Liên hệ quản trị để được xếp ca.")}
       </p>
+      {duty && !duty.ready && duty.workload && (
+        <p className="my-3">
+          Bàn giao khoa {duty.department} · {duty.workload.waiting} chờ ·{" "}
+          {duty.workload.called} đã gọi · {duty.workload.consulting} đang khám ·{" "}
+          {duty.workload.pending} chỉ định chờ
+        </p>
+      )}
       {duty && !duty.ready && (
         <button
           className="rounded-xl bg-blue-700 p-3 text-white"

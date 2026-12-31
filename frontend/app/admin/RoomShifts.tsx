@@ -8,13 +8,12 @@
  * - Create a logical room (code is stable, e.g. P101) with its services.
  * - Open a shift window for a room; the API rejects overlapping windows
  *   on the same room with 409 and keeps the original shift.
- * - Check in a freshly opened shift so the room becomes eligible.
+ * - Link to the roster for individual assignments.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
 import {
-  checkInShift,
   createRoom,
   createShift,
   errorText,
@@ -190,23 +189,6 @@ export default function RoomShifts() {
       } catch (err) {
         setMessage({
           text: errorText(err, t("roomShifts.errorOpenShift"), t),
-          kind: "error",
-        });
-      }
-    });
-  }
-
-  async function handleCheckIn() {
-    if (!lastShift || lastShift.checked_in_at) return;
-    await withBusy(async () => {
-      setMessage(null);
-      try {
-        const checked = await checkInShift(lastShift.id);
-        setLastShift(checked);
-        setMessage({ text: t("roomShifts.checkedIn", { id: checked.id }), kind: "success" });
-      } catch (err) {
-        setMessage({
-          text: errorText(err, t("roomShifts.errorCheckIn"), t),
           kind: "error",
         });
       }
@@ -432,14 +414,11 @@ export default function RoomShifts() {
               >
                 {t("roomShifts.openButton")}
               </button>
-              <button
-                type="button"
-                disabled={busy || !lastShift || Boolean(lastShift.checked_in_at)}
-                onClick={() => void handleCheckIn()}
-                className="inline-flex min-h-11 items-center rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
-              >
-                {t("roomShifts.checkInLatest")}
-              </button>
+              {lastShift && (
+                <a href={`/admin?shift=${lastShift.id}#operations`} className="p-3 font-semibold underline">
+                  Phân công nhân viên
+                </a>
+              )}
             </div>
             {lastShift && (
               <p className="text-xs text-ink-subtle">

@@ -1,15 +1,15 @@
-# Điều hành ngoại trú trên nhánh devv-tien
+# Điều hành ngoại trú
 
 ## Dùng thử với dữ liệu giả lập
 
 1. Đăng nhập quản trị, vào `/admin` → **Tài khoản** để cấp mã cho nhân viên và chọn đúng chức danh. Xem [quy trình cấp Admin phụ](PORTAL-ACCESS.md) nếu cần thêm quản trị viên. Quyền bản đồ chỉ mở cửa trong mô phỏng.
 2. Vào `/admin/rooms` để tạo phòng có dịch vụ và lập ca. Ví dụ dùng P101 và P102 cùng dịch vụ `general`. Kiểm tra giờ trên thiết bị khi chọn thời điểm. API lưu giờ UTC.
 3. Quay lại `/admin` → **Điều hành ngoại trú** → **Ca & nhân sự**. Chọn ca, mã nhân viên, chức danh, khoa và xác nhận bằng PIN quản trị. Có thể xếp nhiều người trên một ca. Một nhân viên chỉ được nhận một phân công tại một thời điểm.
-4. Mở hồ sơ trình duyệt riêng cho từng người dùng. Đăng nhập ở `/login/staff`. Nếu phòng chưa có người nhận ca, chọn **Nhận ca**. Trạng thái nhận ca dùng chung cho phòng như UC05. Nhân viên chưa được phân công sẽ thấy màn hình chờ.
-5. Dùng **Bàn giao** để thay người trong cùng chức danh và khoa. Người nhận có hiệu lực ngay trong ca đang chạy. Ca tương lai có hiệu lực từ giờ bắt đầu. **Thu hồi** chấm dứt phân công mà không chuyển bệnh nhân. Hàng đợi vẫn gắn với phòng. Khi chuyển ca khác cần lập và phân công ca mới.
-6. Theo dõi **Tải phòng**. Cảnh báo xuất hiện khi phòng có từ 10 người chờ hoặc lượt lâu nhất chờ từ 30 phút. Khi tạm dừng nhận lượt, hệ thống giữ hàng đợi cũ và tăng phiên bản phòng. Có thể mở lại sau khi điều phối từng lượt ở quầy.
+4. Mở hồ sơ trình duyệt riêng cho từng người dùng. Đăng nhập ở `/login/staff`. Từng nhân viên phải chọn **Nhận ca** bằng tài khoản cá nhân. Quản trị không nhận thay. Bác sĩ và điều dưỡng xem số lượt chờ, đã gọi, đang khám và chỉ định chờ của khoa tại phòng trước khi xác nhận. Hệ thống lưu số liệu lúc xác nhận. Nhân viên chưa được phân công sẽ thấy màn hình chờ.
+5. Dùng **Bàn giao** để thay người trong cùng chức danh và khoa. Quyền người bàn giao kết thúc ngay. Người thay thế cần tự nhận ca. Sửa quyền cho cùng người trong cùng phân công giữ lại thời điểm nhận ca. Ca tương lai có hiệu lực từ giờ bắt đầu. **Thu hồi** chấm dứt phân công mà không chuyển bệnh nhân. Hàng đợi vẫn gắn với phòng. Khi chuyển ca khác cần lập và phân công ca mới. Dùng **Hủy ca sắp tới** để hủy lịch chưa bắt đầu cùng mọi phân công trong ca. Nếu có người vừa cập nhật phòng, tải lại dữ liệu trước khi xác nhận.
+6. Theo dõi **Tải phòng**. Cảnh báo xuất hiện khi phòng có từ 10 người chờ hoặc lượt lâu nhất chờ từ 30 phút. Cảnh báo thêm khi thiếu bác sĩ đã nhận ca có quyền khám và hoàn tất theo từng khoa, khi còn người chờ trong 15 phút cuối ca hoặc ngoài ca. Tải phòng tính lượt chờ trong ngày, độc lập với kỳ báo cáo. Chọn lý do can thiệp để lưu vào nhật ký. Khi tạm dừng nhận lượt, hệ thống giữ hàng đợi cũ và tăng phiên bản phòng. Có thể mở lại sau khi điều phối từng lượt ở quầy.
 7. **Báo cáo** hiển thị 1, 7, 30 hoặc 90 ngày theo mốc ngày của backend hiện tại. Chỉ lượt có giờ gọi hợp lệ mới đóng góp vào thời gian chờ. CSV tổng hợp không có tên, điện thoại và triệu chứng.
-8. **Nhật ký** hiển thị tối đa 100 sự kiện mới nhất. Tìm theo mã người thao tác hoặc tên thao tác. Phạm vi gồm quản trị tài khoản, phân công, tải, mô hình, xuất CSV chi tiết, các thay đổi nghiệp vụ và những lần từ chối 403 qua bộ kiểm tra quyền. Không lưu nội dung form, PIN hay token. Không phải nhật ký bất biến cho toàn bộ yêu cầu đọc.
+8. **Nhật ký** thống kê tổng sự kiện và số lần bị từ chối trong kỳ đã chọn tại Báo cáo. Ô tìm kiếm áp dụng cho tối đa 100 sự kiện mới nhất trong kỳ. Tìm theo mã người thao tác hoặc tên thao tác. Phạm vi gồm quản trị tài khoản, phân công, tải, mô hình, xuất CSV chi tiết, các thay đổi nghiệp vụ và những lần từ chối 403 qua bộ kiểm tra quyền. Không lưu nội dung form, PIN hay token. Không phải nhật ký bất biến cho toàn bộ yêu cầu đọc.
 
 ## Quyền thao tác trong từng ca
 
@@ -40,11 +40,13 @@ Ví dụ quầy Nội tổng hợp phục vụ khoa `general`. P101 phục vụ 
 
 Bấm **Huấn luyện** để tạo một phiên bản hồi quy dự báo phút chờ từ số đăng ký trong 30 phút trước đó của khoa. Chỉ sử dụng dữ liệu 90 ngày gần nhất với ít nhất 30 lượt được gọi hợp lệ. Dành 20% lượt cuối theo thời gian để kiểm định. Tập học phải có ít nhất 20 lượt đã được gọi trước thời điểm kiểm định. Với khoa có dưới 10 mẫu học, dùng hệ số chung.
 
-Xem MAE, RMSE và MAE của mô hình dự báo trung bình trên cùng tập kiểm định. Kết quả đo bằng phút, thấp hơn là tốt hơn. Chọn một phiên bản để bật, chọn phiên bản cũ để quay lui hoặc tắt dự báo. Màn hình chỉ hiện dự báo cho khoa có đăng ký trong 30 phút gần nhất. Dự báo không thay đổi ưu tiên hay tự chuyển bệnh nhân. Chưa có giám sát sai lệch dữ liệu đầu vào theo thời gian thực.
+Xem MAE, RMSE và MAE của mô hình dự báo trung bình trên cùng tập kiểm định. Kết quả đo bằng phút, thấp hơn là tốt hơn. Chọn một phiên bản để bật, chọn phiên bản cũ để quay lui hoặc tắt dự báo. Tab quản trị hiện dự báo cho khoa có đăng ký trong 30 phút gần nhất. Digital Twin hiển thị dự báo cho dịch vụ được chọn kèm phiên bản và chỉ báo khi dùng mô hình chung. Khi tắt mô hình, dự báo biến mất sau lần cập nhật tiếp theo. Dự báo không thay đổi ưu tiên hay tự chuyển bệnh nhân. Chưa có giám sát sai lệch dữ liệu đầu vào theo thời gian thực.
+
+Mỗi lần tải bảng quản trị, hệ thống tính lại MAE cho các lượt đăng ký sau huấn luyện trong tối đa 7 ngày gần nhất có giờ gọi hợp lệ. Cảnh báo khi có ít nhất 20 mẫu và MAE lớn hơn 1,25 lần MAE kiểm định cộng 1 phút. Đây là ngưỡng thử nghiệm. Phép đo hồi cứu có thể thiên lệch do các lượt vẫn đang chờ chưa có kết quả. Quản trị quyết định có đổi phiên bản hay không.
 
 ## Lưu ý khi nâng cấp
 
-- Backend Python tự tạo các bảng mới qua cơ chế `Base.metadata.create_all` hiện có. Các bảng mới gồm `employee_duties`, `operations_audit`, `wait_models`, `wait_selection`, `staff_professions` và `duty_restrictions`. Không tự gán quyền lâm sàng dựa trên quyền 3D hoặc tên bác sĩ.
+- Backend Python tự tạo các bảng mới qua cơ chế `Base.metadata.create_all` hiện có. Các bảng mới gồm `employee_duties`, `operations_audit`, `wait_models`, `wait_selection`, `staff_professions`, `duty_restrictions` và `duty_receipts`. Sau nâng cấp, người đang trực phải xác nhận lại vì dữ liệu cũ chỉ ghi nhận theo phòng. Không tự gán quyền lâm sàng dựa trên quyền 3D hoặc tên bác sĩ.
 - Trước khi vận hành, kiểm tra phân công cho các tài khoản staff cũ. Chức danh gắn với tài khoản. Khoa, phòng và quyền thao tác gắn với ca. Mặc định không có ca hợp lệ thì không có quyền thao tác nghiệp vụ.
 - `ALLOW_DEMO_STAFF=1` được dùng trong bộ kiểm thử cũ cho tài khoản mẫu chưa từng có phân công. Không có hiệu lực khi chạy production. Để trống khi dùng bình thường.
 - Khi `APP_ENV=production`, API xuất CSV chi tiết chỉ nhận mã admin có trong `IDENTIFIED_EXPORT_ADMINS` (phân tách bằng dấu phẩy). Mặc định danh sách trống. Dùng CSV tổng hợp trong tab Báo cáo nếu không có quyền này.

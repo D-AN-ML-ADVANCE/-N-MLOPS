@@ -826,7 +826,7 @@ const en = {
   "roomShifts.errorLoad": "Could not load rooms.",
   "roomShifts.created": "Room {code} created.",
   "roomShifts.errorCreate": "Could not create the room.",
-  "roomShifts.shiftOpened": "Shift #{id} opened. Check in to make the room eligible.",
+  "roomShifts.shiftOpened": "Shift #{id} opened. Assign employees so each can check in.",
   // New routes P1 batch 3 (v98, 24 keys): roomShifts part 2 + doctorRoom.
   "roomShifts.errorOpenShift": "Could not open this shift.",
   "roomShifts.checkedIn": "Shift #{id} checked in — room is ready.",

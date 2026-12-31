@@ -40,11 +40,10 @@ def fit(rows):
     return [y - slope * x, slope]
 
 
-def train(db):
-    instant = now()
+def observations(db, start, instant):
     visits = (
         db.query(Patient.department, Patient.created_at, Patient.called_at)
-        .filter(Patient.created_at >= instant - timedelta(days=90), Patient.created_at <= instant)
+        .filter(Patient.created_at >= start - timedelta(minutes=30), Patient.created_at <= instant)
         .order_by(Patient.created_at, Patient.id)
     )
     queues = defaultdict(deque)
@@ -53,9 +52,15 @@ def train(db):
         q = queues[dept]
         while q and q[0] <= created - timedelta(minutes=30):
             q.popleft()
-        if called and created <= called <= instant:
+        if called and start <= created <= called <= instant:
             samples.append((dept, len(q), (called - created).total_seconds() / 60, created, called))
         q.append(created)
+    return samples
+
+
+def train(db):
+    instant = now()
+    samples = observations(db, instant - timedelta(days=90), instant)
     if len(samples) < 30:
         raise HTTPException(409, "Cần tối thiểu 30 lượt có giờ gọi hợp lệ trong 90 ngày.")
     test = samples[int(len(samples) * 0.8) :]
@@ -89,16 +94,52 @@ def select(db, version):
     db.merge(Selection(id=1, version=version))
 
 
-def list_models(db):
+def active_model(db):
     selection = db.get(Selection, 1)
-    current = db.get(WaitModel, selection.version) if selection and selection.version else None
+    return db.get(WaitModel, selection.version) if selection and selection.version else None
+
+
+def forecast(db, department, instant):
+    model = active_model(db)
+    if not model:
+        return None
+    count = (
+        db.query(Patient.id)
+        .filter(
+            Patient.department == department,
+            Patient.created_at > instant - timedelta(minutes=30),
+            Patient.created_at <= instant,
+        )
+        .count()
+    )
+    return dict(
+        version=model.id,
+        minutes=round(predict(model.weights, department, count), 1),
+        fallback=department not in model.weights,
+    )
+
+
+def monitor(db, model, instant):
+    start = max(model.trained, instant - timedelta(days=7))
+    errors = [abs(predict(model.weights, d, n) - w) for d, n, w, _, _ in observations(db, start, instant)]
+    mae = mean(errors) if errors else None
+    return dict(
+        samples=len(errors),
+        mae=round(mae, 2) if errors else None,
+        alert=len(errors) >= 20 and mae > model.mae * 1.25 + 1,
+    )
+
+
+def list_models(db):
+    current = active_model(db)
+    instant = now()
     forecasts = {}
     if current:
         from sqlalchemy import func
 
         counts = dict(
             db.query(Patient.department, func.count(Patient.id))
-            .filter(Patient.created_at > now() - timedelta(minutes=30))
+            .filter(Patient.created_at > instant - timedelta(minutes=30), Patient.created_at <= instant)
             .group_by(Patient.department)
             .all()
         )
@@ -106,6 +147,7 @@ def list_models(db):
     return dict(
         active=current.id if current else 0,
         forecasts=forecasts,
+        monitoring=monitor(db, current, instant) if current else None,
         versions=[
             dict(
                 id=m.id,

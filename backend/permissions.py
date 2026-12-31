@@ -87,6 +87,100 @@ RULES = {
 }
 
 
+def handover_load(db, duty, room_id):
+    """Current work in the assigned department, including carry-over from earlier shifts."""
+    from sqlalchemy import func
+
+    if duty.job not in CLINIC:
+        return None
+    totals = dict(
+        db.query(Patient.status, func.count(Patient.id))
+        .join(Assignment, Assignment.patient_id == Patient.id)
+        .filter(
+            Assignment.status == "active",
+            Assignment.room_id == room_id,
+            Patient.department == duty.department,
+            Patient.status.in_(("called", "consulting", "waiting")),
+        )
+        .group_by(Patient.status)
+        .all()
+    )
+    pending = (
+        db.query(ClinicalStep.id)
+        .join(Patient, Patient.id == ClinicalStep.patient_id)
+        .filter(
+            ClinicalStep.room_id == room_id,
+            ClinicalStep.status == "pending",
+            Patient.department == duty.department,
+            Patient.status.in_(("called", "consulting", "waiting")),
+        )
+        .count()
+    )
+    return dict(
+        waiting=totals.get("waiting", 0),
+        called=totals.get("called", 0),
+        consulting=totals.get("consulting", 0),
+        pending=pending,
+    )
+
+
+class DutyReceipt(Base):
+    """Personal acceptance of one assignment. Never shared across employees."""
+
+    __tablename__ = "duty_receipts"
+    duty_id = Column(Integer, ForeignKey("employee_duties.id", ondelete="CASCADE"), primary_key=True)
+    accepted = Column(DateTime, nullable=False, default=now)
+    workload = Column(JSON)
+
+
+def demo_staff_enabled():
+    return os.getenv("ALLOW_DEMO_STAFF") == "1" and os.getenv("APP_ENV", "").strip().lower() not in {
+        "production",
+        "prod",
+    }
+
+
+def coverage(db, shift_ids):
+    """One batched read, including ended duties to prevent falling back to a demo shift."""
+    result = {}
+    if not shift_ids:
+        return result
+    return coverage_rows(with_receipts(db.query(Duty)).filter(Duty.shift.in_(shift_ids)))
+
+
+def with_receipts(query):
+    return (
+        query.add_columns(DutyReceipt.accepted, User.is_active, Restriction.blocked)
+        .outerjoin(DutyReceipt, DutyReceipt.duty_id == Duty.id)
+        .outerjoin(User, User.id == Duty.employee)
+        .outerjoin(Restriction, Restriction.duty_id == Duty.id)
+    )
+
+
+def coverage_rows(rows):
+    result = {}
+    for duty, accepted, enabled, limits in rows:
+        services = result.setdefault(duty.shift, set())
+        if (
+            enabled
+            and accepted
+            and not duty.ended
+            and duty.job == "doctor"
+            and not {"consult", "complete"}.intersection(limits or [])
+        ):
+            services.add(duty.department)
+    return result
+
+
+def covered(db, shift, service, ctx=None):
+    if not shift or not shift.checked_in_at:
+        return False
+    rows = ctx["coverage"] if ctx is not None and "coverage" in ctx else coverage(db, [shift.id])
+    if shift.id not in rows:
+        return demo_staff_enabled()
+    return service in rows[shift.id]
+
+
 class StaffProfile(Base):
     __tablename__ = "staff_professions"
     employee = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
@@ -235,7 +329,7 @@ def authorize(db, claims, request, path, data):
             codes = os.getenv("IDENTIFIED_EXPORT_ADMINS", "").split(",")
             if db.get(User, uid).employee_code not in {code.strip() for code in codes}:
                 deny()
-        if path.startswith("/patients") or (action in RULES and path != "/rooms/shifts/{shift_id}/check-in"):
+        if path.startswith("/patients") or action in RULES:
             deny()
         return
     if role != "staff":
@@ -245,13 +339,9 @@ def authorize(db, claims, request, path, data):
     current = active(db, uid)
     if not current:
         # The original local demo uses one shared, seeded employee.
-        if (
-            os.getenv("ALLOW_DEMO_STAFF") == "1"
-            and os.getenv("APP_ENV", "").lower() not in {"production", "prod"}
-            and (
-                db.get(User, uid).employee_code == os.getenv("STAFF_CODE", "DR-101")
-                and not db.query(Duty.id).filter_by(employee=uid).first()
-            )
+        if demo_staff_enabled() and (
+            db.get(User, uid).employee_code == os.getenv("STAFF_CODE", "DR-101")
+            and not db.query(Duty.id).filter_by(employee=uid).first()
         ):
             return
         deny()
@@ -264,6 +354,8 @@ def authorize(db, claims, request, path, data):
     if action == "call-next" and request.query_params.get("department", "").strip().lower() != duty.department:
         deny()
     if action == "transfer-suggestions" and request.query_params.get("service", "").strip().lower() != duty.department:
+        deny()
+    if not db.get(DutyReceipt, duty.id):
         deny()
     if path in {"/rooms", "/rooms/permission-matrix"} and request.method == "GET":
         return

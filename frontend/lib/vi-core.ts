@@ -506,7 +506,7 @@ export const viCore = {
   "roomShifts.errorLoad": "Không thể tải danh sách phòng.",
   "roomShifts.created": "Đã tạo phòng {code}.",
   "roomShifts.errorCreate": "Không thể tạo phòng.",
-  "roomShifts.shiftOpened": "Đã mở ca #{id}. Hãy xác nhận có mặt để phòng có thể tiếp nhận bệnh nhân.",
+  "roomShifts.shiftOpened": "Đã mở ca #{id}. Phân công nhân viên để từng người tự nhận ca.",
   "roomShifts.errorOpenShift": "Không thể mở ca trực này.",
   "roomShifts.checkedIn": "Đã xác nhận có mặt trong ca #{id}. Phòng đã sẵn sàng.",
   "roomShifts.errorCheckIn": "Không thể xác nhận có mặt trong ca trực này.",

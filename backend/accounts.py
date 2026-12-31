@@ -14,7 +14,8 @@ from auth import (require_role, hash_pin, verify_pin, check_login_rate_limit,
                   record_login_failure, reset_login_attempts)
 from database import get_db
 from models.user import User, PortalAccess
-from permissions import JOBS, StaffProfile
+from permissions import JOBS, Duty, StaffProfile, now
+from models.room_twin import RoomShift
 
 router = APIRouter(prefix='/auth')
 admin = Depends(require_role('admin'))
@@ -45,7 +46,8 @@ class Create(Mutation):
 
 
 class Action(Mutation):
-    action: Literal['rooms', 'disable', 'reset']
+    action: Literal['rooms', 'disable', 'reset', 'profession']
+    job: str | None = None
 
 
 def verify_admin(db, claims, payload):
@@ -143,7 +145,21 @@ def change(user_id: int, payload: Action, claims: dict = admin, db: Session = De
         grant = PortalAccess(user_id=user.id, revision=0)
         db.add(grant)
     result = {'employee_code': user.employee_code}
-    if payload.action == 'rooms':
+    audit = payload.action
+    if payload.action == "profession":
+        if user.role != "staff" or payload.job not in JOBS or payload.rooms:
+            raise HTTPException(422, "Chỉ chọn chức danh hợp lệ cho nhân viên.")
+        if db.query(Duty.id).join(RoomShift, RoomShift.id==Duty.shift).filter(
+            Duty.employee==user.id, Duty.ended.is_(None), RoomShift.status=="open", RoomShift.close_at>now()
+        ).first():
+            raise HTTPException(409, "Cần bàn giao hoặc thu hồi các ca hiện tại và sắp tới trước khi đổi chức danh.")
+        profile = db.get(StaffProfile,user.id)
+        if profile and profile.job == payload.job:
+            raise HTTPException(409,"Nhân viên đã có chức danh này.")
+        audit = f"profession.{profile.job if profile else 'unset'}.{payload.job}"
+        db.merge(StaffProfile(employee=user.id, job=payload.job))
+        grant.revision += 1
+    elif payload.action == 'rooms':
         grant.rooms = ','.join(sorted(set(payload.rooms)))
     elif payload.action == 'reset':
         result['pin'] = issue_pin()
@@ -151,7 +167,17 @@ def change(user_id: int, payload: Action, claims: dict = admin, db: Session = De
         grant.revision += 1
     else:
         user.is_active = False
+        from rooms_api import _bump_room_version
+
+        instant = now()
+        duties = db.query(Duty).filter_by(employee=user.id, ended=None)
+        rooms = duties.join(RoomShift, RoomShift.id == Duty.shift).filter(
+            RoomShift.status == "open", RoomShift.close_at > instant
+        ).with_entities(RoomShift.room_id).distinct().all()
+        duties.update({Duty.ended: instant}, synchronize_session=False)
+        for (room_id,) in sorted(rooms):
+            _bump_room_version(db, room_id)
         grant.rooms = ''
         grant.revision += 1
-    save(db, actor, user.id, payload.action)
+    save(db, actor, user.id, audit)
     return private(result)

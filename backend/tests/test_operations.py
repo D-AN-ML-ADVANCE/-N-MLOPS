@@ -28,6 +28,13 @@ def employee(client, admin):
     return uid, {"Authorization": "Bearer " + token}
 
 
+def accept(client, shift, auth):
+    path = f"/rooms/shifts/{shift['id']}/check-in"
+    res = client.post(path, headers=auth)
+    assert res.status_code == 200, res.text
+    assert client.get("/operations/me", headers=auth).json()["duty"]["ready"]
+
+
 def test_scope_handover_and_overload(client, db):
     admin = _role_header(client, "admin")
     uid, first = employee(client, admin)
@@ -42,6 +49,10 @@ def test_scope_handover_and_overload(client, db):
     assert client.post("/operations/roster", json=data, headers=admin).status_code == 200
     assert client.post("/operations/roster", json=data, headers=admin).status_code == 409
     assert client.get("/operations/me", headers=first).json()["duty"]["job"] == "doctor"
+    assert client.get("/patients", headers=first).status_code == 403
+    assert not _snapshot_room(client, "general", "P871")[1]["eligible"]
+    assert client.post(f"/rooms/shifts/{shift['id']}/check-in", headers=admin).status_code == 403
+    accept(client, shift, first)
     matrix = client.get("/rooms/permission-matrix", headers=first).json()["rooms"]
     assert len(matrix) == 1 and matrix[0]["roles"]["staff"] and matrix[0]["code"] == "P871"
     for code, phone in [("P871", "9000000021"), ("P872", "9000000022")]:
@@ -60,10 +71,19 @@ def test_scope_handover_and_overload(client, db):
     data.update(employee=other, replace=s["duties"][0]["id"])
     assert client.post("/operations/roster", headers=admin, json=data).status_code == 200
     assert client.get("/patients", headers=first).status_code == 403
+    assert client.get("/patients", headers=second).status_code == 403
+    preview = client.get("/operations/me", headers=second).json()["duty"]
+    assert not preview["ready"] and preview["workload"]["waiting"] == 1
+    pending = client.get("/operations/board", headers=admin).json()
+    row = next(x for x in pending["shifts"] if x["id"] == shift["id"])
+    assert row["issues"] and not row["covered"] and not row["accepting"]
+    assert pending["activity"]["denied"] > 0
+    accept(client, shift, second)
     assert client.get("/patients", headers=second).status_code == 200
     db.get(RoomShift, shift["id"]).close_at = now() - timedelta(minutes=1)
     db.commit()
     assert client.get("/patients", headers=second).status_code == 403
+    assert {"room": "P871", "waiting": 1} in client.get("/operations/board", headers=admin).json()["unstaffed"]
     assert any(a["action"] == "handover" for a in client.get("/operations/board", headers=admin).json()["audit"])
     db.query(Duty).filter(Duty.employee.in_([uid, other])).delete()
     db.commit()
@@ -98,6 +118,18 @@ def test_model_versions(client, db):
     for selected in [version["id"], 0]:
         assert client.post("/operations/model", headers=admin, json=dict(**pin, version=selected)).status_code == 200
         assert models()["active"] == selected
+        snapshot = client.get("/rooms/snapshot?service=general").json()
+        if selected:
+            assert snapshot["forecast"] == dict(version=selected, minutes=5, fallback=False)
+            assert models()["monitoring"]["samples"] == 0
+            from wait_model import WaitModel
+
+            db.get(WaitModel, selected).trained = now() - timedelta(days=1)
+            db.query(Patient).filter_by(phone="9000000023").update({Patient.called_at: now()})
+            db.commit()
+            assert models()["monitoring"]["alert"]
+        else:
+            assert "forecast" not in snapshot and models()["monitoring"] is None
 
 
 def test_roles_on_real_endpoints(client, db):
@@ -111,6 +143,8 @@ def test_roles_on_real_endpoints(client, db):
         payload = dict(**pin, shift=shift["id"], employee=uid, job=job, department="general")
         res = client.post("/operations/roster", json=payload, headers=admin)
         assert res.status_code == 200, res.text
+        assert not client.get("/operations/me", headers=headers[job]).json()["duty"]["ready"]
+        accept(client, shift, headers[job])
     patient = _intake(client, "9000000033").json()["id"]
     _assign(client, patient, _snapshot_room(client, "general", "P873")[1])
     for job in ("desk", "dispatch", "nurse", "pharmacy", "lab"):
@@ -134,6 +168,17 @@ def test_roles_on_real_endpoints(client, db):
     assert client.get("/rooms/awaiting", headers=headers["desk"]).status_code == 200
     assert client.get("/rooms/transfer-suggestions?service=general", headers=headers["dispatch"]).status_code == 200
     assert client.get("/rooms/transfer-suggestions?service=dental", headers=headers["dispatch"]).status_code == 403
+    doctor = db.query(Duty).filter_by(shift=shift["id"], job="doctor").one()
+    before = _snapshot_room(client, "general", "P873")[1]
+    assert before["eligible"]
+    assert (
+        client.post(
+            f"/auth/accounts/{doctor.employee}/action", headers=admin, json=dict(**pin, action="disable")
+        ).status_code
+        == 200
+    )
+    after = _snapshot_room(client, "general", "P873")[1]
+    assert not after["eligible"] and after["room_version"] > before["room_version"]
     entry = db.query(Duty).filter_by(shift=shift["id"], job="desk").one()
     assert client.post("/operations/end", headers=admin, json=dict(**pin, duty=entry.id)).status_code == 200
     assert client.get("/rooms/awaiting", headers=headers["desk"]).status_code == 403
@@ -176,9 +221,11 @@ def test_profession_and_restricted_duty(client, db):
 
     assert roster(job="desk").status_code == 409
     assert roster(blocked=["dispense"]).status_code == 422
-    assert roster(blocked=["call", "consult", "plan"]).status_code == 200
     pid = _intake(client, "9000000083").json()["id"]
     _assign(client, pid, _snapshot_room(client, "general", "P854")[1])
+    assert roster(blocked=["call", "consult", "plan"]).status_code == 200
+    accept(client, shift, auth)
+    assert not _snapshot_room(client, "general", "P854")[1]["eligible"]
     assert client.get("/patients", headers=auth).status_code == 200
     assert client.put(f"/patients/{pid}/call", headers=auth).status_code == 403
     assert client.put("/patients/call-next?department=general", headers=auth).status_code == 403
@@ -214,6 +261,7 @@ def test_desk_scope_with_shared_room(client, db):
             admin_pin=os.environ["ADMIN_PIN"], shift=shift["id"], employee=uid, job=job, department="general"
         )
         assert client.post("/operations/roster", headers=admin, json=payload).status_code == 200
+        accept(client, shift, auth)
         directory = client.get("/rooms", headers=auth).json()
         expected = {desk["id"]} if job == "nurse" else {desk["id"], shared["id"]}
         assert {r["id"] for r in directory} == expected
@@ -226,3 +274,50 @@ def test_desk_scope_with_shared_room(client, db):
             assert "9000000076" not in queue.text
         db.query(Duty).filter_by(employee=uid).delete()
         db.commit()
+
+
+def test_cancel_future_shift_then_change_profession(client, db):
+    admin = _role_header(client, "admin")
+    uid, auth = employee(client, admin)
+    room = _create_room(client, "P879", "general")
+    pin = dict(admin_pin=os.environ["ADMIN_PIN"])
+    start = now() + timedelta(hours=2)
+    created = client.post(
+        "/rooms/shifts",
+        headers=admin,
+        json=dict(
+            room_id=room["id"],
+            staff_name="Test",
+            open_at=start.isoformat() + "Z",
+            close_at=(start + timedelta(hours=2)).isoformat() + "Z",
+            accepts_new=True,
+        ),
+    )
+    assert created.status_code == 201, created.text
+    sid = created.json()["id"]
+    assert (
+        client.post(
+            "/operations/roster",
+            headers=admin,
+            json=dict(**pin, employee=uid, shift=sid, job="doctor", department="general"),
+        ).status_code
+        == 200
+    )
+    path = f"/auth/accounts/{uid}/action"
+    payload = dict(**pin, action="profession", job="nurse")
+    assert client.post(path, headers=admin, json=payload).status_code == 409
+    row = next(s for s in client.get("/operations/board", headers=admin).json()["shifts"] if s["id"] == sid)
+    cancel = dict(**pin, shift=sid, version=row["version"])
+    assert client.post("/operations/cancel-shift", headers=auth, json=cancel).status_code == 403
+    assert (
+        client.post(
+            "/operations/cancel-shift", headers=admin, json={**cancel, "version": row["version"] + 1}
+        ).status_code
+        == 409
+    )
+    assert client.post("/operations/cancel-shift", headers=admin, json=cancel).status_code == 200
+    assert db.query(Duty).filter_by(employee=uid, ended=None).count() == 0
+    assert client.post(path, headers=admin, json=payload).status_code == 200
+    assert client.get("/operations/me", headers=auth).status_code in (401, 403)
+    db.query(Duty).filter_by(employee=uid).delete()
+    db.commit()
