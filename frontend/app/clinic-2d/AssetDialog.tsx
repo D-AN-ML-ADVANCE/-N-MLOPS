@@ -24,10 +24,12 @@ export const lookLabels = {
   zh: ["跟随鼠标", "拖动视角"], hi: ["माउस से देखें", "खींचकर देखें"],
 };
 
+import { boardLabels, describeLine, type BoardLine } from './LiveBoard';
+
 type Props = {
   item: FurnitureObject;
   boardState: "loading" | "failed" | "ready";
-  calls: readonly { code: string; token: number }[];
+  lines: readonly BoardLine[];
   bookingPath: string;
   rest():void;
   canReach:boolean;
@@ -38,9 +40,9 @@ type Props = {
   locate(id: string): void;
 };
 
-export default function AssetDialog({item, calls, boardState, bookingPath, onClose, locate,rest,canReach,seated,wheelchair,toggleWheel}: Props) {
+export default function AssetDialog({item, lines, boardState, bookingPath, onClose, locate,rest,canReach,seated,wheelchair,toggleWheel}: Props) {
   const {t, locale} = useI18n();
-  const [failed, empty, live] = {
+  const [failed, empty] = {
     en: ["Queue unavailable", "No numbers are being called", "Now calling"],
     vi: ["Không tải được hàng chờ", "Chưa gọi số", "Đang gọi số"],
     es: ["Cola no disponible", "No se está llamando a nadie", "Turnos actuales"],
@@ -87,14 +89,15 @@ export default function AssetDialog({item, calls, boardState, bookingPath, onClo
         {waiting && <>
           <p>{t("clinic.waitHelp")}</p>
           <p role="status" className="font-bold">
-            {boardState === "loading" ? t("common.loading") : boardState === "failed" ? failed : calls.length ? live : empty}
+            {boardState === "loading" ? t("common.loading") : boardState === "failed" ? failed : lines.length ? boardLabels[locale][4] : empty}
           </p>
-          {boardState === "ready" && calls.map(({code, token}) => {
+          {boardState === "ready" && lines.map(line => {
+            const {code} = line;
             const target = CLINIC_ROOMS.find(r => r.code === code);
             return (
-              <button key={code} type="button" disabled={!target} onClick={() => target && locate(target.id)}
+              <button key={describeLine(line)} type="button" disabled={!target} onClick={() => target && locate(target.id)}
                 className="flex min-h-11 items-center justify-between rounded-lg bg-surface-muted p-3 font-bold enabled:underline enabled:hover:bg-emerald-700 enabled:hover:text-white">
-                <span>{code}</span><span>#{token}</span>
+                <span>{describeLine(line)}</span>
               </button>
             );
           })}

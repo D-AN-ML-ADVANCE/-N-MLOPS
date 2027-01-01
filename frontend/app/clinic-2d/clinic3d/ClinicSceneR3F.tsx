@@ -723,7 +723,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               {touring && <ExteriorTour stop={stopTour} />}
               <Resolution quality={prefs.quality} fps={prefs.fps} />
               {!props.exterior && props.mode === 'overview' && prefs.hints && selectedRoom &&
-                <RoomInfo id={selectedRoom.id} locale={props.locale ?? 'vi'} token={props.calls.find(c => c.code === selectedRoom.code)?.token} />}
+                <RoomInfo line={props.lines.find(line => line.code === selectedRoom.code)} id={selectedRoom.id} locale={props.locale ?? 'vi'} token={props.calls.find(c => c.code === selectedRoom.code)?.token} />}
               <ClinicScenery exterior={props.exterior} night={props.night} overcast={props.weather!=='clear'}
                 doorStates={doorStates}
                 calls={props.calls}
@@ -744,8 +744,8 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 longWaitLabel={props.longWaitLabel}
                 locale={props.locale}
               />
-              {!props.exterior && <CallDisplays calls={props.calls} state={props.boardState} locale={props.locale??'vi'} mode={props.mode} paused={paused || props.reducedMotion || prefs.steady || !prefs.ticker}/>}
-              <ClinicFurniture locale={props.locale} calls={props.calls} onAsset={props.mode === "walk" && props.level.floor===1 ? props.onAsset : undefined} />
+              {!props.exterior && props.level.floor === 1 && <CallDisplays lines={props.lines} state={props.boardState} locale={props.locale??'vi'} mode={props.mode} paused={paused || props.reducedMotion || prefs.steady || !prefs.ticker}/>}
+              <ClinicFurniture pauseBoard={paused || props.reducedMotion || prefs.steady || !prefs.ticker} locale={props.locale} lines={props.lines} boardState={props.boardState} onAsset={props.mode === "walk" && props.level.floor===1 ? props.onAsset : undefined} />
               {props.mode === "walk" && <WalkLocator upper={props.level.floor>1} trail={trail} reached={props.reached} marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
                 locale={props.locale} points={props.showRoute && !props.preview ? props.route?.points : undefined} />}
               {SPARK_ENABLED ? (

@@ -1408,7 +1408,7 @@ export default function Clinic3DClient() {
             wrapperRef.current?.focus({ preventScroll: true });
             wrapperRef.current?.scrollIntoView({ block: "center", behavior: reducedMotion ? "instant" : "smooth" });
           }} />
-          <CallTicker standby={board.standby} reduced={reducedMotion} calls={board.calls} state={boardState} paused={!preferences.ticker || reducedMotion}
+          <CallTicker lines={board.lines} reduced={reducedMotion} state={boardState} paused={!preferences.ticker || reducedMotion}
             toggle={()=>savePreferences({...preferences,gear,floating,follow,locked,ticker:!preferences.ticker})}
             locate={id=>{ clearFilters(); handleModeChange('overview'); selectRoom(id); sceneRef.current?.flyToRoom(id); }}/>
           <AutoRoute catalog={catalog} title={standardJourney.title} view={wrapperRef} ready={!upstairs && sceneReady && !webglError && !graphicsInterrupted && !ticketOpen && !asset && !settingsOpen && !seated}
@@ -1516,7 +1516,7 @@ export default function Clinic3DClient() {
               <SceneBoundary onError={handleSceneError}>
                 <ClinicScene
                   onClear={onClear} allowed={allowed} wingOpen={wingOpen} wingReady={wingReady} onWing={onWing} onWardSeat={sitOutside} onItem={setItem} values={values} level={level} busyRooms={board.busyRooms}
-                  calls={calls} boardState={boardState}
+                  calls={calls} lines={board.lines} boardState={boardState}
                   exterior={exterior && mode==='overview'} climate={climate(weather.data)} night={weather.data?.night??false} weather={weather.data?.kind??'clear'}
                   preferences={preferences} reached={reached} seated={seated} wheelchair={wheelchair} target={target} onTarget={setTarget}
                   onAsset={interact}
@@ -1681,7 +1681,7 @@ export default function Clinic3DClient() {
           {settingsOpen && <MapSettings initial={{...preferences, floating, gear, follow, locked}}
             close={() => setSettingsOpen(false)} save={savePreferences} />}
           {saveFailed && <p role="status" className="bg-surface p-2 text-sm text-ink">{settingsText[locale][11]}</p>}
-          {asset && <AssetDialog boardState={board.failed ? "failed" : board.queues ? "ready" : "loading"} item={asset} calls={board.calls} bookingPath={bookingPath}
+          {asset && <AssetDialog boardState={board.failed ? "failed" : board.queues ? "ready" : "loading"} item={asset} lines={board.lines} bookingPath={bookingPath}
             seated={seated} wheelchair={wheelchair}
             canReach={target?.kind===asset.kind && target.cx===asset.cx && target.cz===asset.cz}
             toggleWheel={()=>{setAsset(null);setWheelchair(v=>!v);}}

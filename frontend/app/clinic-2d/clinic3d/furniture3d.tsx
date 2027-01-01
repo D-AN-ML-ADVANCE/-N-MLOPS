@@ -18,7 +18,8 @@
  * scenery owns dimming the floor, furniture always renders in full.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, Suspense } from "react";
+import { boardLabels, type BoardLine } from '../LiveBoard';
+import { useEffect, useState, useLayoutEffect, useMemo, useRef, Suspense } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { useGLTF } from "@react-three/drei";
@@ -315,7 +316,9 @@ function AssetInstances({ kind, items }: { kind: FurnitureKind; items: Furniture
 
 export interface ClinicFurnitureProps {
   locale?: string;
-  calls?: readonly { code: string; token: number }[];
+  lines?: readonly BoardLine[];
+  boardState?: 'loading' | 'ready' | 'failed';
+  pauseBoard?: boolean;
   onAsset?: (item: FurnitureObject) => void;
   /** Default true. `false` renders nothing (empty group). */
   visible?: boolean;
@@ -721,7 +724,16 @@ const signWords: Record<string, string[]> = {
   zh: ["取号", "点击开始", "等候区", "接待处"],
   hi: ["टोकन", "यहाँ छुएँ", "प्रतीक्षा", "स्वागत"],
 };
-function HallSigns({ items, calls, onAsset, locale = "en" }: { items: FurnitureObject[] } & Pick<ClinicFurnitureProps, "calls" | "onAsset" | "locale">) {
+function HallSigns({ items, lines, boardState, pauseBoard, onAsset, locale = "en" }: { items: FurnitureObject[] } & Pick<ClinicFurnitureProps, "lines" | "boardState" | "pauseBoard" | "onAsset" | "locale">) {
+  const [page, setPage] = useState(0);
+  const pages = Math.ceil((lines?.length ?? 0) / 4);
+  useEffect(() => {
+    if (pauseBoard || pages < 2) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) setPage(n => (n + 1) % pages);
+    }, 5500);
+    return () => window.clearInterval(timer);
+  }, [pages, pauseBoard]);
   const signs = useMemo(() => {
     if (typeof document === "undefined") return null;
     const canvas = document.createElement("canvas");
@@ -753,9 +765,31 @@ function HallSigns({ items, calls, onAsset, locale = "en" }: { items: FurnitureO
       label(`0${i + 1}`, 712, 64 + i * 128, 112, "#ffdc91");
       const y = 512 + Math.floor(i / 2) * 256;
       const x = 256 + (i % 2) * 512;
-      const call = calls?.[i];
-      label(call?.code ?? "OPD", x, y + 60, call && call.code.length > 6 ? 54 : 70);
-      label(call ? "#" + call.token : "—", x, y + 180, call && call.token > 9999 ? 90 : 120, "#73f0de");
+      const line = lines?.[(page % (pages || 1)) * 4 + i];
+      const words = boardLabels[locale as keyof typeof boardLabels] ?? boardLabels.en;
+      const accent = line?.phase === 'consulting' ? '#8ed7ff' : line?.phase === 'called' ? '#6affcd' : '#ffda83';
+      ctx.fillStyle = '#081d30';
+      ctx.fillRect(x - 250, y + 5, 500, 246);
+      ctx.fillStyle = accent;
+      ctx.fillRect(x - 245, y + 6, 490, 9);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 44px Arial, sans-serif';
+      ctx.fillText(line?.department ?? words[4], x, y + 53, 470);
+      if (line) {
+        ctx.font = 'bold 75px Arial, sans-serif';
+        ctx.fillText([line.code, line.token == null ? String(line.waiting) : '#' + line.token].filter(Boolean).join(' · '), x, y + 133, 465);
+        ctx.fillStyle = accent;
+        ctx.font = 'bold 42px Arial, sans-serif';
+        ctx.fillText(line.token == null ? line.label : line.label + ' · ' + line.waitLabel + ' ' + line.waiting, x, y + 212, 466);
+      } else {
+        const ready = boardState === 'ready';
+        const count = (lines ?? []).reduce((sum, row) => sum + row.waiting, 0);
+        const summary = i % 2 ? words[2] : words[0];
+        label(ready ? String(i % 2 ? lines?.filter(row => row.phase === 'consulting').length ?? 0 : count) : boardState === 'failed' ? '×' : '…', x, y + 133, 76);
+        ctx.font = 'bold 42px Arial, sans-serif';
+        ctx.fillStyle = accent;
+        ctx.fillText(ready ? 'Σ ' + summary : boardState === 'failed' ? 'OFFLINE' : '…', x, y + 212, 465);
+      }
     }
     label("← P303  " + waiting, 497, 41, 15, "#a4f5e6");
     label("P203  " + reception + " →", 497, 122, 13, "#ffdc91");
@@ -788,7 +822,7 @@ function HallSigns({ items, calls, onAsset, locale = "en" }: { items: FurnitureO
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     return { geometry, map, targets };
-  }, [items, calls, locale]);
+  }, [items, lines, locale, boardState, page, pages]);
   useEffect(() => () => {
     signs?.geometry.dispose();
     signs?.map.dispose();
@@ -812,7 +846,7 @@ function DistantTrees({ items, geometry }: { items: FurnitureObject[]; geometry:
   return <FurnitureInstances items={boxes} geometry={geometry} />;
 }
 
-export function ClinicFurniture({ visible = true, objects, calls, onAsset, locale }: ClinicFurnitureProps) {
+export function ClinicFurniture({ visible = true, objects, lines, boardState, pauseBoard, onAsset, locale }: ClinicFurnitureProps) {
   // PERF v93: one flat list (item + catalogue colour) for the single
   // instanced mesh; tree asset kinds stay on the GLB path below.
   const base = useMemo(() => objects ?? buildAllFurniture(CLINIC_ROOMS), [objects]);
@@ -884,7 +918,7 @@ export function ClinicFurniture({ visible = true, objects, calls, onAsset, local
 
   return (
     <group name="clinic-furniture">
-      <HallSigns locale={locale} items={base} calls={calls} onAsset={onAsset} />
+      <HallSigns locale={locale} items={base} lines={lines} boardState={boardState} pauseBoard={pauseBoard} onAsset={onAsset} />
       {/* Only the full batch registers clicks, even when hidden by LOD. */}
       <BatchLOD points={points} near={<>
         {boxItems.length > 0 && <FurnitureInstances onAsset={onAsset} items={boxItems} geometry={unitBox} />}

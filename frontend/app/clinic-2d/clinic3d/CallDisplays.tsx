@@ -6,9 +6,10 @@ import * as THREE from 'three';
 import { CLINIC_ROOMS, FORECOURT } from '@/lib/clinic2d-data';
 import { toWorld } from './sceneSpec';
 
-type Call = { code: string; token: number; department?: string };
+import type { BoardLine } from '../LiveBoard';
+
 type Props = {
-  calls: ReadonlyArray<Call>;
+  lines: readonly BoardLine[];
   locale: string;
   paused: boolean;
   mode: string;
@@ -16,7 +17,7 @@ type Props = {
 };
 
 const rooms = CLINIC_ROOMS.filter(room => room.category === 'kham');
-const codes = new Set(CLINIC_ROOMS.map(room => room.code));
+
 const captions: Record<string, string[]> = {
   vi: ['ĐANG MỜI', 'ĐANG TẢI', 'MẤT KẾT NỐI', 'CHƯA CÓ SỐ'],
   en: ['NOW CALLING', 'LOADING', 'OFFLINE', 'NO CALLS'],
@@ -26,42 +27,41 @@ const captions: Record<string, string[]> = {
   hi: ['वर्तमान नंबर', 'लोड हो रहा है', 'ऑफ़लाइन', 'कोई कॉल नहीं'],
 };
 
-function panelsFor(walk: boolean, calls: readonly Call[]) {
-  const panel = (x: number, z: number, height: number, width: number, list: readonly Call[], offset = 0, code = '') => ({
+function panelsFor(walk: boolean, lines: readonly BoardLine[]) {
+  const panel = (x: number, z: number, height: number, width: number, list: readonly BoardLine[], offset = 0, code = '') => ({
     center: toWorld(x, z, height), width, list, index: list.length ? offset % list.length : 0, code,
   });
   // Suspend beside the pavilion labels, leaving the central entrance axis clear.
   const panels = Object.values(FORECOURT).map((rect, i) =>
-    panel(rect.x + rect.w / 2 - 72, rect.y + 120, 2.95, 3.6, calls, i));
+    panel(rect.x + rect.w / 2 - 72, rect.y + 120, 2.95, 3.6, lines, i));
 
-  // Each outpatient row has a directory at its western end. Group by actual
+  // Stagger pages at opposite ends of each outpatient row. Group by actual
   // room placement, not the optional, untrusted department display string.
   for (const y of new Set(rooms.map(room => room.rect.y))) {
     const row = rooms.filter(room => room.rect.y === y);
-    const rowCalls = calls.filter(call => row.some(room => room.code === call.code));
-    panels.push(panel(235, y + 87, 3.65, 3, rowCalls));
+    const rowCalls = lines.filter(call => row.some(room => room.code === call.code));
+    panels.push(panel(240, y + 90, 3.35, 3.5, rowCalls),
+      panel(1010, y + 90, 3.35, 2.1, rowCalls, Math.ceil(rowCalls.length / 2)));
   }
-  if (walk) {
-    for (const { code, rect } of rooms) {
-      // Flush with the right-hand jamb wall, outside the door leaf and lintel.
-      panels.push(panel(rect.x + rect.w - 20, rect.y + 2 + rect.h, 1.68, 1.52,
-        calls.filter(call => call.code === code), 0, code));
-    }
+  for (const { code, rect } of rooms) {
+    // Fit the 1.55 m jamb in walk mode. Tilted overview signs sit above the aisle.
+    panels.push(panel(rect.x + rect.w - (walk ? 16 : 30), rect.y + rect.h + (walk ? 3 : 13),
+      walk ? 1.68 : 3.35, walk ? 1.32 : 2.5,
+      lines.filter(line => line.code === code), 0, code));
   }
   return panels;
 }
 
-const W = 320, H = 112, COLS = 5;
+const W = 384, H = 160, COLS = 5;
 
-export default function CallDisplays({ calls, locale, paused, mode, state }: Props) {
+export default function CallDisplays({ lines, locale, paused, mode, state }: Props) {
   const scene = useThree(s => s.scene);
   const camera = useThree(s => s.camera);
   const invalidate = useThree(s => s.invalidate);
 
   useEffect(() => {
     const walk = mode === 'walk';
-    const safe = state === 'ready' ? calls.filter(({ code, token }) =>
-      codes.has(code) && Number.isSafeInteger(token) && token > 0) : [];
+    const safe = state === 'ready' ? lines : [];
     const panels = panelsFor(walk, safe);
     const words = captions[locale.split('-')[0]] ?? captions.en;
     const canvas = document.createElement('canvas');
@@ -97,22 +97,36 @@ export default function CallDisplays({ calls, locale, paused, mode, state }: Pro
     const paint = (i: number) => {
       const { list, index, code } = panels[i];
       const current = list[index];
-      const caption = words[state === 'loading' ? 1 : state === 'failed' ? 2 : current ? 0 : 3];
+      const caption = current?.label || words[state === 'loading' ? 1 : state === 'failed' ? 2 : current ? 0 : 3];
+      const accent = state === 'failed' ? '#ffaea2' : !current ? '#c5d5df'
+        : current.phase === 'called' ? '#65ffcd' : current.phase === 'consulting' ? '#84d5ff' : '#ffdb82';
       ctx.save();
       ctx.translate(i % COLS * W, Math.floor(i / COLS) * H);
-      ctx.fillStyle = '#082434';
+      ctx.fillStyle = '#081d30';
       ctx.fillRect(0, 0, W, H);
-      ctx.fillStyle = current ? '#63f4cf' : '#c5d5df';
-      ctx.fillRect(3, 3, 6, H - 6);
-      ctx.font = 'bold 24px sans-serif';
-      ctx.fillText(current?.department || caption, 19, 33, 214);
+      ctx.fillStyle = '#143550';
+      ctx.fillRect(8, 8, W - 16, 42);
+      ctx.fillStyle = accent;
+      ctx.fillRect(7, 8, 6, H - 16);
+      ctx.font = 'bold 26px sans-serif';
+      ctx.fillText(caption, 24, 38, list.length > 1 ? 257 : 340);
       ctx.textAlign = 'right';
-      if (list.length > 1) ctx.fillText(`${index + 1}/${list.length}`, 304, 33, 66);
-      ctx.font = 'bold 49px sans-serif';
-      ctx.fillText(current?.code ?? code, 304, 92, 132);
-      ctx.fillStyle = '#ffffff';
+      if (list.length > 1) ctx.fillText(`${index + 1}/${list.length}`, 364, 38, 74);
+      ctx.font = 'bold 50px sans-serif';
+      ctx.fillText(current?.code ?? code, 364, 102, 146);
+      ctx.fillStyle = '#fff';
       ctx.textAlign = 'left';
-      ctx.fillText(current ? `#${current.token}` : '––', 18, 92, 142);
+      ctx.font = 'bold 56px sans-serif';
+      ctx.fillText(current?.token != null && current.phase !== 'waiting' ? `#${current.token}` : current ? String(current.waiting) : '––',
+        23, 103, current && !current.code ? 340 : 184);
+      if (current) {
+        ctx.font = 'bold 23px sans-serif';
+        ctx.fillText(current.department, 24, 139, current.token === null ? 340 : 190);
+        if (current.token === null) { ctx.restore(); return; }
+        ctx.textAlign = 'right';
+        ctx.fillStyle = accent;
+        ctx.fillText(`${current.waitLabel} ${current.waiting}`, 364, 139, 140);
+      }
       ctx.restore();
     };
     panels.forEach((_, i) => paint(i));
@@ -157,6 +171,6 @@ export default function CallDisplays({ calls, locale, paused, mode, state }: Pro
       texture.dispose();
       invalidate();
     };
-  }, [camera, calls, invalidate, locale, mode, paused, scene, state]);
+  }, [camera, lines, invalidate, locale, mode, paused, scene, state]);
   return null;
 }

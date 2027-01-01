@@ -41,6 +41,7 @@ export interface ClinicSceneProps {
   speed: 1 | 3 | 5;
   preview?: { narrow: boolean; station: "kiosk" | "counter" | "waiting" | "chair" | "ambulance" | "locker" } | { station: "inside" | "outside"; roomId: string };
   busyRooms: ReadonlySet<string>;
+  lines: readonly import('../LiveBoard').BoardLine[];
   boardState:'loading'|'failed'|'ready';
   calls: readonly { code: string; token: number; department?:string }[];
   doorOpen: boolean;

@@ -1,14 +1,14 @@
 "use client";
 
+import { boardLabels, describeLine, type BoardLine } from './LiveBoard';
 import { useId, useState } from "react";
 import { List, Pause, Play } from "lucide-react";
 import { roomById } from '@/lib/clinic2d-data';
 import { useI18n } from "@/lib/i18n";
 
 type Props = {
-  calls: ReadonlyArray<{ code: string; token: number; department?: string }>;
+  lines: readonly BoardLine[];
   state: "loading" | "failed" | "ready";
-  standby: {department:string;count:number}[];
   reduced:boolean;
   paused: boolean;
   toggle: () => void;
@@ -24,14 +24,13 @@ const labels = {
   es: ["Turnos", "Cargando…", "Turnos no disponibles", "Sin turnos activos", "Pausar", "Reanudar", "Lista de turnos", "Sala"],
 };
 
-export default function CallTicker({ calls, standby, reduced, state, paused, toggle, locate }: Props) {
+export default function CallTicker({ lines: rows, reduced, state, paused, toggle, locate }: Props) {
   const { locale } = useI18n();
-  const [heading, loading, failed, empty, pause, resume, list, room] = labels[locale];
+  const [, loading, failed, empty, pause, resume, list] = labels[locale];
   const [expanded, setExpanded] = useState(false);
   const listId = useId();
-  const rows = calls;
-  const waiting = {vi:'đang chờ', en:'waiting', zh:'等候', hi:'प्रतीक्षारत', es:'en espera', fr:'en attente'}[locale];
-  const lines = rows.length ? rows.map(({code,token,department})=>[department, '#'+token,'→',code.startsWith('ROOM ')?'':room,code].join(' ')) : standby.map(({department,count})=>[department,'·',count,waiting].join(' '));
+  const heading = boardLabels[locale][4];
+  const lines = rows.map(describeLine);
   const active = state === "ready" && lines.length > 0;
   const action = paused ? resume : pause;
   const staticList = expanded || paused;
@@ -72,11 +71,10 @@ export default function CallTicker({ calls, standby, reduced, state, paused, tog
         )}
       </div>
       <ul id={listId} aria-label={list} hidden={(!expanded && !paused) || !active} className="max-h-40 overflow-y-auto border-t border-white/20 p-1">
-        {active && staticList && !rows.length && lines.map(line=><li className="px-3 py-2" key={line}>{line}</li>)}
-        {active && staticList && rows.map(({ code, token, department },i) => (
-          <li key={lines[i]}>
+        {active && staticList && rows.map(({ code, phase },i) => (
+          <li key={lines[i]} data-phase={phase}>
             <button type="button" disabled={!roomById(code.toLowerCase())} onClick={() => locate(code.toLowerCase())} className="w-full rounded px-3 py-2 text-left tabular-nums hover:bg-white/10 focus-visible:outline-offset-[-2px] [overflow-wrap:anywhere]">
-              {department} <strong className="text-amber-300">#{token}</strong> → {code.startsWith('ROOM ')?'':room} {code}
+              {lines[i]}
             </button>
           </li>
         ))}

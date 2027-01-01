@@ -65,6 +65,7 @@ from pydantic import EmailStr
 from typing import Literal
 import care
 import ticket_stream
+import public_board
 import aftercare
 import presence
 import appointments
@@ -1703,24 +1704,46 @@ def get_opd_status(db: Session = Depends(get_db)):
     dept_ids = [dept.id for dept in active_departments]
     start_of_day = today_start_utc()
 
-    waiting_by_dept = dict(
-        db.query(Patient.department, func.count(Patient.id))
+    from models.room_twin import Assignment, Room
+    activity = {}
+
+    def activity_entry(dept_code, assigned_room, active_token=None):
+        room = (assigned_room or '').upper()
+        if not re.fullmatch(r'P[0-9]{3}|[BC](?:0[1-9]|[12][0-9]|3[0-6])', room):
+            room = None
+        # Keep department-only calls separate from patients awaiting placement.
+        key = room if room else (None, active_token)
+        return activity.setdefault(dept_code, {}).setdefault(key, {
+            'room': room, 'waiting': 0, 'token': None, 'phase': 'waiting',
+        })
+
+    waiting_by_dept = {}
+    for dept_code, phase, assigned_room, count in (
+        db.query(Patient.department, Patient.status, Room.code, func.count(Patient.id))
+        .outerjoin(Assignment, (Assignment.patient_id == Patient.id) & (Assignment.status == 'active'))
+        .outerjoin(Room, Room.id == Assignment.room_id)
         .filter(
             Patient.department.in_(dept_codes),
-            Patient.status == "waiting",
+            Patient.status.in_(['waiting', 'awaiting_assignment']),
             Patient.created_at >= start_of_day
         )
-        .group_by(Patient.department)
+        .group_by(Patient.department, Patient.status, Room.code)
+        .order_by(Room.code)
         .all()
-    )
+    ):
+        if phase == 'waiting':
+            waiting_by_dept[dept_code] = waiting_by_dept.get(dept_code, 0) + count
+        else:
+            # Pending placement belongs on the board, not in legacy ETA totals.
+            assigned_room = None
+        activity_entry(dept_code, assigned_room)['waiting'] += count
 
     # "consulting" sorts after "called", so desc() surfaces the patient in the
     # room ahead of one who has only been announced.
-    from models.room_twin import Assignment, Room
     active_by_dept: dict[str, int] = {}
     room_calls: dict[str, list[dict]] = {}
-    for dept_code, token_number, assigned_room in (
-        db.query(Patient.department, Patient.token_number, Room.code)
+    for dept_code, token_number, assigned_room, phase in (
+        db.query(Patient.department, Patient.token_number, Room.code, Patient.status)
         .outerjoin(Assignment, (Assignment.patient_id == Patient.id) & (Assignment.status == 'active'))
         .outerjoin(Room, Room.id == Assignment.room_id)
         .filter(
@@ -1732,6 +1755,10 @@ def get_opd_status(db: Session = Depends(get_db)):
         .all()
     ):
         active_by_dept.setdefault(dept_code, token_number)
+        if token_number and token_number > 0:
+            entry = activity_entry(dept_code, assigned_room, token_number)
+            if entry['token'] is None:
+                entry.update(token=token_number, phase=phase)
         if assigned_room and re.fullmatch(r'[pP][0-9]{3}', assigned_room) and token_number and token_number > 0:
             room_calls.setdefault(dept_code, []).append({'room': assigned_room.upper(), 'token': token_number})
 
@@ -1795,6 +1822,7 @@ def get_opd_status(db: Session = Depends(get_db)):
             "wait_minutes": estimated_wait,
             "current_token": current_token,
             "room_calls": room_calls.get(dept_code, []),
+            "activity": list(activity.get(dept_code, {}).values()),
         })
 
     return result
@@ -1803,6 +1831,9 @@ def get_opd_status(db: Session = Depends(get_db)):
 # --------------------------------------------------
 # GET ALL PATIENTS
 # --------------------------------------------------
+
+app.include_router(public_board.routes(get_opd_status))
+
 
 @app.get("/patients")
 def get_patients(

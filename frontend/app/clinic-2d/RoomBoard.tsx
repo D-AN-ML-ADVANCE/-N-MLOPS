@@ -2,11 +2,13 @@
 
 import { roomById } from "@/lib/clinic2d-data";
 import { useEffect, useMemo, useState } from "react";
-import { apiUrl, fetchWithTimeout } from "@/lib/api";
+import { watchBoard } from './watchBoard';
+import { boardLabels, makeLine, describeLine, type Activity, type BoardLine } from './LiveBoard';
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 import { clinicDepartment } from "@/lib/clinic-shared";
 
 type Queue = {
+  activity?: Activity[];
   room: string;
   code: string;
   department?: string;
@@ -25,7 +27,7 @@ function verifiedQueues(rows: Queue[]) {
   for (const row of rows) {
     if (typeof row?.room !== "string") continue;
     const room = row.room.trim().toLowerCase();
-    if (Array.isArray(row.room_calls) && typeof row.code==='string' && Object.hasOwn(DEPARTMENT_KEYS,row.code)) {
+    if (Array.isArray(row.room_calls) && typeof row.code==='string' && /^[a-z0-9_-]{1,48}$/i.test(row.code)) {
       const key='dept:'+row.code;
       unique.set(key, unique.has(key)?null:{...row,room});
       continue;
@@ -52,82 +54,45 @@ function onBreak(queue: Queue) {
 }
 
 export function useRoomBoard() {
-  const {t}=useI18n();
+  const {t,locale}=useI18n();
   const [queues, setQueues] = useState<Queue[] | null>(null);
   const [failed, setFailed] = useState(false);
 
-  // Cache the entire public board, not a request or timer per selection.
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    let expiry: number | undefined;
-    function invalidate() {
-      setFailed(true);
-    }
-    let pending = false;
-    let retryAfter = 0;
-    async function refresh() {
-      if (!navigator.onLine) { invalidate(); return; }
-      if (document.hidden || pending) return;
-      pending = true;
-      try {
-        const response = await fetchWithTimeout(apiUrl("/opds"), { signal, cache: "no-store" });
-        if (!response.ok) throw new Error("OPD unavailable");
-        const rows: unknown = await response.json();
-        if (!Array.isArray(rows)) throw new Error("Invalid OPD response");
-        if (!signal.aborted && navigator.onLine) {
-          window.clearTimeout(expiry);
-          expiry = window.setTimeout(invalidate, 30000);
-          const next = verifiedQueues(rows);
-          setQueues(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
-          retryAfter = 0;
-          setFailed(false);
-        }
-      } catch {
-        retryAfter = Date.now() + 60000;
-        if (!signal.aborted) setFailed(true);
-      } finally {
-        pending = false;
-      }
-    }
-    void refresh();
-    const timer = window.setInterval(() => {
-      if (Date.now() >= retryAfter) void refresh();
-    }, 15000);
-    document.addEventListener("visibilitychange", refresh);
-    window.addEventListener("offline", invalidate);
-    window.addEventListener("online", refresh);
-    return () => {
-      controller.abort();
-      window.clearTimeout(expiry);
-      window.removeEventListener("offline", invalidate);
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-      window.removeEventListener("online", refresh);
-    };
-  }, []);
+  useEffect(() => watchBoard(rows => {
+    if (!Array.isArray(rows)) throw new Error('Invalid board');
+    const next = verifiedQueues(rows);
+    setQueues(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
+    setFailed(false);
+  }, () => setFailed(true)), []);
 
-  const calls = useMemo(() => {
-    const result: { code: string; token: number; department?:string }[] = [];
+  const lines = useMemo(() => {
+    const result: BoardLine[] = [];
     if (!queues || failed) return result;
+    const labels = boardLabels[locale];
     for (const row of queues) {
-      const code = row.room.toUpperCase();
+      const department = Object.hasOwn(DEPARTMENT_KEYS, row.code) ? t(DEPARTMENT_KEYS[row.code]) : row.department || row.code;
+      const add = (activity: Activity) => result.push(...makeLine(activity, department, labels));
+      if (Array.isArray(row.activity)) {
+        row.activity.forEach(add);
+        continue;
+      }
+      // Legacy totals are never assigned to a guessed room.
       const token = servingToken(row);
-      const department=Object.hasOwn(DEPARTMENT_KEYS,row.code)?t(DEPARTMENT_KEYS[row.code]):undefined;
-      if (row.room_calls!==undefined) {
-        if (!Array.isArray(row.room_calls)) continue;
-        for (const call of row.room_calls) {
-          if (typeof call?.room!=='string' || (!roomById(call.room.toLowerCase()) && !/^[BC](0[1-9]|[12]\d|3[0-6])$/i.test(call.room)) || !Number.isSafeInteger(call.token) || call.token<=0) continue;
-          result.push({code:call.room.toUpperCase(),token:call.token,department});
-        }
-      } else if (token !== null) result.push({ code, token,department });
+      const legacy = Array.isArray(row.room_calls) ? row.room_calls : [];
+      for (const item of legacy) {
+        if (typeof item?.room === 'string') add({ ...item, waiting: 0, phase: 'called' });
+      }
+      if (!legacy.length && token !== null) add({ room: row.room_calls ? null : row.room, token, waiting: 0, phase: 'called' });
+      if (row.waiting > 0) add({ room: null, token: null, waiting: row.waiting, phase: 'waiting' });
     }
-    return [...new Map(result.map(item=>[JSON.stringify([item.department,item.code,item.token]),item])).values()];
-  }, [failed, queues,t]);
+    const rank = { called: 0, consulting: 1, waiting: 2 };
+    return result.sort((a,b) => rank[a.phase] - rank[b.phase] || a.code.localeCompare(b.code));
+  }, [failed, queues, locale, t]);
+  const calls = useMemo(() => lines.flatMap(({ code, token, department }) =>
+    code && token !== null ? [{ code, token, department }] : []), [lines]);
   const busyKey = failed ? "" : queues?.filter(q => !onBreak(q) && q.waiting > 0 && q.wait_minutes >= 20).map(q => q.room).sort().join(",") ?? "";
   const busyRooms = useMemo(() => new Set(busyKey ? busyKey.split(",") : []), [busyKey]);
-  const standby = failed ? [] : (queues ?? []).flatMap(row=>Object.hasOwn(DEPARTMENT_KEYS,row.code) && !onBreak(row) && Number.isSafeInteger(row.waiting) && row.waiting>=0 ? [{department:t(DEPARTMENT_KEYS[row.code]),count:row.waiting}] : []);
-  return { calls, queues, failed, busyRooms, standby };
+  return { lines, calls, queues, failed, busyRooms };
 }
 
 type Props = { roomId: string; board: ReturnType<typeof useRoomBoard> };
@@ -143,8 +108,12 @@ export default function RoomBoard({ roomId, board }: Props) {
     hi: ["कतार की जानकारी उपलब्ध नहीं है", "कतार अपडेट नहीं हो सकी", "कतार देख रहे हैं…", "अभी कोई टोकन नहीं बुलाया गया है", "अभी टोकन", "अपना कक्ष टोकन पर जाँचें।", "प्रतीक्षारत", "मिनट"],
   }[locale];
   const { queues, failed } = board;
+  const active = board.lines.filter(line => line.code === roomId.toUpperCase());
+  if (active.length) return <div role="status" className="mt-3 rounded-xl bg-slate-900 p-3 text-sm text-teal-100">
+    {active.map(line => <p key={line.department}>{describeLine(line)}</p>)}
+  </div>;
   const suggested = clinicDepartment.get(roomId);
-  const legacy = queues?.filter(row => row.code === suggested && row.room.startsWith("room "));
+  const legacy = queues?.filter(row => !row.activity && row.code === suggested && row.room.startsWith("room "));
   const queue = queues?.find(row => row.room === roomId) ?? (legacy?.length === 1 ? legacy[0] : null);
   const code = suggested ?? queue?.code;
   const label = code && Object.hasOwn(DEPARTMENT_KEYS, code) ? t(DEPARTMENT_KEYS[code]) : queue?.department;

@@ -553,6 +553,45 @@ def test_cancel_waiting_visit_closes_assignment_and_frees_room(client):
     assert after["waiting_count"] == 0
 
 
+def test_opd_activity_groups_anonymous_visits_by_active_room(client, db, registered):
+    from models.patient import Patient
+
+    cases = [
+        ('b01', 'waiting'), ('b01', 'consulting'), ('b01', 'called'),
+        ('C36', 'called'), ('p987', 'waiting'), ('B37', 'waiting'),
+        ('C00', 'waiting'), (None, 'waiting'), (None, 'awaiting_assignment'), (None, 'consulting'),
+    ]
+    rooms = {}
+    tokens = []
+    for i, (code, status) in enumerate(cases):
+        visit = registered(phone=f'916100000{i}')
+        patient = db.get(Patient, visit['id'])
+        patient.status = status
+        tokens.append(patient.token_number)
+        if code:
+            if code not in rooms:
+                rooms[code] = Room(code=code, name='Private room name')
+                db.add(rooms[code])
+                db.flush()
+            db.add(Assignment(patient_id=patient.id, room_id=rooms[code].id))
+        elif status == 'waiting':
+            db.add(Assignment(patient_id=patient.id, room_id=rooms['b01'].id, status='closed'))
+        db.commit()
+
+    rows = {row['code']: row for row in client.get('/opds').json()}
+    assert rows['dental']['activity'] == []
+    general = rows['general']
+    assert general['waiting'] == 5
+    assert general['room_calls'] == []
+    assert sorted(general['activity'], key=lambda entry: entry['room'] or '') == [
+        dict(room=None, waiting=4, token=None, phase='waiting'),
+        dict(room=None, waiting=0, token=tokens[9], phase='consulting'),
+        dict(room='B01', waiting=1, token=tokens[1], phase='consulting'),
+        dict(room='C36', waiting=0, token=tokens[3], phase='called'),
+        dict(room='P987', waiting=1, token=None, phase='waiting'),
+    ]
+
+
 def test_public_room_calls_match_active_assignments_only(client):
     _seeded_rooms(client)
     def calls():
@@ -1874,3 +1913,14 @@ def test_lane4_queue_sql_priority_order_preserved(client):
     assert resp.status_code == 200, resp.text
     order = [r["priority"] for r in resp.json()]
     assert order.index("emergency") < order.index("elderly") < order.index("regular"), order
+
+
+def test_map_stream_is_public_snapshot_only(client):
+    import json
+    response = client.get('/opds/stream?frames=1')
+    assert response.status_code == 200
+    assert response.headers['content-type'].startswith('text/event-stream')
+    assert 'no-store' in response.headers['cache-control']
+    payload, = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
+    assert payload == client.get('/opds').json()
+    assert all('activity' in row for row in payload)

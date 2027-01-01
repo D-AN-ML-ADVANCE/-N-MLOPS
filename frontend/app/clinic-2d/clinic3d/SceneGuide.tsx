@@ -14,7 +14,7 @@ export const tourLabels: Record<string, [string, string]> = {
   zh: ['3D 导览', '停止导览'], hi: ['3D भ्रमण', 'भ्रमण रोकें'],
 };
 
-export function RoomInfo({ id, locale, token }: { id: string; locale: string; token?: string | number | null }) {
+export function RoomInfo({ id, locale, token, line }: { line?: import("../LiveBoard").BoardLine;  id: string; locale: string; token?: string | number | null }) {
   const room = roomById(id);
   if (!room) return null;
   const { cx, cz } = rectToWorld(room.rect);
@@ -23,6 +23,10 @@ export function RoomInfo({ id, locale, token }: { id: string; locale: string; to
     <div aria-hidden="true" data-room-info={room.code}
       className="max-w-[min(42vw,14rem)] truncate rounded-lg border border-teal-300 bg-slate-950/95 px-2 py-1 text-xs font-semibold text-white shadow">
       <span className="text-teal-200">{room.code}{token != null && ' · #' + token}</span> {roomNameFor(room, locale)}
+      {line && <div data-room-activity={line.phase} className="mt-1 border-t border-white/20 pt-1 text-center tabular-nums">
+        <span className={line.phase === 'waiting' ? 'text-amber-200' : 'text-teal-200'}>{line.label}</span>
+        {line.token !== null && ' · ' + line.waitLabel} {line.waiting}
+      </div>}
     </div>
   </Html>;
 }
