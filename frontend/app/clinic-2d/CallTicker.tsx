@@ -3,6 +3,7 @@
 import { boardLabels, describeLine, type BoardLine } from './LiveBoard';
 import { useId, useState } from "react";
 import { List, Pause, Play } from "lucide-react";
+import { cloneSource } from '@/lib/clinic-shared';
 import { roomById } from '@/lib/clinic2d-data';
 import { useI18n } from "@/lib/i18n";
 
@@ -73,7 +74,7 @@ export default function CallTicker({ lines: rows, reduced, state, paused, toggle
       <ul id={listId} aria-label={list} hidden={(!expanded && !paused) || !active} className="max-h-40 overflow-y-auto border-t border-white/20 p-1">
         {active && staticList && rows.map(({ code, phase },i) => (
           <li key={lines[i]} data-phase={phase}>
-            <button type="button" disabled={!roomById(code.toLowerCase())} onClick={() => locate(code.toLowerCase())} className="w-full rounded px-3 py-2 text-left tabular-nums hover:bg-white/10 focus-visible:outline-offset-[-2px] [overflow-wrap:anywhere]">
+            <button type="button" disabled={!roomById(code.toLowerCase()) && !cloneSource.has(code.toLowerCase())} onClick={() => locate(code.toLowerCase())} className="w-full rounded px-3 py-2 text-left tabular-nums hover:bg-white/10 focus-visible:outline-offset-[-2px] [overflow-wrap:anywhere]">
               {lines[i]}
             </button>
           </li>

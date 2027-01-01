@@ -16,9 +16,10 @@ import {
   legacyShifts,
 } from "@/lib/rooms";
 
-import { clinicDepartment } from "@/lib/clinic-shared";
+import { clinicDepartment, floorName } from "@/lib/clinic-shared";
 
-const catalog = Array.from(clinicDepartment, ([id, department]) => ({ id, code: id.toUpperCase(), department }));
+const catalog = Array.from(clinicDepartment, ([id, department]) => ({ id, code: id.toUpperCase(), department }))
+  .sort((a, b) => a.department.localeCompare(b.department));
 
 export function isMappedRoom(room: RoomInfo) {
   const service = clinicDepartment.get(room.code.toLowerCase());
@@ -321,7 +322,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
 
       <section aria-label={labels[0]} className="space-y-3">
         <h3 className="text-sm font-bold text-ink">{labels[0]} · {rooms.length}/{scoped.length}</h3>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
           {scoped.map((map) => {
             const room = rooms.find(r => r.code === map.code);
             return <button key={map.id} type="button" data-map-room={map.code} disabled={!room || busy || loadError}
@@ -332,7 +333,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
                 setShiftRoomId(String(room.id)); setStaffName(""); setMessage(null);
                 document.getElementById("shift-room")?.focus();
               }}>
-              <strong>{map.code}</strong><span>{t(DEPARTMENT_KEYS[map.department])}</span>
+              <strong>{map.code}</strong><span>{t(DEPARTMENT_KEYS[map.department])}<small className="block">{floorName[locale]} {map.id.startsWith('b') ? 2 : 1}</small></span>
             </button>;
           })}
         </div>

@@ -13,6 +13,26 @@ with sync_playwright() as pw:
     errors = []
     p.on('pageerror', lambda e: errors.append(str(e)))
     p.route('**/opds', lambda r: r.fulfill(json=[], headers={'Access-Control-Allow-Origin': '*'}))
+    if '--clone' in sys.argv:
+        p.goto(base + '/clinic-2d?room=b01', wait_until='domcontentloaded')
+        view = p.locator('[data-look]')
+        target = p.locator('[data-clone-target="B01"]')
+        expect(target).to_be_visible(timeout=30000)
+        for _ in range(2):
+            p.locator('button[data-speed]').click()
+        target.click()
+        expect(view).to_have_attribute('data-floor', '2', timeout=100000)
+        entries = p.locator('#wing-directory option').all_text_contents()
+        for code in ['B01', 'B02', 'B03']:
+            assert any(code in item and 'General Internal Medicine' in item for item in entries), entries
+        target.click()
+        expect(view).to_have_attribute('data-at', 'B01', timeout=90000)
+        expect(view).to_have_attribute('data-room-permitted', 'false')
+        assert p.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        assert not errors, errors
+        browser.close()
+        print('PASS B01 link, lift, directory, arrival and no anonymous entry')
+        sys.exit(0)
     p.goto(base + '/clinic-2d?room=p102', wait_until='domcontentloaded')
     p.locator('.clinic-stage canvas').wait_for()
     p.get_by_role('button', name='Walk', exact=True).click()

@@ -16,6 +16,17 @@ OPD = {
 }
 
 
+CLONES = {
+    'B01': 'P101', 'B02': 'P101', 'B03': 'P101',
+    'B04': 'P102', 'B05': 'P102', 'B06': 'P102',
+    'B13': 'P104', 'B14': 'P104', 'B15': 'P104',
+    'B16': 'P105', 'B21': 'P105', 'B22': 'P105',
+    'B23': 'P306', 'B24': 'P306', 'B29': 'P306',
+    'B30': 'P403', 'B31': 'P403', 'B32': 'P403',
+}
+OPD.update({code: OPD[source] for code, source in CLONES.items()})
+
+
 def enabled():
     return os.getenv('APP_ENV', '').strip().lower() == 'production' or os.getenv('QL_MAP_ROOMS') == 'true'
 

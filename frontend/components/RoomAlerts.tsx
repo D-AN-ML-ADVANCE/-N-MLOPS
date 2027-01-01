@@ -85,14 +85,16 @@ function Inbox({ owner, onLocate }: Props & { owner: PatientSession }) {
     if (busy) return;
     setBusy(true);
     try {
-      const [{ roomById }, rows] = await Promise.all([
+      const [{ cloneSource }, { roomById }, rows] = await Promise.all([
+        import("@/lib/clinic-shared"),
         import("@/lib/clinic2d-data"),
         readMoves(),
       ]);
       if (!active.current || owner !== getPatientSession() || document.hidden) return;
       const live = rows.find(row => row.move === move && row.target === target);
       if (!live) { setMoves([]); return; }
-      const room = roomById(target.toLowerCase());
+      const id = target.toLowerCase();
+      const room = cloneSource.has(id) ? {id} : roomById(id);
       if (!room) { setProblem({id:move,message:unknown}); return; }
       if (onLocate) onLocate(live.visit, room.id);
       else router.push(`/clinic-2d?room=${room.id}&visit=${live.visit}`);

@@ -18,10 +18,24 @@
 import type { ClinicRoom } from "./clinic2d-data";
 
 // Suggested outpatient department, never a guarantee of room assignment.
-export const clinicDepartment: ReadonlyMap<string, string> = new Map([
+const originals = new Map([
   ["p101", "general"], ["p102", "cardiology"], ["p104", "neurology"],
   ["p105", "gastro"], ["p306", "orthopedics"], ["p403", "dental"],
 ]);
+
+// Existing clinical bays only. Public amenities and floor 3 stay outside dispatch.
+export const cloneSource: ReadonlyMap<string, string> = new Map([
+  ["b01", "p101"], ["b02", "p101"], ["b03", "p101"],
+  ["b04", "p102"], ["b05", "p102"], ["b06", "p102"],
+  ["b13", "p104"], ["b14", "p104"], ["b15", "p104"],
+  ["b16", "p105"], ["b21", "p105"], ["b22", "p105"],
+  ["b23", "p306"], ["b24", "p306"], ["b29", "p306"],
+  ["b30", "p403"], ["b31", "p403"], ["b32", "p403"],
+]);
+const clinics = new Map(originals);
+for (const [id, source] of cloneSource) clinics.set(id, originals.get(source)!);
+export const clinicDepartment: ReadonlyMap<string, string> = clinics;
+export const floorName = {vi:'Tầng', en:'Floor', es:'Piso', fr:'Étage', hi:'मंज़िल', zh:'楼层'};
 
 export type ListSort = "relevance" | "code" | "waitAsc" | "waitDesc" | "queueDesc";
 

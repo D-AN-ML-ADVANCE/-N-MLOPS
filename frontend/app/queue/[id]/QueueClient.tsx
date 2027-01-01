@@ -18,6 +18,7 @@ import {
   failureText,
   type FailureState,
 } from "@/lib/fetch-state";
+import { cloneSource, floorName } from '@/lib/clinic-shared';
 import { roomById } from "@/lib/clinic2d-data";
 import { activeToday, visitGuidance } from "../../journey/visit-guidance";
 import { clearPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
@@ -142,7 +143,9 @@ function TicketDirection({ patient, code, movement }: { patient: Patient; code?:
   const pending = patient.status === "awaiting_assignment" || (waiting && !code);
   const called = patient.status === "called";
   const room = !pending && typeof code === "string" ? code.trim().toUpperCase() : "";
-  const destination = room && roomById(room.toLowerCase());
+  const id = room.toLowerCase();
+  const upstairs = cloneSource.has(id);
+  const destination = upstairs ? {id} : room && roomById(id);
   const enter = called && !!room;
   const heading = pending ? text[0] : !room ? text[6] : waiting ? text[1] : called ? text[2] : text[3];
   return <section data-ticket-step={pending ? "awaiting_assignment" : patient.status} data-assigned-room={room || undefined}
@@ -150,7 +153,7 @@ function TicketDirection({ patient, code, movement }: { patient: Patient; code?:
     <div className="min-w-0 flex-1 basis-52 space-y-1 [overflow-wrap:anywhere]" role={called ? "alert" : "status"} aria-atomic="true">
       {movement && <strong className="block">{movement}</strong>}
       <p className="font-bold">{heading}</p>
-      {room && <p className="text-3xl font-black">{t("hospital.room")} {room}</p>}
+      {room && <p className="text-3xl font-black">{t("hospital.room")} {room}{upstairs && ' · ' + floorName[locale] + ' 2'}</p>}
       {pending ? <p className="text-sm">{t("queue.awaitingRoomHint")}</p> : room && <>
         {(waiting || called) && <p className="text-sm">{text[4]}</p>}
         {!destination && <p className="text-sm">{text[5]}</p>}

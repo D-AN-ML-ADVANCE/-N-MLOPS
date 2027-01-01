@@ -200,7 +200,9 @@ def test_mapped_room_catalog(client, monkeypatch):
         with SessionLocal.begin() as session:
             room_catalog.provision(session)
     rows = client.get('/rooms', headers=headers).json()
-    assert len(rows) == 7
+    assert len(rows) == 25  # six originals, eighteen clones and the legacy room
+    for code, source in room_catalog.CLONES.items():
+        assert room_catalog.OPD[code] == room_catalog.OPD[source]
     for code, (service, name, _) in room_catalog.OPD.items():
         row = next(r for r in rows if r['code'] == code)
         assert row['name'] == name and row['department_code'] == service
@@ -424,6 +426,42 @@ def test_call_blocked_while_room_holds_another_visit(client):
 
 
 # --- UC04: transfer ----------------------------------------------------------
+
+
+def test_mapped_transfer_requires_same_department_and_active_shift(client, monkeypatch):
+    import room_catalog
+
+    monkeypatch.setenv('QL_MAP_ROOMS', 'true')
+    with SessionLocal.begin() as session:
+        room_catalog.provision(session)
+    for code in ('P101', 'B04'):
+        _, room = _snapshot_room(client, 'general', code)
+        _open_checked_in_shift(client, room['room_id'])
+
+    visit = _intake(client, '9100000001').json()
+    _, original = _snapshot_room(client, 'general', 'P101')
+    assignment = _assign(client, visit['id'], original)
+    _, src = _snapshot_room(client, 'general', 'P101')
+
+    def transfer(dst):
+        return client.post('/rooms/assignments/transfer', json={
+            'patient_id': visit['id'], 'to_room_id': dst['room_id'],
+            'expected_assignment_id': assignment['assignment_id'],
+            'expected_from_version': src['room_version'],
+            'expected_to_version': dst['room_version'],
+            'reason': 'load balance', 'idempotency_key': str(uuid.uuid4()),
+        })
+
+    _, wrong_department = _snapshot_room(client, 'general', 'B04')
+    _, inactive = _snapshot_room(client, 'general', 'B01')
+    assert transfer(wrong_department).status_code == 409
+    assert transfer(inactive).status_code == 409
+    _open_checked_in_shift(client, inactive['room_id'])
+    _, active = _snapshot_room(client, 'general', 'B01')
+    moved = transfer(active)
+    assert moved.status_code == 200, moved.text
+    assert moved.json()['room_code'] == 'B01'
+    assert moved.json()['token_number'] == visit['token_number']
 
 
 def test_transfer_waiting_visit_keeps_token_and_updates_counts(client):

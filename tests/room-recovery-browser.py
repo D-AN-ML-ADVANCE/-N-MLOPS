@@ -76,8 +76,8 @@ def run(browser):
     inventory = page.locator('#shift-inventory')
     checkin = page.locator('button#shift-checkin')
     expect(room).to_have_value(str(target))
-    expect(page.locator('[data-map-room]')).to_have_count(6)
-    expect(room.locator('option')).to_have_count(7)
+    expect(page.locator('[data-map-room]')).to_have_count(24)
+    expect(room.locator('option')).to_have_count(25)
     expect(room).not_to_contain_text('404')
     expect(page.locator('#room-code')).to_have_count(0)
     for code in fixture.main.room_catalog.OPD:

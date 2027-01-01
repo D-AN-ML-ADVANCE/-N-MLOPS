@@ -1,6 +1,7 @@
 "use client";
 
 import CarePreview from '@/components/CarePreview';
+import { cloneSource, floorName } from '@/lib/clinic-shared';
 import { CLINIC_ROOMS } from "@/lib/clinic2d-data";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 import { useState } from "react";
@@ -87,7 +88,9 @@ export default function MyVisit({ model, hours, onLocate, home = false, onCheck 
     zh:['结果已齐，请等候复诊叫号','已转科，请关注新号码','建议复诊日期，不代表已预约时段'],
     hi:['रिपोर्ट तैयार · फिर से बुलाने की प्रतीक्षा करें','रेफरल · नया नंबर देखें','सुझाई गई तारीख, बुक किया समय नहीं'],
   }[locale];
-  const destination = CLINIC_ROOMS.find(room => room.code === visit?.room?.toUpperCase());
+  const id = visit?.room?.toLowerCase() ?? '';
+  const upstairs = cloneSource.has(id);
+  const destination = upstairs ? {id} : CLINIC_ROOMS.find(room => room.id === id);
   return (
     <section aria-label={title} className={home ? "grid min-w-0 gap-2 text-sm text-ink" : "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-emerald-200 bg-success-surface px-3 py-1 text-sm text-ink"}>
       {canChoose && (
@@ -107,7 +110,7 @@ export default function MyVisit({ model, hours, onLocate, home = false, onCheck 
       {visit.minutes !== null && <span>{`${waiting}: ${visit.minutes} ${minutes}`}</span>}
       {visit.status === "called" && <strong role="alert">{turn}<span className="sr-only"> {visit.room}</span></strong>}
       {visit.status === "consulting" && <span>{consulting}</span>}
-      {destination && <button type="button" onClick={() => onLocate(destination.id)} className="min-h-11 rounded-lg bg-emerald-800 px-3 font-bold text-white hover:bg-emerald-900 focus-visible:ring-2">{route}</button>}
+      {destination && <button type="button" onClick={() => onLocate(destination.id)} className="min-h-11 rounded-lg bg-emerald-800 px-3 font-bold text-white hover:bg-emerald-900 focus-visible:ring-2">{route}{upstairs && ' · ' + floorName[locale] + ' 2'}</button>}
       {onCheck && <button type="button" aria-haspopup="dialog" onClick={onCheck} className="inline-flex min-h-11 items-center font-bold underline focus-visible:ring-2">{token}</button>}
       {locale==='vi' && <VisitChecklist key={visit.id} department={visit.department} minor={!!selected && selected.age<18} status={visit.status} room={visit.room}/>}
       </>}

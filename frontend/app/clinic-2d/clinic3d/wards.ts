@@ -1,4 +1,6 @@
-// Virtual annexes; never send these codes to the queue or room-assignment APIs.
+// Only the mapped B rooms participate in dispatch. Reuse the existing consult model.
+import {cloneSource} from '../../../lib/clinic-shared';
+import {roomById} from '../../../lib/clinic2d-data';
 import {planWalk} from './walkPlanner';
 import {resolveMove,type AABB} from './sceneSpec';
 import {core,stops} from './levels';
@@ -23,7 +25,9 @@ const extras=[['consult','Phòng khám','Consultation'],['lab','Lấy mẫu','Sa
 const internal=[['meeting','Giao ban','Briefing'],['training','Đào tạo','Training'],['plant','Kỹ thuật','Facilities'],['dorm','Khu lưu trú','Resident quarters']];
 export const wards=[2,3].flatMap(floor=>Array.from({length:36},(_,i)=>{
  const aisle=aisles[Math.floor(i/12)],side=i%2?1:-1;
- const [kind,vi,en]=i<8?spec[(floor-2)*8+i]:i%8<4?amenities[i%4]:(floor===2?extras:internal)[i%4];
+ const source=cloneSource.get('b'+String(i+1).padStart(2,'0'));
+ const original=floor===2&&source?roomById(source):undefined;
+ const [kind,vi,en]=original?['consult',original.nameVi,original.nameEn]:i<8?spec[(floor-2)*8+i]:i%8<4?amenities[i%4]:(floor===2?extras:internal)[i%4];
  const access:Access=['reading','garden','info','rest'].includes(kind)?'public':floor===2?'clinical':'staff';
  const code=(floor===2?'B':'C')+String(i+1).padStart(2,'0');
  return {kind,vi,en,floor,code,aisle,side,x:aisle+side*5,depth:i%12<8?4.65:5,z:rows[Math.floor(i%12/2)],access,reserve:access==='clinical',restricted:access==='staff'};

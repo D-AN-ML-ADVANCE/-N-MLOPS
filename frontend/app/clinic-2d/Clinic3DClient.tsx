@@ -40,7 +40,7 @@ import {
   buildRoute, roomById, routeOriginLabel, searchRooms, getNearestRooms, getRelatedRooms, getRoomJourney, routeBetweenRooms, routeThroughRooms,
   type ClinicCategory, type ClinicRoom, type ClinicZone,
 } from "@/lib/clinic2d-data";
-import { sortRooms, type ListSort } from "@/lib/clinic-shared";
+import { cloneSource, sortRooms, type ListSort } from "@/lib/clinic-shared";
 import {
   categoryLabelFor, categoryLongFor, categoryShortFor, doctorLabelFor,
   reasonFor, roomFunctionFor, roomNameFor,
@@ -291,6 +291,7 @@ export default function Clinic3DClient() {
   const upstairs=level.floor>1;
   const suite=byCode(level.zone);
   const [requested,requestWing]=useState('');
+  const [wingTarget,setWingTarget]=useState('');
   const [ready,wingReady]=useState('');
   const [item,setItem]=useState('');
   const [values,setValues]=useState<Record<string,boolean>>({});
@@ -472,6 +473,11 @@ export default function Clinic3DClient() {
     if (c && ["kham", "canlam", "capcuu", "dichvu", "hanhchinh", "daotao"].includes(c)) setCategory(c);
     if (params.get("open") === "1") setOpenOnly(true);
     const p = params.get("room");
+    if (p && cloneSource.has(p.toLowerCase())) {
+      setWingTarget(p.toUpperCase());
+      setMode('walk');
+      return;
+    }
     const room = p ? roomById(p) : undefined;
     if (room) {
       setSelectedId(room.id);
@@ -884,6 +890,21 @@ export default function Clinic3DClient() {
     // ngay trong handler (đồng bộ, trước re-render) để bàn phím đi bộ được liền.
     if (reason === "button" || reason === "key2") wrapperRef.current?.focus({ preventScroll: true });
   }, [mode, preferences.gear]);
+
+  function locateClinic(id: string) {
+    clearFilters();
+    if (cloneSource.has(id.toLowerCase())) {
+      setWingTarget(id.toUpperCase());
+      if (mode !== 'walk') handleModeChange('walk');
+    } else {
+      setWingTarget('');
+      handleModeChange('overview');
+      selectRoom(id);
+      sceneRef.current?.flyToRoom(id);
+    }
+    wrapperRef.current?.focus({ preventScroll: true });
+    wrapperRef.current?.scrollIntoView({ block: 'center', behavior: reducedMotion ? 'instant' : 'smooth' });
+  }
 
   const handleSceneSelect = useCallback((id: string) => {
     selectRoom(id);
@@ -1393,24 +1414,14 @@ export default function Clinic3DClient() {
             url.searchParams.set("visit", String(visitId));
             window.history.replaceState(null, "", url);
             visitModel?.choose(String(visitId));
-            clearFilters();
-            handleModeChange("overview");
-            selectRoom(id);
-            sceneRef.current?.flyToRoom(id);
-            wrapperRef.current?.focus({ preventScroll: true });
-            wrapperRef.current?.scrollIntoView({ block: "center" });
+            locateClinic(id);
           }} />
           <MyVisit model={visitModel} onCheck={() => setTicketOpen(true)} hours={board.failed ? undefined : board.queues?.find(row => row.room === visit?.room?.toLowerCase())?.timing} onLocate={(id) => {
-            clearFilters();
-            handleModeChange("overview");
-            selectRoom(id);
-            sceneRef.current?.flyToRoom(id);
-            wrapperRef.current?.focus({ preventScroll: true });
-            wrapperRef.current?.scrollIntoView({ block: "center", behavior: reducedMotion ? "instant" : "smooth" });
+            locateClinic(id);
           }} />
           <CallTicker lines={board.lines} reduced={reducedMotion} state={boardState} paused={!preferences.ticker || reducedMotion}
             toggle={()=>savePreferences({...preferences,gear,floating,follow,locked,ticker:!preferences.ticker})}
-            locate={id=>{ clearFilters(); handleModeChange('overview'); selectRoom(id); sceneRef.current?.flyToRoom(id); }}/>
+            locate={locateClinic}/>
           <AutoRoute catalog={catalog} title={standardJourney.title} view={wrapperRef} ready={!upstairs && sceneReady && !webglError && !graphicsInterrupted && !ticketOpen && !asset && !settingsOpen && !seated}
             selected={selectedId} walk={mode==='walk'} visit={visit} steps={standardJourney.steps} go={(id,index)=>{
               setStepCursor(index);clearFilters(); setJourneyWalkActive(false); setPreview(undefined); setExterior(false);
@@ -1666,7 +1677,7 @@ export default function Clinic3DClient() {
           </div>
 
           </div>
-          {mode==='walk' && !seated && sceneReady && !graphicsInterrupted && !webglError && <Transit key={level.floor} {...level} view={wrapperRef} wheelchair={wheelchair} moving={guide==='walking'} reduced={reducedMotion||preferences.steady} disabled={!!asset||settingsOpen||resting}/>}
+          {mode==='walk' && !seated && sceneReady && !graphicsInterrupted && !webglError && <Transit key={level.floor} targetRoom={wingTarget} {...level} view={wrapperRef} wheelchair={wheelchair} moving={guide==='walking'} reduced={reducedMotion||preferences.steady} disabled={!!asset||settingsOpen||resting}/>}
           {upstairs&&front&&guide!=='walking'&&<section className="grid gap-2 border-b border-border bg-surface p-3 text-sm text-ink">
             <div className="flex flex-wrap items-center gap-2"><strong className="mr-auto">{front} · {locale==='vi'?byCode(front)?.vi:byCode(front)?.en}</strong>
             {bench?<button type="button" data-rise-ward className="min-h-11 rounded-lg bg-emerald-700 px-4 text-white" onClick={()=>setChair(undefined)}>{walkWords[locale][6]}</button>:!wingOpen?<button type="button" data-ward-open className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white" onClick={()=>openAt(front)}>{t('clinic.openDoor')}</button>:<button type="button" data-ward-enter aria-label={label[suite?3:2]} disabled={ready!==front||resting} className="min-h-11 rounded-xl bg-emerald-700 px-4 font-bold text-white disabled:opacity-60" onClick={()=>onWing(front)}>{ready!==front?label[4]:label[suite?3:2]}</button>}

@@ -25,8 +25,8 @@ export function chooseFloorLabel(locale:keyof typeof words){return words[locale]
 export function placeLabel(locale:keyof typeof words,near:number){const w=words[locale];return near===0?w[1]+' · '+w[2]:w[3]+' '+near;}
 export function floorLabel(locale:keyof typeof words,n:number){return words[locale][0]+' '+n+' · '+(n===1?words[locale][4]:labels[locale][n-2]);}
 const benches=buildOutdoorFurniture().filter(o=>o.garden);
-type Props=LevelState & {view:RefObject<HTMLDivElement|null>;wheelchair:boolean;moving:boolean;reduced:boolean;disabled:boolean};
-export default function Transit({view,floor,near,zone,wheelchair,moving,reduced,disabled}:Props){
+type Props=LevelState & {targetRoom?:string;view:RefObject<HTMLDivElement|null>;wheelchair:boolean;moving:boolean;reduced:boolean;disabled:boolean};
+export default function Transit({targetRoom,view,floor,near,zone,wheelchair,moving,reduced,disabled}:Props){
  const {locale}=useI18n(), t=words[locale];
  const [stairs,choose]=useState(false), [ride,go]=useState(0);
  const copy=labels[locale], picker=useRef<HTMLDialogElement>(null);
@@ -110,8 +110,14 @@ export default function Transit({view,floor,near,zone,wheelchair,moving,reduced,
    </button>})}</div>}
  const btn='inline-flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-xl border border-border-strong bg-surface px-2 font-bold text-ink disabled:opacity-50 aria-pressed:bg-primary aria-pressed:text-white';
  return <section data-level={floor} className="border-y border-border bg-canvas px-2 py-1 text-xs text-ink">
-   <div className="flex items-center gap-2 py-1">
+   <div className="flex flex-wrap items-center gap-2 py-1">
      <strong className="flex-1 text-sm">{floorLabel(locale,floor)}</strong>
+     {targetRoom && <button type="button" data-clone-target={targetRoom} className={btn} disabled={disabled||moving||!!ride||!!zone} onClick={()=>{
+       if(floor!==2){ travel(2); return; }
+       setSelection(targetRoom);
+       view.current?.dispatchEvent(new CustomEvent('clinic-ward',{detail:targetRoom}));
+       view.current?.focus({preventScroll:true});
+     }}>{copy[5]} · {t[0]} 2 → {targetRoom}</button>}
      <button type="button" data-quick-floor aria-haspopup="dialog" aria-keyshortcuts="T" aria-label={t[7]} title={t[7]+' · T'} disabled={disabled||moving||!!ride} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3 text-sm font-bold text-white disabled:opacity-60" onClick={()=>view.current?.dispatchEvent(new CustomEvent('clinic-use-core',{detail:0}))}><ArrowUpDown size={16}/>{t[7]}<kbd aria-hidden="true" className="hidden rounded border border-white/50 px-1 text-xs sm:inline">T</kbd></button>
    </div>
    {destination>0&&moving?<div className="flex items-center gap-2 border-t border-border py-1" role="status"><span className="flex-1">{t[10]} {t[usingStairs?2:1]} → <b>{floorLabel(locale,destination)}</b></span><button type="button" data-stop-transfer className={btn} onClick={()=>{requested.current=0;setDestination(0);view.current?.dispatchEvent(new Event('clinic-pause'))}}>{t[8]}</button></div>:null}
