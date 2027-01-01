@@ -157,8 +157,6 @@ export const fr = {
   "queue.registrationDetails": "Détails de l’inscription",
   "queue.age": "Âge",
   "queue.phone": "Téléphone",
-  "queue.share": "📤 Partager sur WhatsApp",
-  "queue.shareMessage": "🏥 QueueLess · Mon ticket de consultation nº {token} ({department}). Place : {position} · Attente estimée : {wait} min. Suivi en direct : {link}",
   "queue.security": "🔒 QueueLess protège les données de votre file d’attente.",
   "queue.leave": "Annuler le ticket",
   "queue.cancelQuestion": "Annuler ce ticket ?",

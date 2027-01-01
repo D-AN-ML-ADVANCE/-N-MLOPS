@@ -813,34 +813,6 @@ export default function QueueClient() {
               <Printer className="mr-2 inline" size={17} aria-hidden />{t("common.print").replace(/^🖨️?\s*/u, "")}
             </button>
 
-            {!stale && activeToday(patient) && patient.status === "waiting" && queueStatus?.room_code?.trim() && (queueStatus.estimated_wait_minutes ?? 0) > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const message = t("queue.shareMessage", {
-                    token: String(patient.token_number),
-                    department,
-                    position: queueStatus.queue_position
-                      ? `#${queueStatus.queue_position}`
-                      : "—",
-                    wait: String(queueStatus.estimated_wait_minutes),
-                    link: new URL("/opds", window.location.origin).href,
-                  });
-                  // wa.me's redirect re-encodes the query and corrupts 4-byte
-                  // UTF-8 (the 🏥 emoji became U+FFFD); api.whatsapp.com is
-                  // the redirect target anyway, so link it directly.
-                  window.open(
-                    `https://api.whatsapp.com/send/?text=${encodeURIComponent(message)}`,
-                    "_blank",
-                    "noopener,noreferrer"
-                  );
-                }}
-                className="rounded-xl border border-emerald-200 bg-surface px-4 py-2.5 text-sm font-bold text-success shadow-sm transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                {t("queue.share")}
-              </button>
-            )}
-
             {canLeaveQueue && !confirmingLeave && (
               <button
                 ref={leaveTriggerRef}

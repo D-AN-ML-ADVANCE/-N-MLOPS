@@ -157,8 +157,6 @@ export const zh = {
   "queue.registrationDetails": "登记信息",
   "queue.age": "年龄",
   "queue.phone": "电话",
-  "queue.share": "📤 分享到 WhatsApp",
-  "queue.shareMessage": "🏥 QueueLess · 我的门诊排队号：#{token}（{department}）。排队位置：{position} · 预计等待约 {wait} 分钟。实时查看：{link}",
   "queue.security": "🔒 QueueLess 会妥善保护您的排队信息。",
   "queue.leave": "取消排队号",
   "queue.cancelQuestion": "确定取消此排队号吗？",

@@ -20,7 +20,7 @@ import { familyDestination, patientLandingRoute, setPatientSession } from "@/lib
 import type { PhoneConfig } from "@/lib/firebase-phone";
 import { channelCopy } from "@/lib/channel-copy";
 
-type Channel = "email" | "sms" | "firebase" | "whatsapp";
+type Channel = "email" | "sms" | "firebase";
 const backupCopy = {
   vi: ["Dự phòng", "SMS chính chưa khả dụng. Chọn kênh dự phòng nếu bạn muốn tiếp tục."],
   en: ["Backup", "Primary SMS is unavailable. Select a backup method to continue."],
@@ -29,14 +29,7 @@ const backupCopy = {
   hi: ["वैकल्पिक", "मुख्य SMS सेवा उपलब्ध नहीं है। जारी रखने के लिए विकल्प चुनें।"],
   zh: ["备用", "主短信服务不可用。请选择备用方式继续。"],
 };
-const trialCopy = {
-  vi: "SMS Infobip đang dùng thử, chỉ gửi đến số đã xác minh trước. Với số khác, hãy chọn kênh dự phòng nếu có hoặc liên hệ quầy tiếp đón.",
-  en: "Infobip trial SMS is limited to pre-verified numbers. For other numbers, choose a backup method if available or contact reception.",
-  es: "Los SMS de prueba de Infobip solo llegan a números verificados previamente. Elige otra opción disponible o contacta con recepción.",
-  fr: "Les SMS d’essai Infobip sont réservés aux numéros déjà vérifiés. Choisissez une autre option disponible ou contactez l’accueil.",
-  hi: "Infobip परीक्षण SMS केवल पहले से सत्यापित नंबरों के लिए है। दूसरा उपलब्ध विकल्प चुनें या रिसेप्शन से संपर्क करें।",
-  zh: "Infobip 试用短信仅发送给预先验证的号码。其他号码请选择可用的备用方式或联系接待处。",
-};
+
 const RESEND_COOLDOWN_SECONDS = 30;
 
 // Map a backend status code to an existing translation key. The server's English
@@ -57,11 +50,134 @@ export default function VerifyPage() {
       <SkipLink />
       <main id="main" className="access-shell min-h-screen bg-canvas">
         <Suspense fallback={<div className="min-h-screen bg-canvas" />}>
-          <VerifyFlow />
+          {process.env.NEXT_PUBLIC_EMAIL_ONLY === "true" ? <EmailOnlyVerify /> : <VerifyFlow />}
         </Suspense>
       </main>
     </>
   );
+}
+
+const emailOnlyCopy = {
+  zh: ["使用邮箱登录", "首次就诊也可通过邮箱获取验证码。", "请在收件箱和垃圾邮件中查找六位验证码。", "更换邮箱", "验证码发送失败，请检查邮箱地址后重试。"],
+  vi: ["Đăng nhập bằng email", "Dùng email của bạn để nhận mã, kể cả lần đầu đăng ký khám.", "Kiểm tra hộp thư đến và thư rác để tìm mã 6 chữ số.", "Đổi email", "Không gửi được mã. Kiểm tra email và thử lại."],
+  en: ["Sign in by email", "Use your email to receive a code, even for your first visit.", "Check your inbox and spam folder for the six-digit code.", "Change email", "Couldn't send a code. Check your email address and try again."],
+  es: ["Iniciar sesión por correo", "Recibe un código por correo, incluso en tu primera visita.", "Busca el código de seis dígitos en tu bandeja de entrada o correo no deseado.", "Cambiar correo", "No se pudo enviar el código. Revisa la dirección e inténtalo de nuevo."],
+  fr: ["Connexion par e-mail", "Recevez un code par e-mail, même pour votre première visite.", "Cherchez le code à six chiffres dans votre boîte de réception ou vos spams.", "Changer d’adresse", "Envoi impossible. Vérifiez votre adresse et réessayez."],
+  hi: ["ईमेल से साइन इन करें", "पहली बार भी अपने ईमेल पर कोड पाएँ।", "छह अंकों के कोड के लिए इनबॉक्स और स्पैम फ़ोल्डर देखें।", "ईमेल बदलें", "कोड नहीं भेजा जा सका। ईमेल पता जाँचें और फिर कोशिश करें।"],
+};
+
+const deliveryUnavailable = {
+  vi: "Dịch vụ email chưa gửi được mã đến địa chỉ này. Vui lòng thử lại sau.",
+  en: "The email service couldn't send a code to this address. Please try again later.",
+  zh: "邮件服务暂时无法向此地址发送验证码，请稍后再试。",
+  es: "El servicio de correo no pudo enviar el código a esta dirección. Inténtalo más tarde.",
+  fr: "Le service de messagerie n’a pas pu envoyer de code à cette adresse. Réessayez plus tard.",
+  hi: "ईमेल सेवा इस पते पर कोड नहीं भेज सकी। कृपया बाद में पुनः प्रयास करें।",
+};
+
+function EmailOnlyVerify() {
+  const { locale, t } = useI18n();
+  const [title, hint, check, change, sendError] = emailOnlyCopy[locale];
+  const router = useRouter();
+  const params = useSearchParams();
+  const [email, setEmail] = useState("");
+  const [sent, setSent] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState<"request" | "verify" | null>(null);
+  const [error, setError] = useState<TranslationKey | "send" | "delivery" | null>(null);
+  const [seconds, setSeconds] = useState(0);
+  const active = useRef<AbortController | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    if (!seconds) return;
+    const timer = setTimeout(() => setSeconds(seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [seconds]);
+
+  async function submit(action: "request" | "verify") {
+    const request = action === "request";
+    if (active.current || (request && seconds)) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(action);
+    setError(null);
+    try {
+      const response = await fetch(apiUrl(`/auth/email/login/${action}`), {
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(75000)]),
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), ...(request ? {} : { code }) }),
+      });
+      const data = await response.json().catch(() => null);
+      if (controller.signal.aborted) return;
+      if (!response.ok) {
+        // Retry-After limits requests; it does not mean a code was sent.
+        if (request && response.status === 503) setError("delivery");
+        else if (request && response.status !== 429) setError("send");
+        else setError(apiErrorMessage(response.status, "verify.errorVerify"));
+        return;
+      }
+      if (request) {
+        if (data?.delivery !== "email" || !Number.isSafeInteger(data.expires_in_seconds) || data.expires_in_seconds <= 0) {
+          setError("send");
+          return;
+        }
+        setEmail(email.trim());
+        setSent(true);
+        setCode("");
+        setSeconds(RESEND_COOLDOWN_SECONDS);
+        input.current?.focus();
+        return;
+      }
+      if (data?.verified !== true || typeof data.phone !== "string" || !data.phone.trim() || typeof data.patient_token !== "string" || !data.patient_token.trim()) {
+        setError("verify.errorUnreachable");
+        return;
+      }
+      setPatientSession(data.phone, data.patient_token);
+      const destination = await verifiedDestination(data.phone, params.get("next"), params.get("department"));
+      if (!controller.signal.aborted) router.replace(destination);
+    } catch {
+      if (!controller.signal.aborted) setError("verify.errorUnreachable");
+    } finally {
+      active.current = null;
+      if (!controller.signal.aborted) setBusy(null);
+    }
+  }
+
+  const resend = seconds ? t("verify.resendIn", { seconds }) : t(busy === "request" ? "verify.sending" : sent ? "verify.resend" : "verify.sendOtp");
+  const field = "focus-ring mt-2 w-full rounded-xl border border-border-strong px-3 py-3";
+  return <PhoneShell title={sent ? t("verify.otpLabel") : title}>
+    <form onSubmit={event => { event.preventDefault(); void submit(sent ? "verify" : "request"); }}>
+      {sent ? <>
+        <p role="status" className="mb-3 text-sm text-ink-muted"><strong className="block break-all text-ink">{email}</strong>{check}</p>
+        <label className="block font-semibold">{t("verify.otpPlaceholder")}
+          <input key="code" autoFocus ref={input} required name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" readOnly={!!busy} value={code}
+            onChange={e => { setCode(e.target.value.replace(/[\s-]/g, "")); setError(null); }} className={field + " text-center text-xl tracking-[0.4em]"} />
+        </label>
+      </> : <label className="block font-semibold">Email
+        <input key="email" autoFocus required name="email" type="email" autoComplete="email" readOnly={!!busy} value={email}
+          onChange={e => { setEmail(e.target.value); setError(null); }} className={field} />
+        <span className="mt-2 block text-sm font-normal text-ink-muted">{hint}</span>
+      </label>}
+      {error && <FieldError>{error === "send" ? sendError : error === "delivery" ? deliveryUnavailable[locale] : t(error)}</FieldError>}
+      <button type="submit" disabled={!!busy || (!sent && seconds > 0)} className={primaryAction + " mt-4"}>
+        {sent ? t(busy === "verify" ? "verify.verifying" : "verify.verify") : resend}
+      </button>
+      {sent && <>
+        <button type="button" disabled={!!busy || seconds > 0} onClick={() => void submit("request")} className="focus-ring min-h-11 w-full font-bold text-info disabled:text-ink-muted">{resend}</button>
+        <button type="button" disabled={!!busy} onClick={() => { setSent(false); setError(null); setCode(""); setSeconds(0); }} className="focus-ring min-h-11 w-full rounded-xl border border-border font-semibold">{change}</button>
+      </>}
+    </form>
+    <ReceptionLink />
+  </PhoneShell>;
+}
+
+async function verifiedDestination(phone: string, next: string | null, department: string | null) {
+  if (next === "/check-token") return next;
+  if (next && /^\/queue\/\d+$/.test(next)) return familyDestination(phone, next);
+  if (department && Object.hasOwn(DEPARTMENT_KEYS, department)) return `/register?department=${department}`;
+  return patientLandingRoute(phone);
 }
 
 function VerifyFlow() {
@@ -70,8 +186,6 @@ function VerifyFlow() {
   const { t, locale } = useI18n();
   const copy = channelCopy[locale];
   const [firebase, setFirebase] = useState<PhoneConfig | null>(null);
-  const [whatsapp, setWhatsapp] = useState<string[]>([]);
-  const [smsTrial, setSmsTrial] = useState(false);
   const [emailEnabled, setEmailEnabled] = useState(false);
   const [email, setEmail] = useState("");
   const [choice, setChoice] = useState<Channel | null>(null);
@@ -96,7 +210,7 @@ function VerifyFlow() {
     const preset = searchParams.get("phone") ?? "";
     return phoneCountry(preset) ? preset : "";
   });
-  const { country, setCountry } = usePhoneCountry(phoneCountry(draft));
+  const { country, setCountry } = usePhoneCountry(phoneCountry(draft) ?? undefined);
   const [options, setOptions] = useState<string[] | null>(null);
   const [probe, setProbe] = useState(0);
   const dial = REGIONS.find(region => region.code === country)?.dial;
@@ -105,30 +219,27 @@ function VerifyFlow() {
     email: "Email",
     sms: emailEnabled ? "SMS · " + backup : "SMS",
     firebase: "Firebase SMS · " + backup,
-    whatsapp: emailEnabled ? "WhatsApp · " + backup : "WhatsApp",
   };
   const channels: Channel[] = [];
   if (emailEnabled) channels.push("email");
   if (dial && options?.includes(dial)) channels.push("sms");
-  if (dial && whatsapp.includes(dial)) channels.push("whatsapp");
   if (dial && firebase?.prefixes.includes(dial)) channels.push("firebase");
   // A fallback is never implicit, even when Firebase is the only option.
   const preferred = choice ?? (emailEnabled ? "email" : "sms");
   const channel = channels.includes(preferred) ? preferred : null;
   const useEmail = channel === "email";
-  const offline = options?.length === 0 && !whatsapp.length && !firebase;
+  const offline = options?.length === 0 && !firebase;
   const available = channels.length > 0;
   useEffect(() => {
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
-    void fetchWithTimeout(apiUrl("/auth/otp-options"), { cache: "no-store", signal })
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(75000)]);
+    // Render may need a cold start. Wait only for this read, never retry an OTP send.
+    void fetch(apiUrl("/auth/otp-options"), { cache: "no-store", signal })
       .then(response => response.ok ? response.json() : null)
       .then(data => {
         if (controller.signal.aborted) return;
         setFirebase(Array.isArray(data?.firebase?.prefixes) && data.firebase.apiKey && data.firebase.projectId && data.firebase.appId ? data.firebase : null);
         setEmailEnabled(data?.email === true);
-        setSmsTrial(data?.sms_trial === true);
-        setWhatsapp(Array.isArray(data?.whatsapp) ? data.whatsapp : []);
         setOptions(data?.debug === true ? REGIONS.map(region => region.dial)
           : Array.isArray(data?.prefixes) ? data.prefixes : []);
       })
@@ -250,18 +361,13 @@ function VerifyFlow() {
         signal: controller.signal,
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(useEmail ? { phone, email: email.trim() } : channel === "sms" ? { phone } : { phone, channel }),
+        body: JSON.stringify(useEmail ? { phone, email: email.trim() } : { phone }),
       });
 
       const data = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
 
       if (!response.ok) {
-        if (channel === "sms" && response.status === 503 && data?.detail === "SMS_TRIAL_RESTRICTED") {
-          setSmsTrial(true);
-          setError("verify.smsUnavailable");
-          return;
-        }
         if (response.status === 429 || response.status === 503) {
           const retry = Number(response.headers.get("Retry-After"));
           delaySend(Number.isSafeInteger(retry) && retry > 0 ? retry : RESEND_COOLDOWN_SECONDS);
@@ -344,19 +450,9 @@ function VerifyFlow() {
       }
       setPatientSession(phone, data.patient_token);
 
-      // `?next=` (from Check Token) opens that token; otherwise an existing
-      // visit reopens and a first-time patient continues to registration.
-      const next = searchParams.get("next");
-      if (next && (!originalPhone.current || originalPhone.current === phone) && /^\/queue\/\d+$/.test(next)) {
-        const destination = await familyDestination(phone, next);
-        if (!controller.signal.aborted) router.replace(destination);
-      } else {
-        const code = searchParams.get("department");
-        const destination = code && Object.hasOwn(DEPARTMENT_KEYS, code)
-          ? `/register?department=${code}`
-          : await patientLandingRoute(phone);
-        if (!controller.signal.aborted) router.replace(destination);
-      }
+      const next = !originalPhone.current || originalPhone.current === phone ? searchParams.get("next") : null;
+      const destination = await verifiedDestination(phone, next, searchParams.get("department"));
+      if (!controller.signal.aborted) router.replace(destination);
     } catch (err) {
       if (channel === "firebase" && err && typeof err === "object" && "code" in err && String(err.code).startsWith("auth/")) {
         setError(err.code === "auth/too-many-requests" ? "login.errorRateLimited" : err.code === "auth/invalid-verification-code" || err.code === "auth/code-expired" ? "verify.errorVerify" : "verify.errorUnreachable");
@@ -371,9 +467,9 @@ function VerifyFlow() {
   }
 
   const busy = sending || verifying;
-  const errorLine = error && <FieldError>{error === "verify.smsUnavailable" && channel === "whatsapp" ? copy[6] : t(error === "verify.errorEnterOtp" ? "verify.otpPlaceholder" : error)}</FieldError>;
+  const errorLine = error && <FieldError>{t(error === "verify.errorEnterOtp" ? "verify.otpPlaceholder" : error)}</FieldError>;
   return (
-    <PhoneShell title={useEmail && !otpSent ? emailCopy.title : t(otpSent ? "verify.otpLabel" : "verify.title")}>
+    <PhoneShell title={(useEmail || (!options && process.env.NEXT_PUBLIC_EMAIL_FIRST === "true")) && !otpSent ? emailCopy.title : t(otpSent ? "verify.otpLabel" : "verify.title")}>
       {!otpSent ? (
         <form aria-busy={sending} onSubmit={event => { event.preventDefault(); void requestOtp(); }}>
           <PhoneField country={country} showInput={available}
@@ -400,7 +496,6 @@ function VerifyFlow() {
                   className="focus-ring mt-2 w-full rounded-xl border border-border-strong px-3 py-3 text-base"
                   onChange={event => { setEmail(event.target.value); setError(""); setNetFailure(null); }} />
               </label>}
-              {smsTrial && channel === "sms" && <p role="status" className="mt-2 text-sm font-semibold">{trialCopy[locale]}</p>}
               <div className="mb-4 mt-2 text-sm text-ink-muted">{errorLine || (useEmail ? emailCopy.hint : !channel ? unavailable : channel === "firebase" ? copy[1] : t("verify.sendHint"))}</div>
               <button type="submit" disabled={sending || waiting || !channel} className={primaryAction}>
                 {waiting ? t("verify.resendIn", { seconds: resendIn }) : t(sending ? "verify.sending" : "verify.sendOtp")}

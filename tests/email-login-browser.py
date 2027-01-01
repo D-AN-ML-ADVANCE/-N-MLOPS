@@ -24,9 +24,8 @@ def capture(channel, code):
 
 if main.email_only():
     main.OTP_RESEND_SECONDS = 1  # accelerated clock for independent browser sessions
-main.sms_provider = lambda: 'infobip'
+main.sms_provider = lambda: 'fixture'
 main.sms_prefixes = lambda: ['+84']
-main.infobip_trial.trial_mode = lambda: False
 main.firebase_web = lambda: dict(prefixes=['+84'],apiKey='fixture',projectId='fixture',appId='fixture')
 main.send_sms = lambda phone, code: capture('sms', code)
 main.resend_mail.enabled = lambda: True

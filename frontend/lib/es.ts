@@ -157,8 +157,6 @@ export const es = {
   "queue.registrationDetails": "Datos del registro",
   "queue.age": "Edad",
   "queue.phone": "Teléfono",
-  "queue.share": "📤 Compartir por WhatsApp",
-  "queue.shareMessage": "🏥 QueueLess · Mi turno de consulta n.º {token} ({department}). Posición: {position} · Espera estimada: {wait} min. Seguimiento en vivo: {link}",
   "queue.security": "🔒 QueueLess protege los datos de su turno.",
   "queue.leave": "Cancelar turno",
   "queue.cancelQuestion": "¿Cancelar este turno?",

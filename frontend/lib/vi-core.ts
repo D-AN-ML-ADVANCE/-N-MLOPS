@@ -157,8 +157,6 @@ export const viCore = {
   "queue.registrationDetails": "Thông tin đăng ký",
   "queue.age": "Tuổi",
   "queue.phone": "Điện thoại",
-  "queue.share": "📤 Chia sẻ qua WhatsApp",
-  "queue.shareMessage": "🏥 QueueLess: Số khám ngoại trú của tôi là #{token} ({department}). Vị trí: {position} · dự kiến chờ: {wait} phút. Theo dõi trực tiếp: {link}",
   "queue.security": "🔒 QueueLess bảo mật thông tin lượt chờ của bạn.",
   "queue.leave": "Hủy số thứ tự",
   "queue.cancelQuestion": "Hủy số thứ tự này?",

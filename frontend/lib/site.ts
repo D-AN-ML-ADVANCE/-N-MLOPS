@@ -1,4 +1,4 @@
-const DEFAULT_SITE_URL = "https://queueless-web-4i0a.onrender.com";
+const DEFAULT_SITE_URL = "https://youngboyyenduyen2004.app";
 
 function siteOrigin(value: string | undefined): string {
   const raw = value?.trim();
