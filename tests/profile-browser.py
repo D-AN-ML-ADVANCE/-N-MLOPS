@@ -58,6 +58,58 @@ def local(route):
     route.fulfill(status=r.status_code, headers=cors, body=r.content, content_type=r.headers.get('content-type'))
 
 
+def delivery_retries(browser, role):
+    page = browser.new_page(viewport={'width': 390, 'height': 844}, locale='en-US', service_workers='block')
+    page.set_default_timeout(8000)
+    responses = iter([503, 429, 200, 429, 503, 200])
+
+    def deliver(route):
+        if route.request.method == 'OPTIONS':
+            return local(route)
+        status = next(responses)
+        headers = {'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true',
+                   'access-control-expose-headers': 'Retry-After', 'Retry-After': '2'}
+        result = {'delivery': 'email', 'expires_in_seconds': 300, 'resend_after_seconds': 2}
+        route.fulfill(status=status, headers=headers, json=result if status == 200 else {'detail': 'Retry'})
+
+    page.route('**/*', local)
+    page.route('**/auth/staff-email/request', deliver)
+    page.goto(origin + '/login/' + role)
+    page.get_by_text('Forgot PIN?', exact=True).click()
+    page.fill('#staff-email', 'fixture@example.org')
+    page.fill('#employee-code', 'QA-RETRY')
+    form = page.locator('#section-login-form')
+    submit = form.locator('button[type=submit]')
+    otp = form.locator('#email-otp')
+    resend = form.get_by_role('button', name='Resend')
+
+    def wait_for_send():
+        expect(form).to_contain_text('Send again in')
+        expect(form).not_to_contain_text('current code')
+        expect(otp).to_have_count(0)
+        expect(submit).to_be_disabled()
+        expect(submit).to_be_enabled()
+
+    submit.click()
+    expect(form).to_contain_text('Email delivery failed')
+    wait_for_send()
+    submit.click()
+    wait_for_send()
+    submit.click()
+    otp.fill('123456')
+    resend.click()  # A throttled resend leaves the existing code usable.
+    expect(resend).to_be_disabled()
+    expect(submit).to_be_enabled()
+    expect(otp).to_have_value('123456')
+    resend.click()  # A failed replacement invalidates the previous generation.
+    wait_for_send()
+    submit.click()
+    expect(otp).to_have_value('')
+    assert next(responses, None) is None
+    page.close()
+    print('PASS', role, 'delivery retries', flush=True)
+
+
 def editor(page, role):
     name = page.locator('[name=display_name]')
     name.fill('Owner ' + role)
@@ -78,6 +130,8 @@ def editor(page, role):
 
 with fixture.TestClient(app.app) as client, sync_playwright() as pw:
     browser = pw.chromium.launch()
+    for role in ('staff', 'hospital'):
+        delivery_retries(browser, role)
     for role, code in accounts.items():
         address = role + '@example.org'
         errors = []

@@ -103,7 +103,7 @@ class PgOtpStore:
                         generation=challenge.generation, ready=False).filter(Challenge.expires > func.now()).update(
                             {'ready': True, 'sid': sid}, synchronize_session=False))
 
-    def verify(self, phone, code, destination=None, *, retry_after=0):
+    def verify(self, phone, code, destination=None, *, on_match=None):
         key = digest(self.scope, phone)
         with SessionLocal.begin() as db:
             row = db.get(Challenge, key, with_for_update=True)
@@ -123,11 +123,10 @@ class PgOtpStore:
             if sid:
                 row.checking = True
             elif row.proof and hmac.compare_digest(row.proof, digest(generation, code)):
-                if retry_after:  # Roll back the attempt; leave the matched OTP usable.
-                    raise HTTPException(429, 'Wait before starting a new verification.',
-                                        headers={'Retry-After': str(retry_after)})
+                # Commit the OTP deletion and its dependent write together. A
+                # rejected MFA challenge rolls back both, including the attempt.
                 db.delete(row)
-                return
+                return on_match(db) if on_match else None
         if not sid:
             raise HTTPException(400, f'Incorrect OTP. {remaining} attempt(s) remaining.')
         # No transaction or connection held during the Verify network request.

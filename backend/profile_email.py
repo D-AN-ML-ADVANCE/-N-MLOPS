@@ -204,15 +204,18 @@ def routes(store, throttle, ttl, cooldown):
         if not target:
             raise HTTPException(400, 'Invalid or expired code')
         binding = target[-1]
-        wait = staff_mfa.retry_after(db.get(staff_mfa.Challenge, target[0].id), int(time.time()))
         db.close()
-        login.verify(digest('login-pair', payload.employee_code.upper(), payload.portal, payload.email),
-                     payload.code, binding, retry_after=wait)
-        # Serialize with removal/reset, including the gap while the OTP was consumed.
-        target = staff_target(db, payload, lock=True)
-        if not target or target[-1] != binding:
-            raise HTTPException(400, 'Invalid or expired code')
-        return staff_mfa.begin(db, *target[:3])
+
+        def stage_login(tx):
+            current = staff_target(tx, payload, lock=True)
+            if not current or current[-1] != binding:
+                raise HTTPException(400, 'Invalid or expired code')
+            return current[2], staff_mfa.stage_challenge(tx, *current[:3])
+
+        key = digest('login-pair', payload.employee_code.upper(), payload.portal, payload.email)
+        factor, challenge = login.verify(key, payload.code, binding, on_match=stage_login)
+        # Only notify after the OTP and MFA transaction has committed.
+        return staff_mfa.challenge_response(db, factor, *challenge)
 
     @router.post('/profile/pin/request')
     def request_reset(request: Request, claims: dict = owner, db: Session = db_session):

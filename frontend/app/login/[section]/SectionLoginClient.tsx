@@ -271,6 +271,14 @@ export default function SectionLoginClient() {
     hi: ["PIN और प्रमाणक है? ईमेल जोड़ें", "प्रतीक्षा करें, फिर मान्य कोड से दोबारा प्रयास करें"],
     zh: ["已有 PIN 和身份验证器？绑定邮箱", "请稍候，若验证码仍有效，可再次使用"],
   }[locale];
+  const delivery = {
+    vi: ["Không gửi được email. Hãy yêu cầu mã mới khi nút gửi bật lại.", "Có thể gửi lại sau"],
+    en: ["Email delivery failed. Request a new code when sending is available again.", "Send again in"],
+    es: ["No se pudo enviar el correo. Solicita un nuevo código cuando se habilite el envío.", "Volver a enviar en"],
+    fr: ["Échec de l’envoi de l’e-mail. Demandez un nouveau code dès que l’envoi est possible.", "Nouvel envoi dans"],
+    hi: ["ईमेल नहीं भेजा जा सका। बटन सक्रिय होने पर नया कोड माँगें।", "दोबारा भेजने में समय"],
+    zh: ["邮件发送失败。请在按钮恢复可用后重新获取验证码。", "距离可重新发送还有"],
+  }[locale];
   const copy = emailLogin[locale];
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -296,6 +304,7 @@ export default function SectionLoginClient() {
   const [now, setNow] = useState(0);
   const remaining = Math.max(0, Math.ceil((deadline - now) / 1000));
   const cooldown = Math.max(0, Math.ceil((resendAt - now) / 1000));
+  const waitingToSend = viaEmail && !emailSent && !challenge && cooldown > 0;
   const expired = !!deadline && !remaining;
   const retry = Math.max(0, Math.ceil((retryAt - now) / 1000));
   const ticking = remaining > 0 || cooldown > 0 || retry > 0;
@@ -382,6 +391,7 @@ export default function SectionLoginClient() {
     e.preventDefault();
     if (pending.current || chooseSetup || Date.now() < retryAt) return;
     const verifyingEmail = emailSent && !resend;
+    if (viaEmail && !emailSent && Date.now() < resendAt) return;
     if (resend && (!viaEmail || challenge || !emailSent || Date.now() < resendAt)) return;
     if (!resend && deadline && Date.now() >= deadline) {
       setNow(Date.now());
@@ -477,6 +487,22 @@ export default function SectionLoginClient() {
         }
         return;
       }
+      const seconds = Number(response.headers.get("Retry-After"));
+      const retrySeconds = Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 300 ? seconds : 0;
+      if (viaEmail && !challenge && !verifyingEmail && (response.status === 503 || response.status === 429)) {
+        // A failed delivery invalidates the previous generation; a rate-limited
+        // resend does not. Neither response starts a new OTP lifetime.
+        const start = Date.now();
+        setNow(start);
+        setResendAt(start + (retrySeconds || 30) * 1000);
+        if (response.status === 503) {
+          setDeadline(0);
+          setEmailSent(false);
+          if (emailOtpInput.current) emailOtpInput.current.value = "";
+          setError(delivery[0]);
+        }
+        return;
+      }
       if (response.status === 503) {
         setError(mfa.unavailable);
         return;
@@ -486,11 +512,10 @@ export default function SectionLoginClient() {
         return;
       }
       if (response.status === 429) {
-        const seconds = Number(response.headers.get("Retry-After"));
-        if (!challenge && Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 300) {
+        if (!challenge && retrySeconds) {
           const start = Date.now();
           setNow(start);
-          setRetryAt(start + seconds * 1000);
+          setRetryAt(start + retrySeconds * 1000);
         } else setError(t("login.errorRateLimited"));
         return;
       }
@@ -815,7 +840,8 @@ export default function SectionLoginClient() {
                   </>
                 )}
 
-                {retry > 0 && <p role="status" className="text-sm text-ink">{guidance[1]} · {clock(retry)}</p>}
+                {waitingToSend && <p role="status" className="text-sm text-ink">{delivery[1]} · {clock(cooldown)}</p>}
+                {retry > 0 && <p role="status" className="text-sm text-ink">{viaEmail && emailSent && !expired ? guidance[1] : t("login.errorRateLimited")} · {clock(retry)}</p>}
                 {deadline > 0 && (
                   <p role={expired ? "alert" : "timer"} className="text-sm font-semibold tabular-nums text-ink">
                     {expired ? copy.expired : `${copy.remaining}: ${clock(remaining)}`}
@@ -874,7 +900,7 @@ export default function SectionLoginClient() {
 
                 {!chooseSetup && <button
                   type="submit"
-                  disabled={busy || expired || retry > 0}
+                  disabled={busy || expired || retry > 0 || waitingToSend}
                   className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {needsPhone || (viaEmail && !challenge && !emailSent) ? t("verify.sendOtp") : challenge || emailSent

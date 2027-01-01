@@ -140,9 +140,8 @@ def retry_after(state, now):
     return max(0, state.issued + delay - now)
 
 
-def begin(db, user, revision, factor, firebase_config=None):
-    if factor.method == 'firebase' and (not firebase_config or not factor.value.startswith(tuple(firebase_config['prefixes']))):
-        raise HTTPException(503, UNAVAILABLE)
+def stage_challenge(db, user, revision, factor):
+    """Prepare MFA within the caller's transaction. No commit or provider calls."""
     now = int(time.time())
     challenge_id = secrets.token_hex(32)
     key = hashlib.sha256(challenge_id.encode()).hexdigest()
@@ -161,12 +160,23 @@ def begin(db, user, revision, factor, firebase_config=None):
             raise HTTPException(429, 'Wait before starting a new verification.', headers={'Retry-After': str(wait)})
         if not db.query(Challenge).filter_by(
                 user_id=uid, key=state.key, attempts=state.attempts).update(values, synchronize_session=False):
-            raise HTTPException(429, 'Wait before starting a new verification.')
+            raise HTTPException(429, 'Wait before starting a new verification.', headers={'Retry-After': '60'})
     try:
-        db.commit()
+        db.flush()
     except IntegrityError:
-        db.rollback()
-        raise HTTPException(429, 'Verification already started.') from None
+        raise HTTPException(429, 'Verification already started.', headers={'Retry-After': '60'}) from None
+    return challenge_id, key
+
+
+def begin(db, user, revision, factor, firebase_config=None):
+    if factor.method == 'firebase' and (not firebase_config or not factor.value.startswith(tuple(firebase_config['prefixes']))):
+        raise HTTPException(503, UNAVAILABLE)
+    challenge_id, key = stage_challenge(db, user, revision, factor)
+    db.commit()
+    return challenge_response(db, factor, challenge_id, key, firebase_config)
+
+
+def challenge_response(db, factor, challenge_id, key, firebase_config=None):
     if factor.email and not resend_mail.staff_alert(factor.email):
         logging.warning('Staff sign-in alert delivery failed')
     result = {'challenge_id': challenge_id, 'method': factor.method, 'expires_in': TTL}

@@ -99,7 +99,8 @@ def test_resend_cancel(client, db, invited_admin, monkeypatch):
 
 
 @pytest.mark.parametrize('role', ['staff', 'hospital'])
-def test_self_setup(client, db, invited_admin, role):
+@pytest.mark.parametrize('parallel_pin', [False, True])
+def test_self_setup(client, db, invited_admin, role, monkeypatch, parallel_pin):
     headers, box = invited_admin
     data = body(role)
     email = data.pop('email').replace('invite-', 'setup-')
@@ -138,6 +139,21 @@ def test_self_setup(client, db, invited_admin, role):
     assert client.post('/auth/staff-email/request', json=login).status_code == 200
     proof = login | dict(code=box['otp'])
     verify = '/auth/staff-email/verify'
+    if parallel_pin:
+        # A second tab starts PIN login after email identity lookup but before
+        # OTP consumption. The email flow must not burn the code on a 429.
+        db.query(mfa.Challenge).filter_by(user_id=uid).update({'issued': mfa.Challenge.issued - 61})
+        db.commit()
+        store = main.pg_otp.PgOtpStore if db.bind.dialect.name == 'postgresql' else main.OtpStore
+        original = store.verify
+
+        def interleave(self, *args, **kwargs):
+            monkeypatch.setattr(store, 'verify', original)
+            second = client.post('/auth/staff-login', json=login | dict(pin=reset.json()['pin']))
+            assert second.status_code == 202
+            return original(self, *args, **kwargs)
+
+        monkeypatch.setattr(store, 'verify', interleave)
     blocked = client.post(verify, json=proof)
     assert blocked.status_code == 429 and 0 < int(blocked.headers['retry-after']) <= 60
     db.query(mfa.Challenge).filter_by(user_id=uid).update({'issued': mfa.Challenge.issued - 61})

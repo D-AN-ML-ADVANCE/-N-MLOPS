@@ -943,6 +943,8 @@ class OtpStore:
             for p in expired:
                 self._entries.pop(p, None)
             entry = self._entries.get(phone)
+            if entry and entry.checking and entry.sid is None:
+                return None, 1
             if entry and (now - entry.issued_at).total_seconds() < OTP_RESEND_SECONDS:
                 retry_after = OTP_RESEND_SECONDS - int((now - entry.issued_at).total_seconds())
                 return None, max(retry_after, 1)
@@ -961,7 +963,7 @@ class OtpStore:
             challenge.accepted = True
             return True
 
-    def verify(self, phone: str, code: str, destination: str | None = None, *, retry_after: int = 0) -> None:
+    def verify(self, phone: str, code: str, destination: str | None = None, *, on_match=None):
         """Raise HTTPException unless the code matches and is still valid."""
         now = datetime.now(timezone.utc)
         with self._lock:
@@ -986,13 +988,25 @@ class OtpStore:
                 if not entry.code or not hmac.compare_digest(entry.code, code):
                     remaining = OTP_MAX_ATTEMPTS - entry.attempts
                     raise HTTPException(400, f"Incorrect OTP. {remaining} attempt(s) remaining.")
-                if retry_after:
-                    entry.attempts -= 1
-                    raise HTTPException(429, 'Wait before starting a new verification.',
-                                        headers={'Retry-After': str(retry_after)})
-                self._entries.pop(phone, None)
-                return
+                if not on_match:
+                    self._entries.pop(phone, None)
+                    return
+                entry.attempts -= 1  # A correct code is not a failed attempt.
             entry.checking = True
+
+        if entry.sid is None:
+            # Reserve this entry only; never hold the global lock during DB I/O.
+            committed = False
+            try:
+                with SessionLocal.begin() as db:
+                    result = on_match(db)
+                committed = True
+                return result
+            finally:
+                with self._lock:
+                    entry.checking = False
+                    if committed and self._entries.get(phone) is entry:
+                        self._entries.pop(phone)
 
         # A resend may replace this challenge while the SDK is waiting for a response.
         try:
