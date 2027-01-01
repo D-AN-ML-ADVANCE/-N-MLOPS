@@ -86,7 +86,9 @@ function subscribeBrowserPathname(onStoreChange: () => void): () => void {
 }
 
 function readBrowserPathname(): string {
-  return window.location.pathname;
+  const path = window.location.pathname;
+  const base = process.env.NEXT_PUBLIC_RECOVERY_BASE;
+  return base && path.startsWith(base + "/") ? path.slice(base.length) : path;
 }
 
 function readServerPathname(): null {
@@ -697,10 +699,10 @@ export default function QueueClient() {
             <span className="font-semibold">{t("queue.slip.age")}:</span>{" "}
             {patient.age}
           </p>
-          <p>
+          {process.env.NEXT_PUBLIC_EMAIL_ONLY !== "true" && <p>
             <span className="font-semibold">{t("queue.slip.mobile")}:</span>{" "}
             {displayPhone(patient.phone, true)}
-          </p>
+          </p>}
           <p>
             <span className="font-semibold">{t("queue.slip.priority")}:</span>{" "}
             {priority}
@@ -774,7 +776,7 @@ export default function QueueClient() {
           {!stale && activeToday(patient) && testing && (
             <div role="status" className="grid gap-2 bg-success-surface px-5 py-4 text-ink">
               {room ? <><strong>{family[4]} {room.code}</strong><CarePreview remaining={queueStatus?.care_remaining}/>
-                <Link href={`/clinic-2d?room=${room.id}&visit=${patient.id}`} className="inline-flex min-h-11 items-center font-bold underline">{t("clinic.mapLink")} · {room.code}</Link></> : statusLabel}
+                <Link prefetch={false} href={`/clinic-2d?room=${room.id}&visit=${patient.id}`} className="inline-flex min-h-11 items-center font-bold underline">{t("clinic.mapLink")} · {room.code}</Link></> : statusLabel}
             </div>
           )}
           {!stale && !isTerminal && !testing && (
@@ -1041,14 +1043,14 @@ export default function QueueClient() {
                 </span>
               </div>
 
-              <div className="flex justify-between border-b border-slate-100 pb-3">
+              {process.env.NEXT_PUBLIC_EMAIL_ONLY !== "true" && <div className="flex justify-between border-b border-slate-100 pb-3">
                 <span className="text-sm font-semibold text-ink-muted">
                   {t("queue.phone")}
                 </span>
                 <span className="text-sm font-bold text-ink">
                   {displayPhone(patient.phone, true)}
                 </span>
-              </div>
+              </div>}
 
               <div className="flex justify-between">
                 <span className="text-sm font-semibold text-ink-muted">
@@ -1062,7 +1064,7 @@ export default function QueueClient() {
           </div>
         </div>
 
-        {patientSession?.phone === patient.phone && <EmailVerification key={patient.id} />}
+        {process.env.NEXT_PUBLIC_EMAIL_ONLY !== "true" && patientSession?.phone === patient.phone && <EmailVerification key={patient.id} />}
         <div className="mt-5 text-center text-xs font-medium text-ink-subtle">
           {t("queue.security")}
         </div>

@@ -146,3 +146,20 @@ def test_staff_firebase_binding(client, monkeypatch):
     assert send('b').status_code == 401
     assert send('a').status_code == 200
     assert send('a').status_code == 401
+
+
+@pytest.mark.parametrize('portal,code', [('staff', 'DR-101'), ('hospital', 'HOSP-001'), ('admin', 'ADM-001')])
+def test_registered_work_email_never_changes_destination(client, monkeypatch, portal, code):
+    alerts = []
+    monkeypatch.setattr(mfa.resend_mail, 'staff_alert', lambda addr: alerts.append(addr) or True)
+    secret = pyotp.random_base32()
+    monkeypatch.setenv('STAFF_MFA_JSON', json.dumps({code: {'totp': secret, 'email': 'bound@example.org'}}))
+    credentials = dict(employee_code=code, portal=portal, pin='123456')
+    def attempt(email):
+        return client.post('/auth/staff-login', json={**credentials, 'email': email})
+    assert attempt('different@example.org').status_code == 401
+    assert not alerts
+    response = attempt(' Bound@example.org ')
+    assert response.status_code == 202 and 'access_token' not in response.json()
+    assert alerts == ['bound@example.org']
+    assert verify(client, response.json()['challenge_id'], pyotp.TOTP(secret).now(), portal).status_code == 200

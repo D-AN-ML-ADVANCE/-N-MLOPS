@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Locker from './Locker';
 import TransferRide from './TransferRide';
 import {actions,isBed,canRest} from './interactions';
@@ -6,7 +6,10 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { X } from "lucide-react";
 import MyAftercare from "@/components/MyAftercare";
-import { useI18n } from "@/lib/i18n";
+import EmailOnlyVerify from "@/components/EmailOnlyVerify";
+import { familyCopy } from "@/components/FamilyVisits";
+import { getPatientSession, patientFetch, usePatientSession, type PatientSession } from "@/lib/auth";
+import { DEPARTMENT_KEYS, VISIT_STATUS_KEYS, useI18n } from "@/lib/i18n";
 import { CLINIC_ROOMS, roomById } from "@/lib/clinic2d-data";
 import { roomNameFor, servicesFor, textFor } from "@/lib/clinic2d-i18n";
 import type { FurnitureObject } from "./clinic3d/furnitureSpec";
@@ -100,8 +103,8 @@ export default function AssetDialog({item, calls, boardState, bookingPath, onClo
           <Link className={action} href="/opds">{t("clinic.opdQueue")}</Link>
         </>}
         {desk && <>
-          <Link className={action} href={bookingPath}>{t(bookingPath.startsWith("/queue/") ? "nav.checkToken" : "landing.primaryCta")}</Link>
-          <Link className="grid min-h-11 place-items-center underline" href="/check-token">{t("nav.checkToken")}</Link>
+          <TicketLookup action={action} />
+          {!bookingPath.startsWith("/queue/") && <Link className="grid min-h-11 place-items-center underline" href={bookingPath}>{t("landing.primaryCta")}</Link>}
         </>}
         {item.kind === "ticket" && <figure className="grid justify-items-center gap-2 border-t border-border pt-3 text-center">
           <QRCodeSVG size={185} marginSize={4} level="M" value={new URL("/verify", window.location.origin).href} title={scan} />
@@ -116,4 +119,53 @@ export default function AssetDialog({item, calls, boardState, bookingPath, onClo
       </div>
     </dialog>
   );
+}
+
+type Ticket = { id: number; token_number: number; department: string; status: string };
+
+function TicketLookup({ action }: { action: string }) {
+  const { locale, t } = useI18n();
+  const owner = usePatientSession();
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ owner: PatientSession; attempt: number; rows: Ticket[] | null }>();
+  const lookup = () => setAttempt(n => n + 1);
+
+  useEffect(() => {
+    if (!attempt || !owner) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load(session: PatientSession) {
+      if (getPatientSession() !== session) return;
+      let rows: Ticket[] | null = null;
+      try {
+        const response = await patientFetch("/patients/mine/active", { cache: "no-store", signal });
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (Array.isArray(data) && data.every(row => Number.isSafeInteger(row?.id) &&
+          Number.isSafeInteger(row.token_number) && typeof row.department === "string" &&
+          typeof row.status === "string")) rows = data;
+      } catch { /* Keep failed reads distinct from an empty ticket list. */ }
+      if (!signal.aborted && getPatientSession() === session) setResult({ owner: session, attempt, rows });
+    }
+    void load(owner);
+    return () => controller.abort();
+  }, [attempt, owner]);
+
+  if (!attempt) return <button type="button" className={action} onClick={lookup}>{t("nav.checkToken")}</button>;
+  if (!owner) return process.env.NEXT_PUBLIC_EMAIL_ONLY === "true"
+    ? <EmailOnlyVerify embedded onVerified={() => { /* usePatientSession refreshes the list */ }} />
+    : <Link href="/verify" className={action}>{t("login.patientCta")}</Link>;
+  if (result?.owner !== owner || result.attempt !== attempt) return <p role="status">{t("common.loading")}</p>;
+  if (!result.rows) return <>
+    <p role="alert">{t("verify.errorUnreachable")}</p>
+    <button type="button" className={action} onClick={lookup}>{t("common.retry")}</button>
+  </>;
+  return <section aria-live="polite" className="grid gap-2">
+    <h3 className="font-bold">{familyCopy[locale][result.rows.length ? 0 : 8]}</h3>
+    {result.rows.map(row => <div key={row.id} className="rounded-xl bg-surface-muted p-3">
+      <strong>#{row.token_number} · {Object.hasOwn(DEPARTMENT_KEYS, row.department) ? t(DEPARTMENT_KEYS[row.department]) : row.department}</strong>
+      <p>{Object.hasOwn(VISIT_STATUS_KEYS, row.status) ? t(VISIT_STATUS_KEYS[row.status]) : null}</p>
+    </div>)}
+    <button type="button" className={action} onClick={lookup}>{t("common.refresh")}</button>
+  </section>;
 }

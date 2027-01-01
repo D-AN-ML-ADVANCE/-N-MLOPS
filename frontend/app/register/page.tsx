@@ -46,6 +46,23 @@ export default function RegisterPage() {
 function RegistrationForm() {
   const router = useRouter();
   const { t, locale } = useI18n();
+  const mailboxMode = process.env.NEXT_PUBLIC_EMAIL_ONLY === "true";
+  const [permission, conflict] = {
+    vi: ["Tôi được phép đăng ký cho người này. Ai xác minh được email này đều có thể xem và quản lý vé của cả gia đình.", "Mỗi tên chỉ được một vé, mỗi email tối đa 5 vé đang dùng. Nếu trùng tên, hãy đến quầy tiếp đón."],
+    en: ["I have permission to register this person. Anyone who verifies this email can view and manage all family tickets.", "One active ticket per name and five per email. Ask reception if names match."],
+    zh: ["我已获得授权。验证此邮箱的人可以查看和管理全家的排队号。", "每个姓名限一个排队号，每个邮箱限五个。同名请咨询前台。"],
+    fr: ["J’ai son autorisation. Toute personne qui vérifie cette adresse e-mail peut consulter et gérer les tickets de toute la famille.", "Un ticket actif par nom et cinq par adresse e-mail. En cas d’homonymie, contactez l’accueil."],
+    es: ["Tengo permiso. Quien verifique este correo podrá ver y gestionar todos los turnos de la familia.", "Un turno activo por nombre y cinco por correo. Si coinciden los nombres, acuda a recepción."],
+    hi: ["मुझे अनुमति है। इस ईमेल को सत्यापित करने वाला व्यक्ति परिवार के सभी टोकन देख और संभाल सकता है।", "एक नाम पर एक और एक ईमेल पर पाँच टोकन। नाम समान हों तो रिसेप्शन से मिलें।"],
+  }[locale];
+  const emailConsent = {
+    zh: "注册即表示您同意 QueueLess 使用您的邮箱和就诊信息管理排队，详情请参阅",
+    vi: "Khi đăng ký, bạn đồng ý để QueueLess xử lý email và thông tin lượt khám nhằm quản lý hàng đợi theo",
+    en: "By registering, you agree that QueueLess may process your email and visit details to manage the queue as described in the",
+    es: "Al registrarte, aceptas que QueueLess trate tu correo y los datos de tu visita para gestionar la cola según la",
+    fr: "En vous inscrivant, vous acceptez que QueueLess traite votre e-mail et les données de visite pour gérer la file selon la",
+    hi: "पंजीकरण करके आप कतार प्रबंधन के लिए अपने ईमेल और विज़िट विवरण के उपयोग की सहमति देते हैं। देखें:",
+  };
   const copy = guide[locale];
   const family = familyCopy[locale];
   const [mode,setMode] = useState<"single"|"member"|"visits">("single");
@@ -55,6 +72,7 @@ function RegistrationForm() {
   const patient = usePatientSession();
   const [checkedPatient, setCheckedPatient] = useState<typeof patient>(null);
   const verifiedPhone = patient && checkedPatient === patient ? patient.phone : "";
+  const emailOnly = mailboxMode && verifiedPhone.startsWith("em_");
 
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
@@ -94,7 +112,7 @@ function RegistrationForm() {
   const departmentInputRef = useRef<HTMLSelectElement | null>(null);
 
   // --------------------------------------------------
-  // CHECK MOBILE VERIFICATION
+  // CHECK PATIENT SESSION
   // --------------------------------------------------
 
   useEffect(() => {
@@ -223,7 +241,7 @@ function RegistrationForm() {
         body: JSON.stringify({
           name: name.trim(),
           age: Number(age),
-          phone: verifiedPhone,
+          ...(emailOnly ? {} : { phone: verifiedPhone }),
           additional_member: mode === "member" && consent,
           department: resolved,
           symptoms: symptoms.replace(/\s+/g, " ").trim() || null,
@@ -239,7 +257,7 @@ function RegistrationForm() {
         if (response.status === 401) {
           // The OTP session expired — verify again, then come back.
           clearPatientSession();
-          try { sessionStorage.setItem("pendingVerifyPhone", verifiedPhone); } catch { /* Enter it again. */ }
+          if (!emailOnly) try { sessionStorage.setItem("pendingVerifyPhone", verifiedPhone); } catch { /* Enter it again. */ }
           router.replace(known ? `/verify?department=${department}` : "/verify");
           return;
         }
@@ -263,7 +281,7 @@ function RegistrationForm() {
         }
 
         if (response.status === 409) {
-          setServerError(family[3]);
+          setServerError(emailOnly ? conflict : family[3]);
           return;
         }
         if (response.status >= 500 && await recoverTicket()) return;
@@ -328,14 +346,16 @@ function RegistrationForm() {
         <div className="access-panel rounded-2xl border border-border bg-surface">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-t-2xl border-b border-success-border bg-success-surface px-4 py-4 text-sm sm:px-6">
             <BadgeCheck aria-hidden size={20} className="text-success" />
+            {emailOnly ? <span>{{ vi: "Email đã xác minh", en: "Email verified", es: "Correo verificado", fr: "E-mail vérifié", zh: "邮箱已验证", hi: "ईमेल सत्यापित" }[locale]}</span> : <>
             <span>{t("register.verified")}</span>
             <strong className="tabular-nums">{displayPhone(verifiedPhone, true)}</strong>
+            </>}
           </div>
           {/* FORM — noValidate keeps the styled bilingual inline errors as the
               single feedback channel (the number input's native min/max bubble
               would otherwise pre-empt them in the browser's language). */}
 
-          {verifiedPhone && <EmailVerification key={verifiedPhone} />}
+          {!mailboxMode && verifiedPhone && <EmailVerification key={verifiedPhone} />}
           <form
             id="register-form"
             onSubmit={handleSubmit}
@@ -344,7 +364,7 @@ function RegistrationForm() {
           >
 
             {mode === "member" && <label className="flex items-start gap-3 rounded-xl bg-canvas p-3 text-sm leading-6">
-              <input required type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} className="mt-1 size-5 shrink-0" />{family[2]}
+              <input required type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} className="mt-1 size-5 shrink-0" />{emailOnly ? permission : family[2]}
             </label>}
             <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
 
@@ -553,7 +573,7 @@ function RegistrationForm() {
             </button>
             {/* DPDP consent notice: registering is the consent act. */}
             <p className="rounded-xl border border-border bg-canvas px-4 py-3 text-center text-xs leading-5 text-ink-muted">
-              {t("register.consent")}{" "}
+              {emailOnly ? emailConsent[locale] : t("register.consent")}{" "}
               <Link
                 href="/privacy"
                 className="inline-flex min-h-6 items-center font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"

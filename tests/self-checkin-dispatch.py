@@ -82,14 +82,22 @@ with sync_playwright() as pw:
     patient.route('**/*',local)
     patient.on('pageerror',lambda e: errors.append(str(e)))
     patient.goto(SITE+'/verify')
-    patient.locator('#phone-country').select_option('VN')
-    if patient.locator('input[value=sms]').count():
-        patient.locator('input[value=sms]').check()
-    patient.fill('#phone','0912345678')
-    with patient.expect_response(lambda r:r.url.endswith('/auth/request-otp')) as sent:
+    if os.getenv('QA_MOCK_OUTBOX'):
+        from pathlib import Path
+        patient.fill('input[type=email]', 'patient@example.org')
         patient.click('button[type=submit]')
-    patient.fill('#otp',sent.value.json()['dev_code'])
-    patient.click('button[type=submit]')
+        patient.wait_for_selector('input[name=code]')
+        patient.fill('input[name=code]', Path(os.environ['QA_MOCK_OUTBOX']).read_text().strip())
+        patient.click('button[type=submit]')
+    else:
+        patient.locator('#phone-country').select_option('VN')
+        if patient.locator('input[value=sms]').count():
+            patient.locator('input[value=sms]').check()
+        patient.fill('#phone','0912345678')
+        with patient.expect_response(lambda r:r.url.endswith('/auth/request-otp')) as sent:
+            patient.click('button[type=submit]')
+        patient.fill('#otp',sent.value.json()['dev_code'])
+        patient.click('button[type=submit]')
     patient.wait_for_url('**/register')
     patient.fill('#name','Self Registration')
     patient.fill('#age','34')

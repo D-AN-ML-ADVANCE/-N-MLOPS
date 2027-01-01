@@ -1,7 +1,7 @@
 """python tests/call-auto-browser.py BASE_URL [--tour]. All API responses simulated."""
 from playwright.sync_api import sync_playwright, expect
 from urllib.parse import urlsplit
-import sys
+import os, sys
 base=sys.argv[1].rstrip('/')
 tour='--tour' in sys.argv
 with sync_playwright() as pw:
@@ -13,7 +13,7 @@ with sync_playwright() as pw:
     phase='waiting'
     room='P404'
     target='p202'
-    phone='9000000001'
+    phone='em_'+'a'*64 if os.getenv('QA_EMAIL_ONLY') == '1' else '9000000001'
     def api(r):
         if r.request.url.startswith(base+'/'): return r.continue_()
         path=urlsplit(r.request.url).path
@@ -34,7 +34,7 @@ with sync_playwright() as pw:
         r.fulfill(json=data,headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type'})
     p.route('**/*',api)
     p.add_init_script('''localStorage.setItem('ql.map.weather.city','off');localStorage.setItem('queueless.clinic.settings.v1',JSON.stringify({gear:5,quality:'low'}))''')
-    if not tour: p.add_init_script('''localStorage.setItem('queueless.patient',JSON.stringify({phone:'9000000001',token:'fixture'}))''')
+    if not tour: p.add_init_script('''localStorage.setItem('queueless.patient',JSON.stringify({phone:''' + repr(phone) + ''',token:'fixture'}))''')
     p.goto(base+'/clinic-2d',wait_until='domcontentloaded')
     view=p.locator('[data-look]'); auto=p.locator('[data-automation]'); board=p.locator('[data-ticker]')
     expect(board).to_contain_text('P101');expect(board).to_contain_text('P102');expect(board).not_to_contain_text('Fixture')

@@ -7,7 +7,7 @@ import PhoneField, { FieldError, PhoneShell, ReceptionLink, primaryAction, usePh
 import { patientPhone } from "@/lib/phone";
 import { useI18n } from "@/lib/i18n";
 import SkipLink from "@/components/SkipLink";
-import { familyDestination, getPatientSession, patientFetch } from "@/lib/auth";
+import { familyDestination, getPatientSession, patientFetch, patientLandingRoute } from "@/lib/auth";
 import {
   classifyFailure,
   failureFromStatus,
@@ -16,6 +16,26 @@ import {
 } from "@/lib/fetch-state";
 
 export default function CheckTokenPage() {
+  return process.env.NEXT_PUBLIC_EMAIL_ONLY === "true" ? <MyTickets /> : <LegacyLookup />;
+}
+
+function MyTickets() {
+  const router = useRouter();
+  const { t } = useI18n();
+  useEffect(() => {
+    let active = true;
+    const session = getPatientSession();
+    if (!session) router.replace('/verify?next=/check-token');
+    else void patientLandingRoute(session.phone).then(route => {
+      if (active && session === getPatientSession()) router.replace(route === '/register' ? '/register?visits=1' : route);
+      else if (active) router.replace('/verify?next=/check-token');
+    });
+    return () => { active = false; };
+  }, [router]);
+  return <main role="status" className="p-6">{t("common.loading")}</main>;
+}
+
+function LegacyLookup() {
   const router = useRouter();
   const { t } = useI18n();
   const { country, setCountry } = usePhoneCountry();

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
-import { apiUrl, fetchWithTimeout } from "@/lib/api";
+import { apiUrl } from "@/lib/api";
 import {
   classifyFailure,
   failureText,
@@ -11,7 +11,7 @@ import {
 } from "@/lib/fetch-state";
 import AccessHelp from "@/components/AccessHelp";
 import { Eye, EyeOff, LockKeyhole, ShieldCheck, UserRound, Hospital, Stethoscope, KeyRound } from "lucide-react";
-import { useI18n } from "@/lib/i18n";
+import { patientEmailOnly, useI18n } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import {
   LOGIN_ROUTES,
@@ -59,6 +59,15 @@ const SECTION_LOGIN_ROUTES = {
 
 import type { PhoneConfig } from "@/lib/firebase-phone";
 
+const emailHint = {
+  vi: "Email công việc đã đăng ký (không bắt buộc). Mã MFA lấy từ ứng dụng xác thực, không gửi qua email.",
+  en: "Registered work email (optional). Use your authenticator app for MFA, not your inbox.",
+  es: "Correo laboral registrado (opcional). Usa la aplicación de autenticación, no el correo.",
+  fr: "E-mail professionnel enregistré (facultatif). Le code provient de l’application d’authentification.",
+  hi: "पंजीकृत कार्य ईमेल (वैकल्पिक)। कोड ईमेल से नहीं, ऑथेंटिकेटर ऐप से लें।",
+  zh: "已登记的工作邮箱（选填）。请从身份验证器应用获取验证码，而非邮件。",
+};
+
 type Challenge = { challenge_id: string; method: "totp" | "sms"; firebase?: PhoneConfig };
 const registeredPhone = {
   vi: "Nhập số đã đăng ký với bệnh viện, gồm mã quốc gia. Số này không thay đổi hồ sơ. Firebase sẽ gửi SMS.",
@@ -67,6 +76,15 @@ const registeredPhone = {
   es: "Introduce tu número registrado con prefijo internacional. Tu perfil no cambiará. Firebase enviará un SMS.",
   fr: "Saisissez le numéro enregistré avec indicatif international. Votre profil ne changera pas. Firebase enverra un SMS.",
   zh: "请输入已登记的手机号（含国际区号）。此操作不会更改资料。Firebase 将发送短信。",
+};
+
+const factorNotice = {
+  "en": "After your employee code and PIN, enter the verification code for your account.",
+  "vi": "Sau khi nhập mã nhân viên và PIN, hãy nhập mã xác thực của tài khoản.",
+  "es": "Después del código de empleado y el PIN, introduce el código de verificación de tu cuenta.",
+  "fr": "Après votre identifiant et votre PIN, saisissez le code de vérification de votre compte.",
+  "zh": "输入员工编号和 PIN 后，请输入账户验证码。",
+  "hi": "कर्मचारी कोड और PIN के बाद खाते का सत्यापन कोड दर्ज करें।"
 };
 
 const MFA = {
@@ -130,6 +148,7 @@ export default function SectionLoginClient() {
   const patientSession = usePatientSession();
   const hydrated = useHydrated();
 
+  const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [visible, show] = useState(false);
   const [pin, setPin] = useState("");
@@ -237,13 +256,13 @@ export default function SectionLoginClient() {
       const proof = challenge?.firebase ? { id_token: await confirmation.current?.(otp) } : { otp };
       if (request.signal.aborted) return;
       const endpoint = challenge ? "/auth/staff-verify" : "/auth/staff-login";
-      const response = await fetchWithTimeout(apiUrl(endpoint), {
+      const response = await fetch(apiUrl(endpoint), {
         method: "POST",
-        signal: request.signal,
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(challenge ? 20000 : 75000)]),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(challenge
           ? { challenge_id: challenge.challenge_id, ...proof, portal: section }
-          : { employee_code: trimmedCode, pin, portal: section }),
+          : { employee_code: trimmedCode, pin, portal: section, email: email.trim() || undefined }),
       });
 
       const data = await response.json().catch(() => null);
@@ -281,6 +300,12 @@ export default function SectionLoginClient() {
         return;
       }
 
+      if (!challenge && process.env.NEXT_PUBLIC_REQUIRE_STAFF_MFA === "true") {
+        setPin("");
+        show(false);
+        setError(mfa.unavailable);
+        return;
+      }
       const role = data?.role as PortalRole;
       const validRoles: readonly string[] = PORTAL_SECTIONS;
       if (!validRoles.includes(role) || typeof data?.access_token !== "string" || !data.access_token) {
@@ -361,6 +386,7 @@ export default function SectionLoginClient() {
                 {t(TITLE_KEYS[section])}
               </h1>
               <p className="mt-3 clear-both text-sm leading-6 text-ink-muted">{needsPhone ? registeredPhone[locale] : challenge ? mfa[challenge.method] : t(SUBTITLE_KEYS[section])}</p>
+              {isPortal && !challenge && <p className="mt-2 text-sm font-medium text-ink">{factorNotice[locale]}</p>}
             </div>
 
             {section === "patient" ? (
@@ -368,7 +394,7 @@ export default function SectionLoginClient() {
                 {patientSession && (
                   <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-4 text-emerald-900">
                     <p className="text-sm font-bold">
-                      {t("login.patientSignedIn", { phone: "•••• " + patientSession.phone.slice(-4) }).replace("+91 ", "")}
+                      {t("login.patientSignedIn", patientEmailOnly ? undefined : { phone: "•••• " + patientSession.phone.slice(-4) }).replace("+91 ", "")}
                     </p>
                     <button
                       type="button"
@@ -460,6 +486,13 @@ export default function SectionLoginClient() {
                 ) : (
                   <>
                     <AccessHelp />
+                    <div>
+                      <label htmlFor="staff-email" className="mb-2 block text-sm font-semibold text-ink">Email</label>
+                      <input id="staff-email" name="email" type="email" autoComplete="email" maxLength={254}
+                        value={email} onChange={e => { setEmail(e.target.value); setError(""); }} disabled={busy}
+                        aria-describedby="staff-email-help" className="focus-ring w-full rounded-xl border border-border bg-surface px-4 py-3 text-ink" />
+                      <p id="staff-email-help" className="mt-1 text-xs leading-5 text-ink-muted">{emailHint[locale]}</p>
+                    </div>
                     <div>
                       <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
                         {t("login.employeeCode")}

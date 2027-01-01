@@ -3,14 +3,15 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { Color, DoubleSide, Euler, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import { exteriorBeds, hedges, rectToWorld } from './sceneSpec';
+import { BatchLOD } from './BatchLOD';
 import type { Ward } from './wards';
 
 // Curved, folded blades with gold margins and alternating transverse markings.
 // Pothos has two rounded lobes, a bright midrib and a trailing tip instead.
-function leafData(heart: boolean) {
+function leafData(heart: boolean, coarse = false) {
   const positions: number[] = [], colors: number[] = [], indices: number[] = [];
-  const columns = [-1, -.81, -.055, .055, .81, 1];
-  const widths = heart ? [.45, .84, 1, .96, .82, .62, .43, .22, .01]
+  const columns = coarse ? [-.75, .75] : [-1, -.81, -.055, .055, .81, 1];
+  const widths = coarse ? [.45, 1, .05] : heart ? [.45, .84, 1, .96, .82, .62, .43, .22, .01]
     : [.24, .65, .93, 1, .94, .96, .83, .52, .23, .015];
   widths.forEach((width, i) => {
     const t = i / (widths.length - 1);
@@ -31,6 +32,7 @@ function leafData(heart: boolean) {
   return { positions: new Float32Array(positions), colors: new Float32Array(colors), indices: new Uint16Array(indices) };
 }
 const blade = leafData(false), heart = leafData(true);
+const distantBlade = leafData(false, true), distantHeart = leafData(true, true);
 type Leaf = { matrix: Matrix4; color: Color };
 
 function planting(rooms?: Ward[]) {
@@ -67,9 +69,13 @@ function planting(rooms?: Ward[]) {
   if (rooms) {
     for (const room of rooms) {
       if (room.kind !== 'garden') continue;
+      for (let i = -5; i <= 5; i++) {
+        const z = room.z + i * .066 * room.depth;
+        const stagger = (i % 2 ? 1 : -1) * (.06 + random() * .06);
+        snake(room.aisle + room.side * (7.36 + stagger), .595, z, 1.13 + random() * .56);
+      }
       for (let i = -3; i <= 3; i++) {
         const z = room.z + i * .11 * room.depth;
-        snake(room.aisle + room.side * 7.36, .595, z, 1.13 + random() * .56);
         pothos(room.aisle + room.side * 6.86, .595, z, -room.side);
       }
     }
@@ -77,16 +83,20 @@ function planting(rooms?: Ward[]) {
     for (const bed of hedges) {
       const { cx, cz } = rectToWorld(bed);
       const side = bed.side;
+      for (let i = -2; i <= 2; i++) {
+        const offset = i % 2 ? .04 : .22;
+        snake(cx - side * offset, .45, cz + i * .255, 1 + random() * .42);
+      }
       for (const dz of [-.51, 0, .51]) {
-        snake(cx - side * .16, .45, cz + dz, 1 + random() * .42);
         pothos(cx + side * .34, .45, cz + dz, side);
       }
     }
     for (const bed of exteriorBeds) {
       const { cx, cz, w, d } = rectToWorld(bed);
-      const count = Math.floor(Math.max(w, d) / .48);
+      const span = Math.max(w, d);
+      const count = Math.max(2, Math.ceil(span / .33));
       for (let i = 0; i < count; i++) {
-        const along = (i - (count - 1) / 2) * .48;
+        const along = (i + .5 + (random() - .5) * .14) * span / count - span / 2;
         const across = (i % 2 ? 1 : -1) * Math.min(w, d) * .15;
         snake(cx + (w > d ? along : across), .30, cz + (w > d ? across : along),
           .75 + .35 * Math.sin(i * .65) ** 2 + random() * .23);
@@ -121,8 +131,12 @@ function Leaves({ leaves, shape }: { leaves: Leaf[]; shape: typeof blade }) {
 
 export default function Foliage({ rooms }: { rooms?: Ward[] }) {
   const { swords, vines } = useMemo(() => planting(rooms), [rooms]);
-  return <>
+  const points = useMemo(() => [...swords, ...vines], [swords, vines]);
+  return <BatchLOD points={points} near={<>
     <Leaves leaves={swords} shape={blade} />
     <Leaves leaves={vines} shape={heart} />
-  </>;
+  </>} far={<>
+    <Leaves leaves={swords} shape={distantBlade} />
+    <Leaves leaves={vines} shape={distantHeart} />
+  </>} />;
 }

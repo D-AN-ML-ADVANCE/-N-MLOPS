@@ -1151,40 +1151,6 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     () => (selectedRoom ? rectToWorld(selectedRoom.rect) : null),
     [selectedRoom],
   );
-  // PERF v94: 2 lineSegments (khung thể tích + khung sàn) -> 1 geometry gộp
-  // (dịch sẵn về toạ độ local của group đặt tại [cx, 0, cz]). Màu từng phần
-  // giữ nguyên bằng vertexColors (#059669 khung hộp, #34d399 khung sàn).
-  const selectionFrameGeometry = useMemo(() => {
-    if (!selectedWorld) return null;
-    const h = Math.max(WALL_H * wallHeightScale + 0.1, 0.2);
-    const box = new THREE.BoxGeometry(selectedWorld.w + 0.3, h, selectedWorld.d + 0.3);
-    const edges = new THREE.EdgesGeometry(box);
-    box.dispose();
-    const floorBox = new THREE.BoxGeometry(selectedWorld.w + 0.24, 0.1, selectedWorld.d + 0.24);
-    const floorEdges = new THREE.EdgesGeometry(floorBox);
-    floorBox.dispose();
-    const paintEdges = (geo: THREE.BufferGeometry, hex: string) => {
-      const pos = geo.getAttribute("position");
-      const col = new THREE.Color(hex);
-      const arr = new Float32Array(pos.count * 3);
-      for (let i = 0; i < pos.count; i++) {
-        arr[i * 3] = col.r;
-        arr[i * 3 + 1] = col.g;
-        arr[i * 3 + 2] = col.b;
-      }
-      geo.setAttribute("color", new THREE.BufferAttribute(arr, 3));
-      return geo;
-    };
-    edges.translate(0, h / 2, 0);
-    floorEdges.translate(0, 0.09, 0);
-    paintEdges(edges, "#059669");
-    paintEdges(floorEdges, "#34d399");
-    const merged = mergeGeometries([edges, floorEdges], false);
-    edges.dispose();
-    floorEdges.dispose();
-    return merged;
-  }, [selectedWorld, wallHeightScale]);
-
   // Thick accent ring around the selected room plate, built as 4 bars in the
   // group's local space (already centred on the room). One merged geometry so
   // it stays a single draw call.
@@ -1207,27 +1173,6 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     geos.forEach((g) => g.dispose());
     return merged;
   }, [selectedWorld]);
-
-  // Hover highlight: thin sky outline over the room under the mouse so the
-  // 3D map communicates "clickable" before the first click. Skipped for the
-  // already-selected room (selection has its own emerald frame + beacon).
-  const hoverRoom = hoverId && hoverId !== selectedId ? roomById(hoverId) : null;
-  const hoverWorld = useMemo(
-    () => (hoverRoom ? rectToWorld(hoverRoom.rect) : null),
-    [hoverRoom],
-  );
-  const hoverEdges = useMemo(() => {
-    if (!hoverWorld) return null;
-    const h = Math.max(WALL_H * wallHeightScale + 0.14, 0.24);
-    const box = new THREE.BoxGeometry(hoverWorld.w + 0.36, h, hoverWorld.d + 0.36);
-    const edges = new THREE.EdgesGeometry(box);
-    box.dispose();
-    return edges;
-  }, [hoverWorld, wallHeightScale]);
-  useEffect(() => {
-    const all = hoverEdges ? [hoverEdges] : [];
-    return () => all.forEach(disposeOnce);
-  }, [hoverEdges]);
 
   // Dispose every GPU resource created above in the scope that owns its lifetime.
   // Static resources live for the component lifetime; resources rebuilt from
@@ -1266,10 +1211,6 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     const all = ribbonGeometry ? [ribbonGeometry] : [];
     return () => all.forEach(disposeOnce);
   }, [ribbonGeometry]);
-  useEffect(() => {
-    const all = selectionFrameGeometry ? [selectionFrameGeometry] : [];
-    return () => all.forEach(disposeOnce);
-  }, [selectionFrameGeometry]);
   useEffect(() => {
     const all = selectionRingGeometry ? [selectionRingGeometry] : [];
     return () => all.forEach(disposeOnce);
@@ -1643,32 +1584,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
         />
       )}
 
-      {/* Hover: sky outline around the room under a mouse pointer */}
-      {hoverWorld && hoverEdges && (
-        <lineSegments
-          geometry={hoverEdges}
-          position={[hoverWorld.cx, (WALL_H * wallHeightScale + 0.14) / 2, hoverWorld.cz]}
-          renderOrder={25}
-        >
-          <lineBasicMaterial color="#0ea5e9" transparent opacity={0.85} />
-        </lineSegments>
-      )}
-
-      {/* Selection: emerald edges around the room volume + bright floor frame
-          + a translucent vertical beacon so the chosen room is easy to find
-          from the full-floor overview. Static: demand frameloop idle cost 0. */}
-      {selectedWorld && selectionFrameGeometry && (
+      {selectedWorld && (
         <group name="clinic3d-selection" visible={!props.exterior && !labelCulling}>
-          <lineSegments
-            geometry={selectionFrameGeometry}
-            position={[selectedWorld.cx, 0, selectedWorld.cz]}
-          >
-            <lineBasicMaterial vertexColors />
-          </lineSegments>
-          {/* Accent border: a thick emerald ring drawn as 4 thin bars around the
-              room plate. A lineSegments outline is one pixel wide on most
-              drivers and was unreadable at overview distance; bars have real
-              world thickness. 1 merged geometry, 1 draw call. */}
           {selectionRingGeometry && (
             <mesh geometry={selectionRingGeometry} position={[selectedWorld.cx, 0.072, selectedWorld.cz]} raycast={() => null}>
               <meshBasicMaterial color="#059669" />

@@ -6,6 +6,27 @@ from playwright.sync_api import sync_playwright, expect
 def check(page, base, touch):
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
+    from urllib.parse import urlsplit
+    offline = False
+    number = 47
+
+    def local(route):
+        req = route.request
+        if req.url.startswith(base + '/') and not urlsplit(req.url).path.startswith('/api/'):
+            return route.continue_()
+        path = urlsplit(req.url).path.removeprefix('/api')
+        data = []
+        if req.method != 'OPTIONS':
+            if path == '/auth/email/login/request':
+                data = dict(delivery='email', expires_in_seconds=300)
+            elif path == '/auth/email/login/verify':
+                data = dict(verified=True, phone='em_' + 'a'*64, patient_token='test-session')
+            elif path == '/patients/mine/active' and req.headers.get('authorization') == 'Bearer test-session':
+                if offline:
+                    return route.abort('internetdisconnected')
+                data = [dict(id=17, token_number=number, department='general', status='waiting')]
+        route.fulfill(json=data, headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*','Access-Control-Allow-Methods':'GET, POST, OPTIONS'})
+    page.route('**/*', local)
     page.goto(base + '/clinic-2d?room=p203', wait_until='domcontentloaded')
     stage = page.locator('.clinic-stage')
     canvas = stage.locator('canvas').first
@@ -81,8 +102,8 @@ def check(page, base, touch):
         lock.click()
         expect(view).to_have_attribute('data-look', 'locked')
         for station, kind, x, y, path in [
-            ('Reception desks', 'checkin', .49, .73, '/verify'),
-            ('QR kiosks', 'ticket', .31, .76, '/check-token'),
+            ('Reception desks', 'checkin', .49, .73, None),
+            ('QR kiosks', 'ticket', .31, .76, None),
             ('Waiting hall', 'calls', .235, .46, '/opds'),
             ('Waiting hall', 'seat_bank', .09, .8, '/opds'),
         ]:
@@ -96,7 +117,28 @@ def check(page, base, touch):
             box = canvas.bounding_box()
             page.mouse.click(*point(x, y))
             expect(dialog).to_have_attribute('data-asset', kind)
-            expect(dialog.locator(f'a[href="{path}"]')).to_be_visible()
+            if path:
+                expect(dialog.locator(f'a[href="{path}"]')).to_be_visible()
+            else:
+                url, location = page.url, pose()
+                expect(dialog.locator('a[href="/check-token"],a[href^="/queue/"]')).to_have_count(0)
+                dialog.get_by_role('button', name='Check My Token', exact=True).click()
+                if kind == 'checkin':
+                    dialog.locator('[name=email]').fill('fixture@example.org')
+                    dialog.locator('[type=submit]').click()
+                    dialog.locator('[name=code]').fill('123456')
+                    dialog.locator('[type=submit]').click()
+                expect(dialog).to_contain_text(f'#{number}', timeout=12000)
+                offline = True
+                dialog.get_by_text('Refresh', exact=False).click()
+                expect(dialog.get_by_role('alert')).to_be_visible()
+                expect(dialog).not_to_contain_text(f'#{number}')
+                offline = False
+                number += 1
+                dialog.get_by_role('button', name='Retry').click()
+                expect(dialog).to_contain_text(f'#{number}', timeout=12000)
+                assert page.url == url and pose() == location
+                print('In-map lookup, authenticated refresh, position OK', kind, flush=True)
             before = pose()
             page.keyboard.down('w')
             page.wait_for_timeout(400)

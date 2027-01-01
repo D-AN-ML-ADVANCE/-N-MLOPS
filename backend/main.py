@@ -1498,6 +1498,7 @@ async def validation_error(request: Request, exc: RequestValidationError):
 
 
 class StaffLoginRequest(BaseModel):
+    email: str | None = Field(default=None, min_length=3, max_length=254)
     portal: Literal['admin', 'staff', 'hospital'] | None = None
     employee_code: str = Field(..., min_length=4, max_length=40)
     pin: str = Field(..., pattern=r"^[0-9]{4,8}$")
@@ -1522,10 +1523,17 @@ def staff_login(payload: StaffLoginRequest, db: Session = Depends(get_db)):
         record_login_failure(code)
         raise HTTPException(status_code=401, detail="Invalid employee code or PIN.")
 
+    # Compare only with the provisioned address; never change delivery destination.
+    factor = staff_mfa.factor_for(code, user.role, db, user.id) if payload.email is not None else None
+    if payload.email is not None and (not factor or not factor.email or not hmac.compare_digest(
+            payload.email.strip().casefold().encode(), factor.email.strip().casefold().encode())):
+        record_login_failure(code)
+        raise HTTPException(status_code=401, detail="Invalid employee code or PIN.")
     reset_login_attempts(code)
     if payload.portal and payload.portal != user.role:
         return JSONResponse({'role': user.role}, status_code=403)
-    factor = staff_mfa.factor_for(code, user.role, db, user.id)
+    if payload.email is None:
+        factor = staff_mfa.factor_for(code, user.role, db, user.id)
     if factor:
         return staff_mfa.begin(db, user, revision or 0, factor, firebase_web() if factor.method == 'firebase' else None)
     return _staff_session(user, revision or 0, None)

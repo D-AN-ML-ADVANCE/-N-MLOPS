@@ -83,14 +83,16 @@ function isValidPortalSession(v: unknown): v is PortalSession {
   );
 }
 
-function isValidPatientSession(v: unknown): v is PatientSession {
+export function isValidPatientSession(v: unknown): v is PatientSession {
   if (!v || typeof v !== "object") return false;
   const s = v as Record<string, unknown>;
   return (
     typeof s.token === "string" &&
     s.token.trim().length > 0 &&
     typeof s.phone === "string" &&
-    Boolean(phoneCountry(s.phone)) &&
+    (process.env.NEXT_PUBLIC_EMAIL_ONLY === "true"
+      ? /^em_[a-f0-9]{64}$/.test(s.phone)
+      : Boolean(phoneCountry(s.phone))) &&
     !invalidJwt(s.token, undefined, s.phone)
   );
 }

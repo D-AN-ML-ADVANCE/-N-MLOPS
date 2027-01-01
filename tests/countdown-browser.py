@@ -8,7 +8,8 @@ import os
 root = Path(os.environ.get('QUEUE_EXPORT', 'frontend/out')).resolve()
 base = 'http://127.0.0.1:8842'
 now = datetime.now(timezone.utc)
-visit = dict(id=42, name='Example', age=30, phone='9876543210', token_number=17,
+identity = 'em_' + 'a'*64 if os.getenv('QA_EMAIL_ONLY') == '1' else '9876543210'
+visit = dict(id=42, name='Example', age=30, phone=identity, token_number=17,
              status='waiting', department='general', priority='regular', created_at=now.isoformat())
 snapshot = dict(patient_id=42, room_code='P102', patients_ahead=0, queue_position=1, current_token=15,
                 your_token=17, estimated_wait_minutes=1, server_now=now.isoformat(),
@@ -18,14 +19,16 @@ headers = {'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers':'a
 
 def serve(route):
     url = urlparse(route.request.url)
-    if url.netloc == '127.0.0.1:8842':
+    same_origin_api = url.netloc == '127.0.0.1:8842' and url.path.startswith('/api/')
+    if url.netloc == '127.0.0.1:8842' and not same_origin_api:
         file = (root / ('queue/active.html' if url.path == '/queue/42' else url.path.lstrip('/'))).resolve()
         if root in file.parents and file.is_file():
             return route.fulfill(path=file)
         return route.abort()
     data = {'/patients/42':visit, '/patients/42/queue-status':dict(snapshot,status=visit['status']),
             '/patients/mine/active':[visit], '/rooms/visits/42/journey':dict(visit=visit,current_room_code='P102')}
-    route.fulfill(json=data.get(url.path, []),headers=headers)
+    path = url.path.removeprefix('/api') if same_origin_api else url.path
+    route.fulfill(json=data.get(path, []),headers=headers)
 
 
 with sync_playwright() as pw:
@@ -35,7 +38,7 @@ with sync_playwright() as pw:
         page = browser.new_page(viewport=dict(width=width,height=844),service_workers='block')
         errors = []
         page.on('pageerror', lambda err: errors.append(str(err)))
-        page.add_init_script("localStorage.setItem('queueless.patient',JSON.stringify({phone:'9876543210',token:'fixture'}))")
+        page.add_init_script("localStorage.setItem('queueless.patient',JSON.stringify({phone:" + repr(identity) + ",token:'fixture'}))")
         page.route('**/*', serve)
         page.goto(base+'/queue/42',wait_until='domcontentloaded')
         timer = page.get_by_role('timer')

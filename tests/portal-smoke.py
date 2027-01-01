@@ -1,9 +1,11 @@
 """Run with Python Playwright and Chromium against the local static export."""
+import os
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
-BASE = 'http://127.0.0.1:8794'
+BASE = 'http://127.0.0.1:' + str(int(os.getenv('QA_SITE_PORT','8794')))
+EMAIL_ONLY = os.getenv('QA_EMAIL_ONLY') == '1'
 
 
 def local_only(route):
@@ -49,12 +51,20 @@ def smoke(browser, mobile):
         if role == 'patient':
             expect(page.locator('a[href="/check-token"]')).to_be_visible()
             page.locator('a[href="/verify"]').press('Enter')
-            check_page(page, '/verify', 'Verify Your Mobile')
-            expect(page.get_by_role("button", name="Retry")).to_be_visible()
-            page.goto(BASE + "/check-token")
-            check_page(page, "/check-token", "Check Your Token")
-            expect(page.locator('input[type=tel]')).to_be_editable()
+            if EMAIL_ONLY:
+                check_page(page, '/verify', 'Sign in by email')
+                page.goto(BASE + '/check-token')
+                expect(page).to_have_url(BASE + '/verify?next=/check-token')
+                expect(page.locator('input[type=email]')).to_be_editable()
+                expect(page.locator('input[type=tel]')).to_have_count(0)
+            else:
+                check_page(page, '/verify', 'Verify Your Mobile')
+                expect(page.get_by_role("button", name="Retry")).to_be_visible()
+                page.goto(BASE + "/check-token")
+                check_page(page, "/check-token", "Check Your Token")
+                expect(page.locator('input[type=tel]')).to_be_editable()
         else:
+            expect(page.locator('#staff-email')).to_be_editable()
             code = page.locator('#employee-code')
             pin = page.locator('#pin')
             code.fill('smoke')

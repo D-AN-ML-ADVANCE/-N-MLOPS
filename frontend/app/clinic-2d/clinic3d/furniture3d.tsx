@@ -22,6 +22,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, Suspense } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { useGLTF } from "@react-three/drei";
+import { BatchLOD } from "./BatchLOD";
 import { hiddenByWall } from "./lineOfSight";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { CLINIC_ROOMS, ROOM_FURNITURE } from "@/lib/clinic2d-data";
@@ -120,7 +121,7 @@ export function deriveVisualExtras(objects: FurnitureObject[]): FurnitureObject[
 // được chuẩn hoá bằng bounding box thật: trục dài nhất của mẫu khớp trục
 // dài nhất của hộp spec, tâm bbox khớp tâm instance, đáy bbox khớp y0.
 const ASSET_MODELS: Partial<Record<FurnitureKind, string>> = {
-  tree_outdoor: "/clinic3d/models/kenney-nature/tree_detailed.glb",
+  tree_outdoor: (process.env.NEXT_PUBLIC_RECOVERY_BASE ?? "") + "/clinic3d/models/kenney-nature/tree_detailed.glb",
 };
 
 function AssetInstances({ kind, items }: { kind: FurnitureKind; items: FurnitureObject[] }) {
@@ -419,12 +420,20 @@ const headlight = "#fff4bc";
 const sedans = ["#4686b8", "#d96548", "#e5ecef", "#288e88"].map(body => metric("car", [
   [0, .24, 0, 4.2, .16, 1.58, rubber], [0, .4, 0, 4.12, .46, 1.68, body],
   [-.16, .86, 0, 2.68, .24, 1.55, glass], [-.16, 1.1, 0, 2.22, .25, 1.48, glass],
-  [-.16, 1.35, 0, 2.06, .1, 1.49, body], [-.24, .86, 0, .11, .49, 1.57, body],
-  [2.07, .43, 0, .06, .21, .78, ink],
+  [-.16, 1.35, 0, 2.06, .09, 1.49, body], [-.24, .86, 0, .11, .49, 1.57, body],
+  [2.07, .43, 0, .06, .21, .78, ink], [2.085, .65, 0, .03, .035, .88, steel],
+  [-2.08, .47, 0, .04, .14, .48, enamel], [2.08, .32, 0, .04, .11, .4, enamel],
+  [-.16, 1.44, 0, .83, .01, 1.04, glass],
   ...[-1, 1].flatMap((side): Part[] => [
     [2.06, .63, side * .58, .08, .16, .4, headlight],
     [-2.06, .59, side * .57, .08, .2, .44, rescue],
     [.92, .88, side * .82, .21, .12, .16, body],
+    [2.06, .63, side * .805, .08, .16, .055, "#ffae38"],
+    [-.16, .85, side * .78, 2.7, .036, .04, ink],
+    [-.24, .4, side * .84, .018, .45, .012, rubber],
+    [-.98, .75, side * .85, .17, .04, .03, steel],
+    [-.08, .75, side * .85, .17, .04, .03, steel],
+    ...[-1, 1].map((end): Part => [-.16 + end * 1.07, 1.1, side * .74, .085, .25, .035, body]),
   ]),
 ]));
 
@@ -432,8 +441,11 @@ const sedans = ["#4686b8", "#d96548", "#e5ecef", "#288e88"].map(body => metric("
 function wheels(axle: number, track: number, diameter: number, depth: number): Part[] {
   const pieces: Part[] = [];
   for (const x of [-axle, axle]) for (const z of track ? [-track, track] : [0]) {
-    pieces.push([x, 0, z, diameter, diameter, depth, "#232f39"],
-      [x, diameter * .2, z, diameter * .6, diameter * .6, depth + .02, steel]);
+    // Nested discs expose a silver rim, dark rotor and axle cap on both sides.
+    const disc = (ratio: number, extra: number, tint: string): Part =>
+      [x, diameter * (1 - ratio) / 2, z, diameter * ratio, diameter * ratio, depth + extra, tint];
+    pieces.push(disc(1, 0, "#17202b"), disc(.68, .014, "#d6e1eb"),
+      disc(.49, .026, rubber), disc(.24, .038, steel));
   }
   return pieces;
 }
@@ -450,8 +462,16 @@ const parts: Partial<Record<FurnitureKind, Part[]>> = {
     [1.58, 1.73, 0, 1.23, .13, 1.81, enamel], [1.6, 1.86, 0, .27, .15, 1.32, rescue],
     [1.6, 1.86, -.33, .28, .16, .64, "#278cff"], [2.56, .48, 0, .08, .29, .88, ink],
     [-2.56, .44, 0, .025, 1.67, .035, rubber],
+    [2.57, .68, 0, .06, .04, .87, steel], [2.57, .51, 0, .06, .13, .46, enamel],
+    [2.29, 1.59, 0, .035, .08, 1.76, "#739ab5"],
     ...[-1,1].flatMap((side): Part[]=>[
       [-2.56, 1.26, side*.46, .03, .57, .65, glass],
+      [-2.57, .55, side * .845, .055, .26, .13, rescue],
+      [-2.57, 1.94, side * .79, .05, .12, .24, rescue],
+      [-1.98, 1.32, side * .96, .78, .46, .025, glass],
+      [2.23, 1.01, side * .88, .12, .72, .045, enamel],
+      [2.12, 1.12, side * .94, .17, .22, .12, rubber],
+      [1.22, .96, side * .94, .2, .045, .035, ink],
       [-2.56, .83, side*.46, .03, .13, .9, rescue],
       [-2.57, 1.02, side*.13, .04, .05, .17, rubber],
     ]),
@@ -466,6 +486,10 @@ const parts: Partial<Record<FurnitureKind, Part[]>> = {
     [-.46, .57, 0, .88, .14, .34, teal], [-.39, .71, 0, .83, .1, .37, ink],
     [.24, .51, 0, .48, .37, .4, teal], [.57, .72, 0, .29, .21, .31, headlight],
     [.48, .91, 0, .08, .11, .08, steel], [.48, 1, 0, .1, .1, .6, rubber],
+    [-.91, .62, 0, .08, .1, .29, rescue], [-.87, .49, 0, .05, .12, .2, enamel],
+    [-.49, .32, .21, .76, .1, .105, steel], [.7, .61, 0, .44, .065, .22, teal],
+    [.54, .93, 0, .055, .17, .32, glass],
+    ...[-1, 1].map((side): Part => [.59, .76, side * .19, .115, .085, .07, "#ffae38"]),
     [.65, .27, .11, .1, .47, .06, steel], [.65, .27, -.11, .1, .47, .06, steel],
   ]),
   bench_stone: metric("bench_stone", [
@@ -779,21 +803,42 @@ function HallSigns({ items, calls, onAsset, locale = "en" }: { items: FurnitureO
   );
 }
 
+function DistantTrees({ items, geometry }: { items: FurnitureObject[]; geometry: THREE.BufferGeometry }) {
+  const boxes = useMemo(() => items.flatMap((item): BoxInstance[] => [
+    { item, part: [0, 0, 0, .2, .42, .2, "#76543b"] },
+    { item, part: [0, .32, 0, 1, .46, 1, "#43864a"] },
+    { item, part: [0, .78, 0, .72, .22, .72, "#659f51"] },
+  ]), [items]);
+  return <FurnitureInstances items={boxes} geometry={geometry} />;
+}
+
 export function ClinicFurniture({ visible = true, objects, calls, onAsset, locale }: ClinicFurnitureProps) {
   // PERF v93: one flat list (item + catalogue colour) for the single
   // instanced mesh; tree asset kinds stay on the GLB path below.
   const base = useMemo(() => objects ?? buildAllFurniture(CLINIC_ROOMS), [objects]);
-  const { boxItems, wheelItems } = useMemo(() => {
+  const { boxItems, wheelItems, distant, points } = useMemo(() => {
     const boxItems: BoxInstance[] = [];
     const wheelItems: BoxInstance[] = [];
+    const distant: BoxInstance[] = [];
+    const points = [...base, ...deriveVisualExtras(base)];
     let carIndex = 0;
-    for (const item of [...base, ...deriveVisualExtras(base)]) {
+    for (const item of points) {
       if (ASSET_MODELS[item.kind]) continue;
       const body = item.doorSeat ? doorChair : item.kind === "car" ? sedans[carIndex++ % sedans.length] : parts[item.kind];
-      for (const part of body ?? solid) boxItems.push({ item, part });
+      // Keep the largest faces (including thin tabletops), omit trim and hubs.
+      const pieces = body ?? solid;
+      for (const part of pieces) {
+        boxItems.push({ item, part });
+        const [, , , w, h, d] = part;
+        if (pieces.length <= 3 || part === pieces[0] || Math.max(w*h, h*d, w*d) >= .14)
+          distant.push({ item, part });
+      }
+      for (const part of wheelParts[item.kind] ?? []) {
+        if (part[1] === 0) distant.push({ item, part });
+      }
       for (const part of wheelParts[item.kind] ?? []) wheelItems.push({ item, part });
     }
-    return { boxItems, wheelItems };
+    return { boxItems, wheelItems, distant, points };
   }, [base]);
 
   const groupedByAssetKind = useMemo(() => {
@@ -840,11 +885,15 @@ export function ClinicFurniture({ visible = true, objects, calls, onAsset, local
   return (
     <group name="clinic-furniture">
       <HallSigns locale={locale} items={base} calls={calls} onAsset={onAsset} />
-      {boxItems.length > 0 ? <FurnitureInstances onAsset={onAsset} items={boxItems} geometry={unitBox} /> : null}
-      {wheelItems.length > 0 ? <FurnitureInstances onAsset={onAsset} items={wheelItems} geometry={wheel} /> : null}
+      {/* Only the full batch registers clicks, even when hidden by LOD. */}
+      <BatchLOD points={points} near={<>
+        {boxItems.length > 0 && <FurnitureInstances onAsset={onAsset} items={boxItems} geometry={unitBox} />}
+        {wheelItems.length > 0 && <FurnitureInstances onAsset={onAsset} items={wheelItems} geometry={wheel} />}
+      </>} far={distant.length > 0 && <FurnitureInstances items={distant} geometry={unitBox} />} />
       {[...groupedByAssetKind.entries()].map(([kind, items]) => (
         <Suspense key={kind} fallback={null}>
-          <AssetInstances kind={kind} items={items} />
+          <BatchLOD points={items} near={<AssetInstances kind={kind} items={items} />}
+            far={<DistantTrees items={items} geometry={unitBox} />} />
         </Suspense>
       ))}
     </group>
