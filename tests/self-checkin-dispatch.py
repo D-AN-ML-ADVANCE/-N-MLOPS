@@ -106,6 +106,13 @@ with sync_playwright() as pw:
     v = created.value.json()
     pid, token = v['id'],v['token_number']
     patient.wait_for_url('**/queue/'+str(pid))
+    step = patient.locator('[data-ticket-step]')
+    expect(step).to_have_attribute('data-ticket-step', 'awaiting_assignment', timeout=20000)
+    expect(step.locator('a')).to_have_count(0)
+    for anchor in ['desk-call', 'desk-rooms', 'desk-pending']:
+        desk.locator(f'[data-desk-steps] a[href="#{anchor}"]').click()
+        expect(desk.locator('#' + anchor)).to_be_in_viewport()
+    expect(desk.locator('[data-desk-call-empty]')).to_be_visible()
     ticket = desk.locator(f'[data-ticket-id="{pid}"]')
     expect(ticket).to_contain_text(f'#{token} Self Registration',timeout=12000)
     ticket.click()
@@ -137,6 +144,9 @@ with sync_playwright() as pw:
     assert moved['patient_id']==pid and moved['token_number']==token and moved['room_code']==destination
     assigned = patient.locator(f'[data-assigned-room="{destination}"]')
     expect(assigned).to_be_visible(timeout=20000)
+    expect(step).to_have_attribute('data-ticket-step', 'waiting')
+    expect(step).to_contain_text('Wait outside until called')
+    assert patient.evaluate('document.documentElement.scrollWidth <= innerWidth')
     if destination == 'P102':
         expect(assigned.locator('a[href*="room=p102&visit="]')).to_be_visible()
     else:
@@ -153,12 +163,18 @@ with sync_playwright() as pw:
     expect(desk.locator(f'[data-dispatch-room="{destination}"]')).to_contain_text(f'Called: #{token}',timeout=12000)
     expect(desk.get_by_role('button',name='Transfer…',exact=True)).to_have_count(0)
     expect(confirm).to_be_disabled()
+    expect(step).to_have_attribute('data-ticket-step', 'called', timeout=15000)
+    expect(step).to_contain_text('Your turn')
+    expect(step).to_have_attribute('data-assigned-room', destination)
+    print('PASS pending -> wait outside -> called at correct room; reception steps', flush=True)
     if destination == 'P102':
         doctor = duty[1][0]
         def event(action):
             return api.post(f'/rooms/visits/{pid}/events', headers=doctor, data=dict(type=action))
         assert event('complete').status == 409
         assert event('consult').ok
+        expect(step).to_have_attribute('data-ticket-step', 'consulting', timeout=15000)
+        expect(step.locator('a')).to_have_count(0)
         assert api.post(f'/rooms/visits/{pid}/clinical/orders',headers=doctor,data=dict(type='lab',note='QA CBC')).ok
         expect(patient.get_by_text('P202',exact=False).first).to_be_visible(timeout=12500)
         tech_account = api.post('/auth/accounts',headers=admin,data=dict(role='staff',name='QA lab',admin_pin=PIN)).json()
@@ -191,4 +207,7 @@ with sync_playwright() as pw:
         print('PASS V2 real API doctor -> P202 -> technician -> original ticket -> completion',flush=True)
     assert not errors,errors
     print(f'PASS same ticket P101 -> {destination}, patient sees move, called ticket cannot transfer')
+    # Let the last polling callbacks finish before disposing their request contexts.
+    for page in (desk, patient):
+        page.unroute_all(behavior='wait')
     browser.close()

@@ -133,6 +133,14 @@ function Workspace({ ops }: { ops: OperationContext }) {
     hi: ['कक्ष तैयार', 'परामर्श पूरा हुआ', 'बुलाएँ', 'बुलाया गया', 'पुष्टि नहीं हुई। कतार जाँचें।'],
     zh: ['空闲诊室', '看诊结束', '叫号', '已叫号', '叫号未确认，请先检查队列。'],
   }[locale];
+  const [pendingLabel, nextLabel, assignmentHint, emptyCallHint] = {
+    vi: ['Phiếu chờ', 'Gọi số tiếp theo', 'Phân phòng chỉ đưa người bệnh vào hàng chờ, không tự động gọi số.', 'Nút gọi sẽ hiện khi phòng sẵn sàng và có người bệnh đang chờ.'],
+    en: ['Pending tickets', 'Call next', 'Assigning a room adds the patient to its queue. It does not call them.', 'The call button appears when a room is ready and a patient is waiting.'],
+    fr: ['Tickets en attente', 'Appeler le suivant', 'Attribuer une salle ajoute le patient à la file sans l’appeler.', 'Le bouton d’appel apparaît quand une salle est prête et qu’un patient attend.'],
+    es: ['Turnos pendientes', 'Llamar al siguiente', 'Asignar una sala añade al paciente a la cola sin llamarlo.', 'El botón para llamar aparece cuando la sala está lista y hay un paciente esperando.'],
+    hi: ['लंबित टिकट', 'अगले को बुलाएँ', 'कक्ष आवंटित करने से मरीज़ कतार में जुड़ता है। उसे अपने आप नहीं बुलाया जाता।', 'कक्ष तैयार होने और मरीज़ के प्रतीक्षा में होने पर बुलाने का बटन दिखेगा।'],
+    zh: ['待分配号票', '叫下一位', '分配诊室只会将患者加入候诊队列，不会自动叫号。', '诊室就绪且有患者候诊时，会显示叫号按钮。'],
+  }[locale];
   const canPrioritize = staffCan("priority");
 
   const department = ops.enabled ? ops.department_code ?? '' : null;
@@ -501,6 +509,11 @@ function Workspace({ ops }: { ops: OperationContext }) {
     queues[transferFrom.room_id]?.some(v => v.status === "waiting" && v.id === transferVisitRow.id &&
       v.token_number === transferVisitRow.token_number && v.assignment_id === transferVisitRow.assignment_id);
   const allRooms = snapshot?.rooms ?? [];
+  const steps = [
+    { id: 'desk-pending', label: pendingLabel, count: expired || loadError || loading ? null : awaiting.length },
+    ...(canDispatch ? [{ id: 'desk-rooms', label: t('reception.chooseRoom'), count: stale ? null : snapshot?.eligible_rooms.length }] : []),
+    ...(canCall ? [{ id: 'desk-call', label: nextLabel, count: stale ? null : ready.length }] : []),
+  ];
 
   return (
     <>
@@ -536,6 +549,20 @@ function Workspace({ ops }: { ops: OperationContext }) {
 
       <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 sm:py-8 space-y-8" aria-busy={busy || loading}>
         <PortalNavigation />
+        {canSeeTickets && <nav data-desk-steps aria-label={t('reception.title')} className="rounded-2xl border border-border bg-surface p-3">
+          <ol className="flex flex-wrap gap-2">
+            {steps.map(({ id, label, count }, index) => (
+              <li key={id} className="min-w-0 flex-1 basis-48">
+                <a href={`#${id}`} className="focus-ring flex min-h-11 items-center gap-2 rounded-xl bg-blue-50 px-3 py-2 text-sm font-bold text-blue-900 hover:bg-blue-100">
+                  {steps.length > 1 && <span className="grid size-6 shrink-0 place-items-center rounded-full bg-blue-700 text-xs text-white">{index + 1}</span>}
+                  {label}
+                  <span className="ml-auto rounded-lg bg-white px-2 tabular-nums">{count ?? '…'}</span>
+                </a>
+              </li>
+            ))}
+          </ol>
+          {canDispatch && <p className="mt-2 px-1 text-sm text-ink">{assignmentHint}</p>}
+        </nav>}
         <OperationsDesk />
         {staffCan("intake") && <TicketScanner />}
         {staffCan("intake") && <AppointmentDesk />}
@@ -565,8 +592,10 @@ function Workspace({ ops }: { ops: OperationContext }) {
         )}
 
         <div role="status" className="sr-only">{!stale && ready.map(r => r.code + ' ' + callLabel + ' #' + queues[r.room_id][0].token_number).join(', ')}</div>
-        {ready.length > 0 && <section className="rounded-2xl border border-emerald-600 bg-surface p-4">
-          <h2 className="mb-2 font-bold text-ink">{readyLabel} ({ready.length})</h2>
+        {canCall && <section id="desk-call" tabIndex={-1} className="scroll-mt-24 rounded-2xl border border-emerald-600 bg-surface p-4">
+          <h2 className="mb-2 font-bold text-ink">{nextLabel} · {readyLabel} ({stale ? '…' : ready.length})</h2>
+          {stale ? <p className="text-sm text-ink">{loading ? t('common.loadingEllipsis') : t('state.staleTitle')}</p>
+            : ready.length === 0 && <p data-desk-call-empty className="text-sm text-ink">{emptyCallHint}</p>}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {ready.map(r => <div key={r.room_id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-muted p-3">
               <div><strong>{r.code}</strong>{r.awaiting_desk && <p className="text-xs font-semibold text-success">{releasedLabel}</p>}</div>
@@ -742,7 +771,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
           </section>}
 
           {canSeeTickets && <section className={canIntake ? "min-w-0 lg:col-span-8 space-y-6" : "min-w-0 lg:col-span-12 space-y-6"}>
-            <div className="rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm">
+            <div id="desk-pending" tabIndex={-1} className="scroll-mt-24 rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-black text-slate-950" aria-live="polite">
@@ -834,7 +863,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
               )}
             </div>
 
-            {canDispatch && <div className="rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm">
+            {canDispatch && <div id="desk-rooms" tabIndex={-1} className="scroll-mt-24 rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm">
               <h2 className="text-sm font-black text-slate-950">
                 {t("reception.chooseRoom")}
               </h2>

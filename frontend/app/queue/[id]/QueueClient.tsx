@@ -126,43 +126,38 @@ function cancelErrorMessage(
   return status === 429 ? t("login.errorRateLimited") : t("queue.cancelFailed");
 }
 
-function AssignedRoom({ patient }: { patient: Patient }) {
-  const owner = usePatientSession();
-  const { t, locale } = useI18n();
-  const [room, setRoom] = useState<string | null>(null);
-  useEffect(() => {
-    if (!owner || owner.phone !== patient.phone) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    async function refresh() {
-      let code: string | null = null;
-      try {
-        const response = await patientFetch(`/rooms/visits/${patient.id}/journey?events_limit=0`, { signal, cache: "no-store" });
-        if (response.ok) {
-          const { visit, current_room_code } = await response.json();
-          if (visit?.patient_id === patient.id && visit.phone === patient.phone && visit.status === patient.status && typeof current_room_code === "string") {
-            code = current_room_code.trim().toLowerCase();
-          }
-        }
-      } catch { /* A room lookup must not interrupt the token poll. */ }
-      if (!signal.aborted) setRoom(code);
-    }
-    function move(event: Event) {
-      const {visit, target} = (event as CustomEvent<{visit:number; target:string}>).detail;
-      if (visit === patient.id) { controller.abort(); setRoom(target.toLowerCase()); }
-    }
-    window.addEventListener("ql:room-moved", move);
-    void refresh();
-    return () => { controller.abort(); window.removeEventListener("ql:room-moved", move); };
-  }, [owner, patient]);
-  const destination = room && roomById(room);
+const directions = {
+  vi: ["Chờ lễ tân phân phòng", "Đến khu chờ, chưa vào khám", "Đến lượt bạn · Vào phòng", "Đang khám", "Xuất trình vé này khi được gọi.", "Chưa có chỉ đường cho phòng này. Hãy hỏi lễ tân.", "Chưa xác định được phòng. Hãy hỏi lễ tân trước khi vào."],
+  en: ["Waiting for room assignment", "Wait outside until called", "Your turn · Enter room", "Consultation in progress", "Show this ticket when called.", "No map directions for this room. Ask reception.", "Room not confirmed. Ask reception before entering."],
+  es: ["Espera la asignación de sala", "Espera fuera hasta que te llamen", "Tu turno · Entra en la sala", "Consulta en curso", "Muestra el turno cuando te llamen.", "Sala sin ruta. Pregunta en recepción.", "Sala sin confirmar. Pregunta antes de entrar."],
+  fr: ["En attente d’une salle", "Attendez dehors jusqu’à l’appel", "À votre tour · Entrez en salle", "Consultation en cours", "Présentez ce ticket à l’appel.", "Salle hors plan. Demandez à l’accueil.", "Salle non confirmée. Consultez l’accueil avant d’entrer."],
+  hi: ["रिसेप्शन से कक्ष मिलने की प्रतीक्षा करें", "बुलाए जाने तक बाहर प्रतीक्षा करें", "आपकी बारी · कक्ष में जाएँ", "परामर्श जारी है", "बुलाने पर टिकट दिखाएँ।", "नक्शे पर कक्ष नहीं है। रिसेप्शन से पूछें।", "कक्ष की पुष्टि नहीं हुई। प्रवेश से पहले रिसेप्शन से पूछें।"],
+  zh: ["等待前台分配诊室", "请在诊室外等候叫号", "轮到您了，请进入诊室", "就诊中", "叫号时请出示此票。", "该诊室暂无地图路线，请咨询前台。", "诊室未确认，进入前请咨询前台。"],
+};
 
-  if (!owner || owner.phone !== patient.phone || !room) return null;
-  return (
-    <div role="status" data-assigned-room={room.toUpperCase()} className="flex flex-wrap items-center justify-between gap-2 bg-success-surface px-6 py-2 font-bold text-ink">
-      {destination ? <Link prefetch={false} className="inline-flex min-h-11 items-center text-blue-700 underline" href={`/clinic-2d?room=${destination.id}&visit=${patient.id}`}>{destination.code} · {t("clinic.mapLink")}</Link> : <span>{locale === "vi" ? "Phòng khám" : "Room"} {room.toUpperCase()}</span>}
+function TicketDirection({ patient, code, movement }: { patient: Patient; code?: string | null; movement: string }) {
+  const { t, locale } = useI18n();
+  const text = directions[locale];
+  const waiting = patient.status === "waiting";
+  const pending = patient.status === "awaiting_assignment" || (waiting && !code);
+  const called = patient.status === "called";
+  const room = !pending && typeof code === "string" ? code.trim().toUpperCase() : "";
+  const destination = room && roomById(room.toLowerCase());
+  const enter = called && !!room;
+  const heading = pending ? text[0] : !room ? text[6] : waiting ? text[1] : called ? text[2] : text[3];
+  return <section data-ticket-step={pending ? "awaiting_assignment" : patient.status} data-assigned-room={room || undefined}
+    className={"flex flex-wrap items-center justify-between gap-3 border-b border-border p-4 text-ink sm:px-6 " + (enter ? "bg-success-surface" : "bg-info-surface")}>
+    <div className="min-w-0 flex-1 basis-52 space-y-1 [overflow-wrap:anywhere]" role={called ? "alert" : "status"} aria-atomic="true">
+      {movement && <strong className="block">{movement}</strong>}
+      <p className="font-bold">{heading}</p>
+      {room && <p className="text-3xl font-black">{t("hospital.room")} {room}</p>}
+      {pending ? <p className="text-sm">{t("queue.awaitingRoomHint")}</p> : room && <>
+        {(waiting || called) && <p className="text-sm">{text[4]}</p>}
+        {!destination && <p className="text-sm">{text[5]}</p>}
+      </>}
     </div>
-  );
+    {destination && (waiting || called) && <Link prefetch={false} className="focus-ring inline-flex min-h-11 items-center rounded-xl bg-primary px-4 py-2 text-sm font-bold text-on-primary" href={`/clinic-2d?room=${destination.id}&visit=${patient.id}`}>{t("clinic.mapLink")} · {room}</Link>}
+  </section>;
 }
 
 export default function QueueClient() {
@@ -351,7 +346,10 @@ export default function QueueClient() {
         && (queueData.status == null || queueData.status === patientData.status)
         && (queueData.your_token == null || queueData.your_token === patientData.token_number)
         && (queueData.department == null || queueData.department === patientData.department);
-      setQueueStatus(matches ? { ...queueData, receivedAt: performance.now() } : null);
+      // Only use room directions from the authenticated, matching live ticket.
+      const roomCode = matches && queueData.patient_id === patientData.id && queueData.status === patientData.status
+        && queueData.your_token === patientData.token_number && typeof queueData.room_code === "string" ? queueData.room_code : null;
+      setQueueStatus(matches ? { ...queueData, room_code: roomCode, receivedAt: performance.now() } : null);
       setFailure(null);
       setNotFound(false);
       setLastUpdated(new Date());
@@ -459,11 +457,17 @@ export default function QueueClient() {
 
     start();
     document.addEventListener("visibilitychange", onVisibilityChange);
+    // Transfer alerts can arrive late. Reload instead of navigating to the event's old target.
+    const moved = (event: Event) => {
+      if (!document.hidden && (event as CustomEvent).detail?.visit === Number(patientId)) poll();
+    };
+    window.addEventListener("ql:room-moved", moved);
     window.addEventListener("online", onVisibilityChange);
 
     return () => {
       stop();
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("ql:room-moved", moved);
       window.removeEventListener("online", onVisibilityChange);
       abortRef.current?.abort();
       abortRef.current = null;
@@ -657,7 +661,7 @@ export default function QueueClient() {
   const clinicalPending = patient.visit_step === "clinical_pending" && patient.status === "awaiting_assignment";
   const testing = clinicalPending || (patient.visit_step === "care_pending" && patient.status === "awaiting_assignment");
   const room = testing && queueStatus?.care_target && roomById(queueStatus.care_target);
-  const statusLabel = clinicalPending ? {
+  const statusLabel = patient.status === "waiting" && queueStatus && !queueStatus.room_code ? t("status.awaitingRoom") : clinicalPending ? {
     vi: "Chờ xét nghiệm", en: "Waiting for tests", es: "En espera de pruebas",
     fr: "En attente d’examens", hi: "जाँच की प्रतीक्षा है", zh: "等待检验",
   }[locale] : testing ? t("journey.title") : statusKey ? t(statusKey) : patient.status;
@@ -665,9 +669,14 @@ export default function QueueClient() {
     ? (patient.visit_step === "returned" ? family[6] : family[7]) + " · " + department : "";
 
   const isTerminal = terminalStatuses.has(patient.status);
-  const awaitingRoom = !testing && patient.status === "awaiting_assignment";
+  // Online tickets are already waiting in the department before placement.
+  // Do not mistake department position for permission to enter a room.
+  const awaitingRoom = !testing && (patient.status === "awaiting_assignment" ||
+    (patient.status === "waiting" && !!queueStatus && !queueStatus.room_code));
   const receptionVisit = awaitingRoom || patient.intake_key != null || patient.visit_step != null;
 
+  const showDirection = !stale && activeToday(patient) && !testing && !isTerminal &&
+    (awaitingRoom || ((receptionVisit || queueStatus?.room_code) && ["waiting", "called", "consulting"].includes(patient.status)));
   const canLeaveQueue =
     !stale && activeToday(patient) && (patient.status === "waiting" || patient.status === "called");
 
@@ -744,7 +753,7 @@ export default function QueueClient() {
             {t("queue.title")} · <span className="break-words">{patient.name}</span>
           </h1>
 
-          {!stale && activeToday(patient) && patient.status === "waiting" && <p className="mt-3 text-ink-subtle">{t("queue.subtitle")}</p>}
+          {!stale && !awaitingRoom && activeToday(patient) && patient.status === "waiting" && <p className="mt-3 text-ink-subtle">{t("queue.subtitle")}</p>}
         </div>
 
         <div className="overflow-hidden rounded-[28px] border border-border bg-surface shadow-sm">
@@ -761,7 +770,8 @@ export default function QueueClient() {
               {t("queue.departmentSuffix", { department })}
             </p>
           </div>
-          {!stale && activeToday(patient) && patient.status === "waiting" && (
+          {showDirection && <TicketDirection patient={patient} code={queueStatus?.room_code} movement={movement} />}
+          {!stale && !awaitingRoom && activeToday(patient) && patient.status === "waiting" && (
             <div className="grid grid-cols-2 gap-2 p-3 sm:gap-3 sm:p-5">
               <QueueWait snapshot={queueStatus} />
               <div className="min-w-0 rounded-2xl border border-info-border bg-info-surface p-3 text-info [overflow-wrap:anywhere] sm:p-5">
@@ -779,16 +789,14 @@ export default function QueueClient() {
                 <Link prefetch={false} href={`/clinic-2d?room=${room.id}&visit=${patient.id}`} className="inline-flex min-h-11 items-center font-bold underline">{t("clinic.mapLink")} · {room.code}</Link></> : statusLabel}
             </div>
           )}
-          {!stale && !isTerminal && !testing && (
+          {!showDirection && !stale && !isTerminal && !testing && (
             <p role={activeToday(patient) && patient.status === "called" ? "alert" : "status"}
               className="bg-info-surface px-6 py-4 font-semibold text-ink">
               {movement && activeToday(patient) && <strong className="block">{movement}</strong>}
               {visitGuidance(locale, patient)}
             </p>
           )}
-          {!stale && activeToday(patient) && !testing && !awaitingRoom && (
-            <AssignedRoom key={patient.id + ":" + patient.status} patient={patient} />
-          )}
+
           {(
             <div className="flex flex-wrap items-center justify-between gap-x-3 border-b border-border px-6 py-2 text-sm">
               <span>{t("journey.visitIdLabel")}: <strong>{patient.id}</strong></span>
@@ -904,7 +912,7 @@ export default function QueueClient() {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="mt-1 text-2xl font-bold text-ink">
-                  {!activeToday(patient) || stale || patient.status !== "waiting" ? t("queue.status") : t("queue.positionTitle")}
+                  {!activeToday(patient) || stale || awaitingRoom || patient.status !== "waiting" ? t("queue.status") : t("queue.positionTitle")}
                 </h3>
               </div>
 
@@ -924,12 +932,8 @@ export default function QueueClient() {
               {!stale && isTerminal ? `${announcement}. ${visitGuidance(locale, patient)}` : null}
             </p>
 
-            {!stale && activeToday(patient) && awaitingRoom && (
-              <div className="mt-4 rounded-xl bg-canvas p-4 text-sm text-ink">
-                <p>{t("queue.awaitingRoomHint")}</p>
-              </div>
-            )}
-            {!stale && activeToday(patient) && patient.status === "waiting" && (
+
+            {!stale && !awaitingRoom && activeToday(patient) && patient.status === "waiting" && (
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <div className="rounded-2xl bg-canvas p-5">
                   <p className="text-xs font-bold uppercase tracking-wider text-ink-muted">
