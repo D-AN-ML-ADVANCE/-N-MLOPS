@@ -1277,12 +1277,23 @@ def ready(db: Session = Depends(get_db)):
 # MOBILE OTP VERIFICATION
 # --------------------------------------------------
 
+def patient_phone_backup():
+    return (email_only() and not OTP_DEBUG and sms_provider() == 'infobip'
+            and os.getenv('PATIENT_PHONE_BACKUP') == 'true')
+
+
 @app.get("/auth/otp-options")
 def otp_options():
     if email_only():
-        return JSONResponse({'debug': False, 'prefixes': [], 'email_only': True,
-                             'email': not OTP_DEBUG and resend_mail.enabled()},
-                            headers={'Cache-Control': 'no-store'})
+        options = {'debug': False, 'prefixes': [], 'email_only': True,
+                   'email': not OTP_DEBUG and resend_mail.enabled()}
+        if patient_phone_backup():
+            options.update(email_only=False, phone_backup=True, prefixes=sms_prefixes())
+            if options['prefixes'] and infobip_trial.trial_mode():
+                options['sms_trial'] = True
+            if whatsapp := whatsapp_cloud.prefixes():
+                options['whatsapp'] = whatsapp
+        return JSONResponse(options, headers={'Cache-Control': 'no-store'})
     # Health/capability probe needs neither a patient identifier nor a paid SMS.
     prefixes = verify_sdk.prefixes() if sms_provider() == "twilio" and verify_sdk.enabled() else sms_prefixes()
     options = {"debug": OTP_DEBUG, "prefixes": [] if OTP_DEBUG else prefixes}
@@ -1310,7 +1321,7 @@ def firebase_web():
 
 @app.post("/auth/request-otp")
 def request_otp(payload: OtpRequest, request: Request):
-    if email_only():
+    if email_only() and not patient_phone_backup():
         raise HTTPException(410, 'Use email sign-in')
     _enforce_ip_rate(request, "otp-request", OTP_REQUEST_IP_LIMIT)
     whatsapp = payload.channel == "whatsapp"
@@ -1352,7 +1363,7 @@ def request_otp(payload: OtpRequest, request: Request):
 
 @app.post("/auth/verify-otp")
 def verify_otp(payload: OtpVerify, request: Request):
-    if email_only():
+    if email_only() and not patient_phone_backup():
         raise HTTPException(410, 'Use email sign-in')
     _enforce_ip_rate(request, "otp-verify", OTP_VERIFY_IP_LIMIT)
     OTP_STORE.verify(payload.phone, payload.code)
@@ -1653,7 +1664,8 @@ def create_patient(
 def _create_patient_locked(patient, claims, db):
     if email_only():
         owner = claims.get("phone", "")
-        if not isinstance(owner, str) or not owner.startswith("em_"):
+        phone_owner = patient_phone_backup() and claims.get('phone_verified') is True
+        if not isinstance(owner, str) or not owner or not (owner.startswith("em_") or phone_owner):
             raise HTTPException(403, "Sign in with email before registering.")
         # Existing clients can still send the account key, but cannot select another owner.
         if patient.phone is None:
