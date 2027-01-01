@@ -15,8 +15,13 @@ with sync_playwright() as pw:
     target='p202'
     phone='em_'+'a'*64 if os.getenv('QA_EMAIL_ONLY') == '1' else '9000000001'
     def api(r):
-        if r.request.url.startswith(base+'/'): return r.continue_()
-        path=urlsplit(r.request.url).path
+        # Static builds can proxy the API under the page origin. Never send
+        # fixture visit requests to that proxy, even when BASE_URL is remote.
+        if r.request.url.startswith(base + '/') and not r.request.url.startswith(base + '/api/'):
+            return r.continue_()
+        path = urlsplit(r.request.url).path
+        if path.startswith('/api/'):
+            path = path[4:]
         assert r.request.method in ('GET','OPTIONS')
         data=[]
         status='completed' if phase in ('pending','dispensed','no-rx') else phase

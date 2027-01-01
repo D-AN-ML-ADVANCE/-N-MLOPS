@@ -11,6 +11,7 @@ type Props = {
   reducedMotion: boolean;
   low: boolean;
   mode: string;
+  exterior: boolean;
 };
 
 const palettes = {
@@ -34,7 +35,7 @@ const vertexShader = `
 const fragmentShader = `
   varying vec3 direction;
   uniform vec3 horizon, zenith, disc;
-  uniform float cover;
+  uniform float cover, cloudOffset;
   float hash(vec2 p) {
     vec3 q = fract(p.xyx * vec3(.1031,.1030,.0973));
     q += dot(q, q.yzx + 33.33);
@@ -54,6 +55,7 @@ const fragmentShader = `
       sky = mix(sky, disc, (1.0-smoothstep(.041,.045,r)+.48*exp(-8.0*r))
                             * (1.0-.65*cover));
       vec2 p = d.xz * 2.6 / (d.y+.12);
+      p.x -= cloudOffset;
       float n = .65*noise(p)+.25*noise(p*2.31)+.1*noise(p*5.2);
       float cloud = smoothstep(.83-cover*.73,1.03-cover*.73,n);
       vec3 vapor = mix(zenith,horizon,.45+.55*n);
@@ -63,7 +65,7 @@ const fragmentShader = `
     #include <colorspace_fragment>
   }`;
 
-function drops(count: number, snow: boolean) {
+function drops(count: number, snow: boolean, exterior: boolean) {
   let seed = 173;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   const positions = new Float32Array(count * (snow ? 3 : 6));
@@ -71,64 +73,72 @@ function drops(count: number, snow: boolean) {
     const x = random() * 1800 - 300;
     const z = random() * (FLOOR_H + 300) - 200;
     // sceneSpec slab spans [10,1190] x [40,796]. Keep a gutter around it.
-    if (x >= 0 && x <= FLOOR_W && z >= 30 && z <= 818) continue;
+    const roof = x >= -24 && x <= FLOOR_W + 24 && z >= 30 && z <= 818;
+    if (roof && !exterior) continue;
     const wx = (x - FLOOR_W / 2) * S;
     const wz = (z - FLOOR_H / 2) * S;
-    const y = random() * 8;
+    const y = random() + (roof ? 2 : 0);
     positions[i++] = wx;
     positions[i++] = y;
     positions[i++] = wz;
     if (!snow) {
-      positions[i++] = wx + .045;
-      positions[i++] = y + .32;
+      positions[i++] = wx;
+      positions[i++] = y;
       positions[i++] = wz;
     }
   }
-  return new THREE.BufferAttribute(positions, 3);
+  return positions;
 }
 
-function Precipitation({ kind, low, reducedMotion, mode, night }: Props) {
-  const snow = kind === "snow";
-  const count = (low ? 450 : 1500) * (kind === "storm" ? 2 : 1);
-  const buffer=useRef<THREE.BufferAttribute>(null);
-  const positions = useMemo(() => drops(count, snow), [count, snow]);
-  const invalidate = useThree(state => state.invalidate);
-  const moving = !reducedMotion && mode === "walk";
-  const last = useRef(0);
-  useEffect(() => {
-    if (!moving) return;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) invalidate();
-    }, low ? 66 : 40);
-    return () => window.clearInterval(timer);
-  }, [invalidate, low, moving]);
+// Store immutable particle seeds. Both ends wrap together, even in a storm.
+const fallShader = `
+  uniform float weatherSeconds, speed, wind, streak;
+  varying float alpha;
+  void main() {
+    bool roof = position.y > 1.5;
+    float height = roof ? 5.0 : 17.0;
+    float phase = fract(position.y + weatherSeconds * speed / height);
+    float tail = mod(float(gl_VertexID), 2.0) * streak;
+    vec3 p = position;
+    p.y = (roof ? 11.95 : .02) + height * (1.0 - phase) + tail;
+    p.x += (phase - .5) * wind - tail * wind / height;
+    if (streak == 0.0) p.x += .34 * sin(weatherSeconds * 1.3 + position.z * 3.0);
+    alpha = smoothstep(0.0, .06, phase) * (1.0 - smoothstep(.965, 1.0, phase));
+    vec4 eye = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * eye;
+    gl_PointSize = clamp(64.0 / max(1.0, -eye.z), 1.8, 5.0);
+  }`;
+const dropShader = `
+  uniform vec3 tint;
+  varying float alpha;
+  void main() {
+    gl_FragColor = vec4(tint, alpha * .67);
+    #include <colorspace_fragment>
+  }`;
 
-  useFrame(({ clock }) => {
-    if (!moving) return;
-    const positions=buffer.current;
-    if(!positions) return;
-    const dt = Math.min(.1, clock.elapsedTime - last.current);
-    last.current = clock.elapsedTime;
-    for (let i = 0; i < positions.count; i += snow ? 1 : 2) {
-      const y = (positions.getY(i) + 8 - dt * (snow ? .85 : 8)) % 8;
-      positions.setY(i, y);
-      if (!snow) positions.setY(i + 1, y + .32);
-    }
-    positions.needsUpdate = true;
+function Precipitation({ kind, low, mode, night, exterior }: Props) {
+  const snow = kind === 'snow', storm = kind === 'storm';
+  const count = (low ? 900 : 3000) * (storm ? 2 : 1);
+  const positions = useMemo(() => drops(count, snow, exterior), [count, snow, exterior]);
+  const material = useRef<THREE.ShaderMaterial>(null);
+  const uniforms = useMemo(() => ({
+    weatherSeconds: { value: 0 },
+    speed: { value: snow ? 1.1 : storm ? 14 : 9 },
+    wind: { value: storm ? 2.2 : 1.1 },
+    streak: { value: snow ? 0 : (storm ? .62 : .43) * (mode === 'walk' ? 1 : 1.45) },
+    tint: { value: new THREE.Color(night ? '#accbea' : '#eefaff') },
+  }), [mode, night, snow, storm]);
+  useFrame((_, delta) => {
+    if (material.current) material.current.uniforms.weatherSeconds.value += Math.min(.12, delta);
   });
-
-  const geometry = <bufferGeometry><primitive ref={buffer} object={positions} attach="attributes-position" /></bufferGeometry>;
-  return snow ? (
-    <points raycast={() => null}>
-      {geometry}
-      <pointsMaterial size={.065} transparent opacity={.84} depthWrite={false} />
-    </points>
-  ) : (
-    <lineSegments raycast={() => null}>
-      {geometry}
-      <lineBasicMaterial color={night ? "#accbea" : "#e1f4ff"} transparent opacity={.44} depthWrite={false} />
-    </lineSegments>
-  );
+  const particles = <>
+    <bufferGeometry><bufferAttribute attach="attributes-position" args={[positions, 3]} /></bufferGeometry>
+    <shaderMaterial ref={material} uniforms={uniforms} vertexShader={fallShader} fragmentShader={dropShader}
+      transparent depthWrite={false} />
+  </>;
+  // Shader positions differ from the seed bounding box.
+  return snow ? <points frustumCulled={false} raycast={() => null}>{particles}</points>
+    : <lineSegments frustumCulled={false} raycast={() => null}>{particles}</lineSegments>;
 }
 
 export default function Atmosphere(props: Props) {
@@ -140,16 +150,31 @@ export default function Atmosphere(props: Props) {
     zenith: { value: new THREE.Color(night ? "#08132f" : top) },
     disc: { value: new THREE.Color(night ? "#e3efff" : "#fff5bf") },
     cover: { value: cover },
+    cloudOffset: { value: 0 },
   }), [horizon, top, night, cover]);
+  const sky = useRef<THREE.ShaderMaterial>(null);
+  const invalidate = useThree(state => state.invalidate);
+  const wet = kind === 'rain' || kind === 'storm' || kind === 'snow';
+  const moving = wet && !props.reducedMotion;
+  useEffect(() => {
+    if (!moving) return;
+    const timer = window.setInterval(() => {
+      if (!document.hidden) invalidate();
+    }, props.low ? 80 : 40);
+    return () => window.clearInterval(timer);
+  }, [invalidate, props.low, moving]);
+  useFrame((_, delta) => {
+    if (moving && sky.current) sky.current.uniforms.cloudOffset.value += Math.min(.12, delta) * (kind === 'storm' ? .09 : .035);
+  });
   const mist = kind === "fog";
   const overview = mode !== "walk";
   return <>
     <fog attach="fog" args={[horizon, overview ? 85 : mist ? 9 : 42, overview ? 220 : mist ? 58 : 150]} />
     <mesh frustumCulled={false} renderOrder={1000} raycast={() => null}>
       <sphereGeometry args={[1, 24, 16]} />
-      <shaderMaterial side={THREE.BackSide} depthWrite={false} uniforms={uniforms}
+      <shaderMaterial ref={sky} side={THREE.BackSide} depthWrite={false} uniforms={uniforms}
         vertexShader={vertexShader} fragmentShader={fragmentShader} />
     </mesh>
-    {(kind === "rain" || kind === "storm" || kind === "snow") && <Precipitation {...props} />}
+    {moving && <Precipitation {...props} />}
   </>;
 }

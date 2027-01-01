@@ -1,13 +1,14 @@
 "use client";
 
 import { openDirectory } from "@/app/clinic-2d/RoomDirectory";
+import { profileTitle } from "@/app/profile/title";
 import ThemePicker from "./ThemePicker";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { LogIn, LogOut, Users } from "lucide-react";
 import { signOutPatientSession, signOutPortalSession, usePatientSession, usePortalSession, watchOtherTabs } from "@/lib/auth";
-import { useI18n } from "@/lib/i18n";
+import { patientEmailOnly, useI18n } from "@/lib/i18n";
 
 export default function SessionBar({ fullscreen = false }: { fullscreen?: boolean }) {
   const patient = usePatientSession();
@@ -37,9 +38,15 @@ export default function SessionBar({ fullscreen = false }: { fullscreen?: boolea
         </a>
       )}
       <div className={`mx-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1 py-1 ${path === "/" ? "max-w-5xl px-4 sm:px-6" : "max-w-7xl px-2 sm:px-5"}`}>
+        {patient && <Link prefetch={false} href="/profile?as=patient" className={action}>
+          {profileTitle[locale]}: {t("sections.patient.title")}
+        </Link>}
         {patient && <button type="button" className={action} onClick={() => exit("patient")}>
-          <LogOut size={15} aria-hidden />{t("login.signOut")}: {t("sections.patient.title")} · •••{patient.phone.slice(-3)}
+          <LogOut size={15} aria-hidden />{t("login.signOut")}: {t("sections.patient.title")}{!patientEmailOnly && ` · •••${patient.phone.slice(-3)}`}
         </button>}
+        {portal && <Link prefetch={false} href="/profile?as=portal" className={action}>
+          {profileTitle[locale]}: {t(`login.role.${portal.role}`)}
+        </Link>}
         {portal && <button type="button" className={action} onClick={() => exit("portal")}>
           <LogOut size={15} aria-hidden />{t("login.signOut")}: {t(`login.role.${portal.role}`)}
         </button>}

@@ -42,7 +42,7 @@ import csv
 import json
 import os
 from collections import Counter
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Iterable
 from urllib.parse import unquote, urlparse
@@ -52,6 +52,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import Base, DATABASE_URL, SessionLocal, engine, ensure_indexes
+from domain.hospital_time import HOSPITAL_TIMEZONE, today_start_utc as _today_start_utc
 from models import (
     Department,
     DemoImportMeta,
@@ -95,8 +96,6 @@ SERVICES = {
         "timing": "24x7",
     },
 }
-
-HOSPITAL_TIMEZONE = timezone(timedelta(hours=7))
 
 
 class DemoDataError(RuntimeError):
@@ -680,12 +679,6 @@ def _import_shifts(db: Session, accepted: list[dict], staff_by_ref: dict[str, St
         added += 1
 
     return added
-
-
-def _today_start_utc() -> datetime:
-    local_now = datetime.now(HOSPITAL_TIMEZONE)
-    local_midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-    return local_midnight.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def _priority_for(service: str, age: int) -> str:

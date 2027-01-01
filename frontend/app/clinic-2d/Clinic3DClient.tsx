@@ -4,6 +4,7 @@ import SessionBar from "@/components/SessionBar";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ForwardRefExoticComponent, type RefAttributes, type RefObject } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { MapTicketButton, MapTicketContext, MapTicketDialog } from "./MapTicketLookup";
 import CallTicker from './CallTicker';
 import {sampleCatalog} from './sampleCatalog';
 import AutoRoute from './AutoRoute';
@@ -22,7 +23,8 @@ import { CardSummary, DoorCard } from './DoorCard';
 import { useRoomAccess } from './useRoomAccess';
 import { usePatientSession, usePortalSession } from "@/lib/auth";
 import RoomAlerts from "@/components/RoomAlerts";
-import MyVisit, { useMapVisit } from "./MyVisit";
+import MyVisit from "./MyVisit";
+import { useMapVisit } from "./useMapVisit";
 import RoomBoard, { useRoomBoard } from "./RoomBoard";
 import RoomIdentity from "./RoomIdentity";
 import RoomActions from "./RoomActions";
@@ -257,6 +259,7 @@ export default function Clinic3DClient() {
   const [initialRoomId, setInitialRoomId] = useState<string | null>(null);
   const [isCoarse, setIsCoarse] = useState(false);
   const [follow, setFollow] = useState(true);
+  const [ticketOpen, setTicketOpen] = useState(false);
   const [asset, setAsset] = useState<FurnitureObject | null>(null);
   const look = lookLabels[locale];
   const [locked, setLocked] = useState(false);
@@ -410,8 +413,8 @@ export default function Clinic3DClient() {
   const stick = useRef<number | null>(null);
   useLayoutEffect(() => {
     const view = wrapperRef.current;
-    view?.dispatchEvent(new Event(asset || settingsOpen ? "clinic-pause" : "clinic-look"));
-    if (asset || settingsOpen || mode !== "walk" || !view) return;
+    view?.dispatchEvent(new Event(ticketOpen || asset || settingsOpen ? "clinic-pause" : "clinic-look"));
+    if (ticketOpen || asset || settingsOpen || mode !== "walk" || !view) return;
     function toggle(e: KeyboardEvent) {
       if ((e.code !== "KeyM" && e.code !== "KeyL") || e.shiftKey || e.repeat || e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
       if ((e.target as HTMLElement)?.closest?.("input,textarea,select,dialog,[contenteditable]")) return;
@@ -421,7 +424,7 @@ export default function Clinic3DClient() {
     }
     window.addEventListener("keydown", toggle);
     return () => window.removeEventListener("keydown", toggle);
-  }, [mode, asset, settingsOpen, follow, locked]);
+  }, [mode, ticketOpen, asset, settingsOpen, follow, locked]);
   const releaseStick = useCallback(() => {
     stick.current = null;
     setJoy({ x: 0, y: 0 });
@@ -1063,6 +1066,7 @@ export default function Clinic3DClient() {
   return (
     <>
       <SkipLink />
+      <MapTicketContext.Provider value={() => setTicketOpen(true)}>
       <main id="main" lang={locale} className="min-h-screen overflow-x-clip bg-[#eef3f8] text-ink">
       <a href="#clinic-room-list" onClick={e => { e.preventDefault(); openDirectory(); }} className="skip-link inline-flex min-h-[44px] items-center rounded-full bg-primary px-4 py-2 text-sm font-bold text-white shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2">{t("clinic.skipRoomList")}</a>
       <style>{`
@@ -1368,6 +1372,7 @@ export default function Clinic3DClient() {
       <div className="mx-auto grid max-w-[1500px] grid-cols-1 gap-3 px-3 py-2 sm:gap-4 sm:px-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         {/* Map */}
         <section ref={mapSectionRef} aria-label={t("clinic.map3dLabel")} className={`relative min-w-0 overflow-hidden rounded-2xl border border-border-strong bg-[#dbeafe] shadow-sm lg:self-start ${isFullscreen ? "flex h-full min-h-0 flex-col overflow-y-auto [&>*]:shrink-0" : ""}`}>
+          {ticketOpen && <MapTicketDialog close={() => setTicketOpen(false)} />}
           {isFullscreen && <SessionBar fullscreen />}
           {card && <CardSummary card={card} grant={visit?.grant}/>}
           {pendingDoor && <DoorCard key={pendingDoor} code={pendingDoor.toUpperCase()} card={card} signedIn={!!owner}
@@ -1395,7 +1400,7 @@ export default function Clinic3DClient() {
             wrapperRef.current?.focus({ preventScroll: true });
             wrapperRef.current?.scrollIntoView({ block: "center" });
           }} />
-          <MyVisit model={visitModel} hours={board.failed ? undefined : board.queues?.find(row => row.room === visit?.room?.toLowerCase())?.timing} onLocate={(id) => {
+          <MyVisit model={visitModel} onCheck={() => setTicketOpen(true)} hours={board.failed ? undefined : board.queues?.find(row => row.room === visit?.room?.toLowerCase())?.timing} onLocate={(id) => {
             clearFilters();
             handleModeChange("overview");
             selectRoom(id);
@@ -1406,7 +1411,7 @@ export default function Clinic3DClient() {
           <CallTicker standby={board.standby} reduced={reducedMotion} calls={board.calls} state={boardState} paused={!preferences.ticker || reducedMotion}
             toggle={()=>savePreferences({...preferences,gear,floating,follow,locked,ticker:!preferences.ticker})}
             locate={id=>{ clearFilters(); handleModeChange('overview'); selectRoom(id); sceneRef.current?.flyToRoom(id); }}/>
-          <AutoRoute catalog={catalog} title={standardJourney.title} view={wrapperRef} ready={!upstairs && sceneReady && !webglError && !graphicsInterrupted && !asset && !settingsOpen && !seated}
+          <AutoRoute catalog={catalog} title={standardJourney.title} view={wrapperRef} ready={!upstairs && sceneReady && !webglError && !graphicsInterrupted && !ticketOpen && !asset && !settingsOpen && !seated}
             selected={selectedId} walk={mode==='walk'} visit={visit} steps={standardJourney.steps} go={(id,index)=>{
               setStepCursor(index);clearFilters(); setJourneyWalkActive(false); setPreview(undefined); setExterior(false);
               selectRoom(id); setMode('walk'); setShowRoute(true);
@@ -1494,7 +1499,7 @@ export default function Clinic3DClient() {
               data-granted={visit?.grant??''} data-card-rooms={assigned?.join(',')??''} data-room-permitted={allowed(front||selected.id)} data-clear={doorOpen?clearDoor:''} data-at={level.at} data-bench={bench||''} data-bench-room={chair?.code||''} data-resting={resting} data-bed={bedIndex||''} data-unlocked={ready===wingOpen?ready:''} data-zone={level.zone} data-floor={level.floor} data-near={level.near} data-checkpoint={reached?selectedId:''} data-guide={guide} data-room={selectedId} data-third={preferences.third} data-fov={preferences.fov}
               data-wheelchair={wheelchair} data-seated={seated||!!bench}
               data-look={mode === "walk" && locked ? "locked" : mode === "walk" && follow && !asset ? "follow" : "drag"}
-              data-paused={!!asset || settingsOpen || !!pendingDoor}
+              data-paused={ticketOpen || !!asset || settingsOpen || !!pendingDoor}
               data-sensitivity={preferences.sensitivity}
               data-invert={preferences.invert}
               data-steady={preferences.steady}
@@ -1513,7 +1518,7 @@ export default function Clinic3DClient() {
                   onClear={onClear} allowed={allowed} wingOpen={wingOpen} wingReady={wingReady} onWing={onWing} onWardSeat={sitOutside} onItem={setItem} values={values} level={level} busyRooms={board.busyRooms}
                   calls={calls} boardState={boardState}
                   exterior={exterior && mode==='overview'} climate={climate(weather.data)} night={weather.data?.night??false} weather={weather.data?.kind??'clear'}
-                  preferences={preferences} reached={reached} seated={seated} wheelchair={wheelchair} onTarget={setTarget}
+                  preferences={preferences} reached={reached} seated={seated} wheelchair={wheelchair} target={target} onTarget={setTarget}
                   onAsset={interact}
                   onDoor={visitDoor}
                   doorOpen={doorOpen}
@@ -1670,7 +1675,7 @@ export default function Clinic3DClient() {
             {suite&&allowed(front)&&<WardObjects key={front} code={front} items={itemsFor(suite)} active={item} setActive={setItem} values={values} toggle={toggleWardItem}/>}
           </section>}
           {!upstairs && mode==='walk' && sceneReady && !graphicsInterrupted && !webglError && <WalkActions
-            view={wrapperRef} guide={guide} reached={reached} saved={saved} target={target} selected={selected} paused={!!asset || settingsOpen}
+            view={wrapperRef} guide={guide} reached={reached} saved={saved} target={target} selected={selected} paused={ticketOpen || !!asset || settingsOpen}
             seated={seated} wheelchair={wheelchair} third={preferences.third} interact={interact}
             toggleThird={()=>setPreferences(old=>({...old,third:!old.third}))} toggleWheel={()=>setWheelchair(old=>!old)} />}
           {settingsOpen && <MapSettings initial={{...preferences, floating, gear, follow, locked}}
@@ -1730,8 +1735,9 @@ export default function Clinic3DClient() {
             </div>
           </details>}
           {preview && !("roomId" in preview) && ['counter','kiosk','waiting'].includes(preview.station) && (
-            <div className="flex items-center justify-around gap-2 border-t border-border bg-white px-2 text-center text-sm font-bold">
-              <Link className="inline-flex min-h-11 items-center text-emerald-800 underline" href={bookingPath}>{t(visit ? "nav.checkToken" : "landing.primaryCta")}</Link>
+            <div data-station-actions className="flex items-center justify-around gap-2 border-t border-border bg-white px-2 text-center text-sm font-bold">
+              <MapTicketButton className="inline-flex min-h-11 items-center text-emerald-800 underline" />
+              {!visit && <Link className="inline-flex min-h-11 items-center text-emerald-800 underline" href={bookingPath}>{t("landing.primaryCta")}</Link>}
               <Link className="inline-flex min-h-11 items-center text-blue-700 underline" href="/opds">{t("clinic.opdQueue")}</Link>
             </div>
           )}
@@ -1965,6 +1971,7 @@ export default function Clinic3DClient() {
         </p>
       </footer>
       </main>
+      </MapTicketContext.Provider>
     </>
   );
 }

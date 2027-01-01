@@ -345,6 +345,19 @@ def test_assignment_to_wrong_service_room_rejected_visit_stays_awaiting(client):
 # --- UC03: per-room call handling --------------------------------------------
 
 
+def _call_after_completion(client, pid):
+    board = client.get('/rooms/dispatch-board?service=general', headers=_role_header(client, 'staff')).json()
+    room = next(r for r in board['snapshot']['rooms'] if r['code'] == 'P102')
+    assert room['awaiting_desk'] and room['position_status'] == 'ready'
+    head = board['queues'][str(room['room_id'])][0]
+    assert head['id'] == pid
+    path = f'/rooms/visits/{pid}/events'
+    assert client.post(path, json={'type': 'call'}).status_code == 409
+    return client.post(path, headers=_role_header(client, 'staff'), json=dict(
+        type='call', desk_call=True, room_id=room['room_id'], expected_room_version=room['room_version'],
+        expected_assignment_id=head['assignment_id'], idempotency_key=str(uuid.uuid4())))
+
+
 def test_call_blocked_while_room_holds_another_visit(client):
     _seeded_rooms(client)
     first = _intake(client, "9100000001").json()
@@ -381,9 +394,7 @@ def test_call_blocked_while_room_holds_another_visit(client):
     assert completed.json()["status"] == "completed"
     assert completed.json()["completed_at"] is not None
 
-    now_callable = client.post(
-        f"/rooms/visits/{second['id']}/events", json={"type": "call"}
-    )
+    now_callable = _call_after_completion(client, second['id'])
     assert now_callable.status_code == 200, now_callable.text
 
 
@@ -699,7 +710,7 @@ def test_clinical_flow_requires_completion_before_doctor_complete(client, via_wo
     assert snapshot['patients_ahead'] == 0 and snapshot['estimated_wait_minutes'] > 0
     assert client.post(original, json={'type':'call'}).status_code == 409
     assert client.post(other, json={'type':'complete'}).is_success
-    assert client.post(original, json={'type':'call'}).is_success
+    assert _call_after_completion(client, visit['id']).is_success
     assert client.post(original, json={'type':'consult'}).is_success
     done = client.post(f"/rooms/visits/{visit['id']}/events", json={"type": "complete"})
     assert done.status_code == 200, done.text

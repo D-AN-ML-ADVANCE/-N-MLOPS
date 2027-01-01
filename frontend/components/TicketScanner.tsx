@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import jsQR from "jsqr";
 import { portalFetch } from "@/lib/auth";
 import { DEPARTMENT_KEYS, useI18n, VISIT_STATUS_KEYS } from "@/lib/i18n";
 
@@ -17,7 +16,9 @@ const copy = {
 type Visit = { id: number; department: string; visit_step?: string; name: string; age: number; token_number: number | null; status: string };
 type Mode = "idle" | "camera" | "busy" | "unavailable" | "unreadable" | "invalid" | "failed";
 
-function decode(source: CanvasImageSource, width: number, height: number) {
+type Decoder = typeof import("jsqr").default;
+
+function decode(jsQR: Decoder, source: CanvasImageSource, width: number, height: number) {
   const canvas = document.createElement("canvas");
   const scale = Math.min(1, 1440 / Math.max(width, height));
   canvas.width = Math.round(width * scale);
@@ -74,25 +75,27 @@ export default function TicketScanner() {
     let stopped = false;
     let stream: MediaStream | undefined;
     let timer: number;
-    const readFrame = () => {
+    const readFrame = (jsQR: Decoder) => {
       if (stopped) return;
       try {
         if (player.readyState >= 2) {
-          const raw = decode(player, player.videoWidth, player.videoHeight);
+          const raw = decode(jsQR, player, player.videoWidth, player.videoHeight);
           if (raw) return void verify(raw);
         }
-        timer = window.setTimeout(readFrame, 300);
+        timer = window.setTimeout(() => readFrame(jsQR), 300);
       } catch {
         setMode("unavailable");
       }
     };
     async function start(player: HTMLVideoElement) {
       try {
+        const { default: jsQR } = await import("jsqr");
+        if (stopped) return;
         stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
         if (stopped) return stream.getTracks().forEach(track => track.stop());
         player.srcObject = stream;
         await player.play();
-        readFrame();
+        readFrame(jsQR);
       } catch {
         if (!stopped) setMode("unavailable");
       }
@@ -110,9 +113,12 @@ export default function TicketScanner() {
     setVisit(null);
     setMode("busy");
     try {
+      const { default: jsQR } = await import("jsqr");
+      if (!input.current) return;
       const bitmap = await createImageBitmap(file);
       try {
-        const raw = decode(bitmap, bitmap.width, bitmap.height);
+        if (!input.current) return;
+        const raw = decode(jsQR, bitmap, bitmap.width, bitmap.height);
         if (raw) return void verify(raw);
       } finally {
         bitmap.close();

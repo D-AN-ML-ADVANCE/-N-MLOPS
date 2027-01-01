@@ -15,6 +15,8 @@ shots = os.getenv('INTAKE_SHOTS')
 def intercept(route):
     req = route.request
     url = urlsplit(req.url)
+    if req.url.startswith(base + '/api/'):
+        return route.fulfill(response=route.fetch(url=api + url.path + ('?' + url.query if url.query else ''), max_redirects=0))
     if req.url.startswith((base + '/', api + '/')):
         return route.continue_()
     if not url.hostname.endswith('.onrender.com'):
@@ -30,8 +32,9 @@ def connect(page):
         const send = window.fetch.bind(window);
         window.fetch = (input, init) => {
             const url = new URL(input instanceof Request ? input.url : input, location.href);
-            if (url.hostname === 'queueless-api-tpwt.onrender.com' &&
-                (url.pathname.endsWith('/updates') || url.pathname === '/rooms/stream')) {
+            const proxied = url.origin === location.origin && url.pathname.startsWith('/api/');
+            if ((proxied || url.hostname === 'queueless-api-tpwt.onrender.com') &&
+                (url.pathname.endsWith('/updates') || url.pathname.endsWith('/rooms/stream'))) {
                 const local = '%s' + url.pathname + url.search;
                 return send(input instanceof Request ? new Request(local, input) : local, init);
             }

@@ -5,7 +5,7 @@
  *
  * Render INSIDE the root-owned <Canvas> (root lo Canvas/CameraRig/controls).
  * This component owns ONLY: lights, merged walls, floors, doorways + door
- * leaves, room-label sprites, pick proxies, selection outline, route ribbon.
+ * leaves, room-label sprites, pick proxies, selection tint, route ribbon.
  *
  * Geometry source of truth: ./sceneSpec `buildSceneSpec({ rooms: CLINIC_ROOMS })`
  * (wallsByCategory / floors / doorLeaves / labels), `routeRibbon`, `routeMarkers`,
@@ -15,7 +15,7 @@
  * Canvas shadows="soft"); floors/slab/walls receive, walls/doors/furniture cast.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
@@ -672,23 +672,13 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // ngay thay vi cho tuong tac ke tiep. invalidate idempotent, rat re.
   // Under frameloop="always" hien tai day la no-op thuc te (frame nao cung chay).
   const invalidate = useThree((s) => s.invalidate);
-  const [hoverId, setHoverId] = useState<string | null>(null);
+  const canvas = useThree(s => s.gl.domElement);
   useEffect(() => {
     invalidate();
   }, [filtering, matchIds, selectedId, labelCulling, invalidate]);
   useEffect(() => {
-    invalidate();
-  }, [hoverId, invalidate]);
-  // Desktop pointer feedback: rooms are clickable (pick proxy mesh), so show a
-  // pointer cursor while a room is hovered and reset on leave/unmount. Touch
-  // never emits hover here (handlers ignore non-mouse pointers).
-  useEffect(() => {
-    const canvas = document.querySelector<HTMLCanvasElement>("[data-testid='clinic3d-canvas-host'] canvas");
-    if (!canvas) return;
-    const prev = canvas.style.cursor;
-    canvas.style.cursor = hoverId ? "pointer" : "";
-    return () => { canvas.style.cursor = prev; };
-  }, [hoverId]);
+    return () => { canvas.classList.remove('cursor-pointer'); };
+  }, [canvas]);
 
   // v125: labels follow the locale, so the (cheap, pure) spec is rebuilt only
   // when the locale changes. Geometry inputs are identical, so the vertex and
@@ -1096,8 +1086,8 @@ export function ClinicScenery(props: ClinicSceneryProps) {
   // (+1 draw call, only while showRoute) of flattened cones at each ribbon
   // segment midpoint, yawed exactly like the ribbon boxes above
   // (-atan2(dz, dx)) so the tip points a->b (origin -> destination, the
-  // route point order). No animation / useFrame of its own: matrices are
-  // baked in a layout effect, so frameloop="demand" idle cost stays 0.
+  // route point order). A single staggered nudge introduces the route;
+  // the final matrices remain stationary until the destination changes.
   // Segments shorter than 0.7 m get no chevron (a 0.5 m wedge would spill
   // past the joint). No collider, raycast off — picking stays with the
   // pick proxies.
@@ -1109,6 +1099,7 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     [showRoute, ribbon],
   );
   const chevronMeshRef = useRef<THREE.InstancedMesh | null>(null);
+  const routeStart = useRef<number | null>(null);
   const chevronGeometry = useMemo(() => {
     // Cone tip +Y -> rotateZ(-90deg) maps it to +X (ribbon length axis), then
     // flatten Y so the wedge lies flat on the ribbon (0.6 m wide x ~0.12 m thick).
@@ -1143,7 +1134,29 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     mesh.frustumCulled = false;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
-  }, [chevronSegs]);
+    routeStart.current = props.reducedMotion ? null : performance.now();
+    invalidate();
+  }, [chevronSegs, props.reducedMotion, invalidate]);
+
+  useFrame(() => {
+    const mesh = chevronMeshRef.current;
+    if (!mesh || routeStart.current === null) return;
+    const elapsed = performance.now() - routeStart.current;
+    const data = mesh.instanceMatrix.array;
+    for (let i = 0; i < mesh.count; i++) {
+      const { a, b } = chevronSegs[i];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const delay = 600 * i / Math.max(1, mesh.count - 1);
+      const t = Math.min(1, Math.max(0, (elapsed - delay) / 420));
+      // Always stay inside the segment and restore its exact midpoint.
+      const f = .5 - Math.min(.12, .55 / Math.hypot(dx, dz)) * (1 - t) ** 3;
+      data[16 * i + 12] = a.x + dx * f;
+      data[16 * i + 14] = a.z + dz * f;
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    if (elapsed < (mesh.count > 1 ? 1020 : 420)) invalidate();
+    else routeStart.current = null;
+  });
 
 
   const selectedRoom = roomById(selectedId);
@@ -1151,32 +1164,10 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     () => (selectedRoom ? rectToWorld(selectedRoom.rect) : null),
     [selectedRoom],
   );
-  // Thick accent ring around the selected room plate, built as 4 bars in the
-  // group's local space (already centred on the room). One merged geometry so
-  // it stays a single draw call.
-  const selectionRingGeometry = useMemo(() => {
-    if (!selectedWorld) return null;
-    const bar = 0.22; // ring thickness, m
-    const w = selectedWorld.w + 0.34;
-    const d = selectedWorld.d + 0.34;
-    const geos: THREE.BufferGeometry[] = [];
-    const addBar = (cx: number, cz: number, bw: number, bd: number) => {
-      const g = new THREE.BoxGeometry(bw, 0.04, bd);
-      g.translate(cx, 0, cz);
-      geos.push(g);
-    };
-    addBar(0, d / 2 - bar / 2, w, bar);
-    addBar(0, -(d / 2 - bar / 2), w, bar);
-    addBar(w / 2 - bar / 2, 0, bar, d - bar * 2);
-    addBar(-(w / 2 - bar / 2), 0, bar, d - bar * 2);
-    const merged = mergeGeometries(geos, false);
-    geos.forEach((g) => g.dispose());
-    return merged;
-  }, [selectedWorld]);
 
   // Dispose every GPU resource created above in the scope that owns its lifetime.
   // Static resources live for the component lifetime; resources rebuilt from
-  // props (walls on wallHeightScale, selection edges, route ribbon/markers) are
+  // props (walls on wallHeightScale, route ribbon/markers) are
   // disposed only when their own memo replaces them. One shared cleanup effect
   // previously depended on [selectionEdges, markers, ...], so selecting a room
   // or toggling the route disposed the live walls/floors/label atlas and forced
@@ -1212,10 +1203,6 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     return () => all.forEach(disposeOnce);
   }, [ribbonGeometry]);
   useEffect(() => {
-    const all = selectionRingGeometry ? [selectionRingGeometry] : [];
-    return () => all.forEach(disposeOnce);
-  }, [selectionRingGeometry]);
-  useEffect(() => {
     const all = markerAtlas ? [markerAtlas.geometry, markerAtlas.material, markerAtlas.texture] : [];
     return () => all.forEach(disposeOnce);
   }, [markerAtlas]);
@@ -1237,23 +1224,13 @@ export function ClinicScenery(props: ClinicSceneryProps) {
     e.stopPropagation();
     onZoomRoom(id);
   };
-  // Hover only for mouse (touch has no hover; synthesised pointermove would
-  // leave a stuck outline after a tap). Ignore while dragging so orbit/pan
-  // does not thrash React state or the cursor.
+  // No wireframe or React updates on hover. Keep pointer feedback for mouse users.
   const pickHover = (e: ThreeEvent<PointerEvent>) => {
-    const pe = e.nativeEvent;
-    if (pe && (pe.pointerType !== "mouse" || pe.buttons !== 0)) return;
-    const id = e.instanceId != null ? CLINIC_ROOMS[e.instanceId]?.id : undefined;
-    if (id) {
-      if (id !== hoverId) setHoverId(id);
-    } else if (hoverId) {
-      setHoverId(null);
-    }
+    if (e.nativeEvent.pointerType !== 'mouse' || e.nativeEvent.buttons !== 0) return;
+    canvas.classList.toggle('cursor-pointer', e.instanceId != null && !!CLINIC_ROOMS[e.instanceId]);
   };
-  const clearHover = (e?: ThreeEvent<PointerEvent>) => {
-    const pe = e?.nativeEvent;
-    if (pe && pe.pointerType !== "mouse") return;
-    if (hoverId) setHoverId(null);
+  const clearHover = () => {
+    canvas.classList.remove('cursor-pointer');
   };
 
   // Culling nhan theo khoang cach camera — chi khi wrapper bat labelCulling
@@ -1586,20 +1563,13 @@ export function ClinicScenery(props: ClinicSceneryProps) {
 
       {selectedWorld && (
         <group name="clinic3d-selection" visible={!props.exterior && !labelCulling}>
-          {selectionRingGeometry && (
-            <mesh geometry={selectionRingGeometry} position={[selectedWorld.cx, 0.072, selectedWorld.cz]} raycast={() => null}>
-              <meshBasicMaterial color="#059669" />
-            </mesh>
-          )}
-          {/* Raised plate: a brighter emerald wash on the selected room floor,
-              stacked just above the ring so the whole thing reads as one tile
-              standing proud of the plan instead of a hairline outline. */}
+          {/* Inset floor tint only, without a raised outline. */}
           <mesh position={[selectedWorld.cx, 0.078, selectedWorld.cz]} raycast={() => null}>
             <boxGeometry args={[selectedWorld.w + 0.24, 0.03, selectedWorld.d + 0.24]} />
             <meshBasicMaterial color="#059669" transparent opacity={0.18} depthWrite={false} />
           </mesh>
           <mesh position={[selectedWorld.cx, 0.088, selectedWorld.cz]} raycast={() => null}>
-            <boxGeometry args={[selectedWorld.w + 0.06, 0.02, selectedWorld.d + 0.06]} />
+            <boxGeometry args={[selectedWorld.w - 0.06, 0.02, selectedWorld.d - 0.06]} />
             <meshBasicMaterial color="#10b981" transparent opacity={0.3} depthWrite={false} />
           </mesh>
           <mesh position={[selectedWorld.cx, 2.15, selectedWorld.cz]} renderOrder={18} raycast={() => null}>

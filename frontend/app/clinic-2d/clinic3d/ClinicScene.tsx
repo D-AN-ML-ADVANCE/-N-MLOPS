@@ -30,6 +30,7 @@ export interface ClinicSceneProps {
   reached: boolean;
   seated: boolean;
   wheelchair: boolean;
+  target:import('./furnitureSpec').FurnitureObject|null;
   onTarget(item:import('./furnitureSpec').FurnitureObject|null):void;
   selectedId: string;
   matchIds: ReadonlySet<string>;

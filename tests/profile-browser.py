@@ -1,0 +1,127 @@
+"""Local static email-only export (/api), SQLite TestClient and intercepted mail only.
+Run from backend with CI dependencies and Playwright installed.
+"""
+import io
+import json
+import os
+import sys
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import pyotp
+from PIL import Image
+from playwright.sync_api import expect, sync_playwright
+
+origin = sys.argv[1].rstrip('/')
+assert urlsplit(origin).hostname == '127.0.0.1'
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend' / 'tests'))
+import conftest as fixture  # noqa: E402 - forces a new temporary database before main
+import staff_mfa  # noqa: E402
+
+mail = {}
+app = fixture.main
+app.OTP_DEBUG = False
+app.resend_mail.enabled = lambda: True
+app.resend_mail.send = lambda address, code: not mail.update({address: code})
+app.resend_mail.staff_alert = lambda *_: True
+os.environ.update(PATIENT_EMAIL_ONLY='true', PATIENT_MAILBOX_KEY='test' * 12)
+accounts = {'staff': 'DR-101', 'admin': 'ADM-001', 'hospital': 'HOSP-001'}
+seeds = {code: {'totp': pyotp.random_base32()} for code in accounts.values()}
+os.environ['STAFF_MFA_JSON'] = json.dumps(seeds)
+image = io.BytesIO()
+Image.new('RGB', (60, 80), 'blue').save(image, format='PNG')
+
+
+def local(route):
+    req = route.request
+    if not req.url.startswith(origin + '/'):
+        return route.abort()
+    if not req.url.startswith(origin + '/api/'):
+        return route.continue_()
+    headers = {k: v for k, v in req.headers.items() if k in ('authorization', 'content-type')}
+    r = client.request(req.method, req.url[len(origin):], headers=headers, content=req.post_data_buffer)
+    if r.status_code >= 400:
+        print(req.method, urlsplit(req.url).path, r.status_code, flush=True)
+    route.fulfill(status=r.status_code, body=r.content, content_type=r.headers.get('content-type'))
+
+
+def editor(page, role):
+    name = page.locator('[name=display_name]')
+    name.fill('Owner ' + role)
+    page.fill('[name=address]', 'Street 1\nCity')
+    with page.expect_response('**/profile/me') as saved:
+        page.locator('form:has([name=display_name]) button').click()
+    assert saved.value.status == 200
+    expect(name).to_be_enabled()
+    page.reload()
+    expect(name).to_have_value('Owner ' + role)
+    page.locator('input[type=file]').set_input_files(dict(name='self.png', mimeType='image/png', buffer=image.getvalue()))
+    page.locator('form:has(input[type=file]) button').click()
+    expect(page.locator('main img')).to_be_visible()
+    page.wait_for_function("document.querySelector('main img')?.naturalWidth > 0")
+    expect(page.locator('[name=address]')).to_have_value('Street 1\nCity')
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+
+
+with fixture.TestClient(app.app) as client, sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    for role, code in accounts.items():
+        address = role + '@example.org'
+        errors = []
+        for mode in ('register', 'login'):
+            page = browser.new_page(viewport={'width': 390, 'height': 844}, locale='en-US', service_workers='block')
+            page.set_default_timeout(8000)
+            page.route('**/*', local)
+            page.on('pageerror', lambda exc, errors=errors: errors.append(str(exc)))
+            page.goto(origin + '/login/' + role)
+            page.locator('#section-login-form button[aria-pressed]').nth(2 if mode == 'register' else 1).click()
+            page.fill('#employee-code', code)
+            submit = page.locator('#section-login-form button[type=submit]')
+            if mode == 'register':
+                page.fill('#pin', os.environ[role.upper() + '_PIN'])
+            else:
+                page.fill('#staff-email', address)
+                submit.click()
+                page.locator('#email-otp').wait_for()
+                page.fill('#email-otp', mail.pop(address))
+            submit.click()
+            page.locator('#staff-otp').wait_for()
+            page.fill('#staff-otp', pyotp.TOTP(seeds[code]['totp']).now())
+            with page.expect_response('**/auth/staff-verify') as answer:
+                submit.click()
+            assert answer.value.status == 200
+            if mode == 'register':
+                page.wait_for_url('**/profile?as=portal')
+                editor(page, role)
+                page.fill('main input[type=email]', address)
+                page.locator('main form:has(input[type=email]) button').click()
+                otp = page.locator('main input[autocomplete=one-time-code]')
+                otp.wait_for()
+                otp.fill(mail.pop(address))
+                page.locator('main form:has(input[autocomplete=one-time-code]) button').click()
+                expect(page.locator('main')).to_contain_text(address)
+                # Simulate a subsequent sign-in window in this isolated database.
+                with fixture.SessionLocal.begin() as db:
+                    db.query(staff_mfa.Challenge).delete()
+            assert not errors, errors
+            page.close()
+            print('PASS', role, mode, flush=True)
+    page = browser.new_page(viewport={'width': 390, 'height': 844}, locale='en-US', service_workers='block')
+    page.set_default_timeout(9000)
+    page.route('**/*', local)
+    page.goto(origin + '/verify')
+    email = 'patient@example.org'
+    page.fill('input[type=email]', email)
+    page.click('button[type=submit]')
+    page.wait_for_selector('input[name=code]')
+    page.fill('input[name=code]', mail.pop(email))
+    page.click('button[type=submit]')
+    page.wait_for_url('**/register')
+    page.locator('a[href="/profile?as=patient"]').first.click()
+    editor(page, 'patient')
+    page.on('dialog', lambda d: d.accept())
+    page.locator('main fieldset > button').last.click()
+    expect(page.locator('[name=display_name]')).to_have_value('')
+    expect(page.locator('main img')).to_have_count(0)
+    print('PASS patient login, update, photo and deletion')
+    browser.close()

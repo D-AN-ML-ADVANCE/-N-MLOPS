@@ -55,6 +55,7 @@ export type CameraModeRequestReason = "key1" | "key2" | "escape" | "home";
 export type ZoomLimits = { atMin: boolean; atMax: boolean };
 
 export interface CameraRigProps {
+  suspended?: boolean;
   doorStates: import("./doorPhysics").SlidingDoor[];
   mode: ClinicMode;
   reducedMotion: boolean;
@@ -219,7 +220,7 @@ export function CameraRig(props: CameraRigProps) {
 
   // --- Nhịp bước của controls theo nhịp render R3F --------------------------
   useFrame((_, delta) => {
-    controlsRef.current?.step(delta * 1000);
+    if (!props.suspended) controlsRef.current?.step(delta * 1000);
   });
 
   return null;

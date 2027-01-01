@@ -85,8 +85,10 @@ function Inbox({ owner, onLocate }: Props & { owner: PatientSession }) {
     if (busy) return;
     setBusy(true);
     try {
-      const { roomById } = await import("@/lib/clinic2d-data");
-      const rows = await readMoves();
+      const [{ roomById }, rows] = await Promise.all([
+        import("@/lib/clinic2d-data"),
+        readMoves(),
+      ]);
       if (!active.current || owner !== getPatientSession() || document.hidden) return;
       const live = rows.find(row => row.move === move && row.target === target);
       if (!live) { setMoves([]); return; }

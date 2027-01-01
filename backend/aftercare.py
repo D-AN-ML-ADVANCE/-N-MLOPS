@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session, relationship
 import operations
 from auth import claims_may_access, require_patient_or_role, require_patient_token, require_role
 from database import Base, get_db
+from domain.hospital_time import day_start_utc, ict_today
 from models.department import Department
 from models.patient import Patient
 from models.room_twin import ClinicalStep
@@ -109,12 +110,11 @@ def _check_id(patient_id):
 @router.post('/visits/{patient_id}')
 def create(patient_id: int, body: Create, claims: dict = staff, db: Session = Depends(get_db)):
     operations.require_cap(db, claims, 'doctor')
-    from rooms_api import HOSPITAL_TIMEZONE, _today_start_utc
     _check_id(patient_id)
     if operations.enabled():
         operations.require_department(db, claims, body.expected_department)
-    start = _today_start_utc()
-    today = start.replace(tzinfo=timezone.utc).astimezone(HOSPITAL_TIMEZONE).date()
+    today = ict_today()
+    start = day_start_utc(today)
     if body.medicines and not body.rx_ref:
         raise HTTPException(422, 'Medicines require a signed prescription reference.')
     if (body.follow_up_date is None) != (body.follow_up_department is None):

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ChartColumn, Hospital, MapPin, Stethoscope, UserRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useI18n, type TranslationKey } from "@/lib/i18n";
+import { patientEmailOnly, useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import {
@@ -174,7 +174,7 @@ export default function SectionsPage() {
                     )}
                     {signedInPatient && (
                       <span className="rounded-full border border-success-border bg-success-surface px-3 py-1 text-xs font-semibold text-success">
-                        {t("sections.patientSignedIn", { phone: `•••• ${activePatient?.phone.slice(-4) ?? ""}` })}
+                        {t("sections.patientSignedIn", patientEmailOnly ? undefined : { phone: `•••• ${activePatient?.phone.slice(-4) ?? ""}` })}
                       </span>
                     )}
                   </div>
@@ -218,7 +218,7 @@ export default function SectionsPage() {
                       ) : (
                         <>
                           <Link
-                            href="/login/patient"
+                            prefetch={false} href="/login/patient"
                             className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 py-2 text-center text-sm font-bold text-on-primary shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                           >
                             {t("sections.patient.cta")}
@@ -234,7 +234,7 @@ export default function SectionsPage() {
                     ) : signedInPortal && role ? (
                       <>
                         <Link
-                          href={ROLE_ROUTES[role]}
+                          prefetch={false} href={ROLE_ROUTES[role]}
                           className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 py-2 text-center text-sm font-bold text-on-primary shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                         >
                           {t("sections.continue")}
@@ -250,7 +250,7 @@ export default function SectionsPage() {
                       </>
                     ) : (
                       <Link
-                        href={role ? LOGIN_ROUTES[role] : "/login/patient"}
+                        prefetch={false} href={role ? LOGIN_ROUTES[role] : "/login/patient"}
                         className="flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 py-2 text-center text-sm font-bold text-on-primary shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         {t(

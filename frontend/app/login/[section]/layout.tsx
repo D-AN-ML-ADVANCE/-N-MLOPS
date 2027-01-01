@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 
+const emailOnly = process.env.NEXT_PUBLIC_EMAIL_ONLY === "true";
+
 // Route metadata for /login/<section>. The page is a client component, so the
 // server layout segment supplies metadata per section. Titles stay unique per
 // section so the four sign-in pages never share a <title>.
 const ROLE_META: Record<string, { title: string; description: string }> = {
   patient: {
     title: "Patient Sign In",
-    description:
-      "Sign in with your mobile number and a one-time password to open your own OPD token, queue position and wait estimate.",
+    description: emailOnly
+      ? "Sign in with a code sent to your email to see your OPD tokens, queue position and wait estimate."
+      : "Sign in with your mobile number and a one-time password to open your own OPD token, queue position and wait estimate.",
   },
   staff: {
     title: "Staff Sign In",

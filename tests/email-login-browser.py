@@ -45,9 +45,11 @@ def run(browser, api, outbox):
             return route.abort()
         if 'text/event-stream' in request.headers.get('accept', ''):
             return route.abort()  # don't buffer a long-lived stream with route.fetch
+        # Compare the same backend paths for direct and same-origin proxy builds.
+        path = url.path.removeprefix('/api') if url.path.startswith('/api/') else url.path
         if request.method == 'POST':
-            submitted.append((url.path, request.post_data_json))
-        response = route.fetch(url=api + url.path.removeprefix('/api') + ('?' + url.query if url.query else ''), max_redirects=0)
+            submitted.append((path, request.post_data_json))
+        response = route.fetch(url=api + path + ('?' + url.query if url.query else ''), max_redirects=0)
         route.fulfill(response=response, headers={**response.headers, 'access-control-allow-origin': SITE})
 
     def fresh():

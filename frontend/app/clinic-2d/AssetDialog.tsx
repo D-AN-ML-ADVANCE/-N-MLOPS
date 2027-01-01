@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import Locker from './Locker';
 import TransferRide from './TransferRide';
 import {actions,isBed,canRest} from './interactions';
@@ -6,10 +6,8 @@ import Link from "next/link";
 import { QRCodeSVG } from "qrcode.react";
 import { X } from "lucide-react";
 import MyAftercare from "@/components/MyAftercare";
-import EmailOnlyVerify from "@/components/EmailOnlyVerify";
-import { familyCopy } from "@/components/FamilyVisits";
-import { getPatientSession, patientFetch, usePatientSession, type PatientSession } from "@/lib/auth";
-import { DEPARTMENT_KEYS, VISIT_STATUS_KEYS, useI18n } from "@/lib/i18n";
+import { useI18n } from "@/lib/i18n";
+import { TicketLookup } from "./MapTicketLookup";
 import { CLINIC_ROOMS, roomById } from "@/lib/clinic2d-data";
 import { roomNameFor, servicesFor, textFor } from "@/lib/clinic2d-i18n";
 import type { FurnitureObject } from "./clinic3d/furnitureSpec";
@@ -71,7 +69,7 @@ export default function AssetDialog({item, calls, boardState, bookingPath, onClo
   const ride=item.kind==='ambulance';
   const locker=item.kind==='personal_locker'||item.kind==='bedside_table';
   const title = ride?a[1]:locker?a[2]:isBed(item.kind)?a[3]:item.kind==='wheelchair'?a[9]:waiting ? t("clinic.waitingView") : desk ? t(item.kind === "ticket" ? "clinic.kioskView" : "clinic.counterView") : room && roomNameFor(room, locale);
-  const action = "flex min-h-11 items-center justify-center rounded-xl bg-emerald-700 px-3 py-2 text-center font-bold text-white hover:bg-emerald-800";
+  const action = "flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 py-2 text-center font-bold text-on-primary hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-focus";
   return (
     <dialog ref={ref} data-asset={item.kind} aria-labelledby="asset-title" onCancel={e => { e.preventDefault(); onClose(); }}
       className="fixed inset-0 m-auto max-h-[85dvh] w-[min(24rem,calc(100%-2rem))] overflow-auto overscroll-contain rounded-2xl border border-border bg-surface p-5 text-sm text-ink backdrop:bg-slate-950/50">
@@ -79,7 +77,7 @@ export default function AssetDialog({item, calls, boardState, bookingPath, onClo
         <h2 id="asset-title" className="text-xl font-extrabold">{title}{item.station ? " · " + String(item.station).padStart(2, "0") : ""}</h2>
         <button type="button" className="grid size-11 shrink-0 place-items-center rounded-xl border border-border" aria-label={t("doctor.closeBanner")} onClick={onClose}><X size={20} /></button>
       </div>
-      <div className="grid gap-3">
+      <div className="grid min-w-0 grid-cols-1 gap-3">
         {ride && <TransferRide onClose={onClose}/>}
         {locker && <Locker item={item}/>}
         {canRest(item.kind) && !wheelchair && <button type="button" data-rest disabled={!seated&&!canReach} className={action+' disabled:opacity-60'} onClick={rest}>
@@ -113,59 +111,10 @@ export default function AssetDialog({item, calls, boardState, bookingPath, onClo
         {room && !waiting && !desk && !locker && !ride && <>
           <p className="font-bold">{room.code} · {textFor(room.hours, locale)}</p>
           <ul className="list-disc space-y-1 pl-5">{servicesFor(room.services, locale).map(s => <li key={s}>{s}</li>)}</ul>
-          {room.id === "p405" && (bookingPath === "/verify" ? <Link className="py-3 underline" href="/verify">{t("nav.checkToken")}</Link> : <MyAftercare />)}
+          {room.id === "p405" && (bookingPath === "/verify" ? <TicketLookup action={action} /> : <MyAftercare />)}
         </>}
         {room && !waiting && <button type="button" className="min-h-11 rounded-xl border border-border font-bold" onClick={() => locate(room.id)}>{t("clinic.viewDetails", {code: room.code})}</button>}
       </div>
     </dialog>
   );
-}
-
-type Ticket = { id: number; token_number: number; department: string; status: string };
-
-function TicketLookup({ action }: { action: string }) {
-  const { locale, t } = useI18n();
-  const owner = usePatientSession();
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ owner: PatientSession; attempt: number; rows: Ticket[] | null }>();
-  const lookup = () => setAttempt(n => n + 1);
-
-  useEffect(() => {
-    if (!attempt || !owner) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    async function load(session: PatientSession) {
-      if (getPatientSession() !== session) return;
-      let rows: Ticket[] | null = null;
-      try {
-        const response = await patientFetch("/patients/mine/active", { cache: "no-store", signal });
-        if (!response.ok) throw Error();
-        const data = await response.json();
-        if (Array.isArray(data) && data.every(row => Number.isSafeInteger(row?.id) &&
-          Number.isSafeInteger(row.token_number) && typeof row.department === "string" &&
-          typeof row.status === "string")) rows = data;
-      } catch { /* Keep failed reads distinct from an empty ticket list. */ }
-      if (!signal.aborted && getPatientSession() === session) setResult({ owner: session, attempt, rows });
-    }
-    void load(owner);
-    return () => controller.abort();
-  }, [attempt, owner]);
-
-  if (!attempt) return <button type="button" className={action} onClick={lookup}>{t("nav.checkToken")}</button>;
-  if (!owner) return process.env.NEXT_PUBLIC_EMAIL_ONLY === "true"
-    ? <EmailOnlyVerify embedded onVerified={() => { /* usePatientSession refreshes the list */ }} />
-    : <Link href="/verify" className={action}>{t("login.patientCta")}</Link>;
-  if (result?.owner !== owner || result.attempt !== attempt) return <p role="status">{t("common.loading")}</p>;
-  if (!result.rows) return <>
-    <p role="alert">{t("verify.errorUnreachable")}</p>
-    <button type="button" className={action} onClick={lookup}>{t("common.retry")}</button>
-  </>;
-  return <section aria-live="polite" className="grid gap-2">
-    <h3 className="font-bold">{familyCopy[locale][result.rows.length ? 0 : 8]}</h3>
-    {result.rows.map(row => <div key={row.id} className="rounded-xl bg-surface-muted p-3">
-      <strong>#{row.token_number} · {Object.hasOwn(DEPARTMENT_KEYS, row.department) ? t(DEPARTMENT_KEYS[row.department]) : row.department}</strong>
-      <p>{Object.hasOwn(VISIT_STATUS_KEYS, row.status) ? t(VISIT_STATUS_KEYS[row.status]) : null}</p>
-    </div>)}
-    <button type="button" className={action} onClick={lookup}>{t("common.refresh")}</button>
-  </section>;
 }

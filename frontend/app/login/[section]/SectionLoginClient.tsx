@@ -59,6 +59,39 @@ const SECTION_LOGIN_ROUTES = {
 
 import type { PhoneConfig } from "@/lib/firebase-phone";
 
+const emailLogin = {
+  vi: {
+    email: "Mã qua email", register: "Đăng ký email",
+    hint: "Nhập email đã đăng ký. Sau mã 6 chữ số qua email, bạn vẫn cần xác thực MFA.",
+    instructions: "Đăng nhập bằng mã nhân viên, PIN hiện tại và MFA đã thiết lập. Sau đó thêm và xác minh email trong Hồ sơ.",
+  },
+  en: {
+    email: "Email code", register: "Register email",
+    hint: "Use your registered email. After the 6-digit email code, complete your usual MFA step.",
+    instructions: "Sign in with your existing employee code, PIN and enrolled MFA method. Then add and verify your email in Profile.",
+  },
+  es: {
+    email: "Código por correo", register: "Registrar correo",
+    hint: "Usa tu correo registrado. Tras introducir el código de 6 dígitos, completa la MFA habitual.",
+    instructions: "Accede con tu código de empleado, PIN actual y método de MFA configurado. Luego añade y verifica tu correo en Perfil.",
+  },
+  fr: {
+    email: "Code par e-mail", register: "Enregistrer un e-mail",
+    hint: "Utilisez votre adresse enregistrée. Après le code à 6 chiffres reçu par e-mail, effectuez la vérification MFA habituelle.",
+    instructions: "Connectez-vous avec votre matricule, votre PIN actuel et votre méthode MFA configurée. Ajoutez et vérifiez ensuite votre adresse dans Profil.",
+  },
+  hi: {
+    email: "ईमेल कोड", register: "ईमेल पंजीकृत करें",
+    hint: "पंजीकृत ईमेल का उपयोग करें। ईमेल से मिला 6 अंकों का कोड डालने के बाद सामान्य MFA सत्यापन पूरा करें।",
+    instructions: "अपने मौजूदा कर्मचारी कोड, PIN और पंजीकृत MFA विधि से साइन इन करें। फिर प्रोफ़ाइल में ईमेल जोड़ें और सत्यापित करें।",
+  },
+  zh: {
+    email: "邮箱验证码", register: "绑定邮箱",
+    hint: "请使用已绑定的邮箱。输入邮件中的 6 位验证码后，仍需完成常用的多因素验证。",
+    instructions: "请使用现有员工编号、PIN 和已设置的多因素验证方式登录，然后在个人资料中添加并验证邮箱。",
+  },
+};
+
 const emailHint = {
   vi: "Email công việc đã đăng ký (không bắt buộc). Mã MFA lấy từ ứng dụng xác thực, không gửi qua email.",
   en: "Registered work email (optional). Use your authenticator app for MFA, not your inbox.",
@@ -148,6 +181,12 @@ export default function SectionLoginClient() {
   const patientSession = usePatientSession();
   const hydrated = useHydrated();
 
+  const [method, setMethod] = useState<"pin" | "email" | "register">("pin");
+  const [emailSent, setEmailSent] = useState(false);
+  const emailOtpInput = useRef<HTMLInputElement>(null);
+  const viaEmail = method === "email";
+  const registering = method === "register";
+  const copy = emailLogin[locale];
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [visible, show] = useState(false);
@@ -171,6 +210,9 @@ export default function SectionLoginClient() {
     pending.current = null;
     setBusy(false);
     setChallenge(null);
+    setEmailSent(false);
+    setMethod("pin");
+    setEmail("");
     confirmation.current = null;
     setSmsSent(false);
     show(false);
@@ -192,9 +234,9 @@ export default function SectionLoginClient() {
     }
     // Wait for the stored session before bouncing a signed-in employee away.
     if (hydrated && session && isPortal && session.role === section) {
-      router.replace(ROLE_ROUTES[session.role]);
+      router.replace(registering ? "/profile?as=portal" : ROLE_ROUTES[session.role]);
     }
-  }, [hydrated, isValid, isPortal, section, session, router]);
+  }, [hydrated, isValid, isPortal, section, session, router, registering]);
 
   async function continueAsPatient() {
     if (!patientSession) return;
@@ -218,6 +260,7 @@ export default function SectionLoginClient() {
     setMismatchRole(null);
 
     const trimmedCode = code.trim();
+    const emailCode = emailOtpInput.current?.value ?? "";
     const otp = otpInput.current?.value ?? "";
     if (needsPhone) {
       if (!/^\+[1-9]\d{7,14}$/.test(phoneInput.current?.value.trim() ?? "")) {
@@ -230,8 +273,13 @@ export default function SectionLoginClient() {
         return;
       }
       if (otpInput.current) otpInput.current.value = "";
-    } else if (trimmedCode.length < 4 || trimmedCode.length > 40 || pin.length < 4) {
+    } else if (trimmedCode.length < 4 || trimmedCode.length > 40 || (viaEmail ? !email.trim() : pin.length < 4)) {
       setError(t("login.errorInvalid"));
+      return;
+    }
+
+    if (!challenge && viaEmail && emailSent && !/^\d{6}$/.test(emailCode)) {
+      setError(t("verify.otpPlaceholder"));
       return;
     }
 
@@ -255,19 +303,32 @@ export default function SectionLoginClient() {
       }
       const proof = challenge?.firebase ? { id_token: await confirmation.current?.(otp) } : { otp };
       if (request.signal.aborted) return;
-      const endpoint = challenge ? "/auth/staff-verify" : "/auth/staff-login";
+      const endpoint = challenge ? "/auth/staff-verify"
+        : !viaEmail ? "/auth/staff-login"
+        : emailSent ? "/auth/staff-email/verify" : "/auth/staff-email/request";
+      const identity = { employee_code: trimmedCode, portal: section, email: email.trim() || undefined };
       const response = await fetch(apiUrl(endpoint), {
         method: "POST",
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(challenge ? 20000 : 75000)]),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(challenge
           ? { challenge_id: challenge.challenge_id, ...proof, portal: section }
-          : { employee_code: trimmedCode, pin, portal: section, email: email.trim() || undefined }),
+          : viaEmail ? { ...identity, code: emailSent ? emailCode : undefined }
+          : { ...identity, pin }),
       });
 
       const data = await response.json().catch(() => null);
       if (request.signal.aborted) return;
 
+      if (!challenge && viaEmail && !emailSent && response.ok) {
+        if (response.status === 200 && data?.delivery === "email" &&
+            Number.isFinite(data.expires_in_seconds) && data.expires_in_seconds > 0) {
+          setEmailSent(true);
+        } else {
+          setError(mfa.unavailable);
+        }
+        return;
+      }
       if (response.status === 202) {
         setPin("");
         show(false);
@@ -300,7 +361,7 @@ export default function SectionLoginClient() {
         return;
       }
 
-      if (!challenge && process.env.NEXT_PUBLIC_REQUIRE_STAFF_MFA === "true") {
+      if (!challenge && (viaEmail || registering || process.env.NEXT_PUBLIC_REQUIRE_STAFF_MFA === "true")) {
         setPin("");
         show(false);
         setError(mfa.unavailable);
@@ -323,7 +384,7 @@ export default function SectionLoginClient() {
         name: typeof data?.name === "string" ? data.name : "",
         token: data.access_token,
       });
-      router.replace(ROLE_ROUTES[role]);
+      router.replace(registering ? "/profile?as=portal" : ROLE_ROUTES[role]);
     } catch (err) {
       if (request.signal.aborted) return;
       if (challenge?.firebase) {
@@ -486,13 +547,28 @@ export default function SectionLoginClient() {
                 ) : (
                   <>
                     <AccessHelp />
+                    <div className="flex flex-wrap gap-2">
+                      {(["pin", "email", "register"] as const).map(option => (
+                        <button key={option} type="button" disabled={busy} aria-pressed={method === option}
+                          onClick={() => {
+                            if (option === method) return;
+                            resetLogin();
+                            setMethod(option);
+                          }}
+                          className="focus-ring min-h-11 rounded-xl border border-border px-3 text-sm font-semibold text-ink aria-pressed:bg-blue-600 aria-pressed:text-white">
+                          {option === "pin" ? t("login.pin") : copy[option]}
+                        </button>
+                      ))}
+                    </div>
+                    {registering ? <p className="text-sm text-ink-muted">{copy.instructions}</p> : (
                     <div>
                       <label htmlFor="staff-email" className="mb-2 block text-sm font-semibold text-ink">Email</label>
                       <input id="staff-email" name="email" type="email" autoComplete="email" maxLength={254}
-                        value={email} onChange={e => { setEmail(e.target.value); setError(""); }} disabled={busy}
+                        required={viaEmail} readOnly={emailSent} value={email} onChange={e => { setEmail(e.target.value); setError(""); }} disabled={busy}
                         aria-describedby="staff-email-help" className="focus-ring w-full rounded-xl border border-border bg-surface px-4 py-3 text-ink" />
-                      <p id="staff-email-help" className="mt-1 text-xs leading-5 text-ink-muted">{emailHint[locale]}</p>
+                      <p id="staff-email-help" className="mt-1 text-xs leading-5 text-ink-muted">{viaEmail ? copy.hint : emailHint[locale]}</p>
                     </div>
+                    )}
                     <div>
                       <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
                         {t("login.employeeCode")}
@@ -504,6 +580,7 @@ export default function SectionLoginClient() {
                         autoComplete="username"
                         autoCapitalize="none"
                         spellCheck={false}
+                        readOnly={emailSent}
                         value={code}
                         onChange={(e) => setCode(e.target.value.toUpperCase())}
                         placeholder={t("login.employeeCode")}
@@ -513,6 +590,21 @@ export default function SectionLoginClient() {
                       />
                     </div>
 
+                    {viaEmail ? emailSent && (
+                      <div>
+                        <label htmlFor="email-otp" className="mb-2 block text-sm font-semibold text-ink">{copy.email}</label>
+                        <input ref={emailOtpInput} id="email-otp" type="text" inputMode="numeric" required
+                          autoComplete="one-time-code" maxLength={6} autoFocus readOnly={busy}
+                          placeholder={t("verify.otpPlaceholder")}
+                          onChange={e => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, ""); }}
+                          className="focus-ring w-full rounded-xl border border-border bg-surface px-4 py-3 text-ink" />
+                        <button type="button" disabled={busy} onClick={() => {
+                          resetLogin();
+                          setMethod("email");
+                          setEmail(email);
+                        }} className="min-h-11 text-sm font-semibold text-info">{mfa.back}</button>
+                      </div>
+                    ) : (
                     <div>
                       <label htmlFor="pin" className="mb-2 block text-sm font-semibold text-slate-700">
                         {t("login.pin")}
@@ -535,6 +627,7 @@ export default function SectionLoginClient() {
                         </button>
                       </div>
                     </div>
+                    )}
                   </>
                 )}
 
@@ -594,7 +687,7 @@ export default function SectionLoginClient() {
                   disabled={busy}
                   className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {needsPhone ? t("verify.sendOtp") : challenge
+                  {needsPhone || (viaEmail && !challenge && !emailSent) ? t("verify.sendOtp") : challenge || emailSent
                     ? t(busy ? "verify.verifying" : "verify.verify")
                     : t(busy ? "login.signingIn" : "login.submit")}
                 </button>

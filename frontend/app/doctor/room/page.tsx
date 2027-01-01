@@ -30,7 +30,16 @@ import {
   type VisitEventType,
 } from "@/lib/rooms";
 
-type Banner = { text: string; kind: "success" | "error" | "info" };
+const completionHandoff = {
+  vi: "Đã bàn giao phòng. Lễ tân sẽ gọi số tiếp theo.",
+  en: "Room handed over. Reception will call the next number.",
+  hi: "परामर्श समाप्त। अगला नंबर रिसेप्शन बुलाएगा।",
+  fr: "Consultation terminée. L’accueil appellera le numéro suivant.",
+  es: "Consulta finalizada. Recepción llamará al siguiente número.",
+  zh: "诊室已移交，前台将呼叫下一位。",
+};
+
+type Banner = { text: string; kind: "success" | "error" | "info"; showHandoff?: boolean };
 
 const POSITION_STATUS_KEYS: Record<string, TranslationKey> = {
   ready: "rooms.status.ready",
@@ -86,66 +95,79 @@ function Workspace() {
   const [banner, setBanner] = useState<Banner | null>(null);
   const [staleError, setStaleError] = useState<string | null>(null);
   const [lastRefreshed, setLastRefreshed] = useState<Date | null>(null);
-  const activeReq = useRef(0);
-  const reqSeq = useRef(0);
+  const activeReq = useRef<AbortController | null>(null);
+  const mounted = useRef(false);
   const busyRef = useRef(false);
-  // Presence of a loaded snapshot, read inside refresh() without adding
-  // `snapshot` to the callback deps (that would restart the 5 s poll effect
-  // on every successful poll).
-  const hasSnapshotRef = useRef(false);
+  // Only the initial load may auto-select. Never silently switch operators
+  // to another room if their chosen room disappears from the snapshot.
+  const selection = useRef<number | null | undefined>(undefined);
 
-  const refresh = useCallback(async () => {
-    if (activeReq.current !== 0) return;
-    const req = ++reqSeq.current;
-    activeReq.current = req;
+  const refresh = useCallback(async (afterMutation = false) => {
+    if (!mounted.current || activeReq.current || (busyRef.current && !afterMutation)) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    activeReq.current = controller;
+    const selected = selection.current;
     try {
-      const snap = await getSnapshot(department || 'general');
-      if (department !== null) {
-        snap.rooms = snap.rooms.filter(room => department && room.department_code?.trim().toLowerCase() === department);
+      const snapshotRequest = getSnapshot(department || 'general', signal).then(snap => {
+        if (department !== null) {
+          snap.rooms = snap.rooms.filter(room => department && room.department_code?.trim().toLowerCase() === department);
+        }
+        if (!signal.aborted) {
+          setSnapshot(snap);
+          if (selected != null && !snap.rooms.some(room => room.room_id === selected)) {
+            selection.current = null;
+            setRoomId(null);
+            setQueue([]);
+            setBanner(null);
+            setLastRefreshed(null);
+          }
+        }
+        return snap;
+      });
+      const [snap, rows] = await Promise.all([
+        snapshotRequest,
+        selected == null ? null : getRoomQueue(selected, signal),
+      ]);
+      if (signal.aborted) return;
+      if (selected === undefined && snap.rooms.length) {
+        selection.current = snap.rooms[0].room_id;
+        setRoomId(selection.current);
       }
-      if (reqSeq.current !== req) return;
-      setSnapshot(snap);
-      hasSnapshotRef.current = true;
+      const target = selection.current;
+      const visits = target == null ? [] : rows ?? await getRoomQueue(target, signal);
+      if (signal.aborted) return;
+      setQueue(visits.filter(visit => visit.room_id === target));
       setStaleError(null);
       setLastRefreshed(new Date());
-      const targetId = roomId ?? snap.rooms[0]?.room_id ?? null;
-      if (targetId !== null) {
-        const roomQueue = await getRoomQueue(targetId);
-        if (reqSeq.current !== req) return;
-        setQueue(roomQueue);
-        if (roomId === null) setRoomId(targetId);
-      } else {
-        setQueue([]);
-      }
     } catch (err) {
-      if (reqSeq.current !== req) return;
-      const text = errorText(err, tRef.current("doctorRoom.errorLoad"), tRef.current);
-      // Keep the last good room/queue on screen; mark it stale. Only when
-      // nothing has loaded yet does this become a hard error banner.
-      if (hasSnapshotRef.current) setStaleError(text);
-      else setBanner({ text, kind: "error" });
+      if (signal.aborted) return;
+      controller.abort();
+      setQueue([]);
+      setBanner(null);
+      setStaleError(errorText(err, tRef.current("doctorRoom.errorLoad"), tRef.current));
     } finally {
-      if (activeReq.current === req) {
-        activeReq.current = 0;
+      if (activeReq.current === controller) {
+        activeReq.current = null;
         setLoading(false);
       }
     }
-  }, [roomId, department]);
+  }, [department]);
 
   useEffect(() => {
-    // Supersede any in-flight poll from the previous room so a new selection
-    // fetches immediately and the old response cannot overwrite its queue.
-    activeReq.current = 0;
-    reqSeq.current += 1;
+    mounted.current = true;
     void refresh();
-    const timer = setInterval(() => void refresh(), 5000);
-    const onVisibility = () => {
+    const poll = () => {
       if (!document.hidden) void refresh();
     };
-    document.addEventListener("visibilitychange", onVisibility);
+    const timer = setInterval(poll, 5000);
+    document.addEventListener("visibilitychange", poll);
     return () => {
+      mounted.current = false;
+      activeReq.current?.abort();
+      activeReq.current = null;
       clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("visibilitychange", poll);
     };
   }, [refresh]);
 
@@ -173,34 +195,35 @@ function Workspace() {
 
   useEffect(() => {
     const nextId = activeVisit?.id ?? null;
-    if (clinicalVisitId.current === nextId) return;
     clinicalVisitId.current = nextId;
     setClinicalSteps([]);
     setClinicalLoadedFor(null);
     setClinicalNote("");
     if (nextId === null || (!clinical && !doctor)) return;
-    let cancelled = false;
+    const controller = new AbortController();
     void (async () => {
       try {
-        const orders = await getClinicalOrders(nextId);
-        if (!cancelled && clinicalVisitId.current === nextId) {
+        const orders = await getClinicalOrders(nextId, controller.signal);
+        if (!controller.signal.aborted && clinicalVisitId.current === nextId) {
           setClinicalSteps(orders);
           setClinicalLoadedFor(nextId);
         }
       } catch (err) {
-        if (!cancelled && clinicalVisitId.current === nextId) {
+        if (!controller.signal.aborted && clinicalVisitId.current === nextId) {
           setBanner({ text: errorText(err, tRef.current("doctorRoom.errorLoad"), tRef.current), kind: "error" });
         }
       }
     })();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [activeVisit?.id, clinical, doctor]);
 
   /** Serialize mutating actions: guards a fast double click before re-render. */
   async function withBusy(action: () => Promise<void>) {
     if (busyRef.current) return;
+    activeReq.current?.abort();
+    activeReq.current = null;
     busyRef.current = true;
     setBusy(true);
     try {
@@ -216,8 +239,9 @@ function Workspace() {
       setBanner(null);
       try {
         const step = await createClinicalOrder(visitId, { type: "lab", note: clinicalNote.trim() || null });
+        setClinicalSteps(steps => [...steps, step]);
         setClinicalNote("");
-        await refresh();
+        await refresh(true);
         setBanner({ text: t("doctorRoom.stepCreated", { id: step.id }), kind: "success" });
       } catch (err) {
         setBanner({ text: errorText(err, t("doctorRoom.errorCreateStep"), t), kind: "error" });
@@ -254,15 +278,16 @@ function Workspace() {
             token: updated.token_number,
             status: statusLabel(updated.status),
           }),
+          showHandoff: type === "complete",
           kind: "success",
         });
-        await refresh();
+        await refresh(true);
       } catch (err) {
         setBanner({
           text: errorText(err, t("doctorRoom.errorUpdate"), t),
           kind: "error",
         });
-        await refresh();
+        await refresh(true);
       }
     });
   }
@@ -313,7 +338,10 @@ function Workspace() {
                   : "border-blue-200 bg-blue-50 text-blue-800"
             }`}
           >
-            <span>{banner.text}</span>
+            <span>
+              {banner.text}
+              {banner.showHandoff && <span className="mt-1 block">{completionHandoff[locale]}</span>}
+            </span>
             <button
               type="button"
               onClick={() => setBanner(null)}
@@ -358,11 +386,20 @@ function Workspace() {
           <select
             id="doctor-room-select"
             name="room_id"
+            disabled={busy}
             value={roomId ?? ""}
             onChange={(e) => {
               const raw = e.target.value;
               const next = Number(raw);
-              setRoomId(raw.trim() === "" || !Number.isFinite(next) ? null : next);
+              if (busyRef.current) return;
+              activeReq.current?.abort();
+              activeReq.current = null;
+              selection.current = raw && snapshot?.rooms.some(room => room.room_id === next) ? next : null;
+              setRoomId(selection.current);
+              setLoading(true);
+              setStaleError(null);
+              setLastRefreshed(null);
+              void refresh();
               setQueue([]);
               setBanner(null);
             }}
@@ -387,7 +424,7 @@ function Workspace() {
           )}
         </div>
 
-        {loading && roomId === null ? (
+        {loading ? (
           <div role="status" aria-busy="true" aria-live="polite">
             <span className="sr-only">{t("doctorRoom.loadingQueue")}</span>
             <div className="grid gap-6 lg:grid-cols-12">
@@ -452,7 +489,7 @@ function Workspace() {
                   <div className="rounded-2xl border border-border p-4">
                     <p className="text-xs font-black text-ink">{t("doctorRoom.clinicalSteps")}</p>
                     <p className="mt-1 text-[11px] text-ink-subtle">{t("doctorRoom.clinicalHint")}</p>
-                    {clinicalSteps.length > 0 && (
+                    {clinicalReady && clinicalSteps.length > 0 && (
                       <ul className="mt-2 space-y-1.5 text-xs" aria-live="polite">
                         {clinicalSteps.map((s) => (
                           <li key={s.id} className="flex items-center justify-between gap-2">
@@ -469,7 +506,8 @@ function Workspace() {
                     <div className="mt-3 flex gap-2">
                       <input
                         name="note"
-                        value={clinicalNote}
+                        value={clinicalReady ? clinicalNote : ""}
+                        disabled={!clinicalReady || busy}
                         onChange={(e) => setClinicalNote(e.target.value)}
                         placeholder={t("doctorRoom.notePlaceholder")}
                         aria-label={t("doctorRoom.notePlaceholder")}
@@ -514,13 +552,13 @@ function Workspace() {
                       </span>
                       <button
                         type="button"
-                        disabled={!queueAccess || busy || Boolean(activeVisit)}
+                        disabled={!queueAccess || busy || Boolean(activeVisit) || visit.awaiting_desk}
                         aria-describedby={activeVisit ? "doctor-call-blocked-reason" : undefined}
                         title={activeVisit ? t("doctorRoom.waitingHint") : undefined}
                         onClick={() => void handleEvent(visit.id, "call")}
                         className="inline-flex min-h-11 items-center rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-info hover:bg-blue-100 disabled:opacity-50"
                       >
-                        {t("doctor.btnCallNow")}
+                        {visit.awaiting_desk ? ({vi:"Chờ lễ tân gọi",en:"Reception to call",fr:"Appel à l’accueil",es:"Llama recepción",hi:"रिसेप्शन बुलाएगा",zh:"等待前台叫号"})[locale] : t("doctor.btnCallNow")}
                       </button>
                     </li>
                   ))}

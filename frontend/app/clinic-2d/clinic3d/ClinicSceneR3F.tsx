@@ -39,6 +39,11 @@ import Target from './Target';
 import People from './People';
 import Avatar from './Avatar';
 import Graphics from './Graphics';
+import Resolution from './Resolution';
+import SceneLighting from './SceneLighting';
+import { ExteriorTour, RoomInfo, tourLabels } from './SceneGuide';
+
+const motionPerformance = { min: .85, max: 1, debounce: 450 };
 import { Canvas, useFrame } from "@react-three/fiber";
 import {
   CLINIC_ROOMS, FLOOR_W, FLOOR_H, isForecourt,
@@ -361,6 +366,24 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
     const readyReportedRef = useRef(false);
     const errorReportedRef = useRef(false);
     const [failed, setFailed] = useState(false);
+    const [tour, setTour] = useState(false);
+    const canTour = props.exterior && props.mode === 'overview' && !props.reducedMotion && !prefs.steady && !failed;
+    const touring = canTour && tour;
+    const stopTour = useCallback(() => setTour(false), []);
+    const labels = tourLabels[props.locale ?? 'vi'] ?? tourLabels.en;
+    const selectedRoom = roomById(props.selectedId);
+    useEffect(() => {
+      if (!tour) return;
+      if (!canTour) { stopTour(); return; }
+      const cancel = (event: Event) => {
+        if (event.target instanceof Element && event.target.closest('[data-exterior-tour]') &&
+            (!(event instanceof KeyboardEvent) || event.key !== 'Escape')) return;
+        stopTour();
+      };
+      const events = ['keydown', 'pointerdown', 'wheel', 'resize'];
+      events.forEach(type => window.addEventListener(type, cancel, true));
+      return () => events.forEach(type => window.removeEventListener(type, cancel, true));
+    }, [canTour, tour, stopTour]);
     const suppressNextNonceForRef = useRef<string | null>(null);
     const prevSelectedRef = useRef<string | null>(null);
     // Latch shared by both WebGL context handlers; `mounted` gates notifications
@@ -368,6 +391,23 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
     const contextStateRef = useRef<WebglContextState>({ lost: false, mounted: false });
     const [flyNonce, setFlyNonce] = useState(0);
     const [canvasEl, setCanvasEl] = useState<HTMLCanvasElement | null>(null);
+    const [paused, setPaused] = useState(false);
+    useEffect(() => {
+      if (!canvasEl || failed) return;
+      let inView = true;
+      const sync = () => setPaused(document.hidden || !inView);
+      const observer = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
+        inView = entries[entries.length - 1].isIntersecting;
+        sync();
+      });
+      observer?.observe(canvasEl);
+      document.addEventListener('visibilitychange', sync);
+      sync();
+      return () => {
+        observer?.disconnect();
+        document.removeEventListener('visibilitychange', sync);
+      };
+    }, [canvasEl, failed]);
     // Điện thoại/tablet (pointer coarse hoặc viewport <=640px): cap DPR 1.5 như
     // bản imperative cũ (controls.ts:7 "pixelRatio cap 2 (1.5 mobile)"), giảm
     // ~44% pixel tô mỗi frame; desktop giữ cap 2. Tính 1 lần lúc mount.
@@ -611,15 +651,16 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
       <div
         data-testid="clinic3d-canvas-host"
         className="absolute inset-0 h-full w-full"
-        role="img"
+        role="group"
         aria-label={CANVAS_ARIA_LABEL[props.locale ?? "vi"] ?? CANVAS_ARIA_LABEL.en}
       >
         <SceneBoundary onError={reportErrorOnce}>
           <Canvas
             shadows
-            dpr={prefs.quality==='auto'?dpr:({low:.8,medium:1,high:1.5,ultra:2})[prefs.quality]}
+            performance={motionPerformance}
+            dpr={!canvasEl || prefs.quality==='auto'?dpr:({low:.8,medium:1,high:1.5,ultra:2})[prefs.quality]}
             gl={{ antialias: true, powerPreference: "high-performance" }}
-            frameloop="demand" // demand + D1-D5 (PERF-OPT §4): idle 0 frame/giây, chỉ vẽ khi có tương tác/state đổi
+            frameloop={paused ? "never" : "demand"}
             camera={{ fov: 50, position: [0, 34, 44], near: 0.1, far: 500 }}
             onCreated={({ gl, camera, invalidate }) => {
               // three 0.186 removed PCFSoftShadowMap; R3F's `shadows` boolean
@@ -640,9 +681,10 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
               gl.domElement.tabIndex = -1;
             }}
           >
-            <Atmosphere kind={props.weather} night={props.night} reducedMotion={props.reducedMotion || prefs.steady} low={prefs.quality==='low'} mode={props.mode}/>
+            <SceneLighting night={props.night} quality={prefs.quality} shadows={prefs.shadows && !props.exterior} floor={props.level.floor} />
+            <Atmosphere exterior={props.exterior} kind={props.weather} night={props.night} reducedMotion={paused || props.reducedMotion || prefs.steady} low={prefs.quality==='low'} mode={props.mode}/>
             {(props.exterior||props.mode==='walk') && <Glass shield={props.climate.shield} night={props.night} walk={props.mode==='walk'} reduced={props.reducedMotion || prefs.steady}/>}
-            <Hvac mode={props.mode} exterior={props.exterior} night={props.night} {...props.climate} low={prefs.quality==='low'} reducedMotion={props.reducedMotion || prefs.steady}/>
+            <Hvac mode={props.mode} exterior={props.exterior} night={props.night} {...props.climate} low={prefs.quality==='low'} reducedMotion={paused || props.reducedMotion || prefs.steady}/>
             {props.mode==='walk'&&props.level.floor===1&&GARDENS.map(({x,y},index)=>{
               const center=gardenPoint(x+40,y+23);
               return <mesh key={index} position={[center.x,.32,center.z]} onClick={event=>{
@@ -658,10 +700,11 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 <UpperDoors rooms={wards.filter(w=>w.floor===props.level.floor)} calls={Object.fromEntries(props.calls.map(c=>[c.code,c.token]))} open={props.wingOpen} ready={props.wingReady} onDoor={props.onWing} reduced={props.reducedMotion||prefs.steady}/>
               </>}
             </group>
-            {props.level.floor === 1 && <Foliage />}
+            {props.level.floor === 1 && <Foliage weather={props.weather} reduced={paused || props.reducedMotion || prefs.steady} />}
             <Building mode={props.mode} exterior={props.exterior} night={props.night}/>
             <SceneBoundary onError={reportErrorOnce}>
               <CameraRig
+                suspended={touring}
                 doorStates={doorStates}
                 previewSpawn={previewSpawn}
                 mode={props.mode}
@@ -677,12 +720,16 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 flyNonce={flyNonce}
                 containerEl={props.wrapperRef}
               />
+              {touring && <ExteriorTour stop={stopTour} />}
+              <Resolution quality={prefs.quality} fps={prefs.fps} />
+              {!props.exterior && props.mode === 'overview' && prefs.hints && selectedRoom &&
+                <RoomInfo id={selectedRoom.id} locale={props.locale ?? 'vi'} token={props.calls.find(c => c.code === selectedRoom.code)?.token} />}
               <ClinicScenery exterior={props.exterior} night={props.night} overcast={props.weather!=='clear'}
                 doorStates={doorStates}
                 calls={props.calls}
                 busyRooms={props.busyRooms}
                 onClear={props.onClear} allowed={props.allowed} onDoor={props.onDoor}
-                reducedMotion={props.reducedMotion}
+                reducedMotion={props.reducedMotion || prefs.steady}
                 openDoorId={(props.preview?.station === "outside" || props.preview?.station === "inside") && props.doorOpen ? props.preview.roomId : null}
                 closedDoorId={props.preview?.station === "outside" && !props.doorOpen ? props.preview.roomId : null}
                 selectedId={props.selectedId}
@@ -697,7 +744,7 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 longWaitLabel={props.longWaitLabel}
                 locale={props.locale}
               />
-              {!props.exterior && <CallDisplays calls={props.calls} state={props.boardState} locale={props.locale??'vi'} mode={props.mode} paused={props.reducedMotion || !prefs.ticker}/>}
+              {!props.exterior && <CallDisplays calls={props.calls} state={props.boardState} locale={props.locale??'vi'} mode={props.mode} paused={paused || props.reducedMotion || prefs.steady || !prefs.ticker}/>}
               <ClinicFurniture locale={props.locale} calls={props.calls} onAsset={props.mode === "walk" && props.level.floor===1 ? props.onAsset : undefined} />
               {props.mode === "walk" && <WalkLocator upper={props.level.floor>1} trail={trail} reached={props.reached} marker={locator} bearing={bearing} distance={distance} roomId={props.selectedId}
                 locale={props.locale} points={props.showRoute && !props.preview ? props.route?.points : undefined} />}
@@ -711,9 +758,9 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                   }
                 />
               ) : null}
-              <Graphics fps={prefs.fps} counter={fpsRef} showFps={prefs.showFps} shadows={prefs.shadows && prefs.quality!=='low'} />
+              <Graphics fps={prefs.fps} counter={fpsRef} showFps={!paused && prefs.showFps} shadows={prefs.shadows && prefs.quality!=='low'} />
               <People density={prefs.quality==='low'?0:prefs.density} busyRooms={props.busyRooms} mode={props.mode} reducedMotion={props.reducedMotion} />
-              {props.level.floor===1 && props.mode==='walk' && <Target controlsRef={controlsRef} onTarget={props.onTarget} hints={prefs.hints && !props.seated} />}
+              {props.level.floor===1 && props.mode==='walk' && <Target controlsRef={controlsRef} target={props.target} onTarget={props.onTarget} hints={prefs.hints && !props.seated} />}
               {props.level.floor===1 && props.mode==='walk' && prefs.third && <Avatar controlsRef={controlsRef} seated={props.seated} wheelchair={props.wheelchair} reducedMotion={props.reducedMotion || prefs.steady} />}
               <ReadyGate
                 controlsRef={controlsRef}
@@ -721,10 +768,13 @@ const ClinicSceneR3F = memo(forwardRef<ClinicSceneHandle, ClinicSceneProps>(
                 initialMode={initialSnapshot.mode}
                 onReadyOnce={reportReadyOnce}
               />
-              <DrawStatsReporter />
+              {!paused && <DrawStatsReporter />}
             </SceneBoundary>
           </Canvas>
         </SceneBoundary>
+        {canTour && <button type="button" data-exterior-tour aria-pressed={touring}
+          className="absolute bottom-2 left-2 z-10 min-h-11 rounded-xl border border-white/70 bg-slate-950/90 px-3 text-xs font-semibold text-white shadow"
+          onClick={() => setTour(value => !value)}>{labels[touring ? 1 : 0]}</button>}
         {prefs.showFps && <span className="pointer-events-none absolute left-2 top-1/2 z-10 rounded bg-slate-950/90 px-2 text-xs tabular-nums text-white"><span ref={fpsRef}/> FPS</span>}
         {props.level.floor===1 && props.level.near===-1 && props.mode === "walk" && !props.preview && (
           <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-2 z-10 flex min-h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/60 bg-slate-950/90 px-3 text-xs font-bold tabular-nums text-white">

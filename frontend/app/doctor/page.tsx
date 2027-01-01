@@ -14,7 +14,7 @@ import { formatClock } from "@/lib/format";
 import { signOutPortalSession, portalFetch, usePortalSession } from "@/lib/auth";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
+import { DEPARTMENT_KEYS, patientEmailOnly, useI18n } from "@/lib/i18n";
 
 import { PriorityReview, reviewCopy } from "./PriorityReview";
 import { Aftercare, Pharmacy, type Save } from "./Aftercare";
@@ -79,6 +79,10 @@ type DepartmentData = {
   description: string | null;
   is_active: boolean;
 };
+
+function showPatientPhone(phone: string) {
+  return !patientEmailOnly && !!phone && !/^\s*em_/i.test(phone);
+}
 
 export default function DoctorPortalPage() {
   return <PortalGuard access="staff"><GuardedWorkspace /></PortalGuard>;
@@ -966,10 +970,10 @@ function Workspace({ ops }: { ops: OperationContext }) {
                           {activePatient.name}
                         </p>
                         <p className="text-xs text-ink-subtle font-medium">
-                          {t("doctor.ageMobile", {
+                          {showPatientPhone(activePatient.phone) ? t("doctor.ageMobile", {
                             age: activePatient.age,
                             phone: activePatient.phone,
-                          })}
+                          }) : `${t("queue.age")}: ${activePatient.age}`}
                         </p>
                       </div>
                       <div>{getPriorityBadge(activePatient.priority)}</div>
@@ -1245,10 +1249,10 @@ function Workspace({ ops }: { ops: OperationContext }) {
                               </span>
                             </div>
                             <p className="text-xs text-ink-subtle mt-0.5">
-                              {t("doctor.historyMeta", {
+                              {showPatientPhone(patient.phone) ? t("doctor.historyMeta", {
                                 phone: patient.phone,
                                 priority: patient.priority,
-                              })}
+                              }) : getPriorityBadge(patient.priority)}
                             </p>
                           </div>
 

@@ -15,7 +15,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
 import { familyCopy } from "@/components/FamilyVisits";
-import { DEPARTMENT_KEYS, VISIT_STATUS_KEYS, useI18n } from "@/lib/i18n";
+import { DEPARTMENT_KEYS, VISIT_STATUS_KEYS, patientEmailOnly, useI18n } from "@/lib/i18n";
 import { useHydrated, usePatientSession, usePortalSession } from "@/lib/auth";
 import {
   classifyFailure,
@@ -26,6 +26,15 @@ import {
 import { formatClock, formatDateTime } from "@/lib/format";
 import { activeToday, visitGuidance } from "./visit-guidance";
 import { getJourney, type VisitJourney } from "@/lib/rooms";
+
+const emailJourney = {
+  vi: ["Nhập mã lượt khám trên phiếu, không phải số thứ tự. Xác minh bằng email đã dùng khi đăng ký.", "Đăng nhập bằng email đã dùng cho lượt khám này để xem thông tin."],
+  en: ["Enter the visit ID on your slip, not the token number. Verify the email address used at registration.", "Sign in with the email address used for this visit to see it."],
+  es: ["Introduzca el ID de visita del comprobante, no el número de turno. Verifique el correo electrónico usado al registrarse.", "Para ver la visita, inicie sesión con el correo electrónico usado para esta visita."],
+  fr: ["Saisissez l’identifiant de visite figurant sur votre reçu, pas le numéro de ticket. Vérifiez l’adresse e-mail utilisée à l’inscription.", "Pour consulter cette visite, connectez-vous avec l’adresse e-mail utilisée pour cette visite."],
+  hi: ["पर्ची पर दी गई विज़िट आईडी दर्ज करें, टोकन नंबर नहीं। पंजीकरण के समय इस्तेमाल किए गए ईमेल पते की पुष्टि करें।", "इस विज़िट को देखने के लिए उसी ईमेल पते से साइन इन करें जिसका उपयोग इस विज़िट के लिए किया था।"],
+  zh: ["请输入凭条上的就诊编号，而不是排队号。请验证挂号时使用的邮箱地址。", "请使用本次挂号时使用的邮箱地址登录以查看就诊信息。"],
+};
 
 function parseVisitId(raw: string): number | null {
   const trimmed = raw.trim();
@@ -235,7 +244,7 @@ export default function JourneyPage() {
             </button>
           </div>
           <p id="journey-visit-hint" className="mt-2 text-[11px] text-ink-subtle">
-            {t("journey.otpHint")}
+            {patientEmailOnly ? emailJourney[locale][0] : t("journey.otpHint")}
           </p>
         </form>
 
@@ -259,7 +268,9 @@ export default function JourneyPage() {
             <p className="mt-1 text-xs text-rose-700">
               {journey && lastRefreshed
                 ? t("state.staleBody", { time: formatClock(lastRefreshed) })
-                : failureText(failure, t).body}
+                : patientEmailOnly && failure.bodyKey === "journey.errorForbidden"
+                  ? emailJourney[locale][1]
+                  : failureText(failure, t).body}
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {visitId !== null && (
@@ -328,7 +339,7 @@ export default function JourneyPage() {
                 <p className="mt-4 min-w-0 rounded-2xl bg-info-surface p-4 text-sm font-semibold text-ink [overflow-wrap:anywhere]" aria-live="polite">
                   <span className="sr-only">{visitStatusLabel}. </span>{target && activeToday(journey.visit) ? <>
                     {copy[4]} {label(target)}. <CarePreview remaining={journey.care_remaining}/>
-                    <Link className="mt-2 flex min-h-11 items-center font-bold underline" href={`/clinic-2d?room=${target}&visit=${journey.visit.id}`}>{t("clinic.mapLink")} · {label(target)}</Link>
+                    <Link prefetch={false} className="mt-2 flex min-h-11 items-center font-bold underline" href={`/clinic-2d?room=${target}&visit=${journey.visit.id}`}>{t("clinic.mapLink")} · {label(target)}</Link>
                   </> : <>{latest && journey.visit.status === "waiting" && activeToday(journey.visit) && <strong className="block">{latest.returned ? copy[6] : copy[7]} · {label(latest.returned ? latest.source : latest.target)}</strong>}{visitGuidance(locale, journey.visit)}</>}
                 </p>
               )}

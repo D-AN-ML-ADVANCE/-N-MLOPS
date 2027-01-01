@@ -38,11 +38,14 @@ from fastapi import FastAPI, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import case, func, inspect, text
+from sqlalchemy import func, inspect, text
 from sqlalchemy.orm import Session
 
 from database import engine, Base, get_db, SessionLocal, ensure_indexes
-from database import _HOSPITAL_TZ as HOSPITAL_TIMEZONE, ict_day_of as _ict_day_of_created, is_token_unique_violation as _is_token_violation
+from domain.queue_policy import ACTIVE_STATUSES, DEFAULT_AVG_MINUTES, PRIORITY_ORDER, queue_key
+from queue_queries import priority_rank, queue_order
+from domain.hospital_time import HOSPITAL_TIMEZONE, ict_day_of as _ict_day_of_created, today_start_utc as _day_start
+from database import is_token_unique_violation as _is_token_violation
 from models import (
     Department,
     DemoImportMeta,
@@ -69,7 +72,11 @@ import accounts
 import staff_mfa
 import pg_otp
 import operations
+import operations_api
+import personal_profiles
+import profile_email
 import operations_migration
+from visit_commands import TERMINAL_STATUSES, require_status, transition_status
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from phone_numbers import PatientPhone, email_only, mailbox_owner
@@ -622,6 +629,8 @@ class BodyLimitMiddleware:
 
     async def __call__(self, scope, receive, send):
         if scope.get("type") == "http":
+            limit = (2 * 1024 * 1024 if scope.get('method') == 'PUT' and scope.get('path') in ('/profile/photo', '/api/profile/photo')
+                     else MAX_BODY_BYTES)
             # Loop11 chunk D: a bogus/negative/duplicate Content-Length
             # (or CL alongside chunked Transfer-Encoding) previously hit
             # `break` with too_big=False and skipped the streaming count
@@ -644,7 +653,7 @@ class BodyLimitMiddleware:
                     if _cl_val < 0:
                         _cl_invalid = True
                         continue
-                    if _cl_val > MAX_BODY_BYTES:
+                    if _cl_val > limit:
                         response = JSONResponse(
                             status_code=413,
                             content={"detail": "Request body too large."},
@@ -668,7 +677,7 @@ class BodyLimitMiddleware:
                     message = await receive()
                     if message.get("type") == "http.request":
                         total += len(message.get("body") or b"")
-                        if total > MAX_BODY_BYTES:
+                        if total > limit:
                             raise _BodyTooLarge
                     return message
 
@@ -678,14 +687,14 @@ class BodyLimitMiddleware:
                         started = True
                         # Body parsing already turned the overflow into a
                         # 400 response; rewrite that one response to 413.
-                        if total > MAX_BODY_BYTES:
+                        if total > limit:
                             message = dict(message)
                             message["status"] = 413
                             message["headers"] = [
                                 (k, v) for k, v in message.get("headers") or []
                                 if k.lower() != b"content-length"
                             ]
-                    elif message.get("type") == "http.response.body" and total > MAX_BODY_BYTES:
+                    elif message.get("type") == "http.response.body" and total > limit:
                         message = {"type": "http.response.body",
                                    "body": b'{"detail":"Request body too large."}',
                                    "more_body": False}
@@ -750,7 +759,7 @@ class SecurityHeadersMiddleware:
                 message = dict(message)
                 kept = [(k, v) for k, v in message.get("headers") or []
                         if k.lower() not in self._strip]
-                if scope.get('path', '').startswith(('/aftercare/', '/auth/', '/patients/', '/rooms', '/operations/', '/care/')) and scope['path'] != '/auth/otp-options':
+                if scope.get('path', '').startswith(('/profile/', '/aftercare/', '/auth/', '/patients/', '/rooms', '/operations/', '/care/')) and scope['path'] != '/auth/otp-options':
                     kept = [(k, v) for k, v in kept if k.lower() != b'cache-control']
                     kept.append((b'cache-control', b'no-store' if scope['path'].startswith('/rooms') else b'private, no-store'))
                 if operations.enabled() and message.get('status') == 403:
@@ -815,7 +824,8 @@ app.include_router(aftercare.router)
 app.include_router(appointments.router)
 app.include_router(presence.router)
 app.include_router(accounts.router)
-app.include_router(operations.router)
+app.include_router(personal_profiles.router)
+app.include_router(operations_api.router)
 app.post('/auth/logout')(sign_out)
 
 
@@ -823,17 +833,7 @@ app.post('/auth/logout')(sign_out)
 # CONSTANTS
 # --------------------------------------------------
 
-AVERAGE_CONSULTATION_TIME = 8
-
-PRIORITY_ORDER = {
-    "emergency": 1,
-    "elderly": 2,
-    "pregnant": 2,
-    "follow_up": 3,
-    "regular": 4
-}
-
-ACTIVE_STATUSES = ("waiting", "called", "consulting")
+AVERAGE_CONSULTATION_TIME = DEFAULT_AVG_MINUTES
 # Loop21-A: one-live-visit-per-phone must span both intake surfaces.
 # The rooms reception intake (rooms_api.create_reception_visit) mints
 # patients in 'awaiting_assignment', which ACTIVE_STATUSES omits, so
@@ -843,7 +843,6 @@ ACTIVE_STATUSES = ("waiting", "called", "consulting")
 # by-phone live preference; ACTIVE_STATUSES keeps its legacy meaning
 # for queue/room surfaces.
 LIVE_STATUSES = ACTIVE_STATUSES + ("awaiting_assignment",)
-TERMINAL_STATUSES = ("completed", "skipped", "cancelled")
 PHONE_PATTERN = re.compile(r"^[0-9]{10}$")
 
 
@@ -853,9 +852,7 @@ def today_start_utc() -> datetime:
     Patient rows store naive UTC datetimes, so day-scoped queries compare
     against this value instead of relying on the server's local timezone.
     """
-    local_now = datetime.now(HOSPITAL_TIMEZONE)
-    local_midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-    return local_midnight.astimezone(timezone.utc).replace(tzinfo=None)
+    return _day_start(datetime.now(HOSPITAL_TIMEZONE))
 
 
 def get_patient_or_404(db: Session, patient_id: int) -> Patient:
@@ -868,18 +865,6 @@ def get_patient_or_404(db: Session, patient_id: int) -> Patient:
     if not patient:
         raise HTTPException(status_code=404, detail="Patient not found")
     return patient
-
-
-def require_status(patient: Patient, allowed: tuple[str, ...], action: str) -> None:
-    """Reject state changes that make no sense for the current visit status."""
-    if patient.status not in allowed:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                f"Cannot {action} token #{patient.token_number}: "
-                f"its status is '{patient.status}'. Allowed: {', '.join(allowed)}."
-            ),
-        )
 
 
 def require_today(patient: Patient, action: str) -> None:
@@ -901,74 +886,6 @@ def require_today(patient: Patient, action: str) -> None:
                 "Requeue it to bring it into today's queue."
             ),
         )
-
-
-def transition_status(
-    db: Session,
-    patient: Patient,
-    allowed: tuple[str, ...],
-    new_status: str,
-    action: str,
-) -> Patient:
-    """Validate then atomically flip the visit status via compare-and-set.
-
-    require_status + a plain attribute write has a read-check-write window:
-    two simultaneous requests (a double click) can both pass validation and
-    both commit. The conditional UPDATE re-checks the allowed statuses at
-    write time, so a duplicate either becomes a no-op that returns the
-    already-transitioned patient (idempotent success) or is rejected with
-    the current state.
-    """
-    require_status(patient, allowed, action)
-    if new_status in TERMINAL_STATUSES or (operations.enabled() and new_status == 'called'):
-        # Serialize with self-registration placement, which preserves 'waiting'.
-        # Recheck after acquiring the write lock, before closing any assignment.
-        db.query(Patient).filter(Patient.id == patient.id).update(
-            {Patient.status: Patient.status}, synchronize_session=False)
-        db.refresh(patient)
-        require_status(patient, allowed, action)
-        if new_status == 'called':
-            operations.require_unassigned(db, patient.id)
-
-    if new_status in TERMINAL_STATUSES:
-        # Loop22-B: a terminal legacy transition (complete/skip/cancel)
-        # on a rooms-assigned patient must close its active Assignment
-        # in the same transaction -- otherwise the room stays held by
-        # an orphan 'active' assignment for a finished visit (rooms
-        # events close it via _close_assignment; legacy transitions
-        # never touched the assignments table). Close-before-CAS keeps
-        # it atomic with the status flip below: if the CAS loses, the
-        # whole transaction is still uncommitted and rolls back.
-        from models.room_twin import Assignment as _Assignment
-        from sqlalchemy import update as _sa_update
-        db.execute(
-            _sa_update(_Assignment)
-            .where(
-                _Assignment.patient_id == patient.id,
-                _Assignment.status == "active",
-            )
-            .values(status="closed", closed_at=datetime.now(timezone.utc).replace(tzinfo=None))
-        )
-
-    updated = (
-        db.query(Patient)
-        .filter(
-            Patient.id == patient.id,
-            Patient.status.in_(allowed),
-            Patient.status != new_status,
-        )
-        .update({"status": new_status}, synchronize_session=False)
-    )
-    if updated and new_status in ('cancelled', 'skipped') and aftercare.has_plan(db, patient.id):
-        db.rollback()
-        raise HTTPException(409, 'Finish the planned visit instead.')
-    db.commit()
-    db.refresh(patient)
-
-    if updated == 0 and patient.status != new_status:
-        # Lost a race with a different transition — surface the current state.
-        require_status(patient, allowed, action)
-    return patient
 
 
 def save(db: Session, patient: Patient) -> Patient:
@@ -1366,6 +1283,16 @@ EMAIL_STORE = otp_store('email')
 EMAIL_LOGIN_STORE = otp_store('email-login')
 
 
+def _profile_throttle(request, verify):
+    _enforce_ip_rate(request, 'profile-verify' if verify else 'profile-request',
+                     OTP_VERIFY_IP_LIMIT if verify else OTP_REQUEST_IP_LIMIT)
+    if OTP_DEBUG or not resend_mail.enabled():
+        raise HTTPException(503, 'Email unavailable')
+
+
+app.include_router(profile_email.routes(otp_store, _profile_throttle, OTP_TTL_MINUTES * 60, OTP_RESEND_SECONDS))
+
+
 def _link_owner(claims):
     if email_only():
         raise HTTPException(410, 'Use email sign-in')
@@ -1492,6 +1419,8 @@ def _patient_session(phone: str, *, phone_verified: bool = True):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith(('/auth/staff-email/', '/profile/')):
+        return JSONResponse({'detail': 'Invalid profile or email request.'}, status_code=422)
     if request.url.path.rstrip('/').endswith(('/auth/staff-login', '/auth/staff-verify')):
         return JSONResponse({'detail': 'Invalid sign-in request.'}, status_code=422)
     return await request_validation_exception_handler(request, exc)
@@ -1523,10 +1452,8 @@ def staff_login(payload: StaffLoginRequest, db: Session = Depends(get_db)):
         record_login_failure(code)
         raise HTTPException(status_code=401, detail="Invalid employee code or PIN.")
 
-    # Compare only with the provisioned address; never change delivery destination.
     factor = staff_mfa.factor_for(code, user.role, db, user.id) if payload.email is not None else None
-    if payload.email is not None and (not factor or not factor.email or not hmac.compare_digest(
-            payload.email.strip().casefold().encode(), factor.email.strip().casefold().encode())):
+    if payload.email is not None and not profile_email.matches_pin_email(db, user, revision, factor, payload.email):
         record_login_failure(code)
         raise HTTPException(status_code=401, detail="Invalid employee code or PIN.")
     reset_login_attempts(code)
@@ -1928,14 +1855,7 @@ def get_patients(
         # test_realistic_patients_order_pin). Count query only here:
         # the no-limit path below stays byte-identical to BUILD7.
         if status == "waiting":
-            from sqlalchemy import case as _case
-            _prio = _case(
-                (Patient.priority == "emergency", 1),
-                (Patient.priority.in_(("elderly", "pregnant")), 2),
-                (Patient.priority == "follow_up", 3),
-                else_=4,
-            )
-            query = query.order_by(_prio.asc(), Patient.token_number.asc(), Patient.id.asc())
+            query = query.order_by(*queue_order())
         else:
             query = query.order_by(Patient.token_number.asc(), Patient.id.asc())
         total = query.count()
@@ -1948,12 +1868,7 @@ def get_patients(
 
     # If filtering for waiting patients, sort priority-aware
     if status == "waiting":
-        rows.sort(
-            key=lambda p: (
-                PRIORITY_ORDER.get(p["priority"], 4),
-                p["token_number"]
-            )
-        )
+        rows.sort(key=lambda p: queue_key(p["priority"], p["token_number"], p["id"]))
     else:
         rows.sort(key=lambda p: p["token_number"])
 
@@ -2393,12 +2308,6 @@ def _call_next_patient_locked(department: str, db: Session):
     # Lane DEEP2-4: SQL-side priority ordering + LIMIT 1 (was: load ALL
     # waiting patients and sort in Python). CASE mirrors PRIORITY_ORDER
     # exactly (unknown/regular -> 4), then lowest token_number wins.
-    _prio = case(
-        (Patient.priority == "emergency", 1),
-        (Patient.priority.in_(("elderly", "pregnant")), 2),
-        (Patient.priority == "follow_up", 3),
-        else_=4,
-    )
     patient = (
         db.query(Patient)
         .filter(
@@ -2407,7 +2316,7 @@ def _call_next_patient_locked(department: str, db: Session):
             Patient.created_at >= today_start,
             in_department_queue,
         )
-        .order_by(_prio.asc(), Patient.token_number.asc())
+        .order_by(*queue_order())
         .first()
     )
 
@@ -2512,7 +2421,7 @@ def get_queue_status(
     position = None
     patients_ahead = 0
     if patient.status == 'waiting':
-        rank = case(PRIORITY_ORDER, value=Patient.priority, else_=4)
+        rank = priority_rank()
         mine = PRIORITY_ORDER.get(patient.priority, 4)
         earlier = (Patient.token_number < patient.token_number) | (
             (Patient.token_number == patient.token_number) & (Patient.id < patient.id)

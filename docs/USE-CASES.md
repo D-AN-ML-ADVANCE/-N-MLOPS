@@ -41,7 +41,11 @@
 
 ## UC03 • Gọi, khám, ưu tiên và kết thúc
 
-**Tác nhân:** Staff hoặc admin gọi và cập nhật lượt. Chỉ staff xác nhận thay đổi ưu tiên. HĐ04, HĐ05.
+**Tác nhân:** Bác sĩ xác nhận khám xong; lễ tân gọi lượt tiếp theo cho phòng. Chỉ staff xác nhận thay đổi ưu tiên. HĐ04, HĐ05.
+
+**Bàn giao sau khám:** Khi giao dịch hoàn tất thành công, phòng được nhả, không tự gọi. Trong ngày bệnh viện, sự kiện hoàn tất gần nhất chưa có lượt gọi tiếp là tín hiệu bàn giao, kể cả khi quầy tải lại trang. Quầy /reception cập nhật mỗi 3 giây khi đang mở. Khi có người chờ và phòng sẵn sàng, bấm **Gọi số** ở đầu bảng. Không cần xác nhận bàn giao lần hai. Khi phòng trống nhưng không còn ai chờ, không hiện nút gọi.
+
+Trong V2 cần đồng thời dispatch và queue cùng khoa, bác sĩ có ca đã check-in; không cấp quyền khám cho lễ tân. Legacy dùng vai trò staff chung, không xác minh hai người khác nhau. Máy chủ kiểm tra lại phòng, ca, phiên bản, phân phòng và đầu hàng theo ưu tiên rồi số vé; ghi visit.desk_call cùng giao dịch. Khi gặp 409, đọc lại bảng thay vì tự gọi số khác. Chuyển đi xét nghiệm không phải hoàn tất khám.
 
 **Luồng chính:** Theo khoa dùng /doctor và PUT /patients/{id}/call, /consult, /complete; theo phòng dùng /doctor/room và POST /rooms/visits/{id}/events. Chờ → đã gọi (giữ chỗ) → đang khám → hoàn tất, UC06 hoặc UC10. Không gọi chồng cùng vị trí. Xác nhận đúng người trước khi khám.
 
@@ -188,6 +192,9 @@ flowchart TD
   Consult --> Ref[UC10 · Khoa nhận cấp số]
   Ref --> Dept
   Consult -->|Không còn bước chờ| Done[Hoàn tất]
+  Done --> DeskReady{Phòng sẵn sàng và có lượt chờ?}
+  DeskReady -->|Có| NextCall[Lễ tân gọi lượt tiếp theo]
+  NextCall --> Call
   Consult -->|Tùy chọn khi hết bước chờ| Plan[UC11 · Kế hoạch sau khám]
   Plan -->|Kết thúc khám| Done
   Done -->|Có đơn chờ| Pharmacy[UC12 · Cấp thuốc]

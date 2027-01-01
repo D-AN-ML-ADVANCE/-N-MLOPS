@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fonts/geist.css";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* ============================================================================
@@ -430,7 +431,7 @@ body {
 
 body {
   color: var(--foreground);
-  /* Geist is loaded in app/layout.tsx as --font-geist-sans. The trailing
+  /* Geist is loaded in fonts/geist.css as --font-geist-sans. The trailing
      families are graceful degradation only and never downloaded: system UI
      fonts for Latin, then emoji system fonts so the section icons render as
      glyphs rather than tofu on boxes without an emoji face. */

@@ -17,6 +17,7 @@ def test_return_once_while_next_patient_is_consulting(db_session, pg_engine, mon
     now = api._utcnow()
     db.add(Room(id=1, code='P102', name='Test', department_code='general'))
     db.flush()
+    db.add(api.RoomService(room_id=1, service_code='general', avg_minutes=8))
     db.add(RoomShift(room_id=1, staff_name='Staff', open_at=now-timedelta(hours=1),
                      close_at=now+timedelta(hours=1), checked_in_at=now))
     for i, status in [(1, 'consulting'), (2, 'waiting')]:
@@ -49,4 +50,18 @@ def test_return_once_while_next_patient_is_consulting(db_session, pg_engine, mon
     assert status['current_token'] == 2 and status['room_code'] == 'P102'
     assert status['patients_ahead'] == 0 and status['estimated_wait_minutes'] > 0
     assert event(2, 'complete')['status'] == 'completed'
-    assert event(1, 'call')['status'] == 'called'
+    assignment = api._active_assignment(db, 1).id
+    version = api._room_version(db, 1)
+    db.rollback()
+    def call_from_desk(uid):
+        with Session(pg_engine) as worker:
+            body = api.VisitEventCreate(type='call', desk_call=True, room_id=1,
+                expected_assignment_id=assignment, expected_room_version=version, idempotency_key=f'desk-{uid}')
+            gate.wait(timeout=10)
+            try:
+                return api.record_visit_event(1, body, worker, {'role': 'staff', 'sub': str(uid)})['status']
+            except HTTPException as exc:
+                return str(exc.status_code)
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(call_from_desk, [5, 6])) == ['409', 'called']
+    assert db.query(api.RoomEvent).filter_by(type='call', patient_id=1).count() == 1

@@ -63,7 +63,7 @@ with sync_playwright() as pw:
         uid = api.get('/operations/me',headers=headers).json()['user_id']
         assert api.put(f'/operations/staff/{uid}',headers=manager,data=dict(revision=0,department_id=dept,capabilities=caps,doctor_id=next((d['id'] for d in directory['doctors'] if d['department_id']==dept),None) if 'doctor' in caps else None)).ok
         return uid
-    grant(clerk, ['dispatch'])
+    grant(clerk, ['dispatch', 'queue', 'intake'])
     now = datetime.now(timezone.utc)
     duty = []
     destination = os.getenv('QA_DEST_ROOM', 'P102')
@@ -143,9 +143,16 @@ with sync_playwright() as pw:
         expect(assigned).to_contain_text(destination)
         expect(assigned.locator('a')).to_have_count(0)
     expect(patient.locator('a[href*="room=p101&visit="]')).to_have_count(0)
+    # The doctor calls while a second transfer is ready to confirm.
+    desk.get_by_role('button',name='Transfer…',exact=True).click()
+    form.locator('select').first.select_option('P101')
+    form.locator('select').last.select_option('request')
+    confirm = form.get_by_role('button', name='Confirm transfer')
+    expect(confirm).to_be_enabled()
     assert api.post(f'/rooms/visits/{pid}/events',headers=duty[1][0],data=dict(type='call',idempotency_key='call-after-transfer')).ok
     expect(desk.locator(f'[data-dispatch-room="{destination}"]')).to_contain_text(f'Called: #{token}',timeout=12000)
     expect(desk.get_by_role('button',name='Transfer…',exact=True)).to_have_count(0)
+    expect(confirm).to_be_disabled()
     if destination == 'P102':
         doctor = duty[1][0]
         def event(action):
@@ -162,7 +169,24 @@ with sync_playwright() as pw:
         assert api.post(f"/care/steps/{step['step_id']}/return",headers=tech).ok
         expect(patient.get_by_role('timer')).to_be_visible(timeout=12500)
         expect(patient.get_by_role('heading',name=f'#{token}',exact=True)).to_be_visible()
-        assert event('call').ok and event('consult').ok and event('complete').ok
+        assert event('call').ok and event('consult').ok
+        if os.getenv('QA_MOCK_OUTBOX'):
+            extra = api.post('/rooms/visits', headers=clerk, data=dict(name='Next', age=29,
+                email='next@example.org', service='general', idempotency_key='second')).json()
+            room = next(r for r in api.get('/rooms/snapshot?service=general', headers=clerk).json()['rooms'] if r['code'] == destination)
+            assert api.post('/rooms/assignments', headers=clerk, data=dict(patient_id=extra['id'],
+                room_id=room['room_id'], expected_room_version=room['room_version'], idempotency_key='next-slot')).ok
+            call = desk.locator('[data-desk-call=P102]')
+            expect(desk.locator('[data-dispatch-room=P102]')).to_contain_text(f'Consulting: #{token}', timeout=12000)
+            expect(call).to_have_count(0)
+        assert event('complete').ok
+        if os.getenv('QA_MOCK_OUTBOX'):
+            expect(call).to_contain_text('#' + str(extra['token_number']), timeout=12000)
+            expect(desk.get_by_text('Consultation finished', exact=True)).to_be_visible()
+            result = write(desk, call, f"/rooms/visits/{extra['id']}/events")
+            assert result['status'] == 'called' and result['id'] == extra['id']
+            expect(call).to_have_count(0, timeout=12000)
+            print('PASS room handoff: blocked during consultation, one click from desk after completion')
         expect(patient.get_by_role('timer')).to_have_count(0, timeout=12500)
         print('PASS V2 real API doctor -> P202 -> technician -> original ticket -> completion',flush=True)
     assert not errors,errors

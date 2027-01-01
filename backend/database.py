@@ -2,13 +2,15 @@ import logging
 import os
 import threading
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker, declarative_base
+
+from domain.hospital_time import HOSPITAL_TIMEZONE as _HOSPITAL_TZ, ict_day_of, ict_today
 
 logger = logging.getLogger(__name__)
 
@@ -75,34 +77,21 @@ def _is_postgres_url(candidate: str) -> bool:
 
 def _sqlite_fallback_url() -> str:
     db_path = Path(__file__).resolve().parent / "queueless.db"
-    if os.getenv("VERCEL"):
-        import shutil
-
-        tmp_db = Path("/tmp/queueless.db")
-        if not tmp_db.exists() and db_path.exists():
-            try:
-                shutil.copyfile(db_path, tmp_db)
-            except Exception:
-                pass
-        return f"sqlite:///{tmp_db}"
     return f"sqlite:///{db_path}"
 
 
 def _get_database_url():
     candidate = os.getenv("DATABASE_URL", "").strip().strip('"').strip("'")
-    if os.getenv("APP_ENV", "").strip().lower() == "production":
-        # Never silently fall back to ephemeral SQLite in production: a
-        # missing/placeholder Postgres URL (or a missing psycopg2 driver)
-        # would lose every visit on redeploy. Dev keeps the local fallback.
-        if not candidate or "*" in candidate or not _is_postgres_url(candidate):
-            raise RuntimeError(
-                "DATABASE_URL must be a PostgreSQL URL when APP_ENV=production."
-            )
-        if not _postgres_driver_available():
-            raise RuntimeError(
-                "DATABASE_URL is PostgreSQL but psycopg2 is not installed "
-                "when APP_ENV=production."
-            )
+    # Vercel deployments have ephemeral storage even without APP_ENV.
+    require_postgres = (
+        os.getenv("APP_ENV", "").strip().lower() == "production"
+        or os.getenv("VERCEL", "").strip() == "1"
+        or os.getenv("VERCEL_ENV", "").strip().lower() in {"preview", "production"}
+    )
+    if require_postgres and (not candidate or "*" in candidate or not _is_postgres_url(candidate)):
+        raise RuntimeError(
+            "DATABASE_URL must be a PostgreSQL URL when APP_ENV=production or on Vercel."
+        )
     if candidate and "*" not in candidate:
         if _is_postgres_url(candidate):
             # Validate the port here: SQLAlchemy's create_engine would
@@ -118,6 +107,11 @@ def _get_database_url():
                     "port in 0-65535 (check for unescaped ':'/'@' in the password)."
                 ) from None
             if not _postgres_driver_available():
+                if require_postgres:
+                    raise RuntimeError(
+                        "DATABASE_URL is PostgreSQL but psycopg2 is not installed "
+                        "when APP_ENV=production or on Vercel."
+                    )
                 logger.warning(
                     "DATABASE_URL is a PostgreSQL URL but psycopg2 is not "
                     "installed; falling back to local SQLite (data will "
@@ -196,30 +190,6 @@ R2_ACTIVE_INDEX_NAME = "uq_assignments_one_active_per_patient"
 INTAKE_KEY_INDEX_NAME = "uq_patients_intake_key"
 
 TOKEN_INDEX_NAME = "uq_patients_dept_day_token"
-
-_HOSPITAL_TZ = timezone(timedelta(hours=7))  # ICT
-
-
-def ict_today():
-    """Current ICT calendar day (date) for token_day allocation."""
-    return datetime.now(_HOSPITAL_TZ).date()
-
-
-def ict_day_of(dt):
-    """ICT calendar day of a naive-UTC (or aware) datetime, or None.
-
-    A plain ``date`` (e.g. a stored token_day re-read from the DB) is
-    already a calendar day: return it unchanged instead of crashing on
-    ``replace(tzinfo=...)``, which date does not accept (chunk-5 edge).
-    """
-    if dt is None:
-        return None
-    if isinstance(dt, date) and not isinstance(dt, datetime):
-        return dt
-    if getattr(dt, "tzinfo", None) is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(_HOSPITAL_TZ).date()
-
 
 # Compatibility for existing callers of the hospital-day helpers.
 ist_day_of = ict_day_of

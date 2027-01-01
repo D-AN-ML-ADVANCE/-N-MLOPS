@@ -1,23 +1,25 @@
-import {useRef} from 'react';
+import {useRef, useState} from 'react';
 import {useFrame} from '@react-three/fiber';
-import {Ray, type Mesh} from 'three';
+import {Billboard, ScreenSizer} from '@react-three/drei';
+import {Ray} from 'three';
 import {CLINIC_ROOMS} from '@/lib/clinic2d-data';
 import {interactive} from './furniture3d';
 import {buildAllFurniture, type FurnitureObject} from './furnitureSpec';
 import {hiddenByWall} from './lineOfSight';
 import type {ClinicControls} from './controls';
 
+function ignorePick() {}
+
 const objects = buildAllFurniture(CLINIC_ROOMS).filter(item=>interactive.has(item.kind));
-export default function Target({controlsRef,onTarget,hints}:{controlsRef:{current:ClinicControls|null};onTarget:(item:FurnitureObject|null)=>void;hints:boolean}) {
-  const marker = useRef<Mesh>(null);
+export default function Target({controlsRef,target,onTarget,hints}:{target:FurnitureObject|null;controlsRef:{current:ClinicControls|null};onTarget:(item:FurnitureObject|null)=>void;hints:boolean}) {
+  const [ray] = useState(() => new Ray());
   const before = useRef<FurnitureObject|null|undefined>(undefined);
   useFrame(()=>{
     const pose=controlsRef.current?.getWalkPose();
-    if(!pose || !marker.current) return;
+    if(!pose) return;
     const yaw=pose.yawDeg*Math.PI/180;
     const sx=Math.sin(yaw), sz=-Math.cos(yaw);
     let best: FurnitureObject|null=null, score=Infinity;
-    const ray=new Ray();
     ray.origin.set(pose.pos.x,1.35,pose.pos.z);
     for(const item of objects){
       const x=item.cx-pose.pos.x,z=item.cz-pose.pos.z;
@@ -32,11 +34,23 @@ export default function Target({controlsRef,onTarget,hints}:{controlsRef:{curren
       best=item;
       score=cost;
     }
-    marker.current.visible=!!best && hints;
-    if(best) marker.current.position.set(best.cx,best.y0+best.h+.08,best.cz);
     if(best!==before.current){before.current=best;onTarget(best);}
   });
-  return <mesh ref={marker} raycast={()=>{}} visible={false}>
-    <octahedronGeometry args={[.095]}/><meshBasicMaterial color="#00ffd0" toneMapped={false}/>
-  </mesh>;
+  // Same target as the action button. No second picker or animation loop.
+  // Keep depth testing: a hint must never reveal furniture behind a wall.
+  if (!hints || !target) return null;
+  return (
+    <Billboard position={[target.cx, target.y0 + target.h + .12, target.cz]}>
+      <ScreenSizer>
+        <mesh raycast={ignorePick}>
+          <ringGeometry args={[5, 10, 32]} />
+          <meshBasicMaterial color="#06342e" toneMapped={false} fog={false} />
+        </mesh>
+        <mesh raycast={ignorePick}>
+          <ringGeometry args={[6, 9, 32]} />
+          <meshBasicMaterial color="#56ffcd" toneMapped={false} fog={false} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-2} />
+        </mesh>
+      </ScreenSizer>
+    </Billboard>
+  );
 }

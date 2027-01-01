@@ -29,6 +29,7 @@ export type RoomInfo = {
 };
 
 export type RoomSummary = {
+  awaiting_desk?: boolean;
   room_id: number;
   code: string;
   name: string;
@@ -82,6 +83,7 @@ export type TransferSuggestions = {
 };
 
 export type ReceptionVisit = {
+  awaiting_desk?: boolean;
   visit_step?: string;
   id: number;
   patient_id: number;
@@ -224,7 +226,7 @@ export type ClinicalOrder = {
 /** Alias: backend calls each order a clinical step. */
 export type ClinicalStep = ClinicalOrder;
 
-function idempotencyKey(prefix: string): string {
+export function idempotencyKey(prefix: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return `${prefix}-${crypto.randomUUID()}`;
   }
@@ -331,10 +333,10 @@ export async function checkInShift(shiftId: number): Promise<RoomShiftInfo> {
   });
 }
 
-export async function getSnapshot(service: string): Promise<RoomSnapshot> {
+export async function getSnapshot(service: string, signal?: AbortSignal): Promise<RoomSnapshot> {
   return jsonRequest<RoomSnapshot>(
     `/rooms/snapshot?service=${encodeURIComponent(service)}`,
-    { method: "GET" }
+    { method: "GET", signal }
   );
 }
 
@@ -357,25 +359,24 @@ export async function listAwaiting(): Promise<ReceptionVisit[]> {
   return jsonRequest<ReceptionVisit[]>("/rooms/awaiting", { method: "GET", cache: "no-store" });
 }
 
-export async function getRoomQueue(roomId: number): Promise<ReceptionVisit[]> {
-  return jsonRequest<ReceptionVisit[]>(`/rooms/${roomId}/queue`, { method: "GET" });
+export async function getRoomQueue(roomId: number, signal?: AbortSignal): Promise<ReceptionVisit[]> {
+  return jsonRequest<ReceptionVisit[]>(`/rooms/${roomId}/queue`, { method: "GET", signal });
 }
 
 export async function createVisit(payload: {
   name: string;
   age: number;
-  phone: string;
   additional_member?: boolean;
   service: string;
   priority?: string;
   symptoms?: string | null;
-}): Promise<ReceptionVisit> {
+} & ({ phone: string } | { email: string }), requestKey = idempotencyKey("intake")): Promise<ReceptionVisit> {
   return jsonRequest<ReceptionVisit>("/rooms/visits", {
     method: "POST",
     ...jsonBody({
       ...payload,
       priority: payload.priority ?? "regular",
-      idempotency_key: idempotencyKey("intake"),
+      idempotency_key: requestKey,
     }),
   });
 }
@@ -405,6 +406,15 @@ export async function transferVisit(payload: {
   });
 }
 
+export function callFromDesk(room: RoomSummary, next: DispatchTicket) {
+  return jsonRequest<ReceptionVisit>(`/rooms/visits/${next.id}/events`, {
+    method: "POST",
+    ...jsonBody({ type: "call", desk_call: true, room_id: room.room_id,
+      expected_assignment_id: next.assignment_id, expected_room_version: room.room_version,
+      idempotency_key: idempotencyKey("desk-call") }),
+  });
+}
+
 export async function recordVisitEvent(
   patientId: number,
   type: VisitEventType
@@ -415,8 +425,13 @@ export async function recordVisitEvent(
   });
 }
 
-export async function cancelVisit(patientId: number): Promise<ReceptionVisit> {
-  return recordVisitEvent(patientId, "cancel");
+export async function cancelVisit(patientId: number, expected?: DispatchTicket): Promise<ReceptionVisit> {
+  if (!expected) return recordVisitEvent(patientId, "cancel");
+  return jsonRequest<ReceptionVisit>(`/rooms/visits/${patientId}/events`, {
+    method: "POST",
+    ...jsonBody({ type: "cancel", idempotency_key: idempotencyKey("cancel"),
+      expected_status: expected.status, expected_assignment_id: expected.assignment_id }),
+  });
 }
 
 export async function markAbsent(patientId: number): Promise<ReceptionVisit> {
@@ -462,9 +477,9 @@ export async function completeClinicalStep(stepId: number): Promise<ClinicalOrde
   return jsonRequest<ClinicalOrder>(`/rooms/clinical/${stepId}/complete`, { method: "POST" });
 }
 
-export async function getClinicalOrders(visitId: number): Promise<ClinicalOrder[]> {
+export async function getClinicalOrders(visitId: number, signal?: AbortSignal): Promise<ClinicalOrder[]> {
   return jsonRequest<ClinicalOrder[]>(`/rooms/visits/${visitId}/clinical/orders`, {
-    method: "GET",
+    method: "GET", signal,
   });
 }
 

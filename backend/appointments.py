@@ -15,7 +15,7 @@ import operations
 from auth import require_patient_token
 from database import Base, get_db
 from models import Department, OPDSchedule, Patient
-from rooms_api import HOSPITAL_TIMEZONE
+from domain.hospital_time import HOSPITAL_TIMEZONE, ict_day_of, ict_now as now
 
 router = APIRouter(prefix='/aftercare', tags=['appointments'])
 owner = Depends(require_patient_token)
@@ -42,10 +42,6 @@ class Reservation(BaseModel):
     model_config = ConfigDict(extra='forbid')
     expected: Clock | None
     time: Clock | None
-
-
-def now():
-    return datetime.now(HOSPITAL_TIMEZONE)
 
 
 def _minutes(value):
@@ -121,7 +117,7 @@ def _options(db, patient, plan):
     if retention > 36500:
         retention = 90
     # Never promise a slot on a date the visit could be purged.
-    cutoff = (patient.created_at.replace(tzinfo=timezone.utc).astimezone(HOSPITAL_TIMEZONE).date()
+    cutoff = (ict_day_of(patient.created_at)
               + timedelta(days=retention)) if retention > 0 else None
     if status in ('booked', 'unavailable') and (not cutoff or when < cutoff):
         schedule = db.query(OPDSchedule).join(Department).filter(

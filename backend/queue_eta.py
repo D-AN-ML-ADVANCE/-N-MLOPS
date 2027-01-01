@@ -1,19 +1,14 @@
 """Room-scoped patient ETA. All stored timestamps are naive UTC."""
-from datetime import datetime, timedelta, timezone
-from math import ceil
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
 from models.patient import Patient
 from models.room_twin import Assignment, Room, RoomService
 import operations
-from rooms_api import _active_shift, ACTIVE_STATUSES, DEFAULT_AVG_MINUTES, PRIORITY_ORDER, _normalize_service
-
-
-def _utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(timezone.utc).replace(tzinfo=None)
+from domain.hospital_time import to_naive_utc as _utc
+from domain.queue_policy import ACTIVE_STATUSES, Entry, estimate, normalize_service
+from queue_queries import active_shift
 
 
 def snapshot(db: Session, patient: Patient, now: datetime, start: datetime) -> dict | None:
@@ -31,41 +26,21 @@ def snapshot(db: Session, patient: Patient, now: datetime, start: datetime) -> d
             .join(Assignment, Assignment.patient_id == Patient.id)
             .filter(Assignment.room_id == room.id, Assignment.status == 'active',
                     Patient.status.in_(ACTIVE_STATUSES), Patient.created_at >= start).all())
-    mine = next((r for r in rows if r.id == patient.id), None)
+    entries = [Entry(*row) for row in rows]
+    mine = next((r for r in entries if r.id == patient.id), None)
     if mine is None:
         return None
-    current = max((r for r in rows if r.status != 'waiting'), default=None,
-                  key=lambda r: (r.status == 'consulting', r.consulted_at or r.called_at or r.assigned_at, r.id))
-    ahead = []
-    if mine.status == 'waiting':
-        # Same priority buckets and token ordering as rooms_api.room_queue.
-        def rank(row):
-            return PRIORITY_ORDER.get(row.priority, 4), row.token_number, row.id
-
-        ahead = [r for r in rows if r.status == 'waiting' and rank(r) < rank(mine)]
-        services = db.query(RoomService.service_code, RoomService.avg_minutes).filter_by(room_id=room.id)
-        minutes = {_normalize_service(code): avg for code, avg in services}
-
-        def duration(row):
-            return timedelta(minutes=minutes.get(_normalize_service(row.department)) or DEFAULT_AVG_MINUTES)
-
-        # Anchor to queue events, never the polling clock. Overdue estimates stay due.
-        eta = max([mine.assigned_at, *(r.assigned_at for r in ahead)])
-        if current:
-            began = current.consulted_at or current.called_at or current.assigned_at
-            eta = max(eta, began + duration(current))
-        eta += sum((duration(r) for r in ahead), timedelta())
-    else:
-        eta = mine.called_at or mine.consulted_at or mine.assigned_at
-
-    # Pausing new admissions alone does not stop existing consultations.
-    shift = _active_shift(db, room.id, now)
-    if mine.status == 'waiting' and (not room.is_active or not shift or
-            shift.id not in operations.valid_duty_ids(db, [shift])):
-        return dict(patients_ahead=len(ahead), queue_position=len(ahead) + 1,
-                    current_token=current.token_number if current else None,
-                    estimated_wait_minutes=None, eta_at=None, server_now=now.isoformat() + 'Z', room_code=room.code)
-    return dict(patients_ahead=len(ahead), queue_position=len(ahead) + 1,
-                current_token=current.token_number if current else None,
-                estimated_wait_minutes=max(0, ceil((eta - now).total_seconds() / 60)),
-                eta_at=eta.isoformat() + 'Z', server_now=now.isoformat() + 'Z', room_code=room.code)
+    minutes = {}
+    on_duty = False
+    if mine.status == 'waiting' and room.is_active:
+        # Pausing intake alone does not stop existing consultations.
+        shift = active_shift(db, room.id, now)
+        on_duty = shift is not None and shift.id in operations.valid_duty_ids(db, [shift])
+        if on_duty:
+            services = db.query(RoomService.service_code, RoomService.avg_minutes).filter_by(room_id=room.id)
+            minutes = {normalize_service(code): avg for code, avg in services}
+    result = estimate(mine, entries, minutes, on_duty=on_duty)
+    return dict(patients_ahead=result.ahead, queue_position=result.ahead + 1,
+                current_token=result.current_token, estimated_wait_minutes=result.remaining_minutes(now),
+                eta_at=result.eta.isoformat() + 'Z' if result.eta else None,
+                server_now=now.isoformat() + 'Z', room_code=room.code)

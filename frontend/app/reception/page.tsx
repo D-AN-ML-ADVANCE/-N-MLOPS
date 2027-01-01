@@ -24,8 +24,10 @@ import { classifyFailure, failureText } from "@/lib/fetch-state";
 import { formatClock } from "@/lib/format";
 import {
   cancelVisit,
+  callFromDesk,
   createAssignment,
   createVisit,
+  idempotencyKey,
   dispatchBoard,
   type DispatchQueues,
   type DispatchTicket,
@@ -81,6 +83,15 @@ export default function ReceptionPage() {
   return <PortalGuard access="staff"><GuardedWorkspace /></PortalGuard>;
 }
 
+const emailOnly = process.env.NEXT_PUBLIC_EMAIL_ONLY === 'true';
+const emailConsent = {
+  vi: 'Thêm người thân. Đã xác nhận đồng ý chia sẻ thông tin lượt khám với người kiểm soát email này.',
+  en: 'Add a family member. I confirmed consent to share visit details with the owner of this mailbox.',
+  es: 'Añadir familiar con consentimiento para compartir la visita con el titular del correo.',
+  fr: 'Ajouter un proche avec accord de partage de la visite avec le titulaire de cette adresse.',
+  hi: 'परिवार के सदस्य को जोड़ें। ईमेल स्वामी के साथ जानकारी साझा करने की सहमति मिली है।',
+  zh: '添加家庭成员。已确认同意向此邮箱所有人分享就诊详情。',
+};
 const familyConsent = {
   en: "Add another family member. I confirmed consent to share visit details with anyone who can verify this phone number.",
   vi: "Thêm thành viên gia đình. Tôi đã xác nhận sự đồng ý chia sẻ thông tin lượt khám với bất kỳ ai có thể xác minh số điện thoại này.",
@@ -90,9 +101,22 @@ const familyConsent = {
   zh: "添加另一位家庭成员。我已确认获得同意，允许任何能验证此手机号的人查看就诊详情。",
 };
 
+const searchCopy = {
+  vi: ["Tìm lượt khám", "Tên, #số vé hoặc ID 123", "Không tìm thấy lượt phù hợp", "Xóa tìm kiếm"],
+  en: ["Find a visit", "Name, #ticket or ID 123", "No matching visits", "Clear search"],
+  fr: ["Rechercher une visite", "Nom, #ticket ou ID 123", "Aucune visite trouvée", "Effacer"],
+  es: ["Buscar visita", "Nombre, #turno o ID 123", "Sin resultados", "Borrar"],
+  hi: ["विज़िट खोजें", "नाम, #टोकन या ID 123", "कोई मिलान नहीं", "खोज हटाएँ"],
+  zh: ["查找就诊记录", "姓名、#排队号或 ID 123", "未找到匹配记录", "清除搜索"],
+};
+
+function normalizeSearch(text: string) {
+  return text.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replaceAll("đ", "d");
+}
+
 function GuardedWorkspace() {
   const ops = usePortalOperations();
-  return ops ? <Workspace ops={ops} /> : null;
+  return ops ? <Workspace key={[ops.user_id, ops.role, ops.enabled, ops.department_code, ...ops.capabilities].join(":")} ops={ops} /> : null;
 }
 
 function Workspace({ ops }: { ops: OperationContext }) {
@@ -101,17 +125,32 @@ function Workspace({ ops }: { ops: OperationContext }) {
   const staffCan = (capability: string) => ops.role === "staff" && (!ops.enabled || ops.capabilities.includes(capability));
   const canIntake = !ops.enabled || staffCan("intake");
   const canDispatch = !ops.enabled || staffCan("dispatch");
+  const canCall = canDispatch && staffCan('queue');
+  const [readyLabel, releasedLabel, callLabel, calledLabel, retryCall] = {
+    vi: ['Phòng sẵn sàng', 'Bác sĩ đã khám xong', 'Gọi số', 'Đã gọi', 'Chưa xác nhận lượt gọi. Kiểm tra lại bảng trước khi thử lại.'],
+    en: ['Rooms ready', 'Consultation finished', 'Call', 'Called', 'Call not confirmed. Check the board before retrying.'],
+    fr: ['Salles disponibles', 'Consultation terminée', 'Appeler', 'Appelé', 'Appel non confirmé. Vérifiez la file.'],
+    es: ['Salas disponibles', 'Consulta terminada', 'Llamar', 'Llamado', 'Llamada sin confirmar. Revise la cola.'],
+    hi: ['कक्ष तैयार', 'परामर्श पूरा हुआ', 'बुलाएँ', 'बुलाया गया', 'पुष्टि नहीं हुई। कतार जाँचें।'],
+    zh: ['空闲诊室', '看诊结束', '叫号', '已叫号', '叫号未确认，请先检查队列。'],
+  }[locale];
   const canPrioritize = staffCan("priority");
 
   const department = ops.enabled ? ops.department_code ?? '' : null;
   const [service, setService] = useState(department ?? "general");
+  // Browsing the dispatch board must not change an unfinished intake.
+  const [intakeService, setIntakeService] = useState(department ?? "general");
   const [queues, setQueues] = useState<DispatchQueues>({});
   const canSeeTickets = canDispatch || canIntake;
   const vi = locale === "vi";
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [awaiting, setAwaiting] = useState<ReceptionVisit[]>([]);
   const [suggestions, setSuggestions] = useState<TransferSuggestion[]>([]);
-  const [loading, setLoading] = useState(canDispatch);
+  const [loading, setLoading] = useState(canSeeTickets);
+  const [query, setQuery] = useState("");
+  const [expired, setExpired] = useState(false);
+  const lastGood = useRef(0);
+  const intakeRetry = useRef<{ payload: string; key: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [banner, setBanner] = useState<Banner | null>(null);
   // Focus target for action feedback: after an inline-confirm action removes the
@@ -179,10 +218,13 @@ function Workspace({ ops }: { ops: OperationContext }) {
         if (seq === refreshSeq.current) setSuggestions(data.suggestions);
       }).catch(() => { if (seq === refreshSeq.current) setSuggestions([]); });
       setLoadError(null);
+      lastGood.current = Date.now();
+      setExpired(!navigator.onLine);
       setLastRefreshed(new Date());
     } catch (err) {
       if (seq === refreshSeq.current) {
-        // Keep showing the last good data; loadError only surfaces when there is none.
+        // Keep the last snapshot readable, never writable after a failed poll.
+        setExpired(true);
         const failure = classifyFailure(err, "reception.errorRoomQueues");
         if (failure) setLoadError(failureText(failure, t).body);
       }
@@ -197,10 +239,18 @@ function Workspace({ ops }: { ops: OperationContext }) {
     refreshSeq.current += 1;
     inFlight.current = null;
     void refresh();
-    const timer = setInterval(() => { if (!document.hidden) void refresh(); }, 3000);
-    const onVisibility = () => {
+    const timer = setInterval(() => {
+      if (lastGood.current && Date.now() - lastGood.current > 15000) setExpired(true);
       if (!document.hidden) void refresh();
+    }, 3000);
+    const offline = () => { setExpired(true); };
+    const onVisibility = () => {
+      if (!document.hidden) {
+        if (Date.now() - lastGood.current > 15000) setExpired(true);
+        void refresh(true);
+      }
     };
+    window.addEventListener("offline", offline);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onVisibility);
     window.addEventListener("online", onVisibility);
@@ -208,22 +258,32 @@ function Workspace({ ops }: { ops: OperationContext }) {
       refreshSeq.current += 1;
       inFlight.current = null;
       clearInterval(timer);
+      window.removeEventListener("offline", offline);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onVisibility);
       window.removeEventListener("online", onVisibility);
     };
   }, [canSeeTickets, refresh]);
 
+  const search = normalizeSearch(query);
+  const labels = searchCopy[locale];
+  const matches = (visit: DispatchTicket) => {
+    if (!search) return true;
+    if (/^id\s*\d+$/.test(search)) return visit.id === Number(search.slice(2));
+    if (/^#?\d+$/.test(search)) return visit.token_number === Number(search.replace("#", ""));
+    return normalizeSearch(visit.name).includes(search);
+  };
+  const visibleAwaiting = search ? awaiting.filter(matches) : awaiting;
   const selectedVisit =
-    awaiting.find((v) => v.id === selectedVisitId) ??
+    visibleAwaiting.find((v) => v.id === selectedVisitId) ??
     (transferVisitRow && transferVisitRow.id === selectedVisitId ? transferVisitRow : null);
 
   async function handleIntake(event: React.FormEvent) {
     event.preventDefault();
     if (!canIntake || busyRef.current || needsReview) return;
-    const canonicalPhone = patientPhone(phone, country);
-    if (!canonicalPhone) {
-      setBanner({ text: t("verify.errorPhone"), kind: "error" });
+    const contact = emailOnly ? phone.trim() : patientPhone(phone, country);
+    if (!contact || !name.trim()) {
+      setBanner({ text: t(!contact && !emailOnly ? "verify.errorPhone" : "reception.errorIssue"), kind: "error" });
       return;
     }
     const ageNumber = Number(age);
@@ -235,20 +295,29 @@ function Workspace({ ops }: { ops: OperationContext }) {
     setBusy(true);
     setBanner(null);
     try {
-      const created = await createVisit({
+      const payload = {
         name: name.trim(),
         age: ageNumber,
-        phone: canonicalPhone,
+        ...(emailOnly ? { email: contact } : { phone: contact }),
         ...(additionalMember ? { additional_member: true } : {}),
-        service,
+        service: intakeService,
         priority,
-      });
+      };
+      // A lost response is not proof of failure. Retry the exact same submission
+      // with its original key; keep it in this desk session only.
+      const serialized = JSON.stringify(payload);
+      if (intakeRetry.current?.payload !== serialized) {
+        intakeRetry.current = { payload: serialized, key: idempotencyKey("intake") };
+      }
+      const created = await createVisit(payload, intakeRetry.current.key);
+      intakeRetry.current = null;
+      setQuery("");
       setBanner({
         text: t("reception.issued", { token: created.token_number, name: created.name }),
         kind: "success",
       });
       resetMove();
-      setSelectedVisitId(created.id);
+      setSelectedVisitId(created.status === "awaiting_assignment" ? created.id : null);
       if (isKnownService(created.service)) setService(created.service);
       setName("");
       setPhone("");
@@ -270,7 +339,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
   }
 
   async function handleAssign(room: RoomSummary) {
-    if (!canDispatch || !selectedVisit || busyRef.current || stale || !room.eligible || transferVisitRow) return;
+    if (!canDispatch || !selectedVisit || busyRef.current || !canWriteBoard() || !room.eligible || transferVisitRow) return;
     busyRef.current = true;
     setBusy(true);
     setBanner(null);
@@ -302,12 +371,12 @@ function Workspace({ ops }: { ops: OperationContext }) {
   }
 
   async function handleCancel(visit: DispatchTicket) {
-    if (!canDispatch || busyRef.current) return;
+    if (!canDispatch || busyRef.current || !canWriteBoard()) return;
     busyRef.current = true;
     setBusy(true);
     setBanner(null);
     try {
-      const updated = await cancelVisit(visit.id);
+      const updated = await cancelVisit(visit.id, visit);
       focusBannerRef.current = true;
       setBanner({ text: t("reception.cancelled", { token: updated.token_number }), kind: "success" });
       if (selectedVisitId === visit.id) resetMove();
@@ -323,7 +392,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
   }
 
   function startTransfer(visit: DispatchTicket) {
-    if (!snapshot) return;
+    if (!snapshot || !canWriteBoard()) return;
     const from = snapshot.rooms.find((r) => r.room_id === visit.room_id) ?? null;
     if (!from || visit.status !== "waiting" || busyRef.current) return;
     if (visit.service) setService(visit.service);
@@ -338,7 +407,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
   }
 
   async function handleTransfer(room: RoomSummary, reason: Reason) {
-    if (!canDispatch || !transferVisitRow || !transferFrom || busyRef.current) return;
+    if (!canDispatch || !transferVisitRow || !transferFrom || busyRef.current || !canWriteBoard() || !transferValid || !room.eligible) return;
     busyRef.current = true;
     setBusy(true);
     setBanner(null);
@@ -382,9 +451,9 @@ function Workspace({ ops }: { ops: OperationContext }) {
   function applySuggestion(suggestion: TransferSuggestion) {
     const source = allRooms.find((r) => r.code === suggestion.source_room_code);
     const target = allRooms.find((r) => r.code === suggestion.target_room_code);
-    if (!source || !target) return;
+    if (!source || !target?.eligible || !canWriteBoard()) return;
     if (!canDispatch || busyRef.current) return;
-    setSuggested(suggestion); setReceipt(null); focusMove();
+    setQuery(""); setSuggested(suggestion); setReceipt(null); focusMove();
     setTransferFrom(null);
     setTransferVisitRow(null);
     setSelectedVisitId(null);
@@ -398,8 +467,40 @@ function Workspace({ ops }: { ops: OperationContext }) {
     });
   }
 
-  const stale = Boolean(loadError) || snapshot?.service !== service;
-  const transferValid = transferFrom && transferVisitRow && queues[transferFrom.room_id]?.some(v => v.id === transferVisitRow.id && v.assignment_id === transferVisitRow.assignment_id);
+  const stale = expired || Boolean(loadError) || snapshot?.service !== service;
+  const canWriteBoard = useCallback(() => {
+    if (!stale && navigator.onLine && Date.now() - lastGood.current <= 15000) return true;
+    setExpired(true);
+    void refresh(true);
+    return false;
+  }, [refresh, stale]);
+  const ready = canCall && snapshot?.service === service ? snapshot.rooms.filter(r =>
+    r.eligible && r.position_status === 'ready' && !r.called_token && !r.consulting_token &&
+    queues[r.room_id]?.[0]?.assignment_id && queues[r.room_id][0].service === service
+  ).sort((a, b) => Number(Boolean(b.awaiting_desk)) - Number(Boolean(a.awaiting_desk))) : [];
+
+  async function callNext(room: RoomSummary) {
+    if (busyRef.current || !ready.includes(room) || !canWriteBoard()) return;
+    const next = queues[room.room_id][0];
+    busyRef.current = true;
+    setBusy(true);
+    setBanner(null);
+    try {
+      const result = await callFromDesk(room, next);
+      if (result.status !== 'called' || result.assignment_id !== next.assignment_id) throw new Error();
+      setBanner({ kind: 'success', text: calledLabel + ' #' + result.token_number + ' → ' + room.code });
+    } catch {
+      setBanner({ kind: 'error', text: retryCall });
+    } finally {
+      await refresh(true);
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+  const transferValid = transferFrom && transferVisitRow && snapshot?.rooms.some(r =>
+    r.room_id === transferFrom.room_id && r.room_version === transferFrom.room_version) &&
+    queues[transferFrom.room_id]?.some(v => v.status === "waiting" && v.id === transferVisitRow.id &&
+      v.token_number === transferVisitRow.token_number && v.assignment_id === transferVisitRow.assignment_id);
   const allRooms = snapshot?.rooms ?? [];
 
   return (
@@ -415,7 +516,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
             <h1 className="text-lg font-black text-slate-950">{t("reception.title")}</h1>
           </div>
           <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-4 gap-y-2 text-xs font-semibold text-ink-subtle">
-            {canSeeTickets && !loadError && lastRefreshed && <span className="hidden sm:inline">
+            {canSeeTickets && !expired && !loadError && lastRefreshed && <span className="hidden sm:inline">
               {t("reception.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
             </span>}
             {canSeeTickets && <button type="button" disabled={busy} onClick={() => void refresh(true)} className="min-h-11 rounded-lg bg-blue-50 px-3 font-bold text-info hover:bg-blue-100 disabled:opacity-50">↻ {t("common.refresh")}</button>}
@@ -470,6 +571,21 @@ function Workspace({ ops }: { ops: OperationContext }) {
           </div>
         )}
 
+        <div role="status" className="sr-only">{!stale && ready.map(r => r.code + ' ' + callLabel + ' #' + queues[r.room_id][0].token_number).join(', ')}</div>
+        {ready.length > 0 && <section className="rounded-2xl border border-emerald-600 bg-surface p-4">
+          <h2 className="mb-2 font-bold text-ink">{readyLabel} ({ready.length})</h2>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {ready.map(r => <div key={r.room_id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-muted p-3">
+              <div><strong>{r.code}</strong>{r.awaiting_desk && <p className="text-xs font-semibold text-success">{releasedLabel}</p>}</div>
+              <button type="button" data-desk-call={r.code} disabled={busy || stale}
+                aria-label={callLabel + ' #' + queues[r.room_id][0].token_number + ' → ' + r.code}
+                onClick={() => void callNext(r)} className="focus-ring min-h-12 rounded-xl bg-emerald-700 px-4 font-bold text-white disabled:opacity-40">
+                {callLabel} #{queues[r.room_id][0].token_number}
+              </button>
+            </div>)}
+          </div>
+        </section>}
+
         {loadError && !snapshot && (
           <div
             role="alert"
@@ -487,7 +603,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
           </div>
         )}
 
-        {loadError && snapshot && (
+        {(loadError || expired) && snapshot && (
           <div
             role="status"
             aria-live="polite"
@@ -520,6 +636,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
               {t("reception.issueHint")}
             </p>
             <form onChange={e => { if (e.target.id !== "confirm-intake-priority") setConfirmed(false); }} onSubmit={handleIntake} className="mt-5 space-y-4">
+              <fieldset disabled={busy} className="min-w-0 space-y-4">
               <div>
                 <label htmlFor="reception-name" className="text-xs font-bold text-slate-700">
                   {t("reception.patientName")}
@@ -528,7 +645,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                   id="reception-name"
                   name="name"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => { setName(e.target.value); setAdditionalMember(false); }}
                   required
                   className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                 />
@@ -545,7 +662,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                     min={1}
                     max={120}
                     value={age}
-                    onChange={(e) => setAge(e.target.value)}
+                    onChange={(e) => { setAge(e.target.value); setAdditionalMember(false); }}
                     required
                     className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                   />
@@ -570,7 +687,11 @@ function Workspace({ ops }: { ops: OperationContext }) {
                   </select>
                 </div>
               </div>
-              <PhoneField
+              {emailOnly ? <label className="block text-sm font-semibold">Email
+                <input type="email" required autoComplete="off" value={phone} disabled={busy}
+                  onChange={e => { setPhone(e.target.value); setAdditionalMember(false); }}
+                  className="mt-2 w-full rounded-xl border border-border bg-surface px-3 py-3 text-base" />
+              </label> : <PhoneField
                 country={country}
                 setCountry={(code) => {
                   setCountry(code);
@@ -582,7 +703,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                   setAdditionalMember(false);
                 }}
                 disabled={busy}
-              />
+              />}
               <label className="flex min-h-11 items-start gap-2 text-sm text-ink">
                 <input
                   type="checkbox"
@@ -592,7 +713,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                   disabled={busy}
                   onChange={(event) => setAdditionalMember(event.target.checked)}
                 />
-                {familyConsent[locale]}
+                {emailOnly ? emailConsent[locale] : familyConsent[locale]}
               </label>
               <div>
                 <label htmlFor="reception-service" className="text-xs font-bold text-slate-700">
@@ -601,8 +722,8 @@ function Workspace({ ops }: { ops: OperationContext }) {
                 <select
                   id="reception-service"
                   name="service"
-                  value={service}
-                  onChange={(e) => { resetMove(); setService(e.target.value); }}
+                  value={intakeService}
+                  onChange={(e) => setIntakeService(e.target.value)}
                   className="mt-1 w-full rounded-xl border border-border px-3 py-2.5 text-sm focus:border-blue-500 focus:outline-none"
                 >
                   {department !== null ? <option value={department}>{department}</option> : SERVICE_OPTIONS.map((o) => (
@@ -616,9 +737,10 @@ function Workspace({ ops }: { ops: OperationContext }) {
                 <input id="confirm-intake-priority" type="checkbox" checked={confirmed} onChange={e => setConfirmed(e.target.checked)} />
                 {reviewCopy[locale][1]}
               </label>}
+              </fieldset>
               <button
                 type="submit"
-                disabled={busy || needsReview}
+                disabled={busy || needsReview || !name.trim()}
                 className="w-full rounded-xl bg-blue-600 py-3 text-xs font-bold text-white shadow-md shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50"
               >
                 {busy ? t("reception.working") : t("reception.issueButton")}
@@ -654,6 +776,17 @@ function Workspace({ ops }: { ops: OperationContext }) {
                 </label>
               </div>
 
+              <div className="mt-4 flex flex-wrap items-end gap-2">
+                <label className="grid min-w-0 flex-1 gap-1 text-sm font-semibold">
+                  {labels[0]}
+                  <input type="search" autoComplete="off" maxLength={120} disabled={busy}
+                    placeholder={labels[1]} value={query} onChange={e => { setQuery(e.target.value); resetMove(); }}
+                    className="min-h-11 min-w-0 rounded-xl border border-border bg-surface px-3 text-ink" />
+                </label>
+                {query && <button type="button" className="min-h-11 font-semibold text-info" disabled={busy}
+                  onClick={() => { setQuery(""); resetMove(); }}>{labels[3]}</button>}
+              </div>
+              {search && <p role="status" className="mt-2 text-sm">{visibleAwaiting.length} / {awaiting.length}</p>}
               {loading && !snapshot ? (
                 <div role="status" aria-busy="true" aria-live="polite" className="py-4 space-y-3">
                   <span className="sr-only">{t("reception.loadingQueue")}</span>
@@ -661,13 +794,13 @@ function Workspace({ ops }: { ops: OperationContext }) {
                     <div key={i} className="h-12 animate-pulse motion-reduce:animate-none rounded-xl bg-slate-100" />
                   ))}
                 </div>
-              ) : loadError && !awaiting.length ? null : awaiting.length === 0 ? (
+              ) : loadError && !awaiting.length ? null : visibleAwaiting.length === 0 ? (
                 <p className="py-10 text-center text-xs text-ink-subtle">
-                  {t("reception.awaitingEmpty")}
+                  {search ? labels[2] : t("reception.awaitingEmpty")}
                 </p>
               ) : (
                 <ul className="mt-5 divide-y divide-slate-100">
-                  {awaiting.map((visit) => {
+                  {visibleAwaiting.map((visit) => {
                     const priorityKey = PRIORITY_KEYS[visit.priority ?? "regular"];
                     const priorityLabel = priorityKey ? t(priorityKey) : visit.priority ?? "regular";
                     return (
@@ -679,7 +812,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                           setSelectedVisitId(visit.id);
                           if (visit.service) setService(visit.service);
                         }}
-                        disabled={!canDispatch || busy}
+                        disabled={!canDispatch || busy || stale}
                         data-ticket-id={visit.id}
                         aria-pressed={selectedVisitId === visit.id}
                         className={`min-h-11 min-w-0 w-full sm:w-auto max-w-full focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2 rounded-xl px-3 py-2 text-left text-sm font-bold [overflow-wrap:anywhere] ${
@@ -699,7 +832,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                           priority: priorityLabel,
                           time: visit.created_at ? formatClock(/[zZ]|[+-]\d\d:\d\d$/.test(visit.created_at) ? visit.created_at : visit.created_at + "Z") + " ICT" : "—",
                         })}
-                        {canDispatch && visit.status === "awaiting_assignment" && (!ops.enabled || staffCan("queue")) && <CancelControl visit={visit} busy={busy} onConfirm={(v) => void handleCancel(v)} />}
+                        {canDispatch && visit.status === "awaiting_assignment" && (!ops.enabled || staffCan("queue")) && <CancelControl key={String(stale)} visit={visit} busy={busy || stale} onConfirm={(v) => void handleCancel(v)} />}
                       </span>
                     </li>
                     );
@@ -716,7 +849,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                 {selectedVisit && !transferVisitRow
                   ? t("reception.forToken", { token: selectedVisit.token_number, name: selectedVisit.name })
                   : t("reception.selectVisitFirst")}{" "}
-                {snapshot?.recommended_room_code &&
+                {!stale && snapshot?.recommended_room_code &&
                   t("reception.recommendedNow", { code: snapshot.recommended_room_code })}
               </p>
 
@@ -741,7 +874,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
               ) : (
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   {allRooms.map((room) => {
-                    const isRecommended = snapshot?.recommended_room_code === room.code;
+                    const isRecommended = !stale && snapshot?.recommended_room_code === room.code;
                     const isSource = transferFrom?.room_id === room.room_id;
                     const statusKey = ROOM_STATUS_KEYS[room.position_status];
                     const statusLabel = statusKey ? t(statusKey) : room.position_status;
@@ -833,6 +966,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                   </span>
                   <button
                     type="button"
+                    disabled={busy || stale}
                     onClick={() => applySuggestion(s)}
                     className="min-h-11 rounded-lg border border-blue-200 bg-surface px-2 py-1 font-bold text-info hover:bg-blue-100"
                   >
@@ -858,11 +992,14 @@ function Workspace({ ops }: { ops: OperationContext }) {
             confirm={handleTransfer} cancel={resetMove} />}
           {transferVisitRow && !transferValid && <p role="alert">{t("reception.errorTransfer")} <button type="button" onClick={resetMove}>{t("common.dismiss")}</button></p>}
           <WaitingTransfers
+            key={String(stale)}
             queues={queues}
+            matches={matches}
+            searchEmpty={search ? labels[2] : undefined}
             filter={suggested?.source_room_code}
             snapshot={snapshot}
             loading={loading}
-            busy={busy || !!loadError}
+            busy={busy || stale}
             onTransfer={startTransfer}
             onCancel={ops.enabled ? undefined : (v) => void handleCancel(v)}
           />
@@ -874,6 +1011,8 @@ function Workspace({ ops }: { ops: OperationContext }) {
 }
 
 function WaitingTransfers({
+  matches,
+  searchEmpty,
   queues,
   filter,
   snapshot,
@@ -882,6 +1021,8 @@ function WaitingTransfers({
   onTransfer,
   onCancel,
 }: {
+  matches: (visit: DispatchTicket) => boolean;
+  searchEmpty?: string;
   queues: DispatchQueues;
   filter?: string;
   snapshot: RoomSnapshot | null;
@@ -892,10 +1033,10 @@ function WaitingTransfers({
 }) {
   const { t } = useI18n();
   if (!snapshot) return <p>{loading ? t("common.loadingEllipsis") : t("reception.errorRoomQueues")}</p>;
-  const withWaiting = snapshot.rooms.filter((room) => (!filter || room.code === filter) && (queues[room.room_id] ?? []).some((v) => v.status === "waiting"));
+  const withWaiting = snapshot.rooms.filter((room) => (!filter || room.code === filter) && (queues[room.room_id] ?? []).some((v) => v.status === "waiting" && matches(v)));
 
   if (withWaiting.length === 0) {
-    return <p className="mt-4 text-xs text-ink-subtle">{t("reception.noWaitingAnywhere")}</p>;
+    return <p className="mt-4 text-xs text-ink-subtle">{searchEmpty ?? t("reception.noWaitingAnywhere")}</p>;
   }
 
   return (
@@ -910,9 +1051,9 @@ function WaitingTransfers({
           </p>
           <ul className="mt-2 space-y-1.5">
             {(queues[room.room_id] ?? [])
-              .filter((v) => v.status === "waiting")
+              .filter((v) => v.status === "waiting" && matches(v))
               .map((visit) => (
-                <li key={visit.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs">
+                <li key={visit.assignment_id ?? visit.id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="min-w-0 font-semibold text-ink [overflow-wrap:anywhere]">
                     #{visit.token_number} {visit.name} · ID {visit.id}
                   </span>

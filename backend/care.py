@@ -4,11 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Index, func
 from sqlalchemy.exc import IntegrityError
+from domain.hospital_time import today_start_utc as _today_start_utc
 from sqlalchemy.orm import Session, relationship
 
 import operations
 from auth import require_role
 from database import Base, get_db
+from room_store import active_assignment, reserve_room_version
 from models.department import Department
 from models.patient import Patient
 from models.room_twin import ClinicalStep, Room
@@ -101,7 +103,6 @@ def _save(db, p, **extra):
 @router.post('/{patient_id}/send')
 def send(patient_id: int, body: Send, claims: dict = Depends(require_role('staff')), db: Session = Depends(get_db)):
     operations.require_cap(db, claims, 'doctor')
-    from rooms_api import _today_start_utc, _active_assignment, _reserve_room_version
     start = _today_start_utc()
     if operations.enabled():
         operations.require_department(db, claims, body.expected_department)
@@ -130,9 +131,9 @@ def send(patient_id: int, body: Send, claims: dict = Depends(require_role('staff
         raise HTTPException(409, 'Consultation changed or unfinished orders remain.')
     p = db.query(Patient).populate_existing().filter_by(id=patient_id).one()
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    previous = _active_assignment(db, p.id)
+    previous = active_assignment(db, p.id)
     if previous:
-        _reserve_room_version(db, previous.room_id)
+        reserve_room_version(db, previous.room_id)
         operations.require_room_duty(db, claims, previous.room_id)
         # A functional detour suspends service, not the patient's room link.
         # Only a change of department invalidates that assignment.
@@ -152,7 +153,6 @@ def send(patient_id: int, body: Send, claims: dict = Depends(require_role('staff
 @router.get('/pending')
 def pending(claims: dict = Depends(require_role('staff')), db: Session = Depends(get_db)):
     operations.require_cap(db, claims, 'clinical')
-    from rooms_api import _today_start_utc
     rows = db.query(Handoff, Patient, ClinicalStep.note).join(Patient, Patient.id == Handoff.patient_id).outerjoin(
         ClinicalStep, (ClinicalStep.patient_id == Patient.id) & (ClinicalStep.created_at == Handoff.created_at)
         & (ClinicalStep.status == 'pending')).filter(
@@ -170,7 +170,6 @@ def pending(claims: dict = Depends(require_role('staff')), db: Session = Depends
 @router.post('/steps/{step_id}/return')
 def return_results(step_id: int, claims: dict = Depends(require_role('staff')), db: Session = Depends(get_db)):
     operations.require_cap(db, claims, 'clinical')
-    from rooms_api import _today_start_utc
     start = _today_start_utc()
     if not 0 < step_id <= 2147483647:
         raise HTTPException(404, 'Step not found.')
@@ -217,8 +216,7 @@ def return_results(step_id: int, claims: dict = Depends(require_role('staff')), 
         order.status = 'done'
         order.completed_at = datetime.now(timezone.utc).replace(tzinfo=None)
         order.completed_by = str(claims['sub'])
-    from rooms_api import _active_assignment, _reserve_room_version
-    assignment = _active_assignment(db, patient.id)
+    assignment = active_assignment(db, patient.id)
     if assignment:
-        _reserve_room_version(db, assignment.room_id)
+        reserve_room_version(db, assignment.room_id)
     return _save(db, patient)

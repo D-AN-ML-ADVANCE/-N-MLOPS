@@ -1,7 +1,8 @@
 'use client';
 
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { Color, DoubleSide, Euler, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
+import { useFrame } from '@react-three/fiber';
+import { Color, DoubleSide, Euler, InstancedMesh, Matrix4, Quaternion, Vector2, Vector3 } from 'three';
 import { exteriorBeds, hedges, rectToWorld } from './sceneSpec';
 import { BatchLOD } from './BatchLOD';
 import type { Ward } from './wards';
@@ -37,6 +38,7 @@ type Leaf = { matrix: Matrix4; color: Color };
 
 function planting(rooms?: Ward[]) {
   const swords: Leaf[] = [], vines: Leaf[] = [];
+  let firstOutdoor = 0;
   let seed = 137;
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
   function add(list: Leaf[], x: number, y: number, z: number, yaw: number, tilt: number,
@@ -91,6 +93,8 @@ function planting(rooms?: Ward[]) {
         pothos(cx + side * .34, .45, cz + dz, side);
       }
     }
+    // Indoor ground-floor gardens share the blade batch but not the wind.
+    firstOutdoor = swords.length;
     for (const bed of exteriorBeds) {
       const { cx, cz, w, d } = rectToWorld(bed);
       const span = Math.max(w, d);
@@ -103,10 +107,12 @@ function planting(rooms?: Ward[]) {
       }
     }
   }
-  return { swords, vines };
+  return { swords, vines, firstOutdoor };
 }
 
-function Leaves({ leaves, shape }: { leaves: Leaf[]; shape: typeof blade }) {
+type Wind = { value: Vector2; firstOutdoor: number };
+
+function Leaves({ leaves, shape, wind }: { leaves: Leaf[]; shape: typeof blade; wind?: Wind }) {
   const ref = useRef<InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current!;
@@ -125,18 +131,46 @@ function Leaves({ leaves, shape }: { leaves: Leaf[]; shape: typeof blade }) {
       <bufferAttribute attach="attributes-color" args={[shape.colors, 3]} />
       <bufferAttribute attach="index" args={[shape.indices, 1]} />
     </bufferGeometry>
-    <meshLambertMaterial side={DoubleSide} vertexColors />
+    {wind ? <meshLambertMaterial key="wind" side={DoubleSide} vertexColors onBeforeCompile={shader => {
+      shader.uniforms.leafWind = wind;
+      shader.uniforms.firstOutdoor = { value: wind.firstOutdoor };
+      shader.vertexShader = `uniform vec2 leafWind; uniform int firstOutdoor;\n` + shader.vertexShader.replace('#include <begin_vertex>', `
+        #include <begin_vertex>
+        if (gl_InstanceID >= firstOutdoor) {
+        vec2 root = instanceMatrix[3].xz;
+        float phase = leafWind.x - dot(root, vec2(0.52, 0.21));
+        float bend = leafWind.y * (0.55 + 0.35 * sin(phase) + 0.1 * sin(phase * 2.7));
+        // Project world wind onto the scaled local axes, keeping each root fixed.
+        mat3 axes = mat3(instanceMatrix);
+        vec3 scales = vec3(dot(axes[0], axes[0]), dot(axes[1], axes[1]), dot(axes[2], axes[2]));
+        transformed += (vec3(1.0, 0.0, 0.25) * axes) / scales
+          * (bend * sqrt(scales.y) * position.y * position.y);
+        }
+      `);
+    }} /> : <meshLambertMaterial side={DoubleSide} vertexColors />}
   </instancedMesh>;
 }
 
-export default function Foliage({ rooms }: { rooms?: Ward[] }) {
-  const { swords, vines } = useMemo(() => planting(rooms), [rooms]);
+type Props = {
+  rooms?: Ward[];
+  weather?: 'clear' | 'cloud' | 'fog' | 'rain' | 'snow' | 'storm';
+  reduced?: boolean;
+};
+
+export default function Foliage({ rooms, weather, reduced }: Props) {
+  const strength = rooms || reduced ? 0 : weather === 'storm' ? .105 : weather === 'rain' ? .065 : weather === 'snow' ? .03 : 0;
+  const { swords, vines, firstOutdoor } = useMemo(() => planting(rooms), [rooms]);
+  const wind = useMemo(() => ({ value: new Vector2(), firstOutdoor }), [firstOutdoor]);
+  useFrame((_, delta) => {
+    if (strength) wind.value.set(wind.value.x + Math.min(delta, .12) * (weather === 'storm' ? 3.4 : 2.1), strength);
+  });
+  const activeWind = strength ? wind : undefined;
   const points = useMemo(() => [...swords, ...vines], [swords, vines]);
   return <BatchLOD points={points} near={<>
-    <Leaves leaves={swords} shape={blade} />
+    <Leaves wind={activeWind} leaves={swords} shape={blade} />
     <Leaves leaves={vines} shape={heart} />
   </>} far={<>
-    <Leaves leaves={swords} shape={distantBlade} />
+    <Leaves wind={activeWind} leaves={swords} shape={distantBlade} />
     <Leaves leaves={vines} shape={distantHeart} />
   </>} />;
 }

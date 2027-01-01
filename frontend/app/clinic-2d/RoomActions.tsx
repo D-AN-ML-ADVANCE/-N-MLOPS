@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MapTicketButton } from "./MapTicketLookup";
 import { usePatientSession } from "@/lib/auth";
 import { Check, Link2, Route } from "lucide-react";
 import type { ClinicRoom } from "@/lib/clinic2d-data";
@@ -35,6 +36,7 @@ export default function RoomActions({ room, view, activeVisit, showRoute, copied
           {t("clinic.2dClosedNotice", { hours: textFor(room.hours, locale) })}
         </p>
       ) : code && activeVisit ? (
+        view === "3D" ? <MapTicketButton className={control} /> :
         <Link prefetch={false} href={`/queue/${activeVisit}`} className={control}>{t("nav.checkToken")}</Link>
       ) : code ? (
         <>

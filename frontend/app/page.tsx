@@ -1,15 +1,14 @@
 "use client";
-import VisitHistory from '@/components/VisitHistory';
+import dynamic from "next/dynamic";
 import AccessHelp from "@/components/AccessHelp";
-import MyAftercare from "@/components/MyAftercare";
 
 import { useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import RegionPicker from "@/components/RegionPicker";
-import MyVisit, { useMapVisit } from "./clinic-2d/MyVisit";
+import { useMapVisit } from "./clinic-2d/useMapVisit";
 import { Clock3, Ticket, Search, ChartColumn, Hospital, MapPin, Stethoscope, UserRound, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useI18n, type TranslationKey } from "@/lib/i18n";
+import { patientEmailOnly, useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import SkipLink from "@/components/SkipLink";
 import {
@@ -22,6 +21,10 @@ import {
   usePortalSession,
   type PortalRole,
 } from "@/lib/auth";
+
+const MyVisit = dynamic(() => import("./clinic-2d/MyVisit"));
+const VisitHistory = dynamic(() => import("@/components/VisitHistory"));
+const MyAftercare = dynamic(() => import("@/components/MyAftercare"));
 
 type PortalCard = {
   key: "patient" | PortalRole;
@@ -79,7 +82,7 @@ const STEPS: readonly {
 export default function HomePage() {
   const router = useRouter();
   const pathname = usePathname();
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const hydrated = useHydrated();
   const portalSession = usePortalSession();
   const patientSession = usePatientSession();
@@ -91,6 +94,8 @@ export default function HomePage() {
   // is shown in its signed-out state, so nothing flashes a wrong role.
   const activePortal = hydrated ? portalSession : null;
   const activePatient = hydrated ? patientSession : null;
+
+  const hasVisit = Boolean(activePatient && (visit?.visit || visit?.choices.length || visit?.unavailable));
 
   async function openPatientQueue() {
     if (!activePatient) return;
@@ -107,7 +112,7 @@ export default function HomePage() {
       <SkipLink />
       <main id="main" className="min-h-screen bg-background text-ink">
         <header className="border-b border-border bg-surface/90 backdrop-blur-xl">
-          <nav className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-4 py-2 sm:px-6 sm:py-3">
+          <nav className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-2 sm:px-6 sm:py-3">
             <Link
               href="/"
               aria-current={pathname === "/" ? "page" : undefined}
@@ -130,11 +135,16 @@ export default function HomePage() {
           </nav>
         </header>
 
-        <div className="mx-auto max-w-5xl px-4 pb-8 sm:px-6">
+        <div className="mx-auto max-w-6xl px-4 pb-8 sm:px-6">
           <RegionPicker />
-          <MyVisit model={visit} onLocate={id => router.push(`/clinic-2d?room=${encodeURIComponent(id)}`)} />
-          <section className="home-intro mt-3 grid items-center gap-5 rounded-2xl border border-border bg-surface p-4 shadow-sm sm:p-6 md:grid-cols-2 lg:gap-8 lg:p-8">
-            <div>
+          <section className="home-intro mt-3 grid items-center gap-5 rounded-2xl border border-border bg-surface p-4 sm:p-6 md:grid-cols-2 lg:gap-8 lg:p-7">
+            {hasVisit ? <div className="min-w-0">
+              <h1 className="mb-3 flex items-center gap-2 text-sm font-bold text-ink-muted">
+                <Ticket size={18} aria-hidden />{{ vi: "Lượt khám của tôi", en: "My visit", fr: "Ma visite", es: "Mi visita", zh: "我的就诊", hi: "मेरी विज़िट" }[locale]}
+              </h1>
+              {visit?.visit?.refreshing && <p role="status">{t("common.loading")}</p>}
+              <MyVisit home model={visit} onLocate={id => router.push(`/clinic-2d?room=${encodeURIComponent(id)}`)} />
+            </div> : <div>
               <p className="text-xs font-bold uppercase tracking-widest text-info">
                 {t("landing.kicker")}
               </p>
@@ -144,15 +154,15 @@ export default function HomePage() {
               <p className="mt-2 text-sm leading-6 text-ink-muted sm:mt-3 sm:text-body">
                 {t("landing.subtitle")}
               </p>
-            </div>
+            </div>}
             <div className="grid min-w-0 grid-cols-1 gap-2 min-[380px]:grid-cols-3 sm:gap-3">
-              <Link
+              {visit?.visit?.refreshing ? null : <Link
                 href={visit?.selected ? `/queue/${visit.selected.id}` : visit?.choices.length ? "/register?visits=1" : "/verify"}
                 className="col-span-full flex min-h-14 items-center justify-center gap-3 rounded-xl px-3 py-3 text-center text-base font-bold bg-primary text-on-primary hover:bg-primary-hover focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <Ticket size={22} aria-hidden />
                 {visit?.choices.length ? t("sections.patientContinue") : t("landing.primaryCta")}
-              </Link>
+              </Link>}
               <Link
                 href="/check-token"
                 className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-surface-muted px-2 py-3 text-center text-sm font-semibold leading-snug hover:border-primary focus-visible:ring-2 focus-visible:ring-focus min-[380px]:flex-col [&>svg]:text-info"
@@ -178,7 +188,10 @@ export default function HomePage() {
             </div>
           </section>
 
-          {activePatient && <><VisitHistory/><MyAftercare /></>}
+          {activePatient && <div className="mt-3 grid items-start gap-3 sm:grid-cols-2 [&>section]:my-0 [&>section]:min-w-0 [&>section>button]:min-h-12">
+            <VisitHistory />
+            <MyAftercare />
+          </div>}
           <section aria-labelledby="portals-heading" className="mt-6 sm:mt-8">
             <h2
               id="portals-heading"
@@ -187,7 +200,7 @@ export default function HomePage() {
               {t("portals.title")}
             </h2>
 
-            <div className="mt-3 grid min-[480px]:grid-cols-2 gap-3 sm:mt-4 lg:grid-cols-4">
+            <div className="mt-3 grid gap-3 min-[560px]:grid-cols-2 sm:mt-4 sm:gap-4 min-[1080px]:grid-cols-4">
               {PORTALS.map((portal) => {
                 const isPortalCard = portal.key !== "patient";
                 const role = isPortalCard ? (portal.key as PortalRole) : null;
@@ -197,7 +210,7 @@ export default function HomePage() {
                 return (
                   <section
                     key={portal.key}
-                    className="flex min-w-0 flex-col rounded-2xl border border-border bg-surface p-4 shadow-sm focus-within:border-primary hover:border-border-strong"
+                    className="flex min-w-0 flex-col rounded-2xl border border-border bg-surface p-4 sm:p-5 shadow-sm focus-within:border-primary hover:border-border-strong"
                   >
                     <div className="flex items-center gap-2">
                       <div
@@ -219,11 +232,11 @@ export default function HomePage() {
                       <p className="mt-2 [overflow-wrap:anywhere] rounded-lg border border-success-border bg-success-surface px-2 py-0.5 text-[11px] font-bold text-success">
                         {signedInPortal
                           ? t("sections.signedInAs", { name: activePortal?.name || role || "" })
-                          : t("sections.patientSignedIn", { phone: `•••• ${activePatient?.phone.slice(-4) ?? ""}` })}
+                          : t("sections.patientSignedIn", patientEmailOnly ? undefined : { phone: `•••• ${activePatient?.phone.slice(-4) ?? ""}` })}
                       </p>
                     )}
 
-                    <div className="mt-auto flex flex-col gap-2 pt-3">
+                    <div className="mt-auto grid gap-2 pt-4 min-[560px]:max-[1079px]:has-[button+button]:grid-cols-2">
                       {portal.key === "patient" ? (
                         activePatient ? (
                           <>
@@ -246,7 +259,7 @@ export default function HomePage() {
                           </>
                         ) : (
                           <Link
-                            href="/login/patient"
+                            prefetch={false} href="/login/patient"
                             className="flex min-h-11 items-center justify-center rounded-lg bg-primary px-1 py-2 text-center text-sm font-bold text-on-primary shadow-sm transition motion-reduce:transition-none hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                           >
                             {t("sections.patient.cta")}
@@ -255,7 +268,7 @@ export default function HomePage() {
                       ) : signedInPortal && role ? (
                         <>
                           <Link
-                            href={ROLE_ROUTES[role]}
+                            prefetch={false} href={ROLE_ROUTES[role]}
                             className="flex min-h-11 items-center justify-center rounded-lg border border-border-strong bg-surface-muted px-1 py-2 text-center text-sm font-bold text-ink transition motion-reduce:transition-none hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                           >
                             {t("sections.continue")}
@@ -271,7 +284,7 @@ export default function HomePage() {
                         </>
                       ) : (
                         <Link
-                          href={portal.href}
+                          prefetch={false} href={portal.href}
                           className="flex min-h-11 items-center justify-center rounded-lg border border-border-strong bg-surface-muted px-1 py-2 text-center text-sm font-bold text-ink transition motion-reduce:transition-none hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
                         >
                           {t(portal.ctaKey)}

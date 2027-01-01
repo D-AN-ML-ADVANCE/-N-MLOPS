@@ -1,15 +1,8 @@
 import SessionBar from "@/components/SessionBar";
 import type { Metadata } from "next";
-import { Geist } from "next/font/google";
 import RoomAlerts from "@/components/RoomAlerts";
 import { LanguageProvider } from "@/lib/i18n";
 import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
 import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
@@ -50,7 +43,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en" suppressHydrationWarning
-      className={`${geistSans.variable} h-full antialiased`}
+      className="h-full antialiased"
     >
       <head>
         {/* Resolve before paint on static exports; never interpolate user input. */}
