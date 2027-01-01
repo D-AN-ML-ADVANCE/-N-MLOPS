@@ -818,6 +818,11 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Internal server error."})
 
 from rooms_api import router as rooms_router  # noqa: E402
+import room_catalog  # noqa: E402
+
+if room_catalog.enabled():
+    with SessionLocal.begin() as catalog_db:
+        room_catalog.provision(catalog_db)
 
 app.include_router(rooms_router)
 app.include_router(care.router)

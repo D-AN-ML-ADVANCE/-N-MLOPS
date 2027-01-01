@@ -42,6 +42,7 @@ from database import is_token_unique_violation as _is_token_violation, phone_int
 from models.department import Department
 from models.patient import Patient
 import room_commands
+import room_catalog
 from room_commands import (
     ShiftCreate, authorize_shift as _authorize_shift, decision as _decision,
     iso as _iso, locked_shift as _locked_shift, shift_out as _shift_out,
@@ -299,7 +300,8 @@ def _room_eligible(db: Session, room: Room, service_code: str, now: datetime):
     shift = _active_shift(db, room.id, now)
     has_service, _avg = _room_service_fetch(db, room.id, service_code)
     eligible = bool(
-        room.is_active and shift is not None and has_service and shift.accepts_new
+        room.is_active and room_catalog.matches(room, service_code)
+        and shift is not None and has_service and shift.accepts_new
         and shift.id in operations.valid_duty_ids(db, [shift])
     )
     return eligible, shift
@@ -359,6 +361,7 @@ def _room_summary(db: Session, room: Room, service_code: str, now: datetime, dur
     confirmed = shift is not None and shift.id in verified
     eligible = (
         room.is_active
+        and room_catalog.matches(room, service_code)
         and shift is not None
         and has_service
         and shift.accepts_new

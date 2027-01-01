@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 import operations
+import room_catalog
 from domain.hospital_time import to_naive_utc as _to_naive_utc
 from domain.queue_policy import normalize_service as _normalize_service
 from models import Department, User
@@ -118,6 +119,12 @@ def create_room(payload, *, db: Session, claims: dict):
     if operations.enabled() and not db.query(Department.id).filter(
             func.lower(Department.code) == department, Department.is_active.is_(True)).first():
         raise HTTPException(422, 'An active department is required.')
+    if room_catalog.enabled():
+        entry = room_catalog.OPD.get(code)
+        if not entry or department != entry[0] or [s.service_code.strip().lower() for s in payload.services] != [department]:
+            raise HTTPException(422, 'Select the mapped OPD room and its matching department and service.')
+        payload = payload.model_copy(update=dict(name=entry[1], name_vi=entry[1], name_en=entry[2],
+                                                 zone='main', category='kham'))
     if not code or any(ord(c) < 32 or ord(c) == 127 for c in code):
         raise HTTPException(status_code=422, detail="Room code cannot be empty or contain control characters.")
     if not payload.name.strip() or any((ord(c) < 32 and c not in "\t") or ord(c) == 127 for c in payload.name):
@@ -196,6 +203,9 @@ def create_shift(payload: ShiftCreate, *, db: Session, claims: dict,
     room = _get_room_or_404(db, payload.room_id)
     if not room.is_active:
         raise HTTPException(status_code=409, detail="Room is deactivated.")
+    if room_catalog.enabled() and (not room_catalog.matches(room, room.department_code)
+                                   or [s.service_code for s in room.services] != [room.department_code]):
+        raise HTTPException(409, 'This room is not mapped to an outpatient department.')
     if not payload.staff_name.strip() or any((ord(c) < 32 and c not in "\t") or ord(c) == 127 for c in payload.staff_name):
         raise HTTPException(status_code=422, detail="staff_name cannot be empty or contain control characters.")
     open_at, close_at = _to_naive_utc(payload.open_at), _to_naive_utc(payload.close_at)

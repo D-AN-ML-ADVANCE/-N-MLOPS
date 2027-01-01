@@ -3,7 +3,7 @@
 /** Manage legacy room shifts or assign V2 shifts from the department directory. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useI18n } from "@/lib/i18n";
+import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 import {
   type Directory,
   eligibleStaff,
@@ -13,17 +13,27 @@ import {
   errorText,
   listRooms,
   type RoomInfo,
-  legacyShifts, roomName as displayName,
+  legacyShifts,
 } from "@/lib/rooms";
 
-const SERVICE_OPTIONS = [
-  { code: "general", labelKey: "dept.general" },
-  { code: "orthopedics", labelKey: "dept.orthopedics" },
-  { code: "cardiology", labelKey: "dept.cardiology" },
-  { code: "dental", labelKey: "dept.dental" },
-  { code: "neurology", labelKey: "dept.neurology" },
-  { code: "gastro", labelKey: "dept.gastro" },
-] as const;
+import { clinicDepartment } from "@/lib/clinic-shared";
+
+const catalog = Array.from(clinicDepartment, ([id, department]) => ({ id, code: id.toUpperCase(), department }));
+
+export function isMappedRoom(room: RoomInfo) {
+  const service = clinicDepartment.get(room.code.toLowerCase());
+  return !!service && room.code === room.code.toUpperCase() && room.department_code === service
+    && room.services.length === 1 && room.services[0].service_code === service;
+}
+
+const mapLabels = {
+  vi: ["Phòng khám theo bản đồ 3D", "Chọn phòng để xếp ca. Mã phòng và khoa được cố định theo bản đồ.", "Ngoài danh mục · không mở ca mới"],
+  en: ["3D map clinics", "Select a room to schedule a shift. Room codes and departments follow the map.", "Outside the catalog · no new shifts"],
+  es: ["Consultas del mapa 3D", "Selecciona la sala para asignar turno. El mapa fija código y servicio.", "Fuera del catálogo · sin nuevos turnos"],
+  fr: ["Consultations du plan 3D", "Choisissez une salle. Le plan fixe le code et le service.", "Hors catalogue · pas de nouvelle garde"],
+  zh: ["3D 地图诊室", "请选择诊室排班。房间号和科室按地图固定。", "不在目录内 · 不可新增排班"],
+  hi: ["3D मानचित्र के क्लिनिक", "शिफ्ट के लिए कमरा चुनें। कोड और विभाग मानचित्र के अनुसार तय हैं।", "सूची से बाहर · नई शिफ्ट नहीं"],
+};
 
 /** Backend RoomServiceIn rejects avg_minutes <= 0 or > 240. */
 export const MAX_AVG_MINUTES = 240;
@@ -68,8 +78,7 @@ const copy = {
 
 export default function RoomShifts({ directory, onCreated }: { directory?: Directory; onCreated?: () => void } = {}) {
   const { t, locale } = useI18n();
-  const [department, setDepartment] = useState(directory?.departments[0]?.code ?? "");
-  const [rooms, setRooms] = useState<RoomInfo[]>([]);
+  const [allRooms, setRooms] = useState<RoomInfo[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [loadErrorMessage, setLoadErrorMessage] = useState("");
@@ -80,8 +89,12 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
 
   // Room form
   const [roomCode, setRoomCode] = useState("");
-  const [roomName, setRoomName] = useState("");
-  const [roomService, setRoomService] = useState<string>(() => SERVICE_OPTIONS.find(o => o.code === department)?.code ?? "general");
+  const scoped = catalog.filter(c => !directory || directory.departments.some(d => d.code.toLowerCase() === c.department));
+  const rooms = allRooms.filter(r => isMappedRoom(r) && scoped.some(c => c.code === r.code));
+  const excluded = allRooms.filter(r => !isMappedRoom(r));
+  const missing = scoped.filter(c => !allRooms.some(r => r.code.toUpperCase() === c.code));
+  const choice = missing.find(c => c.code === roomCode) ?? missing[0];
+  const labels = mapLabels[locale];
   const [roomAvg, setRoomAvg] = useState("6");
 
   // Shift form
@@ -157,8 +170,8 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
       // callback identity change on every room pick and re-fetch /rooms).
       const requested = new URLSearchParams(location.search).get("room");
       setShiftRoomId(prev => {
-        const target = prev || requested || String(list[0]?.id);
-        return list.some(r => String(r.id) === target) ? target : "";
+        const target = prev || requested || "";
+        return list.some(r => isMappedRoom(r) && String(r.id) === target) ? target : "";
       });
     } catch (err) {
       setLoadError(true);
@@ -188,7 +201,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
   async function handleCreateRoom(event: React.FormEvent) {
     event.preventDefault();
     setShiftAction(false);
-    if (!roomCode.trim() || !roomName.trim()) {
+    if (!choice || loadError || loadingRooms) {
       setMessage({ text: t("roomShifts.errorCreate"), kind: "error" });
       return;
     }
@@ -201,14 +214,13 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
       setMessage(null);
       try {
         const created = await createRoom({
-          code: roomCode.trim(),
-          name: roomName.trim(),
-          department_code: directory ? department : roomService,
-          services: [{ service_code: roomService, avg_minutes: avg.value }],
+          code: choice.code,
+          name: t(DEPARTMENT_KEYS[choice.department]),
+          department_code: choice.department,
+          services: [{ service_code: choice.department, avg_minutes: avg.value }],
         });
         setMessage({ text: t("roomShifts.created", { code: created.code }), kind: "success" });
         setRoomCode("");
-        setRoomName("");
         setShiftRoomId(String(created.id));
         setStaffName("");
         onCreated?.();
@@ -290,7 +302,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
       <div>
         <h2 className="text-base font-black text-slate-950">{t("roomShifts.heading")}</h2>
         <p className="mt-1 text-xs text-ink-subtle">
-          {t("roomShifts.intro")}
+          {labels[1]}
         </p>
       </div>
 
@@ -307,63 +319,36 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
         </p>
       )}
 
-      <form onSubmit={handleCreateRoom} className="space-y-4" aria-busy={busy}>
+      <section aria-label={labels[0]} className="space-y-3">
+        <h3 className="text-sm font-bold text-ink">{labels[0]} · {rooms.length}/{scoped.length}</h3>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {scoped.map((map) => {
+            const room = rooms.find(r => r.code === map.code);
+            return <button key={map.id} type="button" data-map-room={map.code} disabled={!room || busy || loadError}
+              aria-pressed={!!room && room.id === selected?.id}
+              className="focus-ring flex min-h-14 items-center gap-3 rounded-xl border border-border bg-surface p-3 text-left text-sm text-ink aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-on-primary disabled:opacity-50"
+              onClick={() => {
+                if (!room) return;
+                setShiftRoomId(String(room.id)); setStaffName(""); setMessage(null);
+                document.getElementById("shift-room")?.focus();
+              }}>
+              <strong>{map.code}</strong><span>{t(DEPARTMENT_KEYS[map.department])}</span>
+            </button>;
+          })}
+        </div>
+        {excluded.length > 0 && <details className="text-xs text-ink-muted">
+          <summary className="cursor-pointer py-3">{labels[2]} ({excluded.length})</summary>
+          {excluded.map(r => r.code).join(" · ")}
+        </details>}
+      </section>
+      {choice && !loadingRooms && !loadError && <form onSubmit={handleCreateRoom} className="space-y-4" aria-busy={busy}>
         <h3 className="text-sm font-black text-ink">{t("roomShifts.createTitle")}</h3>
         <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="room-code" className="text-xs font-bold text-slate-700">
-              {t("roomShifts.roomCode")}
-            </label>
-            <input
-              id="room-code"
-              name="code"
-              value={roomCode}
-              onChange={(e) => setRoomCode(e.target.value)}
-              required
-              placeholder="P104"
-              className={inputClass}
-            />
-          </div>
-          <div>
-            <label htmlFor="room-name" className="text-xs font-bold text-slate-700">
-              {t("roomShifts.roomName")}
-            </label>
-            <input
-              id="room-name"
-              name="name"
-              value={roomName}
-              onChange={(e) => setRoomName(e.target.value)}
-              required
-              className={inputClass}
-            />
-          </div>
-          {directory && <label className="text-xs font-bold text-slate-700">{t("common.department")}
-            <select required className={inputClass} value={department} onChange={e => {
-              const next = e.target.value;
-              setDepartment(next);
-              if (SERVICE_OPTIONS.some(o => o.code === next)) setRoomService(next);
-            }}>
-              {directory.departments.map(d => <option key={d.id} value={d.code}>{d.name} ({d.code})</option>)}
+          <label className="text-xs font-bold text-ink">{t("roomShifts.roomCode")} · {t("common.department")}
+            <select id="room-code" className={inputClass} disabled={busy} value={choice.code} onChange={e => setRoomCode(e.target.value)}>
+              {missing.map((map) => <option key={map.id} value={map.code}>{map.code} — {t(DEPARTMENT_KEYS[map.department])}</option>)}
             </select>
-          </label>}
-          <div>
-            <label htmlFor="room-service" className="text-xs font-bold text-slate-700">
-              {t("admin.colService")}
-            </label>
-            <select
-              id="room-service"
-              name="service"
-              value={roomService}
-              onChange={(e) => setRoomService(e.target.value)}
-              className={inputClass}
-            >
-              {SERVICE_OPTIONS.map((o) => (
-                <option key={o.code} value={o.code}>
-                  {t(o.labelKey)}
-                </option>
-              ))}
-            </select>
-          </div>
+          </label>
           <div>
             <label htmlFor="room-avg" className="text-xs font-bold text-slate-700">
               {t("roomShifts.avgMinutes")}
@@ -388,7 +373,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
         >
           {t("roomShifts.createButton")}
         </button>
-      </form>
+      </form>}
 
       <form id="shift-form" onSubmit={handleCreateShift} className="space-y-4 border-t border-slate-100 pt-6" aria-busy={busy}>
         <h3 className="text-sm font-black text-ink">{t("roomShifts.openShiftTitle")}</h3>
@@ -434,7 +419,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
                 <select
                   id="shift-room" disabled={busy}
                   name="room_id"
-                  value={shiftRoomId}
+                  value={selected ? shiftRoomId : ""}
                   onChange={(e) => {
                     setShiftRoomId(e.target.value);
                     setStaffName("");
@@ -446,7 +431,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
                   <option value="">{t("doctorRoom.selectRoom")}</option>
                   {rooms.map((room) => (
                     <option key={room.id} value={room.id}>
-                      {[room.code, displayName(room)].filter(Boolean).join(" — ")}
+                      {room.code + " — " + t(DEPARTMENT_KEYS[room.department_code!])}
                     </option>
                   ))}
                 </select>

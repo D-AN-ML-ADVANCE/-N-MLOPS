@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import RoomShifts from "@/app/admin/RoomShifts";
+import RoomShifts, { isMappedRoom } from "@/app/admin/RoomShifts";
 import { useI18n } from "@/lib/i18n";
 import { usePortalOperations } from "@/lib/PortalGuard";
 import {
@@ -649,7 +649,7 @@ function Management({ admin, userId }: { admin: boolean; userId: number }) {
             {vi ? "Phòng và dịch vụ" : "Rooms and services"}
           </h3>
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {rooms.data.map((r) => (
+            {rooms.data.filter(isMappedRoom).map((r) => (
               <li key={r.id} className="min-w-0 rounded-xl border border-border bg-canvas p-3">
                 <strong className="text-blue-800">{r.code} · {r.name}</strong>
                 <p className="mt-1 text-xs font-semibold text-ink-subtle">{r.department_code}</p>
@@ -662,7 +662,7 @@ function Management({ admin, userId }: { admin: boolean; userId: number }) {
       {admin && directory.data && rooms.data && (
         <ExceptionForm
           directory={directory.data}
-          rooms={rooms.data}
+          rooms={rooms.data.filter(isMappedRoom)}
           refresh={audit.refresh}
         />
       )}

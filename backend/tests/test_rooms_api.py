@@ -186,6 +186,31 @@ def test_called_self_ticket_not_dispatchable(client, registered):
 # --- UC05: shifts -----------------------------------------------------------
 
 
+def test_mapped_room_catalog(client, monkeypatch):
+    import room_catalog
+    legacy = _create_room(client, '404', 'general')
+    monkeypatch.setenv('QL_MAP_ROOMS', 'true')
+    headers = _role_header(client, 'admin')
+    for code, dept, service in [('404','general','general'), ('P404','general','general'),
+                                ('P104','cardiology','cardiology'), ('P104','neurology','general')]:
+        r = client.post('/rooms', headers=headers, json=dict(code=code, name='Test', department_code=dept,
+                        services=[dict(service_code=service)]))
+        assert r.status_code == 422
+    for _ in range(2):
+        with SessionLocal.begin() as session:
+            room_catalog.provision(session)
+    rows = client.get('/rooms', headers=headers).json()
+    assert len(rows) == 7
+    for code, (service, name, _) in room_catalog.OPD.items():
+        row = next(r for r in rows if r['code'] == code)
+        assert row['name'] == name and row['department_code'] == service
+        assert [s['service_code'] for s in row['services']] == [service]
+    for room_id, status in [(legacy['id'], 409), (row['id'], 201)]:
+        response = client.post('/rooms/shifts', headers=headers, json=dict(room_id=room_id, staff_name='QA',
+                               open_at=_now(-1).isoformat(), close_at=_now(60).isoformat()))
+        assert response.status_code == status
+
+
 def test_shift_overlap_rejected_and_original_kept(client):
     room = _create_room(client, "P101", "general")
     first = client.post(

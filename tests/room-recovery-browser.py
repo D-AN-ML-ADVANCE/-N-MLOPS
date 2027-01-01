@@ -53,10 +53,14 @@ def run(browser):
     login = post('/auth/staff-login', {'employee_code': os.environ['ADMIN_CODE'], 'pin': os.environ['ADMIN_PIN']})
     token = login['access_token']
     headers = {'Authorization': f'Bearer {token}'}
-    other, target = [post('/rooms', {
-        'code': code, 'name': 'Room ' + code, 'department_code': 'general',
-        'services': [{'service_code': 'general', 'avg_minutes': 6}],
-    }, headers)['id'] for code in ('P101', 'P102')]
+    post('/rooms', {'code': '404', 'name': 'Legacy', 'department_code': 'general',
+                    'services': [{'service_code': 'general', 'avg_minutes': 6}]}, headers)
+    os.environ['QL_MAP_ROOMS'] = 'true'
+    with fixture.main.SessionLocal.begin() as db:
+        fixture.main.room_catalog.provision(db)
+    rows = client.get('/rooms', headers=headers).json()
+    ids = {r['code']: r['id'] for r in rows}
+    other, target = ids['P102'], ids['P101']
     page = browser.new_page(timezone_id='UTC', locale='en-US', service_workers='block')
     page.route('**/*', local)
     errors = []
@@ -72,6 +76,14 @@ def run(browser):
     inventory = page.locator('#shift-inventory')
     checkin = page.locator('button#shift-checkin')
     expect(room).to_have_value(str(target))
+    expect(page.locator('[data-map-room]')).to_have_count(6)
+    expect(room.locator('option')).to_have_count(7)
+    expect(room).not_to_contain_text('404')
+    expect(page.locator('#room-code')).to_have_count(0)
+    for code in fixture.main.room_catalog.OPD:
+        page.locator(f'[data-map-room="{code}"]').click()
+        expect(room).to_have_value(str(ids[code]))
+    page.locator('[data-map-room="P101"]').click()
     now = datetime.now(timezone(timedelta(hours=7))).replace(second=0, microsecond=0)
 
     def submit(name, start, end, expected_room=target):
@@ -132,7 +144,7 @@ def run(browser):
         expect(inventory).to_contain_text(name)
     expect(checkin).to_have_count(0)
     page.goto(origin + '/reception/twin')
-    expect(page.locator('article').filter(has_text='P102')).to_contain_text('Ready', ignore_case=True)
+    expect(page.locator('article').filter(has_text='P101')).to_contain_text('Ready', ignore_case=True)
     expect(page.locator(f'a[href="{link}"]')).to_have_count(0)
     assert not errors, errors
     page.close()
