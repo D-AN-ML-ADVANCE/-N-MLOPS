@@ -28,6 +28,7 @@ type Patient = {
   department: string;
   token_number: number;
   status: "waiting" | "called" | "consulting" | "completed" | "skipped" | "cancelled" | string;
+  assigned_room_code?: string | null;
   symptoms: string | null;
   priority: "emergency" | "elderly" | "pregnant" | "follow_up" | "regular" | string;
 };
@@ -103,7 +104,8 @@ function Workspace({ ops }: { ops: OperationContext }) {
   const session = usePortalSession();
   const staffCan = (capability: string) => ops.role === "staff" && (!ops.enabled || ops.capabilities.includes(capability));
   const canQueue = !ops.enabled || staffCan("queue");
-  const canConsult = !ops.enabled || staffCan("doctor");
+  const canConsult = staffCan("doctor");
+  const canComplete = staffCan("doctor");
   const canReadPatients = canQueue || canConsult || staffCan("priority") || staffCan("dispatch") || staffCan("intake");
   const [chosenDept, setSelectedDept] = useState("cardiology");
   const [departments, setDepartments] = useState<DepartmentData[]>([]);
@@ -407,11 +409,22 @@ function Workspace({ ops }: { ops: OperationContext }) {
   }
 
   // Derive Patient Subsets
-  const activePatient = patients.find(
+  const [roomLabel, roomLink, handoff, callLock] = {
+    en: ["Assigned to rooms (waiting or active)", "Open room queue", "Ask a staff doctor to complete this visit from their account.", "Resolve the current visit before calling another patient."],
+    vi: ["Đã phân phòng (đang chờ hoặc đang xử lý)", "Mở hàng đợi phòng khám", "Nhờ bác sĩ dùng tài khoản nhân viên để hoàn tất lượt khám này.", "Xử lý xong lượt hiện tại trước khi gọi bệnh nhân khác."],
+    hi: ["कक्ष आवंटित (प्रतीक्षारत या सक्रिय)", "कक्ष की कतार खोलें", "डॉक्टर से अपने स्टाफ खाते से यह परामर्श पूरा करने को कहें।", "दूसरे मरीज़ को बुलाने से पहले मौजूदा विज़िट निपटाएँ।"],
+    fr: ["En salle attribuée (en attente ou en cours)", "Ouvrir la file de la salle", "Demandez à un médecin de clôturer cette visite avec son compte du personnel.", "Clôturez la visite en cours avant d’appeler un autre patient."],
+    es: ["Con sala asignada (en espera o en curso)", "Abrir la cola de la sala", "Pida a un médico que cierre esta visita con su cuenta de personal.", "Resuelva la visita actual antes de llamar a otro paciente."],
+    zh: ["已分配诊室（候诊或进行中）", "打开诊室队列", "请医生使用员工账号完成本次就诊。", "请先处理当前就诊，再叫下一位患者。"],
+  }[locale];
+  const assignedCount = patients.filter(p => p.assigned_room_code != null &&
+    ["waiting", "called", "consulting"].includes(p.status)).length;
+  const unassigned = patients.filter(p => p.assigned_room_code == null);
+  const activePatient = unassigned.find(
     (p) => p.status === "called" || p.status === "consulting"
   );
 
-  const waitingPatients = patients
+  const waitingPatients = unassigned
     .filter((p) => p.status === "waiting")
     .sort((a, b) => {
       const order: Record<string, number> = {
@@ -443,7 +456,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
   // QUEUE ACTIONS
   // --------------------------------------------------
   const handleCallNext = async (): Promise<boolean> => {
-    if (!selectedDept || !canQueue || actionInFlightRef.current) return false;
+    if (!selectedDept || !canQueue || activePatient || !waitingPatients.length || actionInFlightRef.current) return false;
     actionInFlightRef.current = true;
     setActionLoading(true);
     setMessage(null);
@@ -462,7 +475,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
           text: t("doctor.errorCallNext"),
           type: transient ? "error" : "info",
         });
-        if (transient) setRetryAction(() => handleCallNext);
+        if (transient) setRetryAction(() => fetchDepartmentPatients);
         await fetchDepartmentPatients();
         return false;
       } else if (data?.message === "No waiting patients") {
@@ -483,7 +496,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
     } catch (err) {
       console.error(err);
       setMessage({ text: t("doctor.errorCallNextUnreachable"), type: "error" });
-      setRetryAction(() => handleCallNext);
+      setRetryAction(() => fetchDepartmentPatients);
       return false;
     } finally {
       actionInFlightRef.current = false;
@@ -496,7 +509,9 @@ function Workspace({ ops }: { ops: OperationContext }) {
     patientId: number,
     action: "consult" | "complete" | "skip" | "call" | "requeue"
   ): Promise<boolean> => {
-    if (!(action === "consult" || action === "complete" ? canConsult : canQueue) || actionInFlightRef.current) return false;
+    const allowed = action === "complete" ? canComplete : action === "consult" ? canConsult : canQueue;
+    if (!allowed || actionInFlightRef.current) return false;
+    if (action === "call" && (activePatient || !waitingPatients.some(p => p.id === patientId))) return false;
     actionInFlightRef.current = true;
     setActionLoading(true);
     setMessage(null);
@@ -511,7 +526,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
           text: t("doctor.errorUpdateStatus", { action }),
           type: "error",
         });
-        setRetryAction(() => () => handleUpdateStatus(patientId, action));
+        setRetryAction(() => fetchDepartmentPatients);
         await fetchDepartmentPatients();
         return false;
       }
@@ -537,7 +552,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
     } catch (err) {
       console.error(err);
       setMessage({ text: t("doctor.errorUpdateStatus", { action }), type: "error" });
-      setRetryAction(() => () => handleUpdateStatus(patientId, action));
+      setRetryAction(() => fetchDepartmentPatients);
       return false;
     } finally {
       actionInFlightRef.current = false;
@@ -868,6 +883,16 @@ function Workspace({ ops }: { ops: OperationContext }) {
           </div>
         )}
 
+        {canReadPatients && assignedCount > 0 && (
+          <p className="mb-4 rounded-xl border border-border bg-surface p-4 text-sm text-ink">
+            {roomLabel}: {assignedCount.toLocaleString(locale)}{" "}
+            <Link href={'/doctor/room?service=' + encodeURIComponent(selectedDept)} className="font-semibold text-blue-700 underline">{roomLink}</Link>
+          </p>
+        )}
+        {canReadPatients && activePatient && !canComplete && (
+          <p className="mb-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900">{handoff}</p>
+        )}
+
         {/* LIVE METRICS ROW */}
         {canReadPatients && <div className="mb-8 grid grid-cols-2 gap-4 sm:grid-cols-4">
           <div className="rounded-2xl border border-border bg-surface p-5 shadow-sm">
@@ -1009,7 +1034,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                       >
                         <CareSend visit={activePatient} departments={departments} busy={actionLoading} submit={submitCare} />
                       </Aftercare>}
-                    {canConsult && activePatient.status === "consulting" && (
+                    {canComplete && activePatient.status === "consulting" && (
                       <button type="button"
                         onClick={(e) => {
                           confirmTriggerRef.current = e.currentTarget;
@@ -1035,7 +1060,8 @@ function Workspace({ ops }: { ops: OperationContext }) {
                       </button>
                     </div>}
 
-                    {confirmTarget && confirmTarget.patientId === activePatient.id && (
+                    {confirmTarget && confirmTarget.patientId === activePatient.id &&
+                      (confirmTarget.action === "complete" ? canComplete : canQueue) && (
                       <div
                         role="group"
                         onKeyDown={(event) => {
@@ -1093,7 +1119,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                 <div>
                   <h3 className="font-bold text-ink text-sm">{t("doctor.dispatchTitle")}</h3>
                   <p className="text-xs text-ink-subtle">
-                    {t("doctor.dispatchDesc")}
+                    {activePatient ? callLock : t("doctor.dispatchDesc")}
                   </p>
                 </div>
                 <span className="text-xs font-black rounded-lg bg-blue-50 px-2.5 py-1 text-blue-700">
@@ -1103,7 +1129,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
 
               {canQueue && <button type="button"
                 onClick={handleCallNext}
-                disabled={actionLoading || waitingPatients.length === 0}
+                disabled={actionLoading || !!activePatient || waitingPatients.length === 0}
                 aria-busy={actionLoading}
                 className="mt-4 w-full rounded-2xl bg-blue-600 py-4 text-sm font-black text-white shadow-xl shadow-blue-200 transition hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
@@ -1211,7 +1237,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                           <div className="flex items-center gap-2 shrink-0">
                             {canQueue && <button type="button"
                               onClick={() => handleUpdateStatus(patient.id, "call")}
-                              disabled={actionLoading}
+                              disabled={actionLoading || !!activePatient}
                               className="min-h-11 w-full sm:w-auto disabled:opacity-50 rounded-xl border border-blue-200 bg-blue-50/60 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                             >
                               {t("doctor.btnCallNow")}

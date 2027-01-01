@@ -481,7 +481,22 @@ def _durations_by_room(db: Session, service_code: str | None = None) -> dict:
 
 
 def _snapshot_payload(db: Session, service_code: str, now: datetime, claims=None) -> dict:
-    rooms = db.query(Room).filter(Room.is_active == True).all()  # noqa: E712
+    query = db.query(Room).filter(Room.is_active.is_(True))
+    counts = {}
+    if room_catalog.enabled():
+        service_code = _normalize_service(service_code)
+        # Keep occupied legacy rooms reachable until their last patient leaves.
+        occupied = db.query(Assignment.room_id).join(Patient, Patient.id == Assignment.patient_id).filter(
+            Assignment.status == 'active', Patient.created_at >= _today_start_utc(),
+            Patient.status.in_(('waiting', 'called', 'consulting')))
+        codes = [code for code, entry in room_catalog.OPD.items() if entry[0] == service_code]
+        query = query.filter(Room.department_code == service_code,
+                             Room.code.in_(codes) | Room.id.in_(occupied))
+        if claims and (not operations.enabled() or claims['role'] != 'staff'
+                       or operations.department_code(db, claims) == service_code):
+            counts['unassigned_count'] = db.query(Patient.id).filter(
+                _needs_room(db), Patient.department == service_code).count()
+    rooms = query.order_by(Room.id).all()
     durations_by_room = _durations_by_room(db, _normalize_service(service_code))
     ctx = _summary_context(db, [r.id for r in rooms], now)
     summaries = [_room_summary(db, room, service_code, now, durations_by_room, ctx=ctx) for room in rooms]
@@ -512,6 +527,7 @@ def _snapshot_payload(db: Session, service_code: str, now: datetime, claims=None
     for s in summaries:
         s.pop("_last_assigned_ts", None)
     return {
+        **counts,
         "service": service_code,
         "generated_at": _iso(now),
         "recommended_room_code": eligible[0]["code"] if eligible else None,
@@ -848,7 +864,9 @@ def _live_room_row(db: Session, room: Room, now: datetime, durations_by_room: di
 def get_rooms_live(db: Session = Depends(get_db)):
     """Service-less aggregate snapshot keyed by room code for clinic maps."""
     now = _utcnow()
-    rooms = db.query(Room).filter(Room.is_active == True).all()  # noqa: E712
+    rooms = db.query(Room).filter(Room.is_active.is_(True)).all()
+    if room_catalog.enabled():
+        rooms = [room for room in rooms if room_catalog.matches(room, room.department_code)]
     durations_by_room = _durations_by_room(db)  # global, once for all rooms
     ctx = _summary_context(db, [r.id for r in rooms], now)
     return {
@@ -1423,6 +1441,8 @@ def record_visit_event(patient_id: int, payload: VisitEventCreate, db: Session =
         claims: dict = Depends(require_role(*STAFF))):
     patient = _get_patient_or_404(db, patient_id)
     assignment = _active_assignment(db, patient.id)
+    if room_catalog.enabled() and payload.type == 'consult' and claims.get('role') != 'staff':
+        operations.deny()
     if payload.desk_call:
         if (payload.type != 'call' or not payload.room_id or not payload.expected_assignment_id
                 or payload.expected_room_version is None or not (payload.idempotency_key or '').strip()):

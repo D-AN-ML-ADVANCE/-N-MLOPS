@@ -146,6 +146,49 @@ def run(browser):
     page.goto(origin + '/reception/twin')
     expect(page.locator('article').filter(has_text='P101')).to_contain_text('Ready', ignore_case=True)
     expect(page.locator(f'a[href="{link}"]')).to_have_count(0)
+    expect(page.locator('article')).to_have_count(4)
+    page.locator('#twin-service').select_option('cardiology')
+    expect(page.locator('article').filter(has_text='B04')).to_have_count(1)
+    expect(page.locator('article')).to_have_count(4)
+    from models.patient import Patient
+    visits = [post('/rooms/visits', dict(name='QA Visit', phone=f'91000300{i:02}', age=34,
+              service='general', priority='regular', idempotency_key=f'visit-test-{i}'), headers)['id']
+              for i in range(4)]
+    with fixture.main.SessionLocal.begin() as db:
+        for i, pid in enumerate(visits):
+            db.get(Patient, pid).status = 'waiting' if i else 'consulting'
+    page.goto(origin + '/doctor/room?service=cardiology')
+    expect(page.locator('#doctor-room-select')).to_contain_text('B04')
+    page.locator('#doctor-service').select_option('general')
+    expect(page.locator('[data-unassigned]')).to_contain_text('3')
+    page.goto(origin + '/doctor')
+    page.get_by_role('button', name='General Medicine', exact=True).click()
+    expect(page.get_by_text('Call Now', exact=True).first).to_be_disabled()
+    expect(page.get_by_text('Complete Consultation', exact=False)).to_have_count(0)
+    assert not errors, errors
+    page.close()
+    login = post('/auth/staff-login', {'employee_code': os.environ['STAFF_CODE'], 'pin': os.environ['STAFF_PIN']})
+    page = browser.new_page(locale='en-US', service_workers='block', viewport={'width':390,'height':850})
+    page.set_default_timeout(10000)
+    page.route('**/*', local)
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    session = json.dumps(dict(role='staff', name='QA', token=login['access_token']))
+    page.add_init_script(f'localStorage.setItem("queueless.portal", {json.dumps(session)})')
+    page.goto(origin + '/doctor')
+    page.get_by_role('button', name='General Medicine', exact=True).click()
+    page.get_by_text('Complete Consultation', exact=False).click()
+    with page.expect_response(lambda r: r.url.endswith(f'/patients/{visits[0]}/complete')) as result:
+        page.locator('[role=group] button').first.click()
+    assert result.value.status == 200
+    expect(page.get_by_text('Call Next Patient', exact=False)).to_be_enabled()
+    page.goto(origin + '/reception?service=general')
+    page.locator(f'[data-ticket-id="{visits[1]}"]').click()
+    with page.expect_response(lambda r: r.url.endswith('/rooms/assignments')) as result:
+        page.locator('[data-dispatch-room="P101"]').get_by_text('Send here').click()
+    assert result.value.status in (200, 201)
+    page.goto(origin + '/reception/twin')
+    expect(page.locator('dl dd').first).to_have_text('2')
+    expect(page.locator('dl dd').nth(1)).to_have_text('1')
     assert not errors, errors
     page.close()
     print('PASS legacy room recovery, twin link, ICT, overlap and check-in')

@@ -58,6 +58,7 @@ export type RoomSummary = {
 };
 
 export type RoomSnapshot = {
+  unassigned_count?: number;
   forecast?: { version: number; minutes: number; fallback: boolean };
   service: string;
   generated_at: string;

@@ -1887,6 +1887,12 @@ def get_patients(
     # selected and returned as a plain dict so FastAPI serializes the
     # same JSON without hydrating entities.
     _cols = [c for c in Patient.__table__.columns]
+    if today and department and (room_catalog.enabled() or operations.enabled()):
+        from models.room_twin import Assignment, Room
+        active_code = (db.query(Room.code).join(Assignment, Assignment.room_id == Room.id)
+                       .filter(Assignment.patient_id == Patient.id, Assignment.status == 'active')
+                       .correlate(Patient).limit(1).scalar_subquery())
+        _cols.append(active_code.label('assigned_room_code'))
     query = db.query(*_cols)
 
     if today:
@@ -2094,6 +2100,15 @@ def call_patient(
         return _call_patient_locked(patient_id, db)
 
 
+def _department_lane(db):
+    # Assigned tickets have independent room occupancy and ordering.
+    if not (room_catalog.enabled() or operations.enabled()):
+        return True
+    from models.room_twin import Assignment
+    return ~db.query(Assignment.id).filter(
+        Assignment.patient_id == Patient.id, Assignment.status == 'active').exists()
+
+
 def _call_patient_locked(patient_id: int, db: Session):
 
     patient = get_patient_or_404(db, patient_id)
@@ -2109,6 +2124,7 @@ def _call_patient_locked(patient_id: int, db: Session):
             Patient.department == patient.department,
             Patient.status.in_(("called", "consulting")),
             Patient.created_at >= today_start_utc(),
+            _department_lane(db),
             Patient.id != patient.id
         )
         .first()
@@ -2141,6 +2157,8 @@ def consult_patient(
         operations.require_unassigned(db, patient_id)
 
     patient = get_patient_or_404(db, patient_id)
+    if room_catalog.enabled() and claims.get('role') != 'staff':
+        operations.deny()
     require_today(patient, "start a consultation for")
     return transition_status(
         db, patient, ("called", "consulting"), "consulting", "start a consultation for"
@@ -2330,10 +2348,7 @@ def call_next_patient(
 
 
 def _call_next_patient_locked(department: str, db: Session):
-    from models.room_twin import Assignment
-    in_department_queue = (~db.query(Assignment.id).filter(
-        Assignment.patient_id == Patient.id, Assignment.status == 'active').exists()
-        if operations.enabled() else True)
+    in_department_queue = _department_lane(db)
     dept = department.strip().lower()  # Loop9-D
     today_start = today_start_utc()
 
@@ -2344,6 +2359,7 @@ def _call_next_patient_locked(department: str, db: Session):
     room_owner = (
         db.query(Patient)
         .filter(
+            in_department_queue,
             Patient.department == dept,
             Patient.status.in_(("called", "consulting")),
             Patient.created_at >= today_start,

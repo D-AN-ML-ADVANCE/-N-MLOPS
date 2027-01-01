@@ -1,5 +1,8 @@
 "use client";
 
+import Link from 'next/link';
+import { clinicDepartment } from '@/lib/clinic-shared';
+import { DEPARTMENT_KEYS } from '@/lib/i18n';
 import RoomDutyHint from "@/components/RoomDutyHint";
 import { roomName } from "@/lib/rooms";
 import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/PortalGuard";
@@ -51,14 +54,21 @@ const POSITION_STATUS_KEYS: Record<string, TranslationKey> = {
   closed: "rooms.status.closed",
 };
 
+const services = Array.from(new Set(clinicDepartment.values()));
+
 export default function DoctorRoomPage() {
-  return <PortalGuard access="staff"><Workspace /></PortalGuard>;
+  const [service, setService] = useState('general');
+  useEffect(() => {
+    const requested = new URLSearchParams(location.search).get('service');
+    if (requested && services.includes(requested)) setService(requested);
+  }, []);
+  return <PortalGuard access="staff"><Workspace key={service} service={service} onService={setService} /></PortalGuard>;
 }
 
-function Workspace() {
+function Workspace({ service, onService }: { service: string; onService: (s: string) => void }) {
   const ops = usePortalOperations();
   const can = (cap: string) => !ops?.enabled || ops.capabilities.includes(cap);
-  const doctor = can('doctor');
+  const doctor = ops?.role === 'staff' && can('doctor');
   const clinical = can('clinical');
   const queueAccess = can('queue');
   const department = ops?.enabled ? ops.department_code ?? '' : null;
@@ -110,7 +120,7 @@ function Workspace() {
     activeReq.current = controller;
     const selected = selection.current;
     try {
-      const snapshotRequest = getSnapshot(department || 'general', signal).then(snap => {
+      const snapshotRequest = getSnapshot(department || service, signal).then(snap => {
         if (department !== null) {
           snap.rooms = snap.rooms.filter(room => department && room.department_code?.trim().toLowerCase() === department);
         }
@@ -153,7 +163,7 @@ function Workspace() {
         setLoading(false);
       }
     }
-  }, [department]);
+  }, [department, service]);
 
   useEffect(() => {
     mounted.current = true;
@@ -379,6 +389,16 @@ function Workspace() {
         )}
 
         <div>
+          {department === null && <label className="mb-3 block text-sm font-bold text-ink">{t('common.department')}
+            <select id="doctor-service" disabled={busy} className="mt-1 block min-h-11 w-full rounded-xl border border-border bg-surface px-3" value={service} onChange={e => onService(e.target.value)}>
+              {services.map(code => <option key={code} value={code}>{t(DEPARTMENT_KEYS[code])}</option>)}
+            </select>
+          </label>}
+          {!staleError && snapshot && snapshot.unassigned_count != null && <div data-unassigned className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface p-3 text-sm">
+            <strong>{t('reception.awaitingTitle', {n: snapshot.unassigned_count})}</strong>
+            {can('dispatch') && <Link href={'/reception?service=' + encodeURIComponent(snapshot.service) + '#desk-pending'} className="focus-ring inline-flex min-h-11 items-center font-bold text-info underline">{t('rooms.navReception')} →</Link>}
+          </div>}
+          {!doctor && <p className="mb-3 rounded-xl bg-info-surface p-3 text-sm text-ink" role="status">{({vi:'Bắt đầu và kết thúc khám cần tài khoản nhân viên có quyền bác sĩ.',en:'A staff account with doctor access must start and finish consultations.',es:'Se requiere una cuenta médica para iniciar y finalizar la consulta.',fr:'Un compte médecin doit démarrer et terminer la consultation.',hi:'परामर्श शुरू और समाप्त करने के लिए डॉक्टर खाता आवश्यक है।',zh:'开始和结束就诊需要医生权限。'})[locale]}</p>}
           <label htmlFor="doctor-room-select" className="text-xs font-bold text-slate-700">
             {t("doctorRoom.myRoom")}
           </label>

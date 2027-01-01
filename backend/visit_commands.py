@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 import aftercare
 import operations
+import room_catalog
 from models.patient import Patient
 
 TERMINAL_STATUSES = ("completed", "skipped", "cancelled")
@@ -40,6 +41,11 @@ def transition_status(
     the current state.
     """
     require_status(patient, allowed, action)
+    mapped = room_catalog.enabled()
+    if mapped and new_status in ('called', 'consulting', 'completed', 'skipped'):
+        from room_store import active_assignment
+        if active_assignment(db, patient.id):
+            raise HTTPException(409, 'Use the assigned room console for this visit.')
     handoff = None
     if new_status == 'completed' and not operations.enabled():
         # Mirror the room console when a legacy department completes an assigned visit.
@@ -57,6 +63,8 @@ def transition_status(
             {Patient.status: Patient.status}, synchronize_session=False)
         db.refresh(patient)
         require_status(patient, allowed, action)
+        if mapped and new_status in ('called', 'skipped') and active_assignment(db, patient.id):
+            raise HTTPException(409, 'Use the assigned room console for this visit.')
         if new_status == 'called':
             operations.require_unassigned(db, patient.id)
             if not operations.enabled():

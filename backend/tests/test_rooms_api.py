@@ -428,6 +428,35 @@ def test_call_blocked_while_room_holds_another_visit(client):
 # --- UC04: transfer ----------------------------------------------------------
 
 
+def test_mapped_snapshot_separates_department_and_room_visits(client, monkeypatch):
+    import room_catalog
+    from models.patient import Patient
+    _create_room(client, '404', 'general')
+    monkeypatch.setenv('QL_MAP_ROOMS', 'true')
+    with SessionLocal.begin() as session:
+        room_catalog.provision(session)
+    tickets = [_intake(client, f'91000000{i:02d}').json()['id'] for i in range(4)]
+    with SessionLocal.begin() as session:
+        for i, pid in enumerate(tickets):
+            session.get(Patient, pid).status = 'consulting' if not i else 'waiting'
+    snap, room = _snapshot_room(client, 'general', 'P101')
+    assert {r['code'] for r in snap['rooms']} == {'P101', 'B01', 'B02', 'B03'}
+    assert snap['unassigned_count'] == 3 and not snap['eligible_rooms']
+    assert client.put(f'/patients/{tickets[0]}/complete', headers=_role_header(client, 'admin')).status_code == 403
+    staff = _role_header(client, 'staff')
+    assert client.put(f'/patients/{tickets[0]}/complete', headers=staff).status_code == 200
+    _open_checked_in_shift(client, room['room_id'])
+    _, room = _snapshot_room(client, 'general', 'P101')
+    _assign(client, tickets[1], room)
+    snap, room = _snapshot_room(client, 'general', 'P101')
+    assert snap['unassigned_count'] == 2 and room['waiting_count'] == 1
+    patients = client.get('/patients?department=general&today=true', headers=staff).json()
+    assert [r['assigned_room_code'] for r in patients if r['id'] == tickets[1]] == ['P101']
+    assert client.put(f'/patients/{tickets[1]}/call', headers=staff).status_code == 409
+    called = client.put('/patients/call-next?department=general', headers=staff)
+    assert called.status_code == 200 and called.json()['id'] in tickets[2:]
+
+
 def test_mapped_transfer_requires_same_department_and_active_shift(client, monkeypatch):
     import room_catalog
 
@@ -435,7 +464,7 @@ def test_mapped_transfer_requires_same_department_and_active_shift(client, monke
     with SessionLocal.begin() as session:
         room_catalog.provision(session)
     for code in ('P101', 'B04'):
-        _, room = _snapshot_room(client, 'general', code)
+        _, room = _snapshot_room(client, room_catalog.OPD[code][0], code)
         _open_checked_in_shift(client, room['room_id'])
 
     visit = _intake(client, '9100000001').json()
@@ -452,7 +481,7 @@ def test_mapped_transfer_requires_same_department_and_active_shift(client, monke
             'reason': 'load balance', 'idempotency_key': str(uuid.uuid4()),
         })
 
-    _, wrong_department = _snapshot_room(client, 'general', 'B04')
+    _, wrong_department = _snapshot_room(client, "cardiology", "B04")
     _, inactive = _snapshot_room(client, 'general', 'B01')
     assert transfer(wrong_department).status_code == 409
     assert transfer(inactive).status_code == 409

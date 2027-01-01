@@ -11,6 +11,7 @@ import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/Portal
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import RoomDutyHint from '@/components/RoomDutyHint';
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import { DeskTransfer, TransferReceipt, SourceFilter, verifyWaiting, type Reason, type Receipt } from "@/components/DeskTransfer";
@@ -145,6 +146,10 @@ function Workspace({ ops }: { ops: OperationContext }) {
 
   const department = ops.enabled ? ops.department_code ?? '' : null;
   const [service, setService] = useState(department ?? "general");
+  useEffect(() => {
+    const requested = new URLSearchParams(location.search).get('service');
+    if (department === null && requested && isKnownService(requested)) setService(requested);
+  }, [department]);
   // Browsing the dispatch board must not change an unfinished intake.
   const [intakeService, setIntakeService] = useState(department ?? "general");
   const [queues, setQueues] = useState<DispatchQueues>({});
@@ -280,7 +285,9 @@ function Workspace({ ops }: { ops: OperationContext }) {
     if (/^#?\d+$/.test(search)) return visit.token_number === Number(search.replace("#", ""));
     return normalizeSearch(visit.name).includes(search);
   };
-  const visibleAwaiting = search ? awaiting.filter(matches) : awaiting;
+  const [onlyService, setOnlyService] = useState(false);
+  const sameService = awaiting.filter(v => v.service === service);
+  const visibleAwaiting = (onlyService ? sameService : awaiting).filter(matches);
   const selectedVisit =
     visibleAwaiting.find((v) => v.id === selectedVisitId) ??
     (transferVisitRow && transferVisitRow.id === selectedVisitId ? transferVisitRow : null);
@@ -508,7 +515,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
     r.room_id === transferFrom.room_id && r.room_version === transferFrom.room_version) &&
     queues[transferFrom.room_id]?.some(v => v.status === "waiting" && v.id === transferVisitRow.id &&
       v.token_number === transferVisitRow.token_number && v.assignment_id === transferVisitRow.assignment_id);
-  const allRooms = snapshot?.rooms ?? [];
+  const allRooms = snapshot?.service === service ? snapshot.rooms : [];
   const steps = [
     { id: 'desk-pending', label: pendingLabel, count: expired || loadError || loading ? null : awaiting.length },
     ...(canDispatch ? [{ id: 'desk-rooms', label: t('reception.chooseRoom'), count: stale ? null : snapshot?.eligible_rooms.length }] : []),
@@ -808,6 +815,11 @@ function Workspace({ ops }: { ops: OperationContext }) {
                 {query && <button type="button" className="min-h-11 font-semibold text-info" disabled={busy}
                   onClick={() => { setQuery(""); resetMove(); }}>{labels[3]}</button>}
               </div>
+              {department === null && <button type="button" data-filter-service aria-pressed={onlyService}
+                onClick={() => { resetMove(); setOnlyService(!onlyService); }} disabled={busy}
+                className="focus-ring mt-2 min-h-11 rounded-xl border border-border px-3 text-sm font-semibold aria-pressed:bg-primary aria-pressed:text-on-primary">
+                {({vi:'Chỉ khoa đang chọn',en:'Selected department only',fr:'Service sélectionné uniquement',es:'Solo este servicio',hi:'केवल चुना विभाग',zh:'仅显示当前科室'})[locale]} · {sameService.length}/{awaiting.length}
+              </button>}
               {search && <p role="status" className="mt-2 text-sm">{visibleAwaiting.length} / {awaiting.length}</p>}
               {loading && !snapshot ? (
                 <div role="status" aria-busy="true" aria-live="polite" className="py-4 space-y-3">
@@ -932,11 +944,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
                             {t("reception.sendHere")}
                           </button>
                           {!!queues[room.room_id]?.length && <a href="#desk-move" className="self-center text-xs font-bold underline">{vi ? "Xem lượt để chuyển" : "View transfers"}</a>}
-                          {!room.eligible && (
-                            <span className="self-center text-[11px] font-semibold text-ink-subtle">
-                              {room.supports_service === false ? (vi ? "Không thực hiện dịch vụ này" : "Service not offered") : !room.has_active_shift ? (vi ? "Chưa có ca đang mở" : "No active shift") : !room.accepts_new ? (vi ? "Tạm dừng nhận lượt" : "Intake paused") : !room.staff_checked_in ? (vi ? "Chưa xác nhận người trực" : "Staff not checked in") : t("reception.notReady")}
-                            </span>
-                          )}
+                          {!room.eligible && <RoomDutyHint room={room} serviceFilter />}
                         </div>
                       </div>
                     );
