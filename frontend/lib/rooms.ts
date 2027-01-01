@@ -1,5 +1,14 @@
 "use client";
 
+// Persist only routing context, never a patient, token, or clinical draft.
+export function rememberRoomFilter(service: string, roomId?: number | null) {
+  const url = new URL(window.location.href);
+  url.searchParams.set('service', service);
+  if (roomId == null) url.searchParams.delete('room');
+  else url.searchParams.set('room', String(roomId));
+  window.history.replaceState(null, '', url);
+}
+
 /**
  * Thin client for the reception-dispatch API (branch `dieuphoi`).
  *

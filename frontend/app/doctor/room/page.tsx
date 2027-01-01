@@ -1,5 +1,7 @@
 "use client";
 
+import { rememberRoomFilter } from "@/lib/rooms";
+
 import Link from 'next/link';
 import { clinicDepartment } from '@/lib/clinic-shared';
 import { DEPARTMENT_KEYS } from '@/lib/i18n';
@@ -62,7 +64,7 @@ export default function DoctorRoomPage() {
     const requested = new URLSearchParams(location.search).get('service');
     if (requested && services.includes(requested)) setService(requested);
   }, []);
-  return <PortalGuard access="staff"><Workspace key={service} service={service} onService={setService} /></PortalGuard>;
+  return <PortalGuard access="staff"><Workspace key={service} service={service} onService={code => { rememberRoomFilter(code); setService(code); }} /></PortalGuard>;
 }
 
 function Workspace({ service, onService }: { service: string; onService: (s: string) => void }) {
@@ -142,7 +144,8 @@ function Workspace({ service, onService }: { service: string; onService: (s: str
       ]);
       if (signal.aborted) return;
       if (selected === undefined && snap.rooms.length) {
-        selection.current = snap.rooms[0].room_id;
+        const requested = Number(new URLSearchParams(location.search).get('room'));
+        selection.current = snap.rooms.find(r => r.room_id === requested)?.room_id ?? snap.rooms[0].room_id;
         setRoomId(selection.current);
       }
       const target = selection.current;
@@ -414,6 +417,7 @@ function Workspace({ service, onService }: { service: string; onService: (s: str
               activeReq.current?.abort();
               activeReq.current = null;
               selection.current = raw && snapshot?.rooms.some(room => room.room_id === next) ? next : null;
+              rememberRoomFilter(department || service, selection.current);
               setRoomId(selection.current);
               setLoading(true);
               setStaleError(null);

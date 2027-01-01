@@ -1,5 +1,7 @@
 "use client";
 
+import { rememberRoomFilter } from "@/lib/rooms";
+
 import RoomDutyHint from "@/components/RoomDutyHint";
 import { roomName } from "@/lib/rooms";
 import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/PortalGuard";
@@ -78,6 +80,10 @@ function Workspace() {
   const hospital = role === "hospital";
   const admin = role === "admin";
   const [service, setService] = useState("general");
+  useEffect(() => {
+    const code = new URLSearchParams(location.search).get('service');
+    if (code && SERVICE_OPTIONS.some(o => o.code === code)) setService(code);
+  }, []);
   const [latest, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState<FailureState | null>(null);
@@ -111,6 +117,10 @@ function Workspace() {
 
   useEffect(() => {
 
+    setLoading(true);
+    setFailure(null);
+    setLastRefreshed(null);
+    setStreaming(false);
     void refresh();
 
     // Prefer the live SSE stream; fall back to 5s polling if it errors
@@ -140,6 +150,10 @@ function Workspace() {
       {
         onFrame: (snap) => {
           if (abort.signal.aborted) return;
+          if (snap.service !== service) return;
+          // A slower REST response must not overwrite a newer live frame.
+          refreshSeq.current += 1;
+          inFlight.current = null;
           stopPolling();
           setStreamingState(true);
           setSnapshot(snap);
@@ -232,7 +246,7 @@ function Workspace() {
             <select
               id="twin-service"
               value={service}
-              onChange={(e) => setService(e.target.value)}
+              onChange={(e) => { rememberRoomFilter(e.target.value); setService(e.target.value); }}
               className="ml-2 min-h-11 rounded-xl border border-border bg-surface px-3 py-2 text-xs font-semibold focus:border-blue-500 focus:outline-none"
             >
               {SERVICE_OPTIONS.map((o) => (

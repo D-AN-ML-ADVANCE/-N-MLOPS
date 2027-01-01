@@ -1,5 +1,7 @@
 "use client";
 
+import { rememberRoomFilter } from "@/lib/rooms";
+
 import OperationsDesk from "@/components/OperationsDesk";
 import { type OperationContext } from "@/components/OperationContext";
 
@@ -145,10 +147,14 @@ function Workspace({ ops }: { ops: OperationContext }) {
   const canPrioritize = staffCan("priority");
 
   const department = ops.enabled ? ops.department_code ?? '' : null;
-  const [service, setService] = useState(department ?? "general");
+  const [service, selectService] = useState(department ?? "general");
+  function setService(code: string) {
+    if (department === null && isKnownService(code)) rememberRoomFilter(code);
+    selectService(code);
+  }
   useEffect(() => {
     const requested = new URLSearchParams(location.search).get('service');
-    if (department === null && requested && isKnownService(requested)) setService(requested);
+    if (department === null && requested && isKnownService(requested)) selectService(requested);
   }, [department]);
   // Browsing the dispatch board must not change an unfinished intake.
   const [intakeService, setIntakeService] = useState(department ?? "general");

@@ -148,6 +148,8 @@ def run(browser):
     expect(page.locator(f'a[href="{link}"]')).to_have_count(0)
     expect(page.locator('article')).to_have_count(4)
     page.locator('#twin-service').select_option('cardiology')
+    page.reload()
+    expect(page.locator('#twin-service')).to_have_value('cardiology')
     expect(page.locator('article').filter(has_text='B04')).to_have_count(1)
     expect(page.locator('article')).to_have_count(4)
     from models.patient import Patient
@@ -160,6 +162,9 @@ def run(browser):
     page.goto(origin + '/doctor/room?service=cardiology')
     expect(page.locator('#doctor-room-select')).to_contain_text('B04')
     page.locator('#doctor-service').select_option('general')
+    page.locator('#doctor-room-select').select_option(str(ids['B02']))
+    page.reload()
+    expect(page.locator('#doctor-room-select')).to_have_value(str(ids['B02']))
     expect(page.locator('[data-unassigned]')).to_contain_text('3')
     page.goto(origin + '/doctor')
     page.get_by_role('button', name='General Medicine', exact=True).click()
@@ -182,6 +187,11 @@ def run(browser):
     assert result.value.status == 200
     expect(page.get_by_text('Call Next Patient', exact=False)).to_be_enabled()
     page.goto(origin + '/reception?service=general')
+    service_filter = page.locator('#desk-pending select[aria-label]').first
+    service_filter.select_option('cardiology')
+    page.reload()
+    expect(service_filter).to_have_value('cardiology')
+    service_filter.select_option('general')
     page.locator(f'[data-ticket-id="{visits[1]}"]').click()
     with page.expect_response(lambda r: r.url.endswith('/rooms/assignments')) as result:
         page.locator('[data-dispatch-room="P101"]').get_by_text('Send here').click()
@@ -189,6 +199,27 @@ def run(browser):
     page.goto(origin + '/reception/twin')
     expect(page.locator('dl dd').first).to_have_text('2')
     expect(page.locator('dl dd').nth(1)).to_have_text('1')
+    page.on('dialog', lambda dialog: dialog.accept())
+    def event(button, expected):
+        with page.expect_response(lambda r: r.url.endswith(f'/rooms/visits/{visits[1]}/events')) as response:
+            button.click()
+        assert response.value.ok, response.value.status
+        with fixture.main.SessionLocal() as db:
+            actual = db.get(Patient, visits[1]).status
+            assert actual == expected, (actual, expected)
+        print('PASS browser -> API -> DB', expected)
+
+    page.goto(origin + '/reception?service=general')
+    event(page.locator('[data-desk-call="P101"]'), 'called')
+    page.goto(origin + '/doctor/room?service=general')
+    page.locator('#doctor-room-select').select_option(str(target))
+    event(page.get_by_role('button', name='Start consultation'), 'consulting')
+    page.reload()
+    page.locator('#doctor-room-select').select_option(str(target))
+    event(page.get_by_role('button', name='Complete & free room'), 'completed')
+    page.goto(origin + '/reception/twin?service=general')
+    expect(page.locator('dl dd').first).to_have_text('2')
+    expect(page.locator('dl dd').nth(1)).to_have_text('0')
     assert not errors, errors
     page.close()
     print('PASS legacy room recovery, twin link, ICT, overlap and check-in')
