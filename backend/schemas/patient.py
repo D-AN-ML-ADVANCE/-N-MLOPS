@@ -5,7 +5,8 @@ from pydantic import BaseModel, Field, StrictBool
 
 from enum import Enum
 
-from phone_numbers import PatientPhone
+from phone_numbers import PatientPhone, email_only
+from pydantic import model_validator
 
 
 class Department(str, Enum):
@@ -46,7 +47,13 @@ class PatientCreate(BaseModel):
     additional_member: StrictBool = False
     name: str = Field(..., min_length=1, max_length=120)
     age: int = Field(..., ge=1, le=120)
-    phone: PatientPhone | Annotated[str, Field(pattern=r"^em_[a-f0-9]{64}$")]
+    phone: PatientPhone | Annotated[str, Field(pattern=r"^em_[a-f0-9]{64}$")] | None = None
+
+    @model_validator(mode="after")
+    def legacy_owner(self):
+        if not email_only() and (not self.phone or self.phone.startswith("em_")):
+            raise ValueError("Missing or invalid mobile number")
+        return self
     department: Department
     symptoms: str | None = Field(default=None, max_length=1000)
     priority: Literal["regular"] | None = None

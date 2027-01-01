@@ -30,8 +30,11 @@ def test_new_mailbox(client, mail):
     headers = {'Authorization':'Bearer '+session['patient_token']}
     visit = dict(name='Fixture',age=24,department='general',phone=session['phone'])
     assert client.post('/patients',json=dict(visit,phone=mailbox_owner('second@example.org')),headers=headers).status_code == 403
+    assert client.get('/patients/by-phone/9000000001').status_code == 410
+    del visit['phone']
     response = client.post('/patients',json=visit,headers=headers)
     assert response.status_code == 201, response.text
+    assert response.json()['phone'] == session['phone']
     assert client.get('/patients/mine/active',headers=headers).json()[0]['id']==response.json()['id']
 
 

@@ -22,18 +22,21 @@ def capture(channel, code):
         f.write(channel + ' ' + code + chr(10))
     return True
 
+if main.email_only():
+    main.OTP_RESEND_SECONDS = 1  # accelerated clock for independent browser sessions
 main.sms_provider = lambda: 'infobip'
 main.sms_prefixes = lambda: ['+84']
 main.infobip_trial.trial_mode = lambda: False
 main.firebase_web = lambda: dict(prefixes=['+84'],apiKey='fixture',projectId='fixture',appId='fixture')
 main.send_sms = lambda phone, code: capture('sms', code)
 main.resend_mail.enabled = lambda: True
-main.resend_mail.send = lambda email, code: email == 'patient@example.org' and capture('mail', code)
+main.resend_mail.send = lambda email, code: email in ('patient@example.org','other@example.org') and capture('mail', code)
 uvicorn.run(main.app,host='127.0.0.1',port=int(sys.argv[1]),access_log=False,log_level='warning')
 '''
 
 
 def run(browser, api, outbox):
+    submitted = []
     def local(route):
         request = route.request
         url = urlsplit(request.url)
@@ -41,6 +44,10 @@ def run(browser, api, outbox):
             return route.continue_()
         if url.hostname not in ('127.0.0.1', 'queueless-api-tpwt.onrender.com'):
             return route.abort()
+        if 'text/event-stream' in request.headers.get('accept', ''):
+            return route.abort()  # don't buffer a long-lived stream with route.fetch
+        if request.method == 'POST':
+            submitted.append((url.path, request.post_data_json))
         response = route.fetch(url=api + url.path.removeprefix('/api') + ('?' + url.query if url.query else ''), max_redirects=0)
         route.fulfill(response=response, headers={**response.headers, 'access-control-allow-origin': SITE})
 
@@ -57,6 +64,61 @@ def run(browser, api, outbox):
 
     def code():
         return outbox.read_text().splitlines()[-1].split()[1]
+
+    if os.getenv('QA_EMAIL_ONLY') == '1':
+        page = browser.new_page(viewport={'width':390,'height':844}, locale='en-US', service_workers='block')
+        page.route('**/*', local)
+        page.goto(SITE + '/register')
+        page.wait_for_url('**/verify')
+        page.fill('input[type=email]', 'patient@example.org')
+        expect(page.locator('input[type=tel],#phone-country')).to_have_count(0)
+        page.click('button[type=submit]')
+        page.wait_for_selector('input[name=code]')
+        page.fill('input[name=code]', code())
+        page.click('button[type=submit]')
+        page.wait_for_url('**/register')
+        page.reload()
+        expect(page.locator('form').first).to_be_visible()
+        assert 'em_' not in page.locator('body').inner_text()
+        page.fill('#name', 'Email Fixture')
+        page.fill('#age', '34')
+        page.locator('input[value=unsure]').check()
+        page.locator('#register-form button[type=submit]').click()
+        page.wait_for_url('**/queue/*')
+        ticket = page.url
+        assert urlsplit(ticket).path.split('/')[-1].isdigit(), ticket
+        expect(page.locator('body')).to_contain_text('Email Fixture')
+        assert 'em_' not in page.locator('body').inner_text()
+        assert any(path == '/patients' for path, data in submitted)
+        page.unroute_all(behavior='wait')
+        page.context.close()
+
+        for address in ['other@example.org', 'patient@example.org']:
+            page = browser.new_page(viewport={'width':1280,'height':840}, locale='en-US', service_workers='block')
+            page.route('**/*', local)
+            page.goto(SITE + '/check-token')
+            page.wait_for_url('**/verify?next=/check-token')
+            page.fill('input[type=email]', address)
+            page.click('button[type=submit]')
+            page.wait_for_selector('input[name=code]')
+            page.fill('input[name=code]',code())
+            page.click('button[type=submit]')
+            if address.startswith('other'):
+                page.wait_for_url('**/register?visits=1')
+                expect(page.locator('a[href="/register"]').first).to_be_visible()
+                expect(page.locator('body')).not_to_contain_text('Email Fixture')
+            else:
+                page.wait_for_url(ticket)
+                expect(page.locator('body')).to_contain_text('Email Fixture')
+                page.reload()
+                expect(page.locator('body')).to_contain_text('Email Fixture')
+            assert 'em_' not in page.locator('body').inner_text()
+            page.unroute_all(behavior='wait')
+            page.context.close()
+        assert all('phone' not in data for path,data in submitted if path in ('/patients','/auth/email/login/request','/auth/email/login/verify'))
+        assert [line.split()[0] for line in outbox.read_text().splitlines()] == ['mail'] * 3
+        print('PASS first email, registration, other mailbox isolated, ticket recovered after fresh OTP + reload')
+        return
 
     page = fresh()
     page.locator('input[value=sms]').check()
@@ -91,14 +153,16 @@ with tempfile.TemporaryDirectory() as tmp:
     source = Path(__file__).resolve().parents[1] / 'backend'
     for file in source.glob('*.py'):
         shutil.copy(file, root)
-    for directory in ('models', 'schemas', 'demo_data'):
-        shutil.copytree(source / directory, root / directory)
+    for directory in ('models', 'schemas', 'demo_data', 'domain'):
+        if (source / directory).is_dir():
+            shutil.copytree(source / directory, root / directory)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     api = 'http://127.0.0.1:' + str(port)
     server = subprocess.Popen([os.environ['QA_API_PYTHON'], '-c', SERVER, str(port)], cwd=root,
-        env=dict(APP_ENV='test', OTP_DEBUG='false', FRONTEND_ORIGINS=SITE, DATABASE_URL='sqlite:///' + str(root / 'fixture.db')))
+        env=dict(APP_ENV='test', OTP_DEBUG='false', PATIENT_EMAIL_ONLY='true' if os.getenv('QA_EMAIL_ONLY') == '1' else 'false',
+                 PATIENT_MAILBOX_KEY=os.urandom(32).hex(), FRONTEND_ORIGINS=SITE, DATABASE_URL='sqlite:///' + str(root / 'fixture.db')))
     try:
         for _ in range(100):
             try:

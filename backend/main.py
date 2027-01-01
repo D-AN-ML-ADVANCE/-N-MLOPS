@@ -1651,10 +1651,17 @@ def create_patient(
 
 
 def _create_patient_locked(patient, claims, db):
+    if email_only():
+        owner = claims.get("phone", "")
+        if not isinstance(owner, str) or not owner.startswith("em_"):
+            raise HTTPException(403, "Sign in with email before registering.")
+        # Existing clients can still send the account key, but cannot select another owner.
+        if patient.phone is None:
+            patient = patient.model_copy(update={"phone": owner})
     if claims.get("phone") != patient.phone:
         raise HTTPException(
             status_code=403,
-            detail="This OTP session belongs to a different mobile number.",
+            detail="This OTP session belongs to a different account.",
         )
     dept_code = patient.department.value.lower() if hasattr(patient.department, "value") else str(patient.department).lower()
 
@@ -2009,6 +2016,8 @@ def get_patient_by_phone(
     db: Session = Depends(get_db)
 ):
 
+    if email_only():
+        raise HTTPException(410, "Sign in with email and use /patients/mine/active.")
     # Prefer a visit that is still live over historical records. "Live" means
     # today's hospital day — a stuck waiting/called row from a previous day
     # must not hijack the patient's session or block a new registration.
