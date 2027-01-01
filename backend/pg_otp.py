@@ -103,7 +103,7 @@ class PgOtpStore:
                         generation=challenge.generation, ready=False).filter(Challenge.expires > func.now()).update(
                             {'ready': True, 'sid': sid}, synchronize_session=False))
 
-    def verify(self, phone, code, destination=None):
+    def verify(self, phone, code, destination=None, *, retry_after=0):
         key = digest(self.scope, phone)
         with SessionLocal.begin() as db:
             row = db.get(Challenge, key, with_for_update=True)
@@ -123,6 +123,9 @@ class PgOtpStore:
             if sid:
                 row.checking = True
             elif row.proof and hmac.compare_digest(row.proof, digest(generation, code)):
+                if retry_after:  # Roll back the attempt; leave the matched OTP usable.
+                    raise HTTPException(429, 'Wait before starting a new verification.',
+                                        headers={'Retry-After': str(retry_after)})
                 db.delete(row)
                 return
         if not sid:

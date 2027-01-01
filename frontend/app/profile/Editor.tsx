@@ -123,6 +123,11 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
 
   useEffect(() => { void run(); }, [run]);
   useEffect(() => {
+    if (profile?.email && window.location.hash === '#pin-reset') {
+      document.getElementById('pin-reset')?.focus();
+    }
+  }, [profile?.email]);
+  useEffect(() => {
     if (!profile?.has_photo) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -197,7 +202,7 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
         </form>}
         {profile.email && deletion('email', l.removeEmail)}
       </section>
-      {role !== 'patient' && profile.email && <section className={card}>
+      {role !== 'patient' && profile.email && <section id="pin-reset" tabIndex={-1} className={card}>
         <h2 className="text-lg font-bold">{sec.reset}</h2>
         <p>{sec.hint}</p>
         <p className="break-words">{profile.email}</p>

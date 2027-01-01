@@ -133,6 +133,13 @@ def send_staff_sms(destination, code):
     raise HTTPException(503, UNAVAILABLE)
 
 
+def retry_after(state, now):
+    if not state:
+        return 0
+    delay = TTL if state.attempts >= 5 and not state.used else 60
+    return max(0, state.issued + delay - now)
+
+
 def begin(db, user, revision, factor, firebase_config=None):
     if factor.method == 'firebase' and (not firebase_config or not factor.value.startswith(tuple(firebase_config['prefixes']))):
         raise HTTPException(503, UNAVAILABLE)
@@ -147,10 +154,12 @@ def begin(db, user, revision, factor, firebase_config=None):
         db.add(Challenge(user_id=uid, **values))
     else:
         # Exhausted attempts stay locked for the full challenge lifetime, even after a new PIN submission.
-        delay = TTL if state.attempts >= 5 and not state.used else 60
+        wait = retry_after(state, now)
         if not state.used and state.issued + TTL > now:
             values['attempts'] = state.attempts
-        if state.issued + delay > now or not db.query(Challenge).filter_by(
+        if wait:
+            raise HTTPException(429, 'Wait before starting a new verification.', headers={'Retry-After': str(wait)})
+        if not db.query(Challenge).filter_by(
                 user_id=uid, key=state.key, attempts=state.attempts).update(values, synchronize_session=False):
             raise HTTPException(429, 'Wait before starting a new verification.')
     try:

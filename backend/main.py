@@ -587,7 +587,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Operations-Policy"],
+    expose_headers=["X-Operations-Policy", "Retry-After"],
 )
 
 
@@ -961,7 +961,7 @@ class OtpStore:
             challenge.accepted = True
             return True
 
-    def verify(self, phone: str, code: str, destination: str | None = None) -> None:
+    def verify(self, phone: str, code: str, destination: str | None = None, *, retry_after: int = 0) -> None:
         """Raise HTTPException unless the code matches and is still valid."""
         now = datetime.now(timezone.utc)
         with self._lock:
@@ -986,6 +986,10 @@ class OtpStore:
                 if not entry.code or not hmac.compare_digest(entry.code, code):
                     remaining = OTP_MAX_ATTEMPTS - entry.attempts
                     raise HTTPException(400, f"Incorrect OTP. {remaining} attempt(s) remaining.")
+                if retry_after:
+                    entry.attempts -= 1
+                    raise HTTPException(429, 'Wait before starting a new verification.',
+                                        headers={'Retry-After': str(retry_after)})
                 self._entries.pop(phone, None)
                 return
             entry.checking = True

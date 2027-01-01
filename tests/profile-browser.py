@@ -35,15 +35,27 @@ Image.new('RGB', (60, 80), 'blue').save(image, format='PNG')
 
 def local(route):
     req = route.request
-    if not req.url.startswith(origin + '/'):
-        return route.abort()
-    if not req.url.startswith(origin + '/api/'):
+    cors = {'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true',
+            'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+            'access-control-allow-headers': 'authorization, content-type',
+            'access-control-expose-headers': 'Retry-After'}
+    if req.url.startswith('https://queueless-api-tpwt.onrender.com/'):
+        path = req.url.removeprefix('https://queueless-api-tpwt.onrender.com')
+    elif req.url.startswith(origin + '/api/'):
+        path = req.url[len(origin):]
+    elif req.url.startswith(origin + '/'):
         return route.continue_()
+    else:
+        return route.abort()
+    if req.method == 'OPTIONS':
+        return route.fulfill(status=204, headers=cors)
     headers = {k: v for k, v in req.headers.items() if k in ('authorization', 'content-type')}
-    r = client.request(req.method, req.url[len(origin):], headers=headers, content=req.post_data_buffer)
+    r = client.request(req.method, path, headers=headers, content=req.post_data_buffer)
     if r.status_code >= 400:
         print(req.method, urlsplit(req.url).path, r.status_code, flush=True)
-    route.fulfill(status=r.status_code, body=r.content, content_type=r.headers.get('content-type'))
+    if 'retry-after' in r.headers:
+        cors['retry-after'] = r.headers['retry-after']
+    route.fulfill(status=r.status_code, headers=cors, body=r.content, content_type=r.headers.get('content-type'))
 
 
 def editor(page, role):
@@ -51,7 +63,7 @@ def editor(page, role):
     name.fill('Owner ' + role)
     page.fill('[name=address]', 'Street 1\nCity')
     with page.expect_response('**/profile/me') as saved:
-        page.locator('form:has([name=display_name]) button').click()
+        page.locator('form:has([name=display_name]) button:not([type=button])').click()
     assert saved.value.status == 200
     expect(name).to_be_enabled()
     page.reload()
@@ -76,7 +88,13 @@ with fixture.TestClient(app.app) as client, sync_playwright() as pw:
             page.on('pageerror', lambda exc, errors=errors: errors.append(str(exc)))
             page.goto(origin + '/login/' + role)
             if mode == 'register':
+                if role != 'admin':
+                    expect(page.locator('#staff-email')).to_have_count(0)
                 page.locator('#section-login-form button[aria-pressed]').nth(2).click()
+                if role != 'admin':
+                    expect(page.locator('#pin')).to_have_count(0)
+                    expect(page.locator('a[href="/activate"]').first).to_be_visible()
+                    page.locator('[data-link-existing]').click()
             else:
                 page.get_by_text('Forgot PIN?', exact=True).click()
             page.fill('#employee-code', code)
@@ -108,7 +126,8 @@ with fixture.TestClient(app.app) as client, sync_playwright() as pw:
                 with fixture.SessionLocal.begin() as db:
                     db.query(staff_mfa.Challenge).delete()
             else:
-                page.wait_for_url('**/profile?as=portal')
+                page.wait_for_url('**/profile?as=portal#pin-reset')
+                expect(page.locator('#pin-reset')).to_be_focused()
                 reset = page.locator('section:has(h2:text-is("Reset PIN"))')
                 reset.locator('button').first.click()
                 reset.locator('[name=code]').wait_for()

@@ -195,6 +195,8 @@ def change(user_id: int, payload: Action, claims: dict = admin, db: Session = db
     if payload.action == 'rooms':
         grant.rooms = ','.join(sorted(set(payload.rooms)))
     elif payload.action == 'reset':
+        from profile_email import preserve_verified_mailbox
+        preserve_verified_mailbox(db, user, grant.revision)
         result['pin'] = issue_pin()
         user.pin_hash = hash_pin(result['pin'])
         grant.revision += 1

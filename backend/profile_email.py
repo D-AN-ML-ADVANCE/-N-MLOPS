@@ -133,6 +133,21 @@ def reset_target(db, claims, *, lock=False):
     return user, profile, grant, address, binding
 
 
+def preserve_verified_mailbox(db, user, revision):
+    """Caller locks the employee and rotates only the PIN in this transaction."""
+    profile = db.query(PersonalProfile).filter_by(
+        owner=f'employee:{user.id}', user_id=user.id).with_for_update().first()
+    if not profile or not profile.staff_mailbox or not profile.email_sealed:
+        return
+    try:
+        factor = staff_mfa.factor_for(user.employee_code, user.role, db, user.id)
+    except HTTPException:
+        return  # Never rebind an unverifiable identity.
+    if factor and factor.method == 'totp' and profile.login_generation == generation(
+            user.id, user.role, revision, factor.tag):
+        profile.login_generation = generation(user.id, user.role, revision + 1, factor.tag)
+
+
 def routes(store, throttle, ttl, cooldown):
     router = APIRouter()
     enroll = store('profile-enroll')
@@ -189,9 +204,10 @@ def routes(store, throttle, ttl, cooldown):
         if not target:
             raise HTTPException(400, 'Invalid or expired code')
         binding = target[-1]
+        wait = staff_mfa.retry_after(db.get(staff_mfa.Challenge, target[0].id), int(time.time()))
         db.close()
         login.verify(digest('login-pair', payload.employee_code.upper(), payload.portal, payload.email),
-                     payload.code, binding)
+                     payload.code, binding, retry_after=wait)
         # Serialize with removal/reset, including the gap while the OTP was consumed.
         target = staff_target(db, payload, lock=True)
         if not target or target[-1] != binding:

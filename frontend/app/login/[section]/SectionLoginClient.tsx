@@ -260,6 +260,17 @@ export default function SectionLoginClient() {
   const emailOtpInput = useRef<HTMLInputElement>(null);
   const viaEmail = method === "email";
   const registering = method === "register";
+  const [linkExisting, setLinkExisting] = useState(false);
+  const chooseSetup = registering && section !== "admin" && !linkExisting;
+  const [retryAt, setRetryAt] = useState(0);
+  const guidance = {
+    vi: ["Đã có PIN và ứng dụng xác thực? Liên kết email", "Chờ rồi thử lại với mã hiện tại nếu còn hạn"],
+    en: ["Already have a PIN and authenticator? Link email", "Wait, then retry with the current code if still valid"],
+    es: ["¿Ya tienes PIN y autenticador? Vincular correo", "Espera y vuelve a usar el código si sigue vigente"],
+    fr: ["Déjà un PIN et une application d’authentification ? Lier un e-mail", "Patientez puis réessayez le code s’il est encore valide"],
+    hi: ["PIN और प्रमाणक है? ईमेल जोड़ें", "प्रतीक्षा करें, फिर मान्य कोड से दोबारा प्रयास करें"],
+    zh: ["已有 PIN 和身份验证器？绑定邮箱", "请稍候，若验证码仍有效，可再次使用"],
+  }[locale];
   const copy = emailLogin[locale];
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -286,7 +297,8 @@ export default function SectionLoginClient() {
   const remaining = Math.max(0, Math.ceil((deadline - now) / 1000));
   const cooldown = Math.max(0, Math.ceil((resendAt - now) / 1000));
   const expired = !!deadline && !remaining;
-  const ticking = remaining > 0 || cooldown > 0;
+  const retry = Math.max(0, Math.ceil((retryAt - now) / 1000));
+  const ticking = remaining > 0 || cooldown > 0 || retry > 0;
 
   function startTimer(duration: number, resendSeconds = 0) {
     const start = Date.now();
@@ -315,6 +327,8 @@ export default function SectionLoginClient() {
   }, [expired]);
 
   function resetLogin() {
+    setLinkExisting(false);
+    setRetryAt(0);
     setRecovering(false);
     setDeadline(0);
     setResendAt(0);
@@ -346,7 +360,7 @@ export default function SectionLoginClient() {
     }
     // Wait for the stored session before bouncing a signed-in employee away.
     if (hydrated && session && isPortal && session.role === section) {
-      router.replace(registering || recovering ? "/profile?as=portal" : ROLE_ROUTES[session.role]);
+      router.replace(recovering ? "/profile?as=portal#pin-reset" : registering ? "/profile?as=portal" : ROLE_ROUTES[session.role]);
     }
   }, [hydrated, isValid, isPortal, section, session, router, registering, recovering]);
 
@@ -366,7 +380,7 @@ export default function SectionLoginClient() {
 
   async function handleSubmit(e: React.SyntheticEvent, resend = false) {
     e.preventDefault();
-    if (pending.current) return;
+    if (pending.current || chooseSetup || Date.now() < retryAt) return;
     const verifyingEmail = emailSent && !resend;
     if (resend && (!viaEmail || challenge || !emailSent || Date.now() < resendAt)) return;
     if (!resend && deadline && Date.now() >= deadline) {
@@ -424,7 +438,7 @@ export default function SectionLoginClient() {
       const endpoint = challenge ? "/auth/staff-verify"
         : !viaEmail ? "/auth/staff-login"
         : verifyingEmail ? "/auth/staff-email/verify" : "/auth/staff-email/request";
-      const identity = { employee_code: trimmedCode, portal: section, email: email.trim() || undefined };
+      const identity = { employee_code: trimmedCode, portal: section, email: viaEmail || section === "admin" ? email.trim() || undefined : undefined };
       const response = await fetch(apiUrl(endpoint), {
         method: "POST",
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(challenge ? 20000 : 75000)]),
@@ -472,7 +486,12 @@ export default function SectionLoginClient() {
         return;
       }
       if (response.status === 429) {
-        setError(t("login.errorRateLimited"));
+        const seconds = Number(response.headers.get("Retry-After"));
+        if (!challenge && Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 300) {
+          const start = Date.now();
+          setNow(start);
+          setRetryAt(start + seconds * 1000);
+        } else setError(t("login.errorRateLimited"));
         return;
       }
 
@@ -514,7 +533,7 @@ export default function SectionLoginClient() {
         name: typeof data?.name === "string" ? data.name : "",
         token: data.access_token,
       });
-      router.replace(registering || recovering ? "/profile?as=portal" : ROLE_ROUTES[role]);
+      router.replace(recovering ? "/profile?as=portal#pin-reset" : registering ? "/profile?as=portal" : ROLE_ROUTES[role]);
     } catch (err) {
       if (request.signal.aborted) return;
       if (challenge?.firebase) {
@@ -577,7 +596,7 @@ export default function SectionLoginClient() {
                 {t(TITLE_KEYS[section])}
               </h1>
               <p className="mt-3 clear-both text-sm leading-6 text-ink-muted">{needsPhone ? registeredPhone[locale] : challenge ? mfa[challenge.method] : t(SUBTITLE_KEYS[section])}</p>
-              {isPortal && !challenge && <p className="mt-2 text-sm font-medium text-ink">{!viaEmail && factorNotice[locale]} {copy.pinNotice}</p>}
+              {isPortal && !challenge && !viaEmail && !chooseSetup && <p className="mt-2 text-sm font-medium text-ink">{factorNotice[locale]} {copy.pinNotice}</p>}
             </div>
 
             {section === "patient" ? (
@@ -699,8 +718,9 @@ export default function SectionLoginClient() {
                     )}
                     {registering ? <>
                       {section !== "admin" && <Link className="block rounded-lg bg-primary p-3 text-center font-semibold text-on-primary" href="/activate">{setupCopy[locale][2]}</Link>}
-                      <p className="text-sm text-ink-muted">{copy.instructions}</p>
-                    </> : (
+                      {chooseSetup ? <button type="button" data-link-existing className="w-full min-h-11 rounded-lg border border-border p-3 text-info" onClick={() => setLinkExisting(true)}>{guidance[0]}</button>
+                        : <p className="text-sm text-ink-muted">{copy.instructions}</p>}
+                    </> : (viaEmail || section === "admin") && (
                     <div>
                       <label htmlFor="staff-email" className="mb-2 block text-sm font-semibold text-ink">Email</label>
                       <input id="staff-email" name="email" type="email" autoComplete="email" maxLength={254}
@@ -709,6 +729,7 @@ export default function SectionLoginClient() {
                       <p id="staff-email-help" className="mt-1 text-xs leading-5 text-ink-muted">{viaEmail ? (emailSent ? copy.hint : copy.assigned) : emailHint[locale]}</p>
                     </div>
                     )}
+                    {!chooseSetup && <>
                     <div>
                       <label htmlFor="employee-code" className="mb-2 block text-sm font-semibold text-slate-700">
                         {t("login.employeeCode")}
@@ -738,7 +759,7 @@ export default function SectionLoginClient() {
                           placeholder={t("verify.otpPlaceholder")}
                           onChange={e => { e.currentTarget.value = e.currentTarget.value.replace(/\D/g, ""); }}
                           className="focus-ring w-full rounded-xl border border-border bg-surface px-4 py-3 text-ink" />
-                        <button type="button" disabled={busy || cooldown > 0} onClick={e => handleSubmit(e, true)}
+                        <button type="button" disabled={busy || cooldown > 0 || retry > 0} onClick={e => handleSubmit(e, true)}
                           className="mr-4 min-h-11 text-sm font-semibold text-info disabled:opacity-60">
                           {copy.resend}{cooldown > 0 && ` (${clock(cooldown)})`}
                         </button>
@@ -790,9 +811,11 @@ export default function SectionLoginClient() {
                         }}>{copy.forgot}</button>
                     </div>
                     )}
+                    </>}
                   </>
                 )}
 
+                {retry > 0 && <p role="status" className="text-sm text-ink">{guidance[1]} · {clock(retry)}</p>}
                 {deadline > 0 && (
                   <p role={expired ? "alert" : "timer"} className="text-sm font-semibold tabular-nums text-ink">
                     {expired ? copy.expired : `${copy.remaining}: ${clock(remaining)}`}
@@ -849,15 +872,15 @@ export default function SectionLoginClient() {
                   </div>
                 )}
 
-                <button
+                {!chooseSetup && <button
                   type="submit"
-                  disabled={busy || expired}
+                  disabled={busy || expired || retry > 0}
                   className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-sm transition motion-reduce:transition-none hover:bg-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {needsPhone || (viaEmail && !challenge && !emailSent) ? t("verify.sendOtp") : challenge || emailSent
                     ? t(busy ? "verify.verifying" : "verify.verify")
                     : t(busy ? "login.signingIn" : "login.submit")}
-                </button>
+                </button>}
                 {challenge && (
                   <button type="button" onClick={resetLogin} className="min-h-11 w-full text-sm font-semibold text-info hover:underline">
                     {mfa.back}

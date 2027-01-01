@@ -130,4 +130,17 @@ def test_self_setup(client, db, invited_admin, role):
     login = dict(employee_code=code, portal=role, email=email)
     assert client.post('/auth/staff-login', json=login | dict(pin=created['pin'])).status_code == 401
     assert client.post('/auth/staff-login', json=login | dict(pin=finish['new_pin'])).status_code == 202
+    uid = user.id
+    reset = client.post(f'/auth/accounts/{uid}/action', headers=headers, json=confirm | dict(action='reset'))
+    assert reset.status_code == 200
+    assert client.post('/auth/staff-login', json=login | dict(pin=finish['new_pin'])).status_code == 401
+    box.clear()
     assert client.post('/auth/staff-email/request', json=login).status_code == 200
+    proof = login | dict(code=box['otp'])
+    verify = '/auth/staff-email/verify'
+    blocked = client.post(verify, json=proof)
+    assert blocked.status_code == 429 and 0 < int(blocked.headers['retry-after']) <= 60
+    db.query(mfa.Challenge).filter_by(user_id=uid).update({'issued': mfa.Challenge.issued - 61})
+    db.commit()
+    assert client.post(verify, json=proof).status_code == 202
+    assert client.post(verify, json=proof).status_code == 400
