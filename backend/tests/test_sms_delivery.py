@@ -52,10 +52,7 @@ def test_options(client, monkeypatch):
     r = client.get("/auth/otp-options")
     assert r.headers["cache-control"] == "no-store"
     assert r.json() == {"debug": False, "prefixes": []}
-    monkeypatch.setenv('OTP_SMS_PROVIDER', 'infobip')
-    monkeypatch.setenv('INFOBIP_MODE', 'trial')
-    monkeypatch.setattr(main, "sms_prefixes", lambda: ["+84"])
-    assert client.get("/auth/otp-options").json() == {"debug": False, "prefixes": ["+84"], "sms_trial": True}
+    assert sms_delivery.sms_prefixes() == []
 
 
 def test_gateway_transport(monkeypatch):

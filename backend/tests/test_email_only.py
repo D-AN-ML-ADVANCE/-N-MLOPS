@@ -53,26 +53,25 @@ def test_failure_does_not_activate(client,mail):
     assert client.post(BASE+'verify',json=dict(data,code=mail.call_args.args[1])).status_code == 400
 
 
-@pytest.mark.parametrize('channel', ['sms', 'whatsapp'])
-def test_phone_backup(client, mail, monkeypatch, channel):
+def test_phone_backup(client, mail, monkeypatch):
     monkeypatch.setenv('PATIENT_PHONE_BACKUP', 'true')
-    monkeypatch.setenv('OTP_SMS_PROVIDER', 'infobip')
-    monkeypatch.setenv('INFOBIP_MODE', 'trial')
     monkeypatch.setenv('OTP_SMS_PREFIXES', '+84')
+    monkeypatch.setattr(main.whatsapp_cloud, 'prefixes', lambda: [])
+    assert client.get('/auth/otp-options').json()['email_only']
+    channel = 'whatsapp'
     phone = '+84912345678'
     other = '+84912345679'
-    monkeypatch.setattr(main.infobip_trial, 'recipients', lambda **kw: {phone})
     monkeypatch.setattr(main.whatsapp_cloud, 'prefixes', lambda: ['+84'])
     sms, wa = Mock(return_value=True), Mock(return_value=True)
     monkeypatch.setattr(main, 'send_sms', sms)
     monkeypatch.setattr(main.whatsapp_cloud, 'send', wa)
     options = client.get('/auth/otp-options').json()
-    assert options['email'] and options['phone_backup'] and options['sms_trial']
-    assert options['whatsapp'] == options['prefixes'] == ['+84']
-    assert client.post('/auth/request-otp', json={'phone': other}).status_code == 503
+    assert options['email'] and options['phone_backup'] and not options['prefixes']
+    assert options['whatsapp'] == ['+84']
+    assert client.post('/auth/request-otp', json={'phone': other}).status_code == 410
     sms.assert_not_called()
     assert client.post('/auth/request-otp', json=dict(phone=phone, channel=channel)).status_code == 200
-    sent, unused = (sms, wa) if channel == 'sms' else (wa, sms)
+    sent, unused = wa, sms
     unused.assert_not_called()
     proof = dict(phone=phone, code=sent.call_args.args[1])
     result = client.post('/auth/verify-otp', json=proof).json()

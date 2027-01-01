@@ -106,8 +106,7 @@ def test_sms_bound_to_staff_service(client, monkeypatch):
     monkeypatch.setenv('STAFF_MFA_JSON', json.dumps({'DR-101': {'sms': phone}, 'HOSP-001': {'sms': '+12025550102'}}))
     assert login(client, 'HOSP-001').status_code == 503
     calls = []
-    monkeypatch.setenv('OTP_SMS_PROVIDER', 'infobip')
-    monkeypatch.setattr(mfa.sms_delivery, 'send_sms', lambda dest, otp: calls.append((dest, otp)) or True)
+    monkeypatch.setattr(mfa, 'send_staff_sms', lambda dest, otp: calls.append((dest, otp)))
     result = login(client, 'DR-101').json()
     assert result['method'] == 'sms' and 'access_token' not in result
     dest, otp = calls.pop()
@@ -117,12 +116,10 @@ def test_sms_bound_to_staff_service(client, monkeypatch):
     assert verify(client, result['challenge_id'], otp, 'staff').status_code == 401
 
 
-@pytest.mark.parametrize('provider', ['infobip', 'twilio', 'invalid'])
+@pytest.mark.parametrize('provider', ['disabled', 'twilio', 'invalid'])
 def test_failed_sms_no_downgrade(client, monkeypatch, provider):
     monkeypatch.setenv('STAFF_MFA_JSON', '{"DR-101":{"sms":"+12025550101"}}')
     monkeypatch.setenv('OTP_SMS_PROVIDER', provider)
-    if provider == 'infobip':
-        monkeypatch.setattr(mfa.sms_delivery, 'send_sms', lambda *_: False)
     assert login(client, 'DR-101').status_code == 503
 
 

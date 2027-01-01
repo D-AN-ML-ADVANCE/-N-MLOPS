@@ -129,8 +129,8 @@ def sms_digest(key, code):
 
 
 def send_staff_sms(destination, code):
-    if sms_delivery.provider() != 'infobip' or not sms_delivery.send_sms(destination, code):
-        raise HTTPException(503, UNAVAILABLE)
+    # Retired SMS factors never fall back to PIN-only login.
+    raise HTTPException(503, UNAVAILABLE)
 
 
 def begin(db, user, revision, factor, firebase_config=None):

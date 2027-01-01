@@ -7,7 +7,6 @@ import os
 import re
 from urllib.parse import urlencode
 
-import infobip_trial
 from phone_numbers import SUPPORTED_DIAL_CODES
 
 
@@ -24,16 +23,10 @@ def provider() -> str:
     explicit = os.getenv('OTP_SMS_PROVIDER', '').strip().lower()
     if explicit:
         return explicit
-    # Missing or exhausted Infobip credentials never switch providers.
-    return 'infobip'
+    return 'disabled'
 
 
 def sms_prefixes() -> list[str]:
-    if provider() == 'infobip':
-        if infobip_trial.live_sender():
-            return allowed_prefixes()
-        numbers = infobip_trial.recipients()
-        return [p for p in allowed_prefixes() if any(n.startswith(p) for n in numbers)]
     if provider() != 'twilio':
         return []
     return allowed_prefixes() if all(_credentials()) else []
@@ -53,12 +46,6 @@ def send_sms(phone: str, code: str) -> bool:
         return False
     message = (f"QueueLess: Ma xac minh {code}. Khong chia se ma nay." if destination.startswith("+84")
                else f"QueueLess verification code: {code}. Do not share it.")
-    if provider() == 'infobip':
-        sender = infobip_trial.live_sender()
-        if sender and dial == '+84':
-            # Keep in sync with the exact OTP template submitted for Vietnam.
-            message = f'{sender}: Ma OTP dang nhap ung dung QueueLess la {code}. Khong chia se ma nay.'
-        return infobip_trial.send(destination, message)
     account, service, token = _credentials()
     body = urlencode({"To": destination, "MessagingServiceSid": service, "Body": message})
     auth = base64.b64encode(f"{account}:{token}".encode()).decode("ascii")

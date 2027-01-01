@@ -41,40 +41,17 @@ def test_cli_requires_receipt(monkeypatch, capsys):
     assert not any(s in output for s in ['123456','654321','abc.def.ghi','DR-101'])
 
 
-def test_enroll_sms_sdk(client, db, monkeypatch):
+def test_retired_sms_cannot_authenticate(client, db, monkeypatch):
     code = 'E-SMS-01'
     user = User(employee_code=code, role='staff', name='QA', pin_hash=enroll_staff.auth.hash_pin('123456'))
     db.add(user)
     db.commit()
     phone = '+84912345678'
-    for name, value in dict(STAFF_MFA_STORE='database', STAFF_MFA_KEY=Fernet.generate_key().decode(),
-                            OTP_SMS_PROVIDER='infobip', INFOBIP_API_KEY='dummy', INFOBIP_TRIAL_TO=phone,
-                            INFOBIP_TRIAL_UNTIL='2099-01-01', OTP_SMS_PREFIXES='+84').items():
-        monkeypatch.setenv(name, value)
-    mailbox = []
-    monkeypatch.setattr(enroll_staff.resend_mail, 'send', lambda addr, otp: mailbox.append(otp) or True)
-    monkeypatch.setattr(enroll_staff.resend_mail, 'staff_alert', lambda addr: True)
-    login = dict(employee_code=code, pin='123456', portal='staff')
-    assert client.post('/auth/staff-login', json=login).status_code == 503
-    with patch('infobip_trial.http.client.HTTPSConnection') as http:
-        response = http.return_value.getresponse.return_value
-        response.status = 200
-        response.read.return_value = json.dumps({'messages':[dict(destination=phone[1:],messageId='qa',
-            status={'groupName':'PENDING','name':'PENDING_ACCEPTED'})]}).encode()
-        def sms():
-            assert http.call_args.args[0] == 'api.infobip.com'
-            method, path, body, _ = http.return_value.request.call_args.args
-            assert method == 'POST' and path == '/sms/3/messages'
-            return re.search(r'[0-9]{6}', json.loads(body)['messages'][0]['content']['text']).group()
-        enroll_staff.enroll(code, 'sms', phone, 'qa@example.com', lambda p: mailbox.pop() if 'Email' in p else sms())
-        record = db.get(staff_mfa.Enrollment, user.id)
-        assert 'qa@example.com' not in record.sealed and phone not in record.sealed
-        start = client.post('/auth/staff-login', json=login)
-        assert start.status_code == 202 and start.json()['method'] == 'sms'
-        proof = dict(challenge_id=start.json()['challenge_id'], otp=sms(), portal='staff')
-        result = client.post('/auth/staff-verify', json=proof)
-        assert result.status_code == 200 and http.call_count == 2
+    monkeypatch.setenv('STAFF_MFA_STORE', 'database')
     monkeypatch.setenv('STAFF_MFA_KEY', Fernet.generate_key().decode())
-    assert client.post('/auth/staff-login', json=login).status_code == 503
-    headers = {'Authorization': 'Bearer '+result.json()['access_token']}
-    assert client.get('/auth/map-access', headers=headers).status_code == 401
+    import pytest
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as error:
+        staff_mfa.send_staff_sms(phone, '123456')
+    assert error.value.status_code == 503
+    assert client.post('/auth/staff-login', json=dict(employee_code=code, pin='123456', portal='staff')).status_code == 503

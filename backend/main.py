@@ -74,7 +74,6 @@ import operations_migration
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
 from phone_numbers import PatientPhone, email_only, mailbox_owner
-import infobip_trial
 from sms_delivery import send_sms, sms_prefixes, provider as sms_provider
 from schemas.patient import PatientCreate, PriorityUpdate
 from schemas.department import DepartmentCreate, DepartmentOut
@@ -1278,7 +1277,7 @@ def ready(db: Session = Depends(get_db)):
 # --------------------------------------------------
 
 def patient_phone_backup():
-    return (email_only() and not OTP_DEBUG and sms_provider() == 'infobip'
+    return (email_only() and not OTP_DEBUG and bool(whatsapp_cloud.prefixes())
             and os.getenv('PATIENT_PHONE_BACKUP') == 'true')
 
 
@@ -1288,18 +1287,12 @@ def otp_options():
         options = {'debug': False, 'prefixes': [], 'email_only': True,
                    'email': not OTP_DEBUG and resend_mail.enabled()}
         if patient_phone_backup():
-            options.update(email_only=False, phone_backup=True, prefixes=sms_prefixes())
-            if options['prefixes'] and infobip_trial.trial_mode():
-                options['sms_trial'] = True
-            if whatsapp := whatsapp_cloud.prefixes():
-                options['whatsapp'] = whatsapp
+            options.update(email_only=False, phone_backup=True, whatsapp=whatsapp_cloud.prefixes())
         return JSONResponse(options, headers={'Cache-Control': 'no-store'})
     # Health/capability probe needs neither a patient identifier nor a paid SMS.
     prefixes = verify_sdk.prefixes() if sms_provider() == "twilio" and verify_sdk.enabled() else sms_prefixes()
     options = {"debug": OTP_DEBUG, "prefixes": [] if OTP_DEBUG else prefixes}
     if not OTP_DEBUG:
-        if prefixes and sms_provider() == 'infobip' and infobip_trial.trial_mode():
-            options['sms_trial'] = True
         if whatsapp := whatsapp_cloud.prefixes():
             options["whatsapp"] = whatsapp
         if config := firebase_web():
@@ -1321,7 +1314,7 @@ def firebase_web():
 
 @app.post("/auth/request-otp")
 def request_otp(payload: OtpRequest, request: Request):
-    if email_only() and not patient_phone_backup():
+    if email_only() and (payload.channel != "whatsapp" or not patient_phone_backup()):
         raise HTTPException(410, 'Use email sign-in')
     _enforce_ip_rate(request, "otp-request", OTP_REQUEST_IP_LIMIT)
     whatsapp = payload.channel == "whatsapp"
@@ -1332,11 +1325,6 @@ def request_otp(payload: OtpRequest, request: Request):
         destination = verify_sdk.mobile_destination(payload.phone)
         if whatsapp and not destination.startswith(tuple(whatsapp_cloud.prefixes())):
             raise HTTPException(503, "WhatsApp unavailable")
-        if not whatsapp and sms_provider() == 'infobip' and infobip_trial.trial_mode():
-            trial = infobip_trial.recipients(check_quota=False)
-            if trial and destination not in trial:
-                # No message attempted: do not create a challenge or block a manual backup channel.
-                raise HTTPException(503, detail='SMS_TRIAL_RESTRICTED')
     challenge, retry_after = OTP_STORE.issue(payload.phone, managed)
 
     if challenge is None:
