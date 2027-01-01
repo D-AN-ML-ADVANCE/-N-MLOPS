@@ -1,4 +1,4 @@
-"""Meta WhatsApp Cloud OTP transport for an approved copy-code authentication template."""
+"""WhatsApp-only delivery. QueueLess retains ownership of OTP validation and expiry."""
 
 import http.client
 import json
@@ -26,14 +26,53 @@ def _config() -> tuple[str, str, str, str, str] | None:
     return None
 
 
+def _provider() -> str:
+    return os.getenv('WHATSAPP_PROVIDER', 'meta').strip().lower()
+
+
+def _bird_config() -> tuple[str, str] | None:
+    key = os.getenv('BIRD_API_KEY', '').strip()
+    match = re.fullmatch(r'bk_(us1|eu1)_[A-Za-z0-9_-]+', key)
+    if match:
+        return f'{match[1]}.platform.bird.com', key
+    return None
+
+
 def prefixes() -> list[str]:
-    return allowed_prefixes() if _config() else []
+    provider = _provider()
+    if provider == 'bird':
+        return allowed_prefixes() if _bird_config() else []
+    return allowed_prefixes() if provider == 'meta' and _config() else []
+
+
+def _bird_send(destination: str, code: str) -> bool:
+    config = _bird_config()
+    if not config:
+        return False
+    host, key = config
+    payload = {'to': destination, 'template': {'slug': 'bird_otp', 'parameters': {'code': code}}}
+    conn = http.client.HTTPSConnection(host, timeout=6)
+    try:
+        conn.request('POST', '/v1/whatsapp/messages', json.dumps(payload), {
+            'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json',
+        })
+        response = conn.getresponse()
+        if response.status != 202:
+            return False
+        body = json.loads(response.read(65536))
+        return (isinstance(body, dict) and 'error' not in body
+                and body.get('status') == 'accepted'
+                and isinstance(body.get('id'), str) and body['id'].startswith('wam_')
+                and len(body['id']) > 4)
+    except (OSError, ValueError, RecursionError, http.client.HTTPException):
+        return False
+    finally:
+        conn.close()
 
 
 def send(phone: str, code: str) -> bool:
     """Return API acceptance, not delivery confirmation. Never retry or log OTPs."""
-    config = _config()
-    if not config or not re.fullmatch(r"[0-9]{4,8}", code):
+    if not re.fullmatch(r"[0-9]{4,8}", code):
         return False
     try:
         phone = canonical_phone(phone)
@@ -41,6 +80,12 @@ def send(phone: str, code: str) -> bool:
         return False
     destination = phone if phone.startswith("+") else "+91" + phone
     if not destination.startswith(tuple(allowed_prefixes())):
+        return False
+    provider = _provider()
+    if provider == 'bird':
+        return _bird_send(destination, code)
+    config = _config() if provider == 'meta' else None
+    if not config:
         return False
     sender, token, template, language, version = config
     parameters = [{"type": "text", "text": code}]
