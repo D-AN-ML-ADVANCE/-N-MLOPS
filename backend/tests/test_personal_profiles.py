@@ -106,7 +106,17 @@ def test_otp_to_totp(client, db, setup, monkeypatch, role, code):
     assert email.encode() not in db.query(PersonalProfile).one().email_sealed
     db.query(staff_mfa.Challenge).update({'issued': int(time.time())-90, 'last_step': 0})
     db.commit()
-    assert client.post('/auth/staff-email/request', json=login).status_code == 200
+    # The public response is not proof of dispatch. A typo must not send,
+    # even if the mailbox belongs to another valid staff identity.
+    endpoint = '/auth/staff-email/request'
+    typo = login | dict(employee_code='INVALID-' + code)
+    neutral = client.post(endpoint, json=typo)
+    assert neutral.status_code == 200 and not setup
+    assert client.post(endpoint, json=typo).status_code == 429 and not setup
+    assert client.post('/auth/staff-email/verify', json=typo | dict(code='123456')).status_code == 400
+    accepted = client.post(endpoint, json=login)
+    assert accepted.status_code == 200 and accepted.json() == neutral.json()
+    assert list(setup) == [email]
     login['code'] = setup.pop(email)
     assert client.post('/auth/staff-email/verify', json=login | dict(portal='hospital' if role=='admin' else 'admin')).status_code == 400
     second = client.post('/auth/staff-email/verify', json=login)

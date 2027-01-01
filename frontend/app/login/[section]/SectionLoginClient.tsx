@@ -61,6 +61,11 @@ import type { PhoneConfig } from "@/lib/firebase-phone";
 
 const emailLogin = {
   vi: {
+    assigned: "Dùng mã do quản trị viên cấp và email đã xác minh trong Hồ sơ. Email bệnh nhân không tự liên kết với tài khoản nhân viên.",
+    conditional: "Chỉ gửi OTP nếu mã, cổng đăng nhập và email đã xác minh khớp nhau. Đồng hồ không xác nhận đã gửi thư.",
+    missing: "Chưa nhận mã? Kiểm tra thư rác và thông tin đã nhập. Nếu chưa có mã hoặc chưa liên kết email, hãy liên hệ quản trị viên để cấp lại quyền truy cập.",
+    edit: "Sửa mã hoặc email",
+    badOtp: "OTP không đúng hoặc đã hết hạn. Hãy dùng mã mới nhất.",
     pinNotice: "PIN không bao giờ được gửi qua email. Ô PIN sẽ tự xóa sau 5 phút.",
     forgot: "Quên PIN?",
     recovery: "Đăng nhập bằng mã gửi tới email đã xác minh và mã TOTP từ ứng dụng xác thực, sau đó đặt lại PIN trong Hồ sơ. Nếu không thể đăng nhập, hãy liên hệ quản trị viên.",
@@ -72,6 +77,11 @@ const emailLogin = {
     instructions: "Đăng nhập bằng mã nhân viên, PIN hiện tại và MFA đã thiết lập. Sau đó thêm và xác minh email trong Hồ sơ.",
   },
   en: {
+    assigned: "Use your assigned code and the email verified in Profile. Patient email does not automatically link to staff accounts.",
+    conditional: "An OTP is sent only if the code, portal and verified email match. The timer does not confirm delivery.",
+    missing: "No code? Check spam and your details. If you have no code or linked email, contact your administrator for access.",
+    edit: "Edit code or email",
+    badOtp: "Invalid or expired OTP. Use the latest code.",
     pinNotice: "Your PIN is never emailed. The PIN field clears after 5 minutes.",
     forgot: "Forgot PIN?",
     recovery: "Sign in with a code sent to your verified email and the TOTP from your authenticator app. Then reset your PIN in Profile. If you can’t sign in, contact your administrator.",
@@ -83,6 +93,11 @@ const emailLogin = {
     instructions: "Sign in with your existing employee code, PIN and enrolled MFA method. Then add and verify your email in Profile.",
   },
   es: {
+    assigned: "Usa el código asignado y el correo verificado en Perfil. El correo de paciente no se vincula automáticamente.",
+    conditional: "Solo se envía un código si coinciden el portal, el código y el correo verificado. El contador no confirma el envío.",
+    missing: "Revisa el spam y los datos. Si no tienes código o correo vinculado, contacta al administrador.",
+    edit: "Editar código o correo",
+    badOtp: "Código incorrecto o caducado. Usa el más reciente.",
     pinNotice: "Nunca enviamos tu PIN por correo. El campo se borra tras 5 minutos.",
     forgot: "¿Olvidaste tu PIN?",
     recovery: "Accede con el código enviado a tu correo verificado y el TOTP de la aplicación de autenticación. Restablece tu PIN en Perfil. Si no puedes acceder, contacta con el administrador.",
@@ -94,6 +109,11 @@ const emailLogin = {
     instructions: "Accede con tu código de empleado, PIN actual y método de MFA configurado. Luego añade y verifica tu correo en Perfil.",
   },
   fr: {
+    assigned: "Utilisez votre identifiant attribué et le courriel vérifié dans Profil. Le courriel patient n’est pas lié automatiquement.",
+    conditional: "Envoi uniquement si le portail, l’identifiant et le courriel vérifié correspondent. Le compteur ne confirme pas l’envoi.",
+    missing: "Vérifiez les indésirables et vos données. Sans identifiant ou courriel associé, contactez l’administrateur.",
+    edit: "Modifier l’identifiant ou le courriel",
+    badOtp: "Code incorrect ou expiré. Utilisez le dernier code.",
     pinNotice: "Votre PIN n’est jamais envoyé par e-mail. Le champ se vide après 5 minutes.",
     forgot: "PIN oublié ?",
     recovery: "Connectez-vous avec le code envoyé à votre adresse vérifiée et le TOTP de votre application d’authentification. Réinitialisez votre PIN dans Profil. Si vous ne pouvez pas vous connecter, contactez votre administrateur.",
@@ -105,6 +125,11 @@ const emailLogin = {
     instructions: "Connectez-vous avec votre matricule, votre PIN actuel et votre méthode MFA configurée. Ajoutez et vérifiez ensuite votre adresse dans Profil.",
   },
   hi: {
+    assigned: "जारी किया गया कोड और प्रोफ़ाइल में सत्यापित ईमेल इस्तेमाल करें। रोगी का ईमेल अपने आप नहीं जुड़ता।",
+    conditional: "पोर्टल, कोड और सत्यापित ईमेल मिलने पर ही OTP भेजा जाता है। टाइमर ईमेल भेजे जाने की पुष्टि नहीं है।",
+    missing: "स्पैम और अपना विवरण जाँचें। कोड या लिंक किया हुआ ईमेल न हो तो व्यवस्थापक से संपर्क करें।",
+    edit: "कोड या ईमेल बदलें",
+    badOtp: "OTP गलत है या समय समाप्त हुआ। नया कोड इस्तेमाल करें।",
     pinNotice: "PIN कभी ईमेल से नहीं भेजा जाता। 5 मिनट बाद दर्ज PIN मिट जाएगा।",
     forgot: "PIN भूल गए?",
     recovery: "सत्यापित ईमेल पर मिले कोड और ऑथेंटिकेटर ऐप के TOTP से साइन इन करें। फिर प्रोफ़ाइल में PIN रीसेट करें। साइन इन न कर पाएँ तो व्यवस्थापक से संपर्क करें।",
@@ -116,6 +141,11 @@ const emailLogin = {
     instructions: "अपने मौजूदा कर्मचारी कोड, PIN और पंजीकृत MFA विधि से साइन इन करें। फिर प्रोफ़ाइल में ईमेल जोड़ें और सत्यापित करें।",
   },
   zh: {
+    assigned: "请使用管理员分配的工号和个人资料中验证过的邮箱。患者邮箱不会自动绑定。",
+    conditional: "仅当入口、工号和已验证邮箱匹配时才发送验证码。倒计时不代表已发送。",
+    missing: "未收到？请检查垃圾邮件和填写的信息。没有工号或未绑定邮箱，请联系管理员。",
+    edit: "修改工号或邮箱",
+    badOtp: "验证码错误或已过期，请使用最新验证码。",
     pinNotice: "PIN 绝不会通过电子邮件发送。输入的 PIN 将在 5 分钟后清空。",
     forgot: "忘记 PIN？",
     recovery: "请使用已验证邮箱收到的验证码和身份验证器应用中的动态密码（TOTP）登录，然后在个人资料中重置 PIN。若无法登录，请联系管理员。",
@@ -256,11 +286,11 @@ export default function SectionLoginClient() {
   const expired = !!deadline && !remaining;
   const ticking = remaining > 0 || cooldown > 0;
 
-  function startTimer(duration: number, emailRequest = false) {
+  function startTimer(duration: number, resendSeconds = 0) {
     const start = Date.now();
     setNow(start);
     setDeadline(start + duration);
-    setResendAt(emailRequest ? start + 30_000 : 0);
+    setResendAt(resendSeconds ? start + resendSeconds * 1000 : 0);
   }
 
   useEffect(() => {
@@ -410,7 +440,7 @@ export default function SectionLoginClient() {
         if (response.status === 200 && data?.delivery === "email" &&
             Number.isFinite(data.expires_in_seconds) && data.expires_in_seconds > 0) {
           if (emailOtpInput.current) emailOtpInput.current.value = "";
-          startTimer(data.expires_in_seconds * 1000, true);
+          startTimer(data.expires_in_seconds * 1000, Number.isSafeInteger(data.resend_after_seconds) && data.resend_after_seconds > 0 ? data.resend_after_seconds : 30);
           setEmailSent(true);
         } else {
           setError(mfa.unavailable);
@@ -449,6 +479,11 @@ export default function SectionLoginClient() {
         setPin("");show(false);setMismatchRole(data.role);return;
       }
       if (!response.ok) {
+        if (!challenge && viaEmail && verifyingEmail && response.status === 400) {
+          setError(copy.badOtp);
+          if (emailOtpInput.current) emailOtpInput.current.value = "";
+          return;
+        }
         setError(t("login.errorInvalid"));
         return;
       }
@@ -653,14 +688,20 @@ export default function SectionLoginClient() {
                         </button>
                       ))}
                     </div>
-                    {recovering && <p role="status" className="text-sm text-ink">{copy.recovery}</p>}
+                    {recovering && !emailSent && <p role="status" className="text-sm text-ink">{copy.recovery}</p>}
+                    {viaEmail && emailSent && (
+                      <div role="status" data-email-request className="rounded-xl border border-border bg-surface p-3 text-sm leading-5 text-ink">
+                        <p className="font-semibold">{copy.conditional}</p>
+                        <p className="mt-2 text-ink-muted">{copy.missing}</p>
+                      </div>
+                    )}
                     {registering ? <p className="text-sm text-ink-muted">{copy.instructions}</p> : (
                     <div>
                       <label htmlFor="staff-email" className="mb-2 block text-sm font-semibold text-ink">Email</label>
                       <input id="staff-email" name="email" type="email" autoComplete="email" maxLength={254}
                         required={viaEmail} readOnly={emailSent} value={email} onChange={e => { setEmail(e.target.value); setError(""); }} disabled={busy}
                         aria-describedby="staff-email-help" className="focus-ring w-full rounded-xl border border-border bg-surface px-4 py-3 text-ink" />
-                      <p id="staff-email-help" className="mt-1 text-xs leading-5 text-ink-muted">{viaEmail ? copy.hint : emailHint[locale]}</p>
+                      <p id="staff-email-help" className="mt-1 text-xs leading-5 text-ink-muted">{viaEmail ? (emailSent ? copy.hint : copy.assigned) : emailHint[locale]}</p>
                     </div>
                     )}
                     <div>
@@ -701,7 +742,8 @@ export default function SectionLoginClient() {
                           setMethod("email");
                           setEmail(email);
                           setRecovering(recovering);
-                        }} className="min-h-11 text-sm font-semibold text-info">{mfa.back}</button>
+                          requestAnimationFrame(() => document.getElementById("employee-code")?.focus());
+                        }} className="min-h-11 text-sm font-semibold text-info">{copy.edit}</button>
                       </div>
                     ) : (
                     <div>
