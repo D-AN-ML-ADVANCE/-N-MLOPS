@@ -1,10 +1,13 @@
 'use client';
 
 import { useEffect } from 'react';
+import { Instances, Instance } from '@react-three/drei';
+import { useDisplayGroups } from './useDisplayGroups';
+import { boardLabels } from '../LiveBoard';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { CLINIC_ROOMS, FORECOURT } from '@/lib/clinic2d-data';
-import { toWorld } from './sceneSpec';
+import { S, toWorld } from './sceneSpec';
 
 import type { BoardLine } from '../LiveBoard';
 
@@ -27,13 +30,34 @@ const captions: Record<string, string[]> = {
   hi: ['वर्तमान नंबर', 'लोड हो रहा है', 'ऑफ़लाइन', 'कोई कॉल नहीं'],
 };
 
-function panelsFor(walk: boolean, lines: readonly BoardLine[]) {
-  const panel = (x: number, z: number, height: number, width: number, list: readonly BoardLine[], offset = 0, code = '') => ({
+const W = 384, H = 160, COLS = 5;
+
+// Three columns per side. Keep the approach to each entrance unobstructed.
+function layout(walk: boolean) {
+  const tilt = walk ? 0 : Math.PI / 3;
+  return Object.values(FORECOURT).flatMap(rect => {
+    const pitch = (rect.w / 2 - 21) / 3;
+    const width = pitch * S - .12;
+    return Array.from({length: 6}, (_, dept) => [false, true].map(pending => {
+      const x = rect.x + 3 + pitch * (dept + .5) + (dept >= 3 ? 36 : 0);
+      const dy = pending ? 0 : width * H / W + .12;
+      return { dept, pending, width, center: toWorld(x, rect.y + 120 - dy * Math.sin(tilt) / S, 2.85 + dy * Math.cos(tilt)) };
+    })).flat();
+  });
+}
+
+const forecourt = { walk: layout(true), overview: layout(false) };
+
+function panelsFor(walk: boolean, lines: readonly BoardLine[], groups: ReturnType<typeof useDisplayGroups>) {
+  const panel = (x: number, z: number, height: number, width: number, list: readonly BoardLine[], offset = 0, code = '', name = '', fallback = '') => ({
+    name, fallback,
     center: toWorld(x, z, height), width, list, index: list.length ? offset % list.length : 0, code,
   });
-  // Suspend beside the pavilion labels, leaving the central entrance axis clear.
-  const panels = Object.values(FORECOURT).map((rect, i) =>
-    panel(rect.x + rect.w / 2 - 72, rect.y + 120, 2.95, 3.6, lines, i));
+  const panels: ReturnType<typeof panel>[] = forecourt[walk ? "walk" : "overview"].map(({ dept, pending, center, width }) => {
+    const { rows, name } = groups[dept];
+    const list = rows.filter(row => (row.phase === 'waiting' && !row.code) === pending);
+    return { center, width, list, name, index: 0, code: '', fallback: pending ? 'pending' : 'active' };
+  });
 
   // Stagger pages at opposite ends of each outpatient row. Group by actual
   // room placement, not the optional, untrusted department display string.
@@ -52,9 +76,10 @@ function panelsFor(walk: boolean, lines: readonly BoardLine[]) {
   return panels;
 }
 
-const W = 384, H = 160, COLS = 5;
+
 
 export default function CallDisplays({ lines, locale, paused, mode, state }: Props) {
+  const groups = useDisplayGroups(state === 'ready' ? lines : undefined);
   const scene = useThree(s => s.scene);
   const camera = useThree(s => s.camera);
   const invalidate = useThree(s => s.invalidate);
@@ -62,7 +87,8 @@ export default function CallDisplays({ lines, locale, paused, mode, state }: Pro
   useEffect(() => {
     const walk = mode === 'walk';
     const safe = state === 'ready' ? lines : [];
-    const panels = panelsFor(walk, safe);
+    const panels = panelsFor(walk, safe, groups);
+    const labels = boardLabels[locale as keyof typeof boardLabels] ?? boardLabels.en;
     const words = captions[locale.split('-')[0]] ?? captions.en;
     const canvas = document.createElement('canvas');
     canvas.width = W * COLS;
@@ -95,9 +121,9 @@ export default function CallDisplays({ lines, locale, paused, mode, state }: Pro
     scene.add(mesh);
 
     const paint = (i: number) => {
-      const { list, index, code } = panels[i];
+      const { list, index, code, name, fallback } = panels[i];
       const current = list[index];
-      const caption = current?.label || words[state === 'loading' ? 1 : state === 'failed' ? 2 : current ? 0 : 3];
+      const caption = current?.label || (state === 'ready' && fallback ? labels[fallback === 'pending' ? 3 : 2] : words[state === 'loading' ? 1 : state === 'failed' ? 2 : current ? 0 : 3]);
       const accent = state === 'failed' ? '#ffaea2' : !current ? '#c5d5df'
         : current.phase === 'called' ? '#65ffcd' : current.phase === 'consulting' ? '#84d5ff' : '#ffdb82';
       ctx.save();
@@ -119,6 +145,10 @@ export default function CallDisplays({ lines, locale, paused, mode, state }: Pro
       ctx.font = 'bold 56px sans-serif';
       ctx.fillText(current?.token != null && current.phase !== 'waiting' ? `#${current.token}` : current ? String(current.waiting) : '––',
         23, 103, current && !current.code ? 340 : 184);
+      if (!current && name) {
+        ctx.font = 'bold 24px sans-serif';
+        ctx.fillText(name, 24, 139, 338);
+      }
       if (current) {
         ctx.font = 'bold 23px sans-serif';
         ctx.fillText(current.department, 24, 139, current.token === null ? 340 : 190);
@@ -171,6 +201,13 @@ export default function CallDisplays({ lines, locale, paused, mode, state }: Pro
       texture.dispose();
       invalidate();
     };
-  }, [camera, lines, invalidate, locale, mode, paused, scene, state]);
-  return null;
+  }, [camera, lines, invalidate, locale, mode, paused, scene, state, groups]);
+  const tilt = mode === 'walk' ? 0 : Math.PI / 3;
+  return <Instances key={mode} frames={1} limit={36} raycast={() => {}}>
+    <boxGeometry />
+    <meshStandardMaterial color="#253d50" roughness={.46} />
+    {forecourt[mode === 'walk' ? 'walk' : 'overview'].map(({center, width}, i) => <Instance key={i}
+      position={[center.x, center.y - .055 * Math.sin(tilt), center.z - .055 * Math.cos(tilt)]}
+      rotation={[-tilt, 0, 0]} scale={[width + .07, width * H / W + .07, .095]} />)}
+  </Instances>;
 }

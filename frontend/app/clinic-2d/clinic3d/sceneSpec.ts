@@ -226,9 +226,10 @@ export function entranceRects(): PxRect[] {
 /** ER ambulance yard. GEOMETRY.md §5.5: the SVG rect (1012,458,178x74) overlaps
  *  p604; the 3D yard therefore starts at the east rooms' right edge (x=1180)
  *  and extends OUTSIDE FLOOR_W. Walkable link: erCorner (1188,542) is inside
- *  this yard's south-west corner region. */
+ *  this yard's south-west corner region. The north extension accommodates
+ *  three ambulance bays between the east planters (y=356..566). */
 export function erYardRect(): PxRect {
-  return { x: 1180, y: 452, w: 170, h: 90 };
+  return { x: 1180, y: 390, w: 170, h: 160 };
 }
 
 export interface FloorSets {

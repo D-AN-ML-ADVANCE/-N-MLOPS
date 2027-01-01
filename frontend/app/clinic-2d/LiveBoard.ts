@@ -6,6 +6,7 @@ export type Activity = {
 };
 export type BoardLine = Omit<Activity, 'room'> & {
   code: string;
+  service?: string;
   department: string;
   label: string;
   waitLabel: string;
@@ -20,14 +21,14 @@ export const boardLabels = {
   zh: ['等候', '叫号', '就诊中', '待分诊', '实时队列'],
 };
 
-export function makeLine(row: Activity, department: string, labels: string[]): BoardLine[] {
+export function makeLine(row: Activity, department: string, labels: string[], service?: string): BoardLine[] {
   if (!row || !Number.isSafeInteger(row.waiting) || row.waiting < 0) return [];
   const { phase, token, waiting } = row;
   if (phase !== 'waiting' && phase !== 'called' && phase !== 'consulting') return [];
   if (phase === 'waiting' ? token !== null || !waiting : !Number.isSafeInteger(token) || !token || token < 1) return [];
   const code = typeof row.room === 'string' && /^(P[0-9]{3}|[BC](0[1-9]|[12][0-9]|3[0-6])|ROOM [0-9]{1,4})$/i.test(row.room) ? row.room.toUpperCase() : '';
   const label = labels[phase === 'consulting' ? 2 : phase === 'called' ? 1 : code ? 0 : 3];
-  return [{ code, department, token, waiting, phase, label, waitLabel: labels[0] }];
+  return [{ code, service, department, token, waiting, phase, label, waitLabel: labels[0] }];
 }
 
 export function describeLine(line: BoardLine) {

@@ -61,6 +61,18 @@ with sync_playwright() as pw:
             painted.some(([w,text]) => w === width && text.includes(label)))''',
             arg=text.split(':')[0].split(' #')[0], timeout=15000)
         print('PASS ticker + hall + room texture', phase, flush=True)
+    snapshot = []
+    for i, service in enumerate(('general', 'cardiology', 'neurology', 'gastro', 'orthopedics', 'dental')):
+        row = rows('consulting', 801 + i)[0]
+        row['code'] = service
+        row['activity'][0]['room'] = f'P10{i+1}'
+        row['activity'][1]['waiting'] = 31 + i
+        snapshot.append(row)
+    send(snapshot)
+    page.wait_for_function('''() => Array.from({length:6}, (_, i) => i).every(i =>
+        [1024,1920].every(width => painted.some(([w,text]) => w === width && text.includes('#'+(801+i)))) &&
+        painted.filter(([w,text]) => w === 1920 && text === String(31+i)).length >= 3)''', timeout=15000)
+    print('PASS six departments, concurrent consultations and pending counts in three pavilions')
     send([])
     expect(ticker).not_to_contain_text('#91')
     page.evaluate('feed.onerror()')

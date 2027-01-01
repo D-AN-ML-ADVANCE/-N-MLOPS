@@ -387,8 +387,8 @@ export function buildFurnitureForRoom(room: ClinicRoom): FurnitureObject[] {
       return fixtures;
     case "p303":
       // Two banks flank a 2.9 m centre aisle with space for wheelchairs.
-      [300, 430].forEach((x, i) => {
-        place("calls", x, 828, i + 1);
+      [265, 315, 365, 415, 465].forEach((x, i) => place("calls", x, 828, i + 1));
+      [300, 430].forEach(x => {
         for (const y of [856, 895, 934]) place("seat_bank", x, y);
       });
       return fixtures;
@@ -504,30 +504,15 @@ export function buildOutdoorFurniture(): FurnitureObject[] {
     for (const y of [874, 938]) out.push(fixedObject("street_light", x, y, 0));
     out.push(fixedObject("bench_stone", x, 1008, 0));
   }
-  out.push(fixedObject("street_light", er.x + 8, er.y + 8, 0));
+  out.push(fixedObject("street_light", er.x + er.w - 8, er.y + 8, 0));
   out.push(fixedObject("street_light", er.x + er.w - 8, er.y + er.h - 8, 0));
 
-  // Bãi ER: xe cứu thương trước cổng ER + 1 ô tô đỗ cuối bãi.
-  // HIDDEN26 round3 (REAL-WALK R1, cách làm gọn hơn dời nam er.y+62 vì
-  // phương án đó chồng 24x36px lên xe con): tâm xe cũ er.x+62 có mép tây
-  // x=1190px lọt vùng lọc collider quanh spawn ER (1188,484) ±0.35m
-  // (x tới 1195px) nên collider bị lọc hết và người đi bộ xuyên thân xe.
-  // Dịch xe sang đông 10px (er.x+72): mép tây 1200px, hở vùng lọc 5px
-  // (0.25m) và hở tâm spawn 0.6m > bán kính 0.3m nên không kẹt spawn;
-  // AABB y460..500 chỉ chạm mép bắc xe con (y498..) 2px theo trục Z.
-  out.push(fixedObject("ambulance", er.x + 72, er.y + 28, 0));
-  out.push(fixedObject("car", er.x + 132, er.y + 64, 0));
-  // HIDDEN27-ER (root, ảnh 20-er-entry/after-w): cây cũ (er.x+14,er.y+78)
-  // = (1194,530) nằm đúng trục spawn ER (1188,484) -> erCorner (1188,542):
-  // AABB x1185..1203 chồng dải người chơi x1179..1197 (bán kính 0.3m=6px)
-  // nên đi W nam bị chặn ở mép bắc cây y521 sau ~1.85m và tán 3.2m che
-  // gần hết khung. Dời cây sang đông xuống góc (1300,534): tâm cách
-  // trục x1188 là 112px=5.6m, AABB x1291..1309 hở trục người chơi 94px;
-  // vẫn trong sân ER (x<=1350,y<=542), mép tây 1291 hở xe con (mép đông
-  // 1354, mép tây 1270) theo trục x có chồng nhẹ 18px nhưng trục z lệch:
-  // cây y525..543 vs xe y498..534 chồng z 9px ở dải x1291..1309 — xe là
-  // vật đỗ, cây sau xe không chắn lối đi bộ trục x1188 lẫn lối vòng sân.
-  out.push(fixedObject("tree_outdoor", 1300, er.y + er.h - 8, 0));
+  // Keep the original ambulance first for station targeting. At 20 px/m
+  // the west edge (1200) clears the ER spawn and walking line by 0.6 m.
+  for (const offset of [90, 34, 136]) {
+    out.push(fixedObject("ambulance", er.x + 72, er.y + offset, 0));
+  }
+  out.push(fixedObject("tree_outdoor", er.x + 150, er.y + 120, 0));
 
   out.push(fixedObject("street_light", ER_ENTRANCE_POINT.x + 6, ER_ENTRANCE_POINT.y - 20, 0));
 

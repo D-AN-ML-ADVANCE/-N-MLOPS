@@ -18,6 +18,7 @@
  * scenery owns dimming the floor, furniture always renders in full.
  */
 
+import { useDisplayGroups } from './useDisplayGroups';
 import { boardLabels, type BoardLine } from '../LiveBoard';
 import { useEffect, useState, useLayoutEffect, useMemo, useRef, Suspense } from "react";
 import * as THREE from "three";
@@ -464,6 +465,8 @@ const parts: Partial<Record<FurnitureKind, Part[]>> = {
     [-.78, 1.01, 0, 3.54, 1.13, 1.92, enamel], [1.64, 1.01, 0, 1.3, .72, 1.76, glass],
     [1.58, 1.73, 0, 1.23, .13, 1.81, enamel], [1.6, 1.86, 0, .27, .15, 1.32, rescue],
     [1.6, 1.86, -.33, .28, .16, .64, "#278cff"], [2.56, .48, 0, .08, .29, .88, ink],
+    [-2.55, .29, 0, .1, .14, 1.94, steel],
+    [-2.575, 1.95, 0, .04, .09, .48, rescue],
     [-2.56, .44, 0, .025, 1.67, .035, rubber],
     [2.57, .68, 0, .06, .04, .87, steel], [2.57, .51, 0, .06, .13, .46, enamel],
     [2.29, 1.59, 0, .035, .08, 1.76, "#739ab5"],
@@ -471,6 +474,12 @@ const parts: Partial<Record<FurnitureKind, Part[]>> = {
       [-2.56, 1.26, side*.46, .03, .57, .65, glass],
       [-2.57, .55, side * .845, .055, .26, .13, rescue],
       [-2.57, 1.94, side * .79, .05, .12, .24, rescue],
+      // Patient compartment door, recessed handle and roof clearance lights.
+      ...[.03, .87].map((x): Part => [x, .56, side * .965, .025, 1.46, .018, steel]),
+      [.45, 1.99, side * .965, .84, .03, .018, steel],
+      [.21, 1.12, side * .97, .19, .055, .025, rubber],
+      [.45, 1.35, side * .96, .59, .46, .025, glass],
+      ...[-2.3, .77].map((x): Part => [x, 2, side * .97, .25, .09, .04, headlight]),
       [-1.98, 1.32, side * .96, .78, .46, .025, glass],
       [2.23, 1.01, side * .88, .12, .72, .045, enamel],
       [2.12, 1.12, side * .94, .17, .22, .12, rubber],
@@ -480,7 +489,7 @@ const parts: Partial<Record<FurnitureKind, Part[]>> = {
     ]),
     [-.8, 2.14, 0, 1.2, .06, .36, rescue], [-.8, 2.14, 0, .36, .06, 1.2, rescue],
     ...[-1, 1].flatMap((side): Part[] => [
-      [0, .78, side * .94, 5.1, .16, .04, rescue], [2.56, .8, side * .68, .08, .16, .36, headlight],
+      [0, .78, side * .962, 5.1, .16, .04, rescue], [2.56, .8, side * .68, .08, .16, .36, headlight],
       [-.8, 1.13, side * .96, .23, .83, .04, rescue], [-.8, 1.43, side * .96, .83, .23, .04, rescue],
     ]),
   ]),
@@ -509,6 +518,7 @@ const parts: Partial<Record<FurnitureKind, Part[]>> = {
   seat_bank: metric("seat_bank", seats),
   calls: metric("calls", [
     [0, 0, 0, 1.35, .06, .48, rubber], [0, .06, 0, .25, 1.32, .13, steel],
+    [0, .06, 0, .59, .13, .32, ink], [0, 1.26, 0, .49, .09, .15, teal],
     [0, 1.35, 0, 2.2, 1.1, .16, ink], [0, 1.35, .08, 2.2, .035, .012, teal],
   ]),
   gate_post: metric("gate_post", [
@@ -726,7 +736,10 @@ const signWords: Record<string, string[]> = {
 };
 function HallSigns({ items, lines, boardState, pauseBoard, onAsset, locale = "en" }: { items: FurnitureObject[] } & Pick<ClinicFurnitureProps, "lines" | "boardState" | "pauseBoard" | "onAsset" | "locale">) {
   const [page, setPage] = useState(0);
-  const pages = Math.ceil((lines?.length ?? 0) / 4);
+  const groups = useDisplayGroups(boardState === 'ready' ? lines : undefined);
+  const extra = useMemo(() => boardState === 'ready'
+    ? lines?.filter(line => !groups.some(group => group.rows[0] === line)) ?? [] : [], [groups, lines, boardState]);
+  const pages = Math.ceil(extra.length / 4);
   useEffect(() => {
     if (pauseBoard || pages < 2) return;
     const timer = window.setInterval(() => {
@@ -737,11 +750,12 @@ function HallSigns({ items, lines, boardState, pauseBoard, onAsset, locale = "en
   const signs = useMemo(() => {
     if (typeof document === "undefined") return null;
     const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1024;
+    canvas.width = 1024;
+    canvas.height = 512 + 5 * 256;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
     ctx.fillStyle = ink;
-    ctx.fillRect(0, 0, 1024, 1024);
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     function label(text: string, x: number, y: number, size: number, color = "white") {
@@ -763,9 +777,12 @@ function HallSigns({ items, lines, boardState, pauseBoard, onAsset, locale = "en
     label("#", 200, 256, 170, ink);
     for (let i = 0; i < 4; i++) {
       label(`0${i + 1}`, 712, 64 + i * 128, 112, "#ffdc91");
+    }
+    for (let i = 0; i < 10; i++) {
       const y = 512 + Math.floor(i / 2) * 256;
       const x = 256 + (i % 2) * 512;
-      const line = lines?.[(page % (pages || 1)) * 4 + i];
+      const group = groups[i];
+      const line = group ? group.rows[0] : extra[(page % (pages || 1)) * 4 + i - groups.length];
       const words = boardLabels[locale as keyof typeof boardLabels] ?? boardLabels.en;
       const accent = line?.phase === 'consulting' ? '#8ed7ff' : line?.phase === 'called' ? '#6affcd' : '#ffda83';
       ctx.fillStyle = '#081d30';
@@ -774,7 +791,7 @@ function HallSigns({ items, lines, boardState, pauseBoard, onAsset, locale = "en
       ctx.fillRect(x - 245, y + 6, 490, 9);
       ctx.fillStyle = '#fff';
       ctx.font = 'bold 44px Arial, sans-serif';
-      ctx.fillText(line?.department ?? words[4], x, y + 53, 470);
+      ctx.fillText(group?.name ?? line?.department ?? words[4], x, y + 53, 470);
       if (line) {
         ctx.font = 'bold 75px Arial, sans-serif';
         ctx.fillText([line.code, line.token == null ? String(line.waiting) : '#' + line.token].filter(Boolean).join(' · '), x, y + 133, 465);
@@ -782,10 +799,20 @@ function HallSigns({ items, lines, boardState, pauseBoard, onAsset, locale = "en
         ctx.font = 'bold 42px Arial, sans-serif';
         ctx.fillText(line.token == null ? line.label : line.label + ' · ' + line.waitLabel + ' ' + line.waiting, x, y + 212, 466);
       } else {
+        if (group) {
+          label(boardState === 'ready' ? '––' : boardState === 'failed' ? '×' : '…', x, y + 140, 72);
+          continue;
+        }
         const ready = boardState === 'ready';
-        const count = (lines ?? []).reduce((sum, row) => sum + row.waiting, 0);
-        const summary = i % 2 ? words[2] : words[0];
-        label(ready ? String(i % 2 ? lines?.filter(row => row.phase === 'consulting').length ?? 0 : count) : boardState === 'failed' ? '×' : '…', x, y + 133, 76);
+        // Unused overflow slots: assigned waiters, calls, consultations, pending.
+        const metric = i - groups.length;
+        const count = (lines ?? []).reduce((sum, row) => {
+          if (metric === 0) return sum + (row.code ? row.waiting : 0);
+          if (metric === 3) return sum + (row.code ? 0 : row.waiting);
+          return sum + Number(row.phase === (metric === 1 ? 'called' : 'consulting'));
+        }, 0);
+        const summary = words[metric];
+        label(ready ? String(count) : boardState === 'failed' ? '×' : '…', x, y + 133, 76);
         ctx.font = 'bold 42px Arial, sans-serif';
         ctx.fillStyle = accent;
         ctx.fillText(ready ? 'Σ ' + summary : boardState === 'failed' ? 'OFFLINE' : '…', x, y + 212, 465);
@@ -803,7 +830,7 @@ function HallSigns({ items, lines, boardState, pauseBoard, onAsset, locale = "en
         plane.translate(item.cx + x, y, item.cz + z);
         const uv = plane.getAttribute("uv");
         for (let i = 0; i < uv.count; i++) {
-          uv.setXY(i, (left + width * uv.getX(i)) / 1024, 1 - (top + height * (1 - uv.getY(i))) / 1024);
+          uv.setXY(i, (left + width * uv.getX(i)) / 1024, 1 - (top + height * (1 - uv.getY(i))) / canvas.height);
         }
         planes.push(plane);
         targets.push(item);
@@ -822,7 +849,7 @@ function HallSigns({ items, lines, boardState, pauseBoard, onAsset, locale = "en
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
     return { geometry, map, targets };
-  }, [items, lines, locale, boardState, page, pages]);
+  }, [items, lines, locale, boardState, page, pages, groups, extra]);
   useEffect(() => () => {
     signs?.geometry.dispose();
     signs?.map.dispose();

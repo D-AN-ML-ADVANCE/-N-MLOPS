@@ -71,7 +71,7 @@ export function useRoomBoard() {
     const labels = boardLabels[locale];
     for (const row of queues) {
       const department = Object.hasOwn(DEPARTMENT_KEYS, row.code) ? t(DEPARTMENT_KEYS[row.code]) : row.department || row.code;
-      const add = (activity: Activity) => result.push(...makeLine(activity, department, labels));
+      const add = (activity: Activity) => result.push(...makeLine(activity, department, labels, row.code));
       if (Array.isArray(row.activity)) {
         row.activity.forEach(add);
         continue;
