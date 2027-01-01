@@ -76,6 +76,36 @@ def test_activation(client, db, invited_admin, role):
     assert not db.query(Invitation).filter_by(mailbox=main.profile_email.digest('portal-mail', data['email'])).first()
 
 
+@pytest.mark.parametrize('role', ['staff', 'hospital'])
+def test_reset_locked_pin_preserves_database_authenticator(client, db, invited_admin, role):
+    headers, _ = invited_admin
+    payload = body(role)
+    del payload['email']
+    created = client.post('/auth/accounts', headers=headers, json=payload).json()
+    code = created['employee_code']
+    uid = db.query(User).filter_by(employee_code=code).one().id
+    secret = pyotp.random_base32()
+    record = dict(entry=dict(totp=secret), id=uid, role=role, code=code)
+    sealed = mfa.vault().encrypt(json.dumps(record).encode())
+    db.add(mfa.Enrollment(user_id=uid, sealed=sealed.decode(), fingerprint=secrets.token_hex(32)))
+    db.commit()
+
+    def login(pin):
+        return client.post('/auth/staff-login', json=dict(employee_code=code, portal=role, pin=pin))
+
+    for _ in range(auth.LOGIN_MAX_ATTEMPTS):
+        auth.record_login_failure(code)
+    assert login(created['pin']).status_code == 429
+    reset = client.post(f'/auth/accounts/{uid}/action', headers=headers,
+                        json=dict(action='reset', admin_pin=payload['admin_pin'])).json()
+    assert login(created['pin']).status_code == 401
+    challenge = login(reset['pin'])
+    assert challenge.status_code == 202
+    proof = dict(challenge_id=challenge.json()['challenge_id'], portal=role, otp=pyotp.TOTP(secret).now())
+    assert client.post('/auth/staff-verify', json=proof).status_code == 200
+    assert client.post('/auth/staff-verify', json=proof).status_code == 401
+
+
 def test_resend_cancel(client, db, invited_admin, monkeypatch):
     headers, box = invited_admin
     data = body('staff')

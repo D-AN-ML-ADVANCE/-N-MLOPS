@@ -160,13 +160,13 @@ const emailLogin = {
   },
 };
 
-const emailHint = {
-  vi: "Email công việc đã đăng ký (không bắt buộc). Mã MFA lấy từ ứng dụng xác thực, không gửi qua email.",
-  en: "Registered work email (optional). Use your authenticator app for MFA, not your inbox.",
-  es: "Correo laboral registrado (opcional). Usa la aplicación de autenticación, no el correo.",
-  fr: "E-mail professionnel enregistré (facultatif). Le code provient de l’application d’authentification.",
-  hi: "पंजीकृत कार्य ईमेल (वैकल्पिक)। कोड ईमेल से नहीं, ऑथेंटिकेटर ऐप से लें।",
-  zh: "已登记的工作邮箱（选填）。请从身份验证器应用获取验证码，而非邮件。",
+const credentialErrors = {
+  vi: ["Kiểm tra mã nhân viên và PIN mới nhất. PIN cũ không còn hiệu lực sau khi cấp lại. Không cần email.", "Chờ mã mới của đúng tài khoản trong Authenticator. Bật giờ tự động trên điện thoại. Nếu vẫn lỗi, đăng nhập lại."],
+  en: ["Check your employee code and latest PIN. A reset replaces the old PIN. No email required.", "Wait for a fresh Authenticator code for this account. Enable automatic time on your phone. If needed, sign in again."],
+  es: ["Comprueba tu código y el PIN más reciente. Al cambiarlo, el anterior deja de funcionar. No necesitas correo.", "Espera un código nuevo de esta cuenta en Authenticator. Activa la hora automática y vuelve a iniciar sesión si es necesario."],
+  fr: ["Vérifiez votre identifiant et le dernier PIN. Après réinitialisation, l’ancien PIN ne fonctionne plus. Aucun e-mail requis.", "Attendez le prochain code Authenticator de ce compte. Activez l’heure automatique et reconnectez-vous si nécessaire."],
+  hi: ["कर्मचारी कोड और नया PIN जाँचें। रीसेट के बाद पुराना PIN अमान्य है। ईमेल ज़रूरी नहीं है।", "इस खाते का नया Authenticator कोड आने दें। फ़ोन पर समय स्वचालित करें। ज़रूरत हो तो फिर लॉगिन करें।"],
+  zh: ["请核对员工编号和最新 PIN。重置后旧 PIN 失效，无需邮箱。", "请等待此账户在身份验证器中的新验证码，开启手机自动校时，必要时重新登录。"],
 };
 
 type Challenge = { challenge_id: string; method: "totp" | "sms"; firebase?: PhoneConfig };
@@ -448,7 +448,7 @@ export default function SectionLoginClient() {
       const endpoint = challenge ? "/auth/staff-verify"
         : !viaEmail ? "/auth/staff-login"
         : verifyingEmail ? "/auth/staff-email/verify" : "/auth/staff-email/request";
-      const identity = { employee_code: trimmedCode, portal: section, email: viaEmail || section === "admin" ? email.trim() || undefined : undefined };
+      const identity = { employee_code: trimmedCode, portal: section, ...(viaEmail ? { email: email.trim() } : {}) };
       const response = await fetch(apiUrl(endpoint), {
         method: "POST",
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(challenge ? 20000 : 75000)]),
@@ -507,8 +507,15 @@ export default function SectionLoginClient() {
         setError(mfa.unavailable);
         return;
       }
+      if (!challenge && !viaEmail && response.status === 401) {
+        setPin("");
+        show(false);
+        setDeadline(0);
+        setError(credentialErrors[locale][0]);
+        return;
+      }
       if (challenge && response.status === 401) {
-        setError(mfa.invalid);
+        setError(challenge.method === "totp" ? credentialErrors[locale][1] : mfa.invalid);
         return;
       }
       if (response.status === 429) {
@@ -745,13 +752,13 @@ export default function SectionLoginClient() {
                       {section !== "admin" && <Link className="block rounded-lg bg-primary p-3 text-center font-semibold text-on-primary" href="/activate">{setupCopy[locale][2]}</Link>}
                       {chooseSetup ? <button type="button" data-link-existing className="w-full min-h-11 rounded-lg border border-border p-3 text-info" onClick={() => setLinkExisting(true)}>{guidance[0]}</button>
                         : <p className="text-sm text-ink-muted">{copy.instructions}</p>}
-                    </> : (viaEmail || section === "admin") && (
+                    </> : viaEmail && (
                     <div>
                       <label htmlFor="staff-email" className="mb-2 block text-sm font-semibold text-ink">Email</label>
                       <input id="staff-email" name="email" type="email" autoComplete="email" maxLength={254}
                         required={viaEmail} readOnly={emailSent} value={email} onChange={e => { setEmail(e.target.value); setError(""); }} disabled={busy}
                         aria-describedby="staff-email-help" className="focus-ring w-full rounded-xl border border-border bg-surface px-4 py-3 text-ink" />
-                      <p id="staff-email-help" className="mt-1 text-xs leading-5 text-ink-muted">{viaEmail ? (emailSent ? copy.hint : copy.assigned) : emailHint[locale]}</p>
+                      <p id="staff-email-help" className="mt-1 text-xs leading-5 text-ink-muted">{emailSent ? copy.hint : copy.assigned}</p>
                     </div>
                     )}
                     {!chooseSetup && <>

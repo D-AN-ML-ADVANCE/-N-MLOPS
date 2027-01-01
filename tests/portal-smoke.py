@@ -64,7 +64,12 @@ def smoke(browser, mobile):
                 check_page(page, "/check-token", "Check Your Token")
                 expect(page.locator('input[type=tel]')).to_be_editable()
         else:
+            expect(page.locator('#staff-email')).to_have_count(0)
+            modes = page.locator('#section-login-form button[aria-pressed]')
+            modes.nth(1).click()
             expect(page.locator('#staff-email')).to_be_editable()
+            modes.first.click()
+            expect(page.locator('#staff-email')).to_have_count(0)
             code = page.locator('#employee-code')
             pin = page.locator('#pin')
             code.fill('smoke')

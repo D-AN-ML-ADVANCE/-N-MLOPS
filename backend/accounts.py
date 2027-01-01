@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
 from models.user import MemberCard, PortalAccess, User
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 router = APIRouter(prefix='/auth')
@@ -152,12 +152,19 @@ def issue_pin():
     return f'{secrets.randbelow(100000000):08d}'
 
 
-def save(db, actor, target, action):
+def save(db, actor, target, action, *, reset_code=None):
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, 'Concurrent update; refresh and retry') from None
+    if reset_code:
+        # Only a committed PIN rotation clears failures against the old PIN.
+        # A cleanup outage must not lose the one-time PIN response.
+        try:
+            reset_login_attempts(reset_code)
+        except SQLAlchemyError:
+            logger.warning('PIN rotated; login cooldown cleanup failed for target=%s', target)
     logger.info('portal account action=%s actor=%s target=%s', action, actor, target)
 
 
@@ -204,5 +211,5 @@ def change(user_id: int, payload: Action, claims: dict = admin, db: Session = db
         user.is_active = False
         grant.rooms = ''
         grant.revision += 1
-    save(db, actor, user.id, payload.action)
+    save(db, actor, user.id, payload.action, reset_code=user.employee_code if payload.action == 'reset' else None)
     return private(result)

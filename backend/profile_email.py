@@ -242,7 +242,7 @@ def routes(store, throttle, ttl, cooldown):
         # Revoke previous sessions without orphaning the verified mailbox.
         profile.login_generation = generation(user.id, user.role, grant.revision, claims['mfa'])
         db.query(staff_mfa.Challenge).filter_by(user_id=user.id, used=0).update({'used': 1})
-        accounts.save(db, user.id, user.id, 'self-pin-reset')
+        accounts.save(db, user.id, user.id, 'self-pin-reset', reset_code=user.employee_code)
         return {'changed': True}
 
     return router
