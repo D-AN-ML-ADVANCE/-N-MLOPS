@@ -143,6 +143,9 @@ def run(browser):
     for name in ('Current Nurse', 'Future Nurse'):
         expect(inventory).to_contain_text(name)
     expect(checkin).to_have_count(0)
+    page.locator('[data-map-room="B01"]').click()
+    second = submit('Second Nurse', -1, 2, ids['B01'])
+    post(f"/rooms/shifts/{second['id']}/check-in", {}, headers)
     page.goto(origin + '/reception/twin')
     expect(page.locator('article').filter(has_text='P101')).to_contain_text('Ready', ignore_case=True)
     expect(page.locator(f'a[href="{link}"]')).to_have_count(0)
@@ -192,6 +195,13 @@ def run(browser):
     page.reload()
     expect(service_filter).to_have_value('cardiology')
     service_filter.select_option('general')
+    for code in ('P101', 'B01'):
+        picker = page.locator(f'[data-room-ticket="{code}"]')
+        expect(picker).to_be_enabled()
+        expect(picker.locator('option')).to_have_count(4)
+    for code in ('B02', 'B03'):
+        expect(page.locator(f'[data-room-ticket="{code}"]')).to_have_count(0)
+        expect(page.locator(f'[data-dispatch-room="{code}"] button').first).to_be_disabled()
     page.locator(f'[data-ticket-id="{visits[1]}"]').click()
     with page.expect_response(lambda r: r.url.endswith('/rooms/assignments')) as result:
         page.locator('[data-dispatch-room="P101"]').get_by_text('Send here').click()
@@ -220,6 +230,21 @@ def run(browser):
     page.goto(origin + '/reception/twin?service=general')
     expect(page.locator('dl dd').first).to_have_text('2')
     expect(page.locator('dl dd').nth(1)).to_have_text('0')
+    page.goto(origin + '/reception?service=general')
+    page.locator('[data-room-ticket="B01"]').select_option(str(visits[2]))
+    from models.room_twin import Assignment
+    with fixture.main.SessionLocal() as db:
+        assert not db.query(Assignment).filter_by(patient_id=visits[2]).count()
+    with page.expect_response(lambda r: r.url.endswith('/rooms/assignments')) as result:
+        page.locator('[data-dispatch-room="B01"]').get_by_text('Send here').click()
+    assert result.value.ok
+    page.reload()
+    expect(page.locator('[data-room-ticket="B01"] option')).to_have_count(2)
+    with fixture.main.SessionLocal() as db:
+        assignment = db.query(Assignment).filter_by(patient_id=visits[2], status='active').one()
+        assert assignment.room_id == ids['B01']
+        assert db.get(Patient, visits[2]).status == 'waiting'
+    print('PASS two ready, two closed; room-first and ticket-first persisted, no auto-call')
     assert not errors, errors
     page.close()
     print('PASS legacy room recovery, twin link, ICT, overlap and check-in')

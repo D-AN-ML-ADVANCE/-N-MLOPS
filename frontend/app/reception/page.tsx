@@ -294,6 +294,15 @@ function Workspace({ ops }: { ops: OperationContext }) {
   const [onlyService, setOnlyService] = useState(false);
   const sameService = awaiting.filter(v => v.service === service);
   const visibleAwaiting = (onlyService ? sameService : awaiting).filter(matches);
+  const candidates = sameService.filter(matches);
+  const [deskRole, pickTicket, noTicket] = {
+    vi: ['Lễ tân · Điều phối', 'Chọn vé cho phòng', 'Không có vé phù hợp đang chờ phân phòng'],
+    en: ['Reception · Dispatch', 'Choose ticket for room', 'No matching tickets awaiting assignment'],
+    es: ['Recepción · Asignación', 'Elegir turno para la sala', 'No hay turnos coincidentes por asignar'],
+    fr: ['Accueil · Affectation', 'Choisir un ticket pour la salle', 'Aucun ticket correspondant à affecter'],
+    hi: ['स्वागत · आवंटन', 'कक्ष के लिए टिकट चुनें', 'आवंटन के लिए कोई मिलान वाला टिकट नहीं'],
+    zh: ['前台 · 分诊', '选择候诊号分配至诊室', '没有匹配的待分配号票'],
+  }[locale];
   const selectedVisit =
     visibleAwaiting.find((v) => v.id === selectedVisitId) ??
     (transferVisitRow && transferVisitRow.id === selectedVisitId ? transferVisitRow : null);
@@ -359,7 +368,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
   }
 
   async function handleAssign(room: RoomSummary) {
-    if (!canDispatch || !selectedVisit || busyRef.current || !canWriteBoard() || !room.eligible || transferVisitRow) return;
+    if (!canDispatch || !selectedVisit || selectedVisit.service !== service || busyRef.current || !canWriteBoard() || !room.eligible || transferVisitRow) return;
     busyRef.current = true;
     setBusy(true);
     setBanner(null);
@@ -883,12 +892,16 @@ function Workspace({ ops }: { ops: OperationContext }) {
 
             {canDispatch && <div id="desk-rooms" tabIndex={-1} className="scroll-mt-24 rounded-3xl border border-border bg-surface p-4 sm:p-6 shadow-sm">
               <h2 className="text-sm font-black text-slate-950">
-                {t("reception.chooseRoom")}
+                {deskRole} · {t("reception.chooseRoom")}
               </h2>
+              {!stale && !transferVisitRow && <p className="mt-2 text-sm font-semibold" role="status">
+                {pendingLabel}: {candidates.length} · {allRooms.filter(r => r.eligible).length}/{allRooms.length} {t('rooms.status.ready')}
+                {search && <button type="button" className="ml-3 min-h-11 underline" onClick={() => { setQuery(''); resetMove(); }}>{labels[3]}</button>}
+              </p>}
               <p className="mt-1 min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">
                 {selectedVisit && !transferVisitRow
                   ? t("reception.forToken", { token: selectedVisit.token_number, name: selectedVisit.name })
-                  : t("reception.selectVisitFirst")}{" "}
+                  : transferVisitRow ? t("reception.selectVisitFirst") : candidates.length ? pickTicket : noTicket}{" "}
                 {!stale && snapshot?.recommended_room_code &&
                   t("reception.recommendedNow", { code: snapshot.recommended_room_code })}
               </p>
@@ -941,14 +954,29 @@ function Workspace({ ops }: { ops: OperationContext }) {
                         </p>
                         <p className="mt-2 text-xs font-semibold tabular-nums">{vi ? "Đang gọi" : "Called"}: {room.called_token ? "#" + room.called_token : "—"} · {vi ? "Đang khám" : "Consulting"}: {room.consulting_token ? "#" + room.consulting_token : "—"}</p>
                         <div className="mt-3 flex flex-wrap gap-2">
-                          <button
+                          {room.eligible && !transferVisitRow && candidates.length > 0 && (
+                            <select data-room-ticket={room.code} aria-label={pickTicket + ' ' + room.code}
+                              disabled={busy || stale} value={selectedVisit?.id ?? ''}
+                              onChange={e => {
+                                const id = Number(e.target.value);
+                                resetMove();
+                                if (candidates.some(v => v.id === id)) setSelectedVisitId(id);
+                              }}
+                              className="min-h-11 w-full min-w-0 rounded-lg border border-border bg-emerald-700 px-3 text-sm font-bold text-white disabled:opacity-40">
+                              <option value="">{pickTicket} {room.code} ({candidates.length})</option>
+                              {candidates.map(v => <option key={v.id} value={v.id}>
+                                #{v.token_number} · {v.name} · {t(PRIORITY_KEYS[v.priority ?? 'regular'] ?? PRIORITY_KEYS.regular)}
+                              </option>)}
+                            </select>
+                          )}
+                          {(!room.eligible || selectedVisit || !candidates.length) && <button
                             type="button"
-                            disabled={busy || stale || !room.eligible || !selectedVisit || !!transferVisitRow || isSource}
+                            disabled={busy || stale || !room.eligible || !selectedVisit || selectedVisit.service !== service || !!transferVisitRow || isSource}
                             onClick={() => void handleAssign(room)}
-                            className="min-h-11 rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-blue-700 disabled:opacity-40"
+                            className="min-h-11 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white transition hover:bg-emerald-800 disabled:bg-surface-muted disabled:text-ink-muted"
                           >
-                            {t("reception.sendHere")}
-                          </button>
+                            {t("reception.sendHere")}{selectedVisit && !transferVisitRow && ' #' + selectedVisit.token_number + ' → ' + room.code}
+                          </button>}
                           {!!queues[room.room_id]?.length && <a href="#desk-move" className="self-center text-xs font-bold underline">{vi ? "Xem lượt để chuyển" : "View transfers"}</a>}
                           {!room.eligible && <RoomDutyHint room={room} serviceFilter />}
                         </div>
