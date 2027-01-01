@@ -327,6 +327,15 @@ assigned_user_id?: number;
   });
 }
 
+export const legacyShifts = (signal: AbortSignal) =>
+  jsonRequest<{ as_of: string; shifts: RoomShiftInfo[] }>("/rooms/shifts/legacy", { cache: "no-store", signal });
+
+export function roomName(room: Pick<RoomInfo, "code" | "name" | "department_code">) {
+  const name = room.name.trim();
+  return !name || name === room.code || /^(no[t ]?found|null|undefined)$/i.test(name)
+    ? room.department_code || "" : name;
+}
+
 export async function checkInShift(shiftId: number): Promise<RoomShiftInfo> {
   return jsonRequest<RoomShiftInfo>(`/rooms/shifts/${shiftId}/check-in`, {
     method: "POST",
@@ -609,7 +618,7 @@ export type AuditEntry = {
 };
 
 export function eligibleStaff(directory: Directory, departmentCode?: string | null) {
-  const department = directory.departments.find(d => d.code === departmentCode);
+  const department = directory.departments.find(d => d.code.trim().toLowerCase() === departmentCode?.trim().toLowerCase());
   return directory.staff.filter(s => s.department_id === department?.id && s.capabilities.includes("shift"));
 }
 

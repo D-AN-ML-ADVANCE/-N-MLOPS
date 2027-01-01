@@ -1,5 +1,7 @@
 "use client";
 
+import RoomDutyHint from "@/components/RoomDutyHint";
+import { roomName } from "@/lib/rooms";
 import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/PortalGuard";
 
 /**
@@ -407,13 +409,14 @@ function Workspace() {
               <option key={room.room_id} value={room.room_id}>
                 {t("doctorRoom.roomOption", {
                   code: room.code,
-                  name: room.name,
+                  name: roomName(room) || t("hospital.room"),
                   status: positionStatusLabel(room.position_status),
                   n: room.waiting_count,
                 })}
               </option>
             ))}
           </select>
+          <RoomDutyHint room={snapshot?.rooms.find(r => r.room_id === roomId)} />
           {!loading && (snapshot?.rooms.length ?? 0) === 0 && (
             <p className="mt-2 text-xs text-ink-subtle">
               {t("doctorRoom.noRooms")} {t("doctorRoom.emptyNoRoomsAction")}

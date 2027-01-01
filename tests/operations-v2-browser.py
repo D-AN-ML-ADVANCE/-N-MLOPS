@@ -58,7 +58,7 @@ def assign(uid, doctor=False):
 
 def times(form, start):
     for name, delta in [('open_at', start), ('close_at', start+60)]:
-        form.locator('[name='+name+']').fill((datetime.now(timezone.utc)+timedelta(minutes=delta)).strftime('%Y-%m-%dT%H:%M'))
+        form.locator('[name='+name+']').fill((datetime.now(timezone(timedelta(hours=7)))+timedelta(minutes=delta)).strftime('%Y-%m-%dT%H:%M'))
 
 
 with sync_playwright() as pw:

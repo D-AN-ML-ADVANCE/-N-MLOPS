@@ -1,0 +1,145 @@
+"""Run from backend: python ../tests/room-recovery-browser.py http://127.0.0.1:8794"""
+import json
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+
+origin = sys.argv[1].rstrip('/')
+if origin != f'http://127.0.0.1:{urlsplit(origin).port}':
+    raise ValueError('Expected local static server on 127.0.0.1 with explicit port')
+os.environ['QL_OPERATIONS_V2'] = '0'
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'backend' / 'tests'))
+import conftest as fixture  # noqa: E402 - temporary SQLite before main
+
+
+def local(route):
+    req = route.request
+    if urlsplit(req.url).path.endswith('/stream'):
+        return route.abort()
+    cors = {'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true',
+            'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+            'access-control-allow-headers': 'authorization, content-type',
+            'access-control-expose-headers': 'Retry-After'}
+    if req.url.startswith('https://queueless-api-tpwt.onrender.com/'):
+        path = req.url.removeprefix('https://queueless-api-tpwt.onrender.com')
+    elif req.url.startswith(origin + '/api/'):
+        path = req.url[len(origin + '/api'):]
+    elif req.method in ('GET', 'HEAD') and req.url.startswith(origin + '/'):
+        return route.continue_()
+    else:
+        return route.abort()
+    if req.method == 'OPTIONS':
+        return route.fulfill(status=204, headers=cors)
+    headers = {k: v for k, v in req.headers.items() if k in ('authorization', 'content-type')}
+    r = client.request(req.method, path, headers=headers, content=req.post_data_buffer)
+    if r.status_code >= 400:
+        print(req.method, urlsplit(req.url).path, r.status_code, flush=True)
+    if 'retry-after' in r.headers:
+        cors['retry-after'] = r.headers['retry-after']
+    route.fulfill(status=r.status_code, headers=cors, body=r.content, content_type=r.headers.get('content-type'))
+
+
+def post(path, payload, headers=None):
+    response = client.post(path, json=payload, headers=headers)
+    response.raise_for_status()
+    return response.json()
+
+
+def run(browser):
+    login = post('/auth/staff-login', {'employee_code': os.environ['ADMIN_CODE'], 'pin': os.environ['ADMIN_PIN']})
+    token = login['access_token']
+    headers = {'Authorization': f'Bearer {token}'}
+    other, target = [post('/rooms', {
+        'code': code, 'name': 'Room ' + code, 'department_code': 'general',
+        'services': [{'service_code': 'general', 'avg_minutes': 6}],
+    }, headers)['id'] for code in ('P101', 'P102')]
+    page = browser.new_page(timezone_id='UTC', locale='en-US', service_workers='block')
+    page.route('**/*', local)
+    errors = []
+    page.on('pageerror', lambda error: errors.append(str(error)))
+    session = json.dumps(dict(role='admin', name='Admin', token=token))
+    page.add_init_script(f'localStorage.setItem("queueless.portal", {json.dumps(session)})')
+    page.set_default_timeout(12000)
+    link = f'/admin/rooms?room={target}#shift-form'
+    page.goto(origin + '/reception/twin')
+    page.locator(f'a[href="{link}"]').first.click()
+    page.wait_for_url(origin + link)
+    room = page.locator('#shift-room')
+    inventory = page.locator('#shift-inventory')
+    checkin = page.locator('button#shift-checkin')
+    expect(room).to_have_value(str(target))
+    now = datetime.now(timezone(timedelta(hours=7))).replace(second=0, microsecond=0)
+
+    def submit(name, start, end, expected_room=target):
+        opened = now + timedelta(hours=start)
+        closed = now + timedelta(hours=end)
+        page.fill('#shift-staff', name)
+        page.fill('#shift-close', closed.strftime('%Y-%m-%dT%H:%M'))
+        page.fill('#shift-open', opened.strftime('%Y-%m-%dT%H:%M'))
+        with page.expect_response(lambda r: r.request.method == 'POST' and
+                                  urlsplit(r.url).path.endswith('/rooms/shifts')) as result:
+            page.locator('#shift-form button[type=submit]').click()
+        response = result.value
+        assert response.status == 201, response.text()
+        payload = response.request.post_data_json
+        assert payload['room_id'] == expected_room
+        for key, expected in [('open_at', opened), ('close_at', closed)]:
+            assert datetime.fromisoformat(payload[key].replace('Z', '+00:00')) == expected
+        return response.json()
+
+    current = submit('Current Nurse', -1, 2)
+    expect(checkin).to_be_visible()
+    page.goto(origin + '/doctor/room')
+    page.locator('#doctor-room-select').select_option(str(target))
+    page.locator(f'a[href="{link}"]').click()
+    page.wait_for_url(origin + link)
+    page.reload()
+    expect(room).to_have_value(str(target))
+    expect(inventory).to_contain_text('Current Nurse')
+    expect(checkin).to_be_visible()
+    room.select_option(str(other))
+    expect(inventory).not_to_contain_text('Current Nurse')
+    expect(checkin).to_have_count(0)
+    submit('Upcoming Only', 2, 3, other)
+    expect(inventory).to_contain_text('Upcoming Only')
+    expect(checkin).to_have_count(0)
+    room.select_option(str(target))
+    expect(checkin).to_be_visible()
+    page.fill('#shift-staff', 'Conflict Nurse')
+    # 2..3 touches the end of -1..2, so the boundary is legal.
+    submit_button = page.locator('#shift-form button[type=submit]')
+    expect(submit_button).to_be_enabled()
+    page.fill('#shift-open', now.strftime('%Y-%m-%dT%H:%M'))
+    expect(submit_button).to_be_disabled()
+    expect(inventory).to_contain_text('Current Nurse')
+    expect(inventory).not_to_contain_text('Conflict Nurse')
+    submit('Future Nurse', 3, 5)
+    expect(inventory).to_contain_text('Future Nurse')
+    expect(inventory).to_contain_text('Current Nurse')
+    with page.expect_response(lambda r: r.request.method == 'POST' and
+                              urlsplit(r.url).path.endswith('/check-in')) as checked:
+        checkin.click()
+    assert checked.value.status == 200, checked.value.text()
+    assert urlsplit(checked.value.url).path.endswith(f"/rooms/shifts/{current['id']}/check-in")
+    expect(checkin).to_have_count(0)
+    page.reload()
+    expect(room).to_have_value(str(target))
+    for name in ('Current Nurse', 'Future Nurse'):
+        expect(inventory).to_contain_text(name)
+    expect(checkin).to_have_count(0)
+    page.goto(origin + '/reception/twin')
+    expect(page.locator('article').filter(has_text='P102')).to_contain_text('Ready', ignore_case=True)
+    expect(page.locator(f'a[href="{link}"]')).to_have_count(0)
+    assert not errors, errors
+    page.close()
+    print('PASS legacy room recovery, twin link, ICT, overlap and check-in')
+
+
+with fixture.TestClient(fixture.main.app) as client, sync_playwright() as pw:
+    chromium = pw.chromium.launch()
+    run(chromium)
+    chromium.close()

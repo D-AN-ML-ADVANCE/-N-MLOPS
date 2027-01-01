@@ -46,11 +46,11 @@ const reasons: Record<string, string[]> = {
   CHECK_IN_REQUIRED: ["Cần nhận ca", "Check in first"],
   ALREADY_CLAIMED: ["Đã có người nhận ca", "Already claimed"],
 };
-function localDate(value: string | null, locale: string) {
+function localDate(value: string | null, locale: string, timeZone?: string) {
   if (!value) return "–";
   return new Date(
     /(Z|[+-]\d\d:\d\d)$/.test(value) ? value : value + "Z",
-  ).toLocaleString(locale, { dateStyle: "short", timeStyle: "short" });
+  ).toLocaleString(locale, { dateStyle: "short", timeStyle: "short", timeZone });
 }
 
 function useResource<T>(load: () => Promise<T>) {
@@ -313,7 +313,7 @@ function Shifts({
             #{s.id} · {s.room_code} · {s.room_name}
           </h3>
           <p>
-            {localDate(s.open_at, locale)} – {localDate(s.close_at, locale)} ·{" "}
+            {localDate(s.open_at, locale, "Asia/Ho_Chi_Minh")} – {localDate(s.close_at, locale, "Asia/Ho_Chi_Minh")} ICT ·{" "}
             {s.checked_in_by ? t("twin.checkInYes") : t("twin.checkInNo")}
           </p>
           {!s.accepts_new && (
@@ -453,8 +453,8 @@ function ExceptionForm({
     const pin = form.elements.namedItem("admin_pin") as HTMLInputElement;
     pin.value = "";
     void run(async () => {
-      const start = Date.parse(String(data.get("open_at"))),
-        end = Date.parse(String(data.get("close_at")));
+      const start = Date.parse(String(data.get("open_at")) + "+07:00"),
+        end = Date.parse(String(data.get("close_at")) + "+07:00");
       const reason = String(data.get("reason")).trim();
       const now = Date.now();
       if (
@@ -534,7 +534,7 @@ function ExceptionForm({
             </select>
           </label>
           <label>
-            {t("roomShifts.opensAt")}
+            {t("roomShifts.opensAt")} (ICT UTC+7)
             <input
               className={input}
               required
@@ -543,7 +543,7 @@ function ExceptionForm({
             />
           </label>
           <label>
-            {t("roomShifts.closesAt")}
+            {t("roomShifts.closesAt")} (ICT UTC+7)
             <input
               className={input}
               required

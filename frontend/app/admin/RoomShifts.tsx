@@ -1,15 +1,6 @@
 "use client";
 
-/**
- * Admin room + shift setup for reception dispatch (UC05 / UC09 minimal).
- * Standalone component: intentionally NOT wired into the legacy /admin page
- * in this release (per PLAN-DIEUPHOI scope) — mount it from /admin later.
- *
- * - Create a logical room (code is stable, e.g. P101) with its services.
- * - Open a shift window for a room; the API rejects overlapping windows
- *   on the same room with 409 and keeps the original shift.
- * - Check in a freshly opened shift so the room becomes eligible.
- */
+/** Manage legacy room shifts or assign V2 shifts from the department directory. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n";
@@ -22,7 +13,7 @@ import {
   errorText,
   listRooms,
   type RoomInfo,
-  type RoomShiftInfo,
+  legacyShifts, roomName as displayName,
 } from "@/lib/rooms";
 
 const SERVICE_OPTIONS = [
@@ -52,15 +43,28 @@ export function avgMinutesInput(raw: string): { ok: boolean; value: number | nul
 
 /** True only when both datetime-local values parse and close strictly after open. */
 export function isValidShiftWindow(openAt: string, closeAt: string): boolean {
-  const openMs = new Date(openAt).getTime();
-  const closeMs = new Date(closeAt).getTime();
+  const openMs = new Date(openAt + "+07:00").getTime();
+  const closeMs = new Date(closeAt + "+07:00").getTime();
   return Number.isFinite(openMs) && Number.isFinite(closeMs) && closeMs > openMs;
 }
 
 function localInputValue(date: Date): string {
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return new Date(date.getTime() + 7 * 3600000).toISOString().slice(0, 16);
 }
+
+function utc(value: string | null) {
+  if (!value) return NaN;
+  return Date.parse(/Z$|[+-]\d{2}:\d{2}$/.test(value) ? value : value + "Z");
+}
+
+const copy = {
+  vi: ["Xác nhận có mặt", "Trùng ca đã xếp. Chọn khung giờ khác.", "Sắp tới", "Ca đã hết giờ"],
+  en: ["Check in", "Shift overlaps. Choose another time.", "Upcoming", "Shift already ended"],
+  es: ["Confirmar asistencia", "Turnos superpuestos. Cambia el horario.", "Próximo", "Turno terminado"],
+  fr: ["Confirmer la présence", "Chevauchement. Choisissez un autre horaire.", "À venir", "Vacation terminée"],
+  hi: ["उपस्थिति दर्ज करें", "शिफ़्ट टकरा रही हैं। दूसरा समय चुनें।", "आगामी", "शिफ़्ट समाप्त"],
+  zh: ["签到", "班次重叠，请更改时间。", "即将开始", "班次已结束"],
+};
 
 export default function RoomShifts({ directory, onCreated }: { directory?: Directory; onCreated?: () => void } = {}) {
   const { t, locale } = useI18n();
@@ -70,6 +74,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
   const [loadError, setLoadError] = useState(false);
   const [loadErrorMessage, setLoadErrorMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [shiftAction, setShiftAction] = useState(false);
   const [message, setMessage] = useState<{ text: string; kind: "success" | "error" } | null>(null);
   const busyRef = useRef(false);
 
@@ -82,10 +87,57 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
   // Shift form
   const [shiftRoomId, setShiftRoomId] = useState("");
   const [staffName, setStaffName] = useState("");
-  const [openAt, setOpenAt] = useState(() => localInputValue(new Date(Date.now() - 60 * 60 * 1000)));
-  const [closeAt, setCloseAt] = useState(() => localInputValue(new Date(Date.now() + 7 * 60 * 60 * 1000)));
+  const [openAt, setOpenAt] = useState(() => localInputValue(new Date(Date.now())));
+  const [closeAt, setCloseAt] = useState(() => localInputValue(new Date(Date.now() + 8 * 60 * 60 * 1000)));
   const [acceptsNew, setAcceptsNew] = useState(true);
-  const [lastShift, setLastShift] = useState<RoomShiftInfo | null>(null);
+  const legacy = !directory;
+  const [inventory, setInventory] = useState<Awaited<ReturnType<typeof legacyShifts>> | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [revision, setRevision] = useState(0);
+  function refresh() {
+    setInventory(null);
+    setRevision(n => n + 1);
+  }
+  useEffect(() => {
+    if (!legacy) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    let running = false;
+    async function sync() {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        const result = await legacyShifts(signal);
+        if (!signal.aborted) { setInventory(result); setFailed(false); }
+      } catch {
+        if (!signal.aborted) { setInventory(null); setFailed(true); }
+      } finally { running = false; }
+    }
+    void sync();
+    const timer = window.setInterval(sync, 15000);
+    document.addEventListener("visibilitychange", sync);
+    window.addEventListener("focus", sync);
+    return () => {
+      controller.abort(); window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("focus", sync);
+    };
+  }, [legacy, revision]);
+  const selected = rooms.find(r => r.id === Number(shiftRoomId));
+  const shifts = inventory?.shifts.filter(s => s.room_id === selected?.id && s.status === "open") ?? [];
+  const now = utc(inventory?.as_of ?? null);
+  const current = shifts.find(s => utc(s.open_at) <= now && now < utc(s.close_at));
+  const overlaps = shifts.some(s => Date.parse(openAt + "+07:00") < utc(s.close_at) && Date.parse(closeAt + "+07:00") > utc(s.open_at));
+  const expired = Date.parse(closeAt + "+07:00") <= now;
+  const text = copy[locale] ?? copy.en;
+  const blocked = loadError || !selected || (legacy && (!inventory || overlaps || expired));
+  const deepLink = useRef(false);
+  useEffect(() => {
+    if (!loadingRooms && !deepLink.current && location.hash === "#shift-form") {
+      deepLink.current = true;
+      document.getElementById("shift-form")?.scrollIntoView();
+    }
+  }, [loadingRooms]);
 
   const candidates = directory ? eligibleStaff(directory, rooms.find(r => r.id === Number(shiftRoomId))?.department_code) : [];
   const assignee = candidates.find(s => s.id === Number(staffName));
@@ -103,7 +155,11 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
       setLoadErrorMessage("");
       // Functional update: never close over shiftRoomId (that made the
       // callback identity change on every room pick and re-fetch /rooms).
-      setShiftRoomId((prev) => prev || (list[0] ? String(list[0].id) : ""));
+      const requested = new URLSearchParams(location.search).get("room");
+      setShiftRoomId(prev => {
+        const target = prev || requested || String(list[0]?.id);
+        return list.some(r => String(r.id) === target) ? target : "";
+      });
     } catch (err) {
       setLoadError(true);
       setLoadErrorMessage(errorText(err, tRef.current("roomShifts.errorLoad"), tRef.current));
@@ -131,6 +187,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
 
   async function handleCreateRoom(event: React.FormEvent) {
     event.preventDefault();
+    setShiftAction(false);
     if (!roomCode.trim() || !roomName.trim()) {
       setMessage({ text: t("roomShifts.errorCreate"), kind: "error" });
       return;
@@ -153,9 +210,8 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
         setRoomCode("");
         setRoomName("");
         setShiftRoomId(String(created.id));
-        if (directory) setStaffName("");
+        setStaffName("");
         onCreated?.();
-        setLastShift(null);
         await loadRooms();
       } catch (err) {
         setMessage({
@@ -168,9 +224,10 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
 
   async function handleCreateShift(event: React.FormEvent) {
     event.preventDefault();
+    setShiftAction(true);
     const roomIdNum = Number(shiftRoomId);
     if (
-      !Number.isFinite(roomIdNum) ||
+      blocked || !Number.isFinite(roomIdNum) ||
       roomIdNum <= 0 ||
       (directory ? !assignee : !staffName.trim()) ||
       !isValidShiftWindow(openAt, closeAt)
@@ -180,20 +237,19 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
     }
     await withBusy(async () => {
       setMessage(null);
-      setLastShift(null);
       try {
         const created = await createShift({
           room_id: roomIdNum,
           staff_name: assignee?.name ?? staffName.trim(),
           assigned_user_id: assignee?.id,
-          open_at: new Date(openAt).toISOString(),
-          close_at: new Date(closeAt).toISOString(),
+          open_at: new Date(openAt + "+07:00").toISOString(),
+          close_at: new Date(closeAt + "+07:00").toISOString(),
           accepts_new: acceptsNew,
         });
-        setLastShift(created);
+        setStaffName("");
         onCreated?.();
         setMessage({
-          text: directory ? t("roomShifts.latestNotChecked", { id: created.id, room: created.room_id, staff: created.staff_name }) : t("roomShifts.shiftOpened", { id: created.id }),
+          text: directory ? t("roomShifts.latestNotChecked", { id: created.id, room: selected?.code ?? created.room_id, staff: created.staff_name }) : utc(created.open_at) > now ? `${text[2]} · #${created.id}` : t("roomShifts.shiftOpened", { id: created.id }),
           kind: "success",
         });
       } catch (err) {
@@ -201,23 +257,27 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
           text: errorText(err, t("roomShifts.errorOpenShift"), t),
           kind: "error",
         });
+      } finally {
+        if (legacy) refresh();
       }
     });
   }
 
   async function handleCheckIn() {
-    if (!lastShift || lastShift.checked_in_at) return;
+    if (!legacy || loadError || !current || current.checked_in_at) return;
+    setShiftAction(true);
     await withBusy(async () => {
       setMessage(null);
       try {
-        const checked = await checkInShift(lastShift.id);
-        setLastShift(checked);
-        setMessage({ text: t("roomShifts.checkedIn", { id: checked.id }), kind: "success" });
+        const checked = await checkInShift(current.id);
+        setMessage({ text: !checked.accepts_new ? t("twin.checkInYes") : t("roomShifts.checkedIn", { id: checked.id }), kind: "success" });
       } catch (err) {
         setMessage({
           text: errorText(err, t("roomShifts.errorCheckIn"), t),
           kind: "error",
         });
+      } finally {
+        if (legacy) refresh();
       }
     });
   }
@@ -234,7 +294,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
         </p>
       </div>
 
-      {message && (
+      {!shiftAction && message && (
         <p
           role={message.kind === "error" ? "alert" : "status"}
           className={`rounded-2xl border p-3.5 text-xs font-semibold ${
@@ -330,7 +390,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
         </button>
       </form>
 
-      <form onSubmit={handleCreateShift} className="space-y-4 border-t border-slate-100 pt-6" aria-busy={busy}>
+      <form id="shift-form" onSubmit={handleCreateShift} className="space-y-4 border-t border-slate-100 pt-6" aria-busy={busy}>
         <h3 className="text-sm font-black text-ink">{t("roomShifts.openShiftTitle")}</h3>
         {loadingRooms ? (
           <div role="status" aria-busy="true" aria-live="polite" className="space-y-3">
@@ -372,20 +432,21 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
                   {t("hospital.room")}
                 </label>
                 <select
-                  id="shift-room"
+                  id="shift-room" disabled={busy}
                   name="room_id"
                   value={shiftRoomId}
                   onChange={(e) => {
                     setShiftRoomId(e.target.value);
-                    if (directory) setStaffName("");
-                    setLastShift(null);
+                    setStaffName("");
+                    setMessage(null);
                   }}
                   required
                   className={inputClass}
                 >
+                  <option value="">{t("doctorRoom.selectRoom")}</option>
                   {rooms.map((room) => (
                     <option key={room.id} value={room.id}>
-                      {room.code} — {room.name}
+                      {[room.code, displayName(room)].filter(Boolean).join(" — ")}
                     </option>
                   ))}
                 </select>
@@ -409,7 +470,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
               </div>
               <div>
                 <label htmlFor="shift-open" className="text-xs font-bold text-slate-700">
-                  {t("roomShifts.opensAt")}
+                  {t("roomShifts.opensAt")} (ICT UTC+7)
                 </label>
                 <input
                   id="shift-open"
@@ -423,7 +484,7 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
               </div>
               <div>
                 <label htmlFor="shift-close" className="text-xs font-bold text-slate-700">
-                  {t("roomShifts.closesAt")}
+                  {t("roomShifts.closesAt")} (ICT UTC+7)
                 </label>
                 <input
                   id="shift-close"
@@ -437,6 +498,20 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
                 />
               </div>
             </div>
+            {shiftAction && message && <p role={message.kind === "error" ? "alert" : "status"} className={message.kind === "error" ? "text-danger" : "text-ink"}>{message.text}</p>}
+            {legacy && <div id="shift-inventory" className="space-y-2 rounded-xl border border-border bg-canvas p-3 text-sm text-ink">
+              {!inventory ? failed ? <button type="button" onClick={refresh} className="min-h-11 underline">{t("roomShifts.errorLoad")} · {t("common.retry")}</button> : t("rooms.loadingRooms") : <>
+                {selected && !current && <p>{t("twin.shiftClosed")}</p>}
+                {shifts.map(s => <div key={s.id} className="flex flex-wrap items-center justify-between gap-2 [overflow-wrap:anywhere]">
+                  <div><strong>{selected?.code} · #{s.id} · {s.staff_name}</strong>
+                    <p>{[s.open_at, s.close_at].map(v => localInputValue(new Date(utc(v))).replace("T", " ")).join(" → ")} ICT</p>
+                    <p>{current !== s ? text[2] : s.checked_in_at ? t("twin.checkInYes") : t("twin.checkInNo")}{!s.accepts_new && " · " + t("twin.notAccepting")}</p>
+                  </div>
+                  {current === s && !s.checked_in_at && <button id="shift-checkin" type="button" disabled={busy || loadError} onClick={handleCheckIn} className="min-h-11 rounded-xl bg-primary px-4 font-bold text-on-primary disabled:opacity-50">{text[0]} · {selected?.code}</button>}
+                </div>)}
+                {staffName.trim() && (expired || overlaps) && <p role="status" className="font-semibold text-danger">{text[expired ? 3 : 1]}</p>}
+              </>}
+            </div>}
             <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
               <input
                 name="accepts_new"
@@ -450,34 +525,12 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
             <div className="flex flex-wrap gap-2">
               <button
                 type="submit"
-                disabled={busy}
+                disabled={busy || blocked || !isValidShiftWindow(openAt, closeAt) || (directory ? !assignee : !staffName.trim())}
                 className="inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
               >
                 {t("roomShifts.openButton")}
               </button>
-              {!directory && <button
-                type="button"
-                disabled={busy || !lastShift || Boolean(lastShift.checked_in_at)}
-                onClick={() => void handleCheckIn()}
-                className="inline-flex min-h-11 items-center rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
-              >
-                {t("roomShifts.checkInLatest")}
-              </button>}
             </div>
-            {!directory && lastShift && (
-              <p className="text-xs text-ink-subtle">
-                {t(
-                  lastShift.checked_in_at
-                    ? "roomShifts.latestChecked"
-                    : "roomShifts.latestNotChecked",
-                  {
-                    id: lastShift.id,
-                    room: lastShift.room_id,
-                    staff: lastShift.staff_name,
-                  }
-                )}
-              </p>
-            )}
           </>
         )}
       </form>

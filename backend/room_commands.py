@@ -312,6 +312,8 @@ def check_in_shift(shift_id: int, *, db: Session, claims: dict,
     if _room is not None and not _room.is_active:
         raise HTTPException(status_code=409, detail="Room is deactivated.")
     now = clock()
+    if shift.status != "open" or not (shift.open_at <= now < shift.close_at):
+        raise HTTPException(status_code=409, detail="Shift is not currently open.")
     # Race fix (race-test lane): conditional UPDATE only while still
     # unchecked. Concurrent losers' UPDATE matches 0 rows (rowcount==0)
     # instead of overwriting the winner's checked_in_at with a fresh
@@ -321,7 +323,8 @@ def check_in_shift(shift_id: int, *, db: Session, claims: dict,
     # concurrent check-in burst nets exactly +1 version.
     _cas = db.execute(
         update(RoomShift)
-        .where(RoomShift.id == shift.id, RoomShift.checked_in_at.is_(None))
+        .where(RoomShift.id == shift.id, RoomShift.checked_in_at.is_(None),
+               RoomShift.status == "open", RoomShift.open_at <= now, RoomShift.close_at > now)
         .values(checked_in_at=now, last_signal_at=now)
     )
     if _cas.rowcount == 0:

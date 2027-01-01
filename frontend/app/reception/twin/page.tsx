@@ -1,5 +1,7 @@
 "use client";
 
+import RoomDutyHint from "@/components/RoomDutyHint";
+import { roomName } from "@/lib/rooms";
 import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
 
 /**
@@ -342,7 +344,7 @@ function RoomCard({ room, recommended }: { room: RoomSummary; recommended: boole
             {room.code}
             {recommended && <span className="ml-2 align-middle text-[11px] font-bold text-blue-600">{t("rooms.recommended")}</span>}
           </h2>
-          <p className="mt-0.5 min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">{room.name}</p>
+          <p className="mt-0.5 min-w-0 text-xs text-ink-subtle [overflow-wrap:anywhere]">{roomName(room)}</p>
         </div>
         <span className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-black uppercase tracking-wider ${style}`}>
           {statusLabel}
@@ -357,8 +359,8 @@ function RoomCard({ room, recommended }: { room: RoomSummary; recommended: boole
         <div className="min-w-0 rounded-2xl bg-canvas p-3">
           <dt className="text-[11px] font-bold uppercase tracking-wider text-ink-subtle">{t("card.estWait")}</dt>
           <dd className="mt-1 text-2xl font-black text-ink">
-            {room.estimated_wait_minutes}
-            <span className="text-xs font-bold text-ink-subtle"> {t("common.minutes")}</span>
+            {room.eligible ? <>{room.estimated_wait_minutes}
+            <span className="text-xs font-bold text-ink-subtle"> {t("common.minutes")}</span></> : "—"}
           </dd>
         </div>
         <div className="min-w-0 rounded-2xl bg-canvas p-3">
@@ -368,7 +370,7 @@ function RoomCard({ room, recommended }: { room: RoomSummary; recommended: boole
       </dl>
 
       <p className="mt-3 min-w-0 text-[11px] font-semibold text-ink-subtle [overflow-wrap:anywhere]">
-        {t("twin.signalLabel", { state: signalState })}
+        {room.has_active_shift && room.staff_checked_in && t("twin.signalLabel", { state: signalState })}
         {room.median_consult_minutes != null && <>{" "}{t("twin.medianConsult", { n: room.median_consult_minutes })}</>}
         {room.map_x != null && room.map_y != null && <> · map ({room.map_x}, {room.map_y})</>}
       </p>
@@ -379,10 +381,11 @@ function RoomCard({ room, recommended }: { room: RoomSummary; recommended: boole
       </p>
       <p className="mt-1 min-w-0 text-[11px] text-ink-subtle [overflow-wrap:anywhere]">
         {room.has_active_shift ? t("twin.shiftOpen") : t("twin.shiftClosed")} ·{" "}
-        {room.staff_checked_in ? t("twin.checkInYes") : t("twin.checkInNo")} ·{" "}
+        {room.has_active_shift && (room.staff_checked_in ? t("twin.checkInYes") : t("twin.checkInNo"))}{room.has_active_shift && " · "}
         {t("twin.avgPerVisit", { n: room.avg_minutes })}
         {room.last_assigned_at ? <>{" "}{t("twin.lastAssigned", { time: formatClock(room.last_assigned_at) })}</> : ""}
       </p>
+      <RoomDutyHint room={room} serviceFilter />
     </article>
   );
 }

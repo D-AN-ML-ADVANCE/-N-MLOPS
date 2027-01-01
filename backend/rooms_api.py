@@ -750,6 +750,17 @@ def _shift_inventory(db, claims, mine):
                        for s, r in query.order_by(RoomShift.open_at, RoomShift.id)]}
 
 
+@router.get("/shifts/legacy", dependencies=[Depends(require_role("admin"))])
+def legacy_shifts(db: Session = Depends(get_db)):
+    if operations.enabled():
+        raise HTTPException(404, "Not enabled")
+    now = _utcnow()
+    shifts = db.query(RoomShift).join(Room, Room.id == RoomShift.room_id).filter(
+        Room.is_active.is_(True), RoomShift.status == "open", RoomShift.close_at > now,
+    ).order_by(RoomShift.open_at, RoomShift.id)
+    return {"as_of": _iso(now), "shifts": [_shift_out(shift) for shift in shifts]}
+
+
 @router.get("/shifts/mine")
 def my_shifts(db: Session = Depends(get_db), claims: dict = Depends(require_role("staff"))):
     return _shift_inventory(db, claims, True)
