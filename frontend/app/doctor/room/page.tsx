@@ -1,6 +1,6 @@
 "use client";
 
-import PortalGuard, { usePortalOperations } from "@/lib/PortalGuard";
+import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/PortalGuard";
 
 /**
  * Doctor room console (UC03): call / consult / complete / skip for one
@@ -10,7 +10,6 @@ import PortalGuard, { usePortalOperations } from "@/lib/PortalGuard";
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -308,9 +307,6 @@ function Workspace() {
             <span className="hidden sm:inline">
               {t("doctorRoom.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
             </span>
-            <Link href="/reception/twin" className="inline-flex min-h-11 items-center hover:text-blue-600">
-              {t("rooms.navTwin")}
-            </Link>
             <button
               type="button"
               onClick={() => {
@@ -325,6 +321,7 @@ function Workspace() {
           </div>
         </div>
       </header>
+      <PortalNavigation />
 
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-6" aria-busy={busy}>
         {banner && (

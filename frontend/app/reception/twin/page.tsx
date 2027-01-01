@@ -1,6 +1,6 @@
 "use client";
 
-import PortalGuard from "@/lib/PortalGuard";
+import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
 
 /**
  * Live coordination twin (UC08). Reads GET /rooms/snapshot only.
@@ -189,9 +189,6 @@ function Workspace() {
             <span className="hidden sm:inline">
               {streaming ? t("twin.streaming") : t("twin.polling")} {t("twin.updated", { time: formatClock(lastRefreshed) || "—" })}
             </span>
-            <Link href={admin ? "/admin/rooms" : hospital ? "/hospital" : "/reception"} className="inline-flex min-h-6 items-center text-blue-600 hover:text-info font-bold">
-              {admin ? "Quản trị" : hospital ? t("hospital.title") : t("rooms.navReception")}
-            </Link>
             <LanguageSwitcher className="shrink-0" />
             <button
               type="button"
@@ -206,6 +203,7 @@ function Workspace() {
           </div>
         </div>
       </header>
+      <PortalNavigation />
 
       <div className="mx-auto max-w-7xl px-6 py-8 space-y-6" aria-busy={loading}>
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -297,10 +295,10 @@ function Workspace() {
             <p className="text-xs text-ink-subtle">{t("twin.empty")}</p>
             {!hospital && <p className="mt-1 text-xs text-ink-subtle">{t("twin.emptyAction")}</p>}
             <Link
-              href={hospital ? "/hospital" : "/reception"}
+              href={admin ? "/admin/rooms" : hospital ? "/hospital" : "/reception"}
               className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
             >
-              {hospital ? t("hospital.title") : t("rooms.navReception")}
+              {admin ? t("rooms.title") : hospital ? t("hospital.title") : t("rooms.navReception")}
             </Link>
           </div>
         ) : (

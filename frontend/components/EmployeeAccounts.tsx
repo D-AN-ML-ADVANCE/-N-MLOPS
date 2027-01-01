@@ -1,3 +1,4 @@
+import { DraftButtons, useDraftHistory } from '@/components/DraftHistory';
 import { useEffect, useRef, useState } from "react";
 import { setupCopy } from "@/app/activate/setupCopy";
 import { roomById } from "@/lib/clinic2d-data";
@@ -149,7 +150,8 @@ export default function EmployeeAccounts() {
   }[locale];
   const groups: Record<string,string> = { reception, lab, emergency, training };
   const [role, setRole] = useState('staff');
-  const [picked, pick] = useState<string[]>([]);
+  const roomsDraft = useDraftHistory<string[]>([]);
+  const { value: picked, change: pick } = roomsDraft;
   const [opened, open] = useState(false);
   const [data, save] = useState<{
     accounts: Account[];
@@ -210,7 +212,7 @@ export default function EmployeeAccounts() {
   }
   function start(mode: Mode, user?: Account, card?: {key_id:string; rooms:string[]}) {
     setRole(card ? 'member' : user?.role ?? 'staff');
-    pick(card?.rooms ?? user?.rooms ?? []);
+    roomsDraft.reset(card?.rooms ?? user?.rooms ?? []);
     findRoom("");
     fail("");
     show(undefined);
@@ -286,7 +288,7 @@ export default function EmployeeAccounts() {
   return (
     <details
       id="accounts"
-      className="mx-auto mt-3 max-w-6xl rounded-xl border border-border bg-surface px-4 text-sm text-ink"
+      className="mx-auto scroll-mt-6 lg:scroll-mt-48 mt-3 max-w-6xl rounded-xl border border-border bg-surface px-4 text-sm text-ink"
       onToggle={(e) => {
         open(e.currentTarget.open);
         if (e.currentTarget.open) void load();
@@ -463,7 +465,7 @@ export default function EmployeeAccounts() {
                       </label>
                     )}
                     <select
-                      name="role" onChange={e=>setRole(e.target.value)}
+                      name="role" onChange={e=>{ setRole(e.target.value); roomsDraft.reset([]); findRoom(""); }}
                       aria-label={t("portals.title")}
                       className={input}
                     >
@@ -490,6 +492,7 @@ export default function EmployeeAccounts() {
                         ))}
                       </div>
                       <p aria-live="polite"><strong>{extra} ({extras.length}):</strong> {extras.join(' · ')}</p>
+                      <DraftButtons {...roomsDraft.controls} busy={busy} />
                       {extras.length>0 && <button type="button" disabled={busy} className={button} onClick={()=>pick([])}>{clear}</button>}
                     </div>
                     <input

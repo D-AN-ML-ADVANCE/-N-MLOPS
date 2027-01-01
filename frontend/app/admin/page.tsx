@@ -1,14 +1,14 @@
 "use client";
 
 import EmployeeAccounts from "@/components/EmployeeAccounts";
-import PortalGuard, { PortalNavigation } from "@/lib/PortalGuard";
+import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/PortalGuard";
 
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useRouter } from "next/navigation";
+import { ArrowUp, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { API_BASE_URL } from "@/lib/api";
 import { formatClock, hospitalDate } from "@/lib/format";
-import { signOutPortalSession, portalFetch } from "@/lib/auth";
+import { portalFetch } from "@/lib/auth";
 import { classifyFailure } from "@/lib/fetch-state";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -174,9 +174,20 @@ export default function AdminDashboardPage() {
   return <PortalGuard access="admin"><Workspace /></PortalGuard>;
 }
 
+const reportTitles = {
+  vi: ['Báo cáo', 'Hôm nay', 'Điểm nghẽn', 'Theo giờ', 'Theo khoa', 'Lịch sử', 'Tài khoản', 'Về đầu trang'],
+  en: ['Reports', 'Today', 'Bottlenecks', 'Hourly flow', 'Departments', 'History', 'Accounts', 'Back to top'],
+  es: ['Informes', 'Hoy', 'Cuellos de botella', 'Por hora', 'Por servicio', 'Historial', 'Cuentas', 'Volver arriba'],
+  fr: ['Rapports', 'Aujourd’hui', 'Engorgements', 'Par heure', 'Par service', 'Historique', 'Comptes', 'Haut de page'],
+  hi: ['रिपोर्ट', 'आज', 'बाधाएँ', 'प्रति घंटा', 'विभाग', 'इतिहास', 'खाते', 'ऊपर जाएँ'],
+  zh: ['报表', '今日', '瓶颈', '按小时', '按科室', '历史', '账户', '返回顶部'],
+};
+const reports = ['todayLiveFlow', 'bottleneckTitle', 'flowChartTitle', 'matrixTitle', 'histTitle'];
+
 function Workspace() {
-  const router = useRouter();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const labels = reportTitles[locale];
+  const operations = usePortalOperations();
   // Localized department label: known department codes come from the shared
   // DEPARTMENT_KEYS map; unknown codes keep the API-provided name.
   const deptLabel = (code: string | null | undefined, fallback: string) =>
@@ -402,13 +413,13 @@ function Workspace() {
   return (
     <>
       <SkipLink />
-      <main id="main" className="min-h-screen bg-[#f8fafc] text-ink pb-16">
+      <main id="main" tabIndex={-1} className="min-h-screen bg-[#f8fafc] text-ink pb-16">
       {/* ADMIN TOP NAVIGATION */}
-      <header className="sm:sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 backdrop-blur-xl">
+      <header className="lg:sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur-xl">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-3 sm:px-6 sm:py-4">
           <div className="flex min-w-0 flex-wrap items-center gap-3">
-            <Link href="/" className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-950 font-black text-white shadow-md">
+            <Link href="/" aria-label={t("common.publicView")} className="focus-ring flex items-center gap-2.5 rounded-xl">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-950 font-black text-white shadow-md">
                 Q
               </div>
               <div>
@@ -443,7 +454,7 @@ function Workspace() {
             </div>
           </div>
 
-          <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-4">
+          <div className="grid w-full min-w-0 grid-cols-2 items-stretch gap-2 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:gap-3">
             <LanguageSwitcher />
             <div aria-live="off" className="text-xs text-ink-subtle font-medium hidden md:block">
               {t("admin.autoRefreshLast", { time: formatClock(lastUpdated) || "—" })}
@@ -456,7 +467,7 @@ function Workspace() {
                 fetchData();
               }}
               disabled={isRefreshing}
-              className="rounded-xl border border-border bg-surface px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-canvas transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="min-h-11 rounded-xl border border-border bg-surface px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-canvas transition disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {isRefreshing ? t("common.refreshing") : t("common.refresh")}
             </button>
@@ -468,26 +479,22 @@ function Workspace() {
               }}
               disabled={exporting}
               aria-busy={exporting}
-              className="rounded-xl border border-border bg-surface px-3.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-canvas transition disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+              className="min-h-11 rounded-xl border border-border bg-surface px-2 py-1.5 text-xs font-bold text-slate-700 shadow-sm hover:bg-canvas transition disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
             >
               {exporting ? t("common.loading") : t("admin.exportToday")}
             </button>
 
 
-            <button
-              type="button"
-              onClick={() => {
-                signOutPortalSession();
-                router.replace("/login/admin");
-              }}
-              className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-subtle hover:text-rose-600 transition motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-            >
-              {t("login.signOut")}
-            </button>
+            <a href="#accounts" onClick={() => {
+              const panel = document.querySelector<HTMLDetailsElement>("#accounts");
+              if (panel) panel.open = true;
+            }} className="focus-ring inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-bold text-on-primary">
+              <UsersRound size={17} aria-hidden />{labels[6]}
+            </a>
 
             <Link
               href="/"
-              className="inline-flex min-h-6 items-center text-xs font-semibold text-ink-subtle hover:text-ink transition motion-reduce:transition-none"
+              className="hidden sm:inline-flex min-h-11 items-center text-xs font-semibold text-ink-subtle hover:text-ink transition motion-reduce:transition-none"
             >
               {t("common.publicView")}
             </Link>
@@ -495,22 +502,16 @@ function Workspace() {
         </div>
       </header>
       <PortalNavigation />
-      <nav aria-label={t("admin.title")} className="mx-auto grid max-w-7xl grid-cols-2 gap-2 px-3 py-4 sm:px-6 lg:grid-cols-5">
-        <a href="#admin-todayLiveFlow" className="focus-ring flex min-h-11 items-center rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100">
-          {t("admin.todayLiveFlow")}
-        </a>
-        <a href="#admin-bottleneckTitle" className="focus-ring flex min-h-11 items-center rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100">
-          {t("admin.bottleneckTitle")}
-        </a>
-        <a href="#admin-flowChartTitle" className="focus-ring flex min-h-11 items-center rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100">
-          {t("admin.flowChartTitle")}
-        </a>
-        <a href="#admin-matrixTitle" className="focus-ring flex min-h-11 items-center rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100">
-          {t("admin.matrixTitle")}
-        </a>
-        <a href="#admin-histTitle" className="focus-ring flex min-h-11 items-center rounded-xl bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900 hover:bg-blue-100">
-          {t("admin.histTitle")}
-        </a>
+      <nav aria-label={labels[0]} className="mx-auto max-w-7xl px-3 pb-3 sm:px-6 print:hidden">
+        <div className="flex flex-wrap items-center gap-x-3 rounded-2xl border border-border bg-surface px-3 py-1">
+          <strong className="py-2 text-xs uppercase tracking-wide text-ink-muted">{labels[0]}</strong>
+          <div className="grid w-full grid-cols-2 gap-1 sm:w-auto sm:flex-1 sm:grid-cols-5">
+            {reports.map((key, index) => <a key={key} href={"#admin-" + key}
+              className="focus-ring flex min-h-11 items-center justify-center rounded-xl px-2 text-center text-sm font-semibold text-info hover:bg-info-surface last:col-span-2 sm:last:col-span-1">
+              {labels[index+1]}
+            </a>)}
+          </div>
+        </div>
       </nav>
       <EmployeeAccounts />
 
@@ -695,10 +696,10 @@ function Workspace() {
                       {t("admin.waitingHint", { n: fmtMetric(item.waiting), m: fmtMetric(item.avg_wait_minutes) })}
                     </span>
                     <Link
-                      href="/doctor"
+                      href={operations?.enabled ? "/admin/rooms" : "/doctor"}
                       className="inline-flex min-h-6 items-center rounded-lg bg-warning px-3 py-1 text-xs font-bold text-white hover:bg-amber-900 transition motion-reduce:transition-none"
                     >
-                      {t("admin.manageOpd")}
+                      {operations?.enabled ? t("rooms.title") : t("admin.manageOpd")}
                     </Link>
                   </div>
                 </div>
@@ -890,10 +891,10 @@ function Workspace() {
                     </td>
                     <td className="px-6 py-4 text-right">
                       <Link
-                        href="/doctor"
+                        href={operations?.enabled ? "/admin/rooms" : "/doctor"}
                         className="rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-canvas transition shadow-sm"
                       >
-                        {t("admin.openConsole")}
+                        {operations?.enabled ? t("rooms.title") : t("admin.openConsole")}
                       </Link>
                     </td>
                   </tr>
@@ -1076,6 +1077,7 @@ function Workspace() {
           )}
         </div>
       </div>
+      <a href="#main" className="focus-ring mx-auto flex min-h-11 w-fit items-center gap-2 rounded-xl border border-border bg-surface px-4 font-semibold text-info"><ArrowUp size={16} aria-hidden />{labels[7]}</a>
       </main>
     </>
   );

@@ -359,9 +359,9 @@ function Workspace({ ops }: { ops: OperationContext }) {
 
         <PortalNavigation />
         {ops.enabled && (
-          <nav aria-label={t("hospital.title")} className="my-4 flex flex-wrap gap-2 text-sm font-semibold text-blue-900">
-            <a href="#operations" className="focus-ring rounded-xl bg-blue-50 px-4 py-3">{t("rooms.title")}</a>
-            <a href="#departments" className="focus-ring rounded-xl bg-blue-50 px-4 py-3">{t("hospital.departments")}</a>
+          <nav aria-label={t("hospital.title")} className="my-4 grid grid-cols-2 gap-2 text-sm font-semibold text-info">
+            <a href="#operations" className="focus-ring flex min-h-11 items-center justify-center rounded-xl bg-info-surface px-3 py-2 text-center hover:underline">{t("rooms.title")}</a>
+            <a href="#departments" className="focus-ring flex min-h-11 items-center justify-center rounded-xl bg-info-surface px-3 py-2 text-center hover:underline">{t("hospital.departments")}</a>
           </nav>
         )}
         <div id="operations" tabIndex={-1} className="scroll-mt-4">

@@ -1,9 +1,8 @@
 "use client";
 
 import OperationsDesk from "@/components/OperationsDesk";
-import PortalGuard, { usePortalOperations } from "@/lib/PortalGuard";
+import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/PortalGuard";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import RoomShifts from "../RoomShifts";
 import SkipLink from "@/components/SkipLink";
@@ -40,12 +39,6 @@ function Workspace() {
               <h1 className="text-lg font-black text-slate-950">{t("rooms.title")}</h1>
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold text-ink-subtle">
-              <Link href={ops?.enabled ? "/admin" : "/reception"} className="inline-flex min-h-11 items-center hover:text-blue-600">
-                {ops?.enabled ? t("admin.title") : t("rooms.navReception")}
-              </Link>
-              <Link href="/reception/twin" className="inline-flex min-h-11 items-center hover:text-blue-600">
-                {t("rooms.navTwin")}
-              </Link>
               <button
                 type="button"
                 onClick={() => {
@@ -60,6 +53,7 @@ function Workspace() {
             </div>
           </div>
         </header>
+      <PortalNavigation />
 
         <div className="mx-auto max-w-7xl px-6 py-8">
           {ops?.enabled ? <OperationsDesk /> : <RoomShifts />}

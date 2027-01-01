@@ -1,3 +1,4 @@
+import { DraftButtons, useDraftHistory } from '@/components/DraftHistory';
 import Image from 'next/image';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { clearPortalSession, LOGIN_ROUTES, getPatientSession, patientFetch, portalFetch, portalHeaders, type PatientSession, type PortalSession } from '@/lib/auth';
@@ -180,10 +181,7 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
         json('me', { display_name: data.get('display_name'), birth_date: data.get('birth_date') || null, address: data.get('address') });
       }}>
         <h2 className="break-words text-lg font-bold">{[role === 'patient' ? t('sections.patient.title') : t(`login.role.${role}`), profile.account_name, profile.employee_code].filter(Boolean).join(' · ')}</h2>
-        <label className="block">{l.name}<input className={field} name="display_name" maxLength={100} defaultValue={profile.display_name} /></label>
-        <label className="block">{l.birth}<input className={field} type="date" name="birth_date" defaultValue={profile.birth_date ?? ''} /></label>
-        <label className="block">{l.address}<textarea className={field} name="address" maxLength={300} defaultValue={profile.address} /></label>
-        <button className={button}>{l.save}</button>
+        <DetailsDraft profile={profile} />
       </form>
       <section className={card}>
         <h2 className="break-words text-lg font-bold">{l.email}{profile.email && `: ${profile.email}`}</h2>
@@ -236,5 +234,20 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
       </section>
       {deletion('me', l.clear, l.confirm)}
     </fieldset>
+  </>;
+}
+
+function DetailsDraft({ profile }: { profile: Profile }) {
+  const { locale } = useI18n();
+  const l = copy[locale];
+  const draft = useDraftHistory({ display_name: profile.display_name, birth_date: profile.birth_date ?? '', address: profile.address });
+  return <>
+        <label className="block">{l.name}<input className={field} name="display_name" maxLength={100} value={draft.value.display_name} onChange={e => draft.change({ ...draft.value, display_name: e.target.value }, 'display_name')} /></label>
+        <label className="block">{l.birth}<input className={field} type="date" name="birth_date" value={draft.value.birth_date} onChange={e => draft.change({ ...draft.value, birth_date: e.target.value }, 'birth_date')} /></label>
+        <label className="block">{l.address}<textarea className={field} name="address" maxLength={300} value={draft.value.address} onChange={e => draft.change({ ...draft.value, address: e.target.value }, 'address')} /></label>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DraftButtons {...draft.controls} />
+          <button className={button}>{l.save}</button>
+        </div>
   </>;
 }

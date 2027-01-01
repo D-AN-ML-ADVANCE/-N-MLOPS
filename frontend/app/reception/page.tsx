@@ -10,7 +10,6 @@ import { patientPhone } from "@/lib/phone";
 import PortalGuard, { PortalNavigation, usePortalOperations } from "@/lib/PortalGuard";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import SkipLink from "@/components/SkipLink";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -520,12 +519,6 @@ function Workspace({ ops }: { ops: OperationContext }) {
               {t("reception.liveRefreshed", { time: formatClock(lastRefreshed) || "—" })}
             </span>}
             {canSeeTickets && <button type="button" disabled={busy} onClick={() => void refresh(true)} className="min-h-11 rounded-lg bg-blue-50 px-3 font-bold text-info hover:bg-blue-100 disabled:opacity-50">↻ {t("common.refresh")}</button>}
-            <Link href="/reception/twin" className="inline-flex min-h-11 items-center text-blue-600 hover:text-info font-bold">
-              {t("rooms.navTwin")}
-            </Link>
-            {(!ops.enabled || staffCan("queue") || staffCan("doctor") || staffCan("clinical")) && <Link href="/doctor/room" className="inline-flex min-h-11 items-center hover:text-blue-600">
-              {t("rooms.navDoctorRoom")}
-            </Link>}
             <LanguageSwitcher className="shrink-0" />
             <button
               type="button"
