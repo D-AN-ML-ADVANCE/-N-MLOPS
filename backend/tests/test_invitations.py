@@ -77,13 +77,19 @@ def test_activation(client, db, invited_admin, role):
 
 
 @pytest.mark.parametrize('role', ['staff', 'hospital'])
-def test_reset_locked_pin_preserves_database_authenticator(client, db, invited_admin, role):
+def test_reset_locked_pin_preserves_database_authenticator(client, db, invited_admin, role, monkeypatch):
     headers, _ = invited_admin
     payload = body(role)
     del payload['email']
-    created = client.post('/auth/accounts', headers=headers, json=payload).json()
-    code = created['employee_code']
-    uid = db.query(User).filter_by(employee_code=code).one().id
+    code = 'QA-' + role.upper()
+    old_pin = '71623980'
+    user = User(employee_code=code, name=payload['name'], role=role, is_active=True, pin_hash=auth.hash_pin(old_pin))
+    db.add(user)
+    db.commit()
+    uid = user.id
+    reset_path = f'/auth/accounts/{uid}/action'
+    reset_body = dict(action='reset', admin_pin=payload['admin_pin'])
+    assert client.post(reset_path, headers=headers, json=reset_body).status_code == 409
     secret = pyotp.random_base32()
     record = dict(entry=dict(totp=secret), id=uid, role=role, code=code)
     sealed = mfa.vault().encrypt(json.dumps(record).encode())
@@ -95,10 +101,12 @@ def test_reset_locked_pin_preserves_database_authenticator(client, db, invited_a
 
     for _ in range(auth.LOGIN_MAX_ATTEMPTS):
         auth.record_login_failure(code)
-    assert login(created['pin']).status_code == 429
-    reset = client.post(f'/auth/accounts/{uid}/action', headers=headers,
-                        json=dict(action='reset', admin_pin=payload['admin_pin'])).json()
-    assert login(created['pin']).status_code == 401
+    assert login(old_pin).status_code == 429
+    reset = client.post(reset_path, headers=headers, json=reset_body).json()
+    monkeypatch.setenv(role.upper() + '_CODE', code)
+    monkeypatch.setenv(role.upper() + '_PIN', old_pin)
+    main.seed_portal_users()
+    assert login(old_pin).status_code == 401
     challenge = login(reset['pin'])
     assert challenge.status_code == 202
     proof = dict(challenge_id=challenge.json()['challenge_id'], portal=role, otp=pyotp.TOTP(secret).now())
@@ -145,7 +153,9 @@ def test_self_setup(client, db, invited_admin, role, monkeypatch, parallel_pin):
         r = client.post(path, headers=headers, json=confirm)
         assert r.status_code == 200 and 'no-store' in r.headers['cache-control']
         return r.json()['activation_key']
-    old = issue()
+    assert not user.is_active and 'pin' not in created
+    old = created['activation_key']
+    assert len(old) == 24
     token = issue()
     target = dict(employee_code=code, email=email, activation_key=token)
     assert client.post(PATH+'/request', json=target | dict(activation_key=old, email='stale@example.org')).status_code == 400
@@ -159,7 +169,7 @@ def test_self_setup(client, db, invited_admin, role, monkeypatch, parallel_pin):
     assert client.post(PATH+'/activate', json=finish).status_code == 200
     assert client.post(path, headers=headers, json=confirm).status_code == 409
     login = dict(employee_code=code, portal=role, email=email)
-    assert client.post('/auth/staff-login', json=login | dict(pin=created['pin'])).status_code == 401
+    assert client.post('/auth/staff-login', json=login | dict(pin='00000000')).status_code == 401
     assert client.post('/auth/staff-login', json=login | dict(pin=finish['new_pin'])).status_code == 202
     uid = user.id
     reset = client.post(f'/auth/accounts/{uid}/action', headers=headers, json=confirm | dict(action='reset'))

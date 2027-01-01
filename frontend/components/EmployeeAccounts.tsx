@@ -8,6 +8,15 @@ import { UsersRound, ChevronDown } from "lucide-react";
 import { portalFetch } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
+const pinState = {
+  vi: ["Chờ kích hoạt · chưa thể đăng nhập bằng PIN", "PIN đã lưu. Dùng PIN mới và Authenticator của tài khoản, không dùng PIN khởi tạo trên Render.", "Tạo tài khoản bằng mã kích hoạt"],
+  en: ["Activation pending · PIN sign-in unavailable", "PIN saved. Use the new PIN with the account’s Authenticator, not the initial Render PIN.", "Create with activation key"],
+  fr: ["Activation en attente · PIN indisponible", "PIN enregistré. Utilisez le nouveau PIN et Authenticator, pas le PIN initial de Render.", "Créer avec une clé d’activation"],
+  es: ["Activación pendiente · PIN no disponible", "PIN guardado. Usa el nuevo PIN y Authenticator, no el PIN inicial de Render.", "Crear con clave de activación"],
+  hi: ["सक्रियण बाकी · PIN लॉगिन उपलब्ध नहीं", "PIN सहेजा गया। नए PIN और Authenticator का उपयोग करें, Render के शुरुआती PIN का नहीं।", "सक्रियण कुंजी से खाता बनाएँ"],
+  zh: ["待激活 · 暂不能使用 PIN 登录", "PIN 已保存。请使用新 PIN 和该账户的身份验证器，不要使用 Render 初始 PIN。", "使用激活码创建账户"],
+};
+
 const copy = {
   vi: [
     "Tài khoản",
@@ -170,6 +179,7 @@ export default function EmployeeAccounts() {
   const modal = useRef<HTMLDialogElement>(null);
   const seq = useRef(0);
   const submitting = useRef(false);
+  const createLabel = process.env.NEXT_PUBLIC_REQUIRE_STAFF_MFA === "true" ? pinState[locale][2] : c[1];
   const title = { setup: setupCopy[locale][0], invite, resend, cancel, create: c[1], rooms: c[3], reset: c[4], disable: c[5] };
   async function load() {
     const id = ++seq.current;
@@ -261,6 +271,7 @@ export default function EmployeeAccounts() {
         return;
       }
       if (!res.ok) {
+        if (mode === "reset" && res.status === 409) return fail(pinState[locale][0]);
         if ((managingInvite || mode === "invite") && [400, 409, 422].includes(res.status))
           return fail(invalid);
         fail(
@@ -331,7 +342,7 @@ export default function EmployeeAccounts() {
                   disabled={busy}
                   onClick={() => start("create")}
                 >
-                  + {c[1]}
+                  + {createLabel}
                 </button>
                 <input
                   type="search"
@@ -366,7 +377,7 @@ export default function EmployeeAccounts() {
                       <div className="mr-auto min-w-0 break-words">
                         <strong>{u.name}</strong> · {t(`login.role.${u.role}`)}
                         <p className="text-ink-muted">
-                          {u.employee_code} {u.pending ? pending : !u.is_active && c[8]}
+                          {u.employee_code} {u.setup_key ? pinState[locale][0] : u.pending ? pending : !u.is_active && c[8]}
                         </p>
                       </div>
                       {u.role !== "admin" && (u.pending || u.is_active) && (
@@ -415,11 +426,12 @@ export default function EmployeeAccounts() {
               <div role="status" className="space-y-4">
                 {result.mailFailed ? <p role="alert">{mailFailed}</p> : (
                   <p>{task.mode === "invite" || task.mode === "resend" ? sent
-                    : task.mode === "setup" ? setupCopy[locale][4] : task.mode === "cancel" ? cancelled : result.pin ? c[9] : c[11]}</p>
+                    : result.activation_key ? setupCopy[locale][4] : task.mode === "cancel" ? cancelled : result.pin ? c[9] : c[11]}</p>
                 )}
                 <p className="select-all text-xl font-bold">
                   {result.employee_code}
                 </p>
+                {result.pin && task.mode === "reset" && <p className="font-semibold text-primary">{pinState[locale][1]}</p>}
                 {result.activation_key && <code className="block select-all break-all text-lg font-bold">{result.activation_key}</code>}
                 {result.pin && (
                   <p className="text-xl">

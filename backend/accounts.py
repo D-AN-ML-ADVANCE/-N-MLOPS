@@ -1,5 +1,6 @@
 """Admin-issued portal identities; map grants do not authorize clinical APIs."""
 import logging
+import os
 import secrets
 from typing import Literal
 
@@ -159,13 +160,16 @@ def save(db, actor, target, action, *, reset_code=None):
         db.rollback()
         raise HTTPException(409, 'Concurrent update; refresh and retry') from None
     if reset_code:
-        # Only a committed PIN rotation clears failures against the old PIN.
-        # A cleanup outage must not lose the one-time PIN response.
-        try:
-            reset_login_attempts(reset_code)
-        except SQLAlchemyError:
-            logger.warning('PIN rotated; login cooldown cleanup failed for target=%s', target)
+        clear_pin_failures(reset_code, target)
     logger.info('portal account action=%s actor=%s target=%s', action, actor, target)
+
+
+def clear_pin_failures(code, target):
+    # Only after commit. A cleanup outage must not lose a one-time response.
+    try:
+        reset_login_attempts(code)
+    except SQLAlchemyError:
+        logger.warning('PIN rotated; login cooldown cleanup failed for target=%s', target)
 
 
 @router.post('/accounts')
@@ -174,9 +178,10 @@ def create(payload: Create, claims: dict = admin, db: Session = db_session):
     name = ' '.join(payload.name.split())
     if not name or not name.isprintable():
         raise HTTPException(422, 'Invalid name')
-    pin = issue_pin()
+    setup = os.getenv('STAFF_MFA_STORE', 'env').strip() == 'database'
+    pin = None if setup else issue_pin()
     code = ('EMP-' if payload.role == 'staff' else 'HOSP-') + secrets.token_hex(5).upper()
-    user = User(name=name, employee_code=code, role=payload.role, pin_hash=hash_pin(pin), is_active=True)
+    user = User(name=name, employee_code=code, role=payload.role, pin_hash='disabled' if setup else hash_pin(pin), is_active=not setup)
     db.add(user)
     try:
         db.flush()
@@ -184,6 +189,14 @@ def create(payload: Create, claims: dict = admin, db: Session = db_session):
         db.rollback()
         raise HTTPException(409, 'Retry creation') from None
     db.add(PortalAccess(user_id=user.id, rooms=','.join(sorted(set(payload.rooms)))))
+    if setup:
+        from invitations import Invitation, check_config, stage_setup_key
+        check_config()
+        item = Invitation(user_id=user.id)
+        token = stage_setup_key(item, user)
+        db.add(item)
+        save(db, actor, user.id, 'create-setup')
+        return private(dict(employee_code=code, activation_key=token))
     save(db, actor, user.id, 'create')
     return private({'employee_code': code, 'pin': pin})
 
@@ -203,6 +216,10 @@ def change(user_id: int, payload: Action, claims: dict = admin, db: Session = db
         grant.rooms = ','.join(sorted(set(payload.rooms)))
     elif payload.action == 'reset':
         from profile_email import preserve_verified_mailbox
+        if os.getenv('STAFF_MFA_STORE', 'env').strip() == 'database':
+            from staff_mfa import Enrollment
+            if db.get(Enrollment, user.id) is None:
+                raise HTTPException(409, 'Activate the authenticator before resetting the PIN')
         preserve_verified_mailbox(db, user, grant.revision)
         result['pin'] = issue_pin()
         user.pin_hash = hash_pin(result['pin'])

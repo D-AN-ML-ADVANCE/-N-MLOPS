@@ -70,6 +70,18 @@ def pending(db):
         User.is_active.is_(False), User.role.in_(['staff', 'hospital']))
 
 
+def stage_setup_key(item, user):
+    token = secrets.token_hex(12).upper()
+    # An empty encrypted address distinguishes a one-time key from an email invitation.
+    item.address = ''
+    item.mailbox = digest('setup-key', user.employee_code, token)
+    item.version = secrets.token_hex(16)
+    item.issued = int(time.time())
+    user.is_active = False
+    user.pin_hash = 'disabled'
+    return token
+
+
 def dispatch(db, user, invite, actor):
     uid, code, role = user.id, user.employee_code, user.role
     address = vault('invite:' + str(uid)).decrypt(invite.address.encode()).decode()
@@ -124,14 +136,7 @@ def routes(store, throttle, ttl, cooldown):
             item = Invitation(user_id=user_id)
             db.add(item)
         code = user.employee_code
-        token = secrets.token_hex(12).upper()
-        # Empty encrypted address distinguishes a one-time key from an email invitation.
-        item.address = ''
-        item.mailbox = digest('setup-key', code, token)
-        item.version = secrets.token_hex(16)
-        item.issued = int(time.time())
-        user.is_active = False
-        user.pin_hash = 'disabled'
+        token = stage_setup_key(item, user)
         grant = db.get(PortalAccess, user_id)
         if grant:
             grant.revision += 1
@@ -267,6 +272,7 @@ def routes(store, throttle, ttl, cooldown):
         except IntegrityError:
             db.rollback()
             raise HTTPException(409, 'Account changed. Contact administrator.') from None
+        accounts.clear_pin_failures(code, uid)
         return accounts.private(dict(activated=True, role=role))
 
     return router

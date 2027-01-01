@@ -57,16 +57,11 @@ services:
         # X-Forwarded-For, so honouring it here keeps per-IP OTP buckets
         # per-client instead of per-proxy. Local dev stays false.
         value: "true"
-      # Portal PINs: operator enters the real secret in the Render dashboard
-      # at Blueprint sync. Never commit a sample/default PIN here; the API
-      # seeds code+PIN from env only when the login does not exist yet, so
-      # rotate an existing PIN by updating the DB row, not by redeploy.
+      # Bootstrap the first administrator only. Create staff and managers
+      # through Accounts. Their PINs are never Render service variables.
       - key: ADMIN_PIN
         sync: false
-      - key: HOSPITAL_PIN
-        sync: false
-      - key: STAFF_PIN
-        sync: false
+
       - key: PATIENT_RETENTION_DAYS
         value: "90"
       - key: APP_ENV

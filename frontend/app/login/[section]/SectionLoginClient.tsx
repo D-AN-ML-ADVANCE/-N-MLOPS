@@ -857,6 +857,9 @@ export default function SectionLoginClient() {
                 {error && (
                   <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
                     {error}
+                    {!viaEmail && !challenge && section !== "admin" && (
+                      <Link className="mt-2 flex min-h-11 items-center underline" href="/activate">{setupCopy[locale][2]}</Link>
+                    )}
                   </div>
                 )}
 
