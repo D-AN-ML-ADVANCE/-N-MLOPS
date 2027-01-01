@@ -127,9 +127,12 @@ def update_member_access(key_id: str, payload: Mutation, claims: dict = admin, d
 
 @router.get('/accounts')
 def accounts(claims: dict = admin, db: Session = Depends(get_db)):
-    rows = db.query(User, PortalAccess).outerjoin(PortalAccess, PortalAccess.user_id == User.id).order_by(User.id.desc())
+    from invitations import Invitation
+    rows = (db.query(User, PortalAccess, Invitation.user_id)
+            .outerjoin(PortalAccess, PortalAccess.user_id == User.id)
+            .outerjoin(Invitation, Invitation.user_id == User.id).order_by(User.id.desc()))
     return private({'defaults': DEFAULTS, 'presets': PRESETS, 'accounts': [dict(id=u.id, employee_code=u.employee_code, name=u.name,
-        role=u.role, is_active=u.is_active, rooms=rooms_for(g)) for u, g in rows], 'room_codes': sorted(CODES)})
+        role=u.role, is_active=u.is_active, rooms=rooms_for(g), pending=invited is not None) for u, g, invited in rows], 'room_codes': sorted(CODES)})
 
 
 def issue_pin():

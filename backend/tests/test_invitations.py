@@ -1,0 +1,98 @@
+import json
+import os
+import secrets
+import time
+
+import auth
+import main
+import pyotp
+import pytest
+import staff_mfa as mfa
+from cryptography.fernet import Fernet
+from invitations import Invitation
+from models.user import PortalAccess, User
+from personal_profiles import PersonalProfile
+
+PATH = '/auth/invitations'
+
+
+@pytest.fixture
+def invited_admin(client, db, monkeypatch):
+    monkeypatch.setenv('STAFF_MFA_STORE', 'database')
+    monkeypatch.setenv('STAFF_MFA_KEY', Fernet.generate_key().decode())
+    monkeypatch.setattr(main, 'OTP_DEBUG', False)
+    monkeypatch.setattr(main.resend_mail, 'enabled', lambda: True)
+    mailbox = {}
+    monkeypatch.setattr(main.resend_mail, 'send_invitation', lambda email, code, role: not mailbox.update(invite=code))
+    monkeypatch.setattr(main.resend_mail, 'send', lambda email, code: not mailbox.update(otp=code))
+    admin = db.query(User).filter_by(employee_code=os.environ['ADMIN_CODE']).one()
+    entry = dict(totp=pyotp.random_base32())
+    sealed = mfa.vault().encrypt(json.dumps(dict(entry=entry, id=admin.id, role='admin', code=admin.employee_code)).encode())
+    db.add(mfa.Enrollment(user_id=admin.id, sealed=sealed.decode(), fingerprint=secrets.token_hex(32)))
+    db.commit()
+    tag = mfa.factor_for(admin.employee_code, 'admin', db, admin.id).tag
+    token = auth.create_token(kind='staff', subject=str(admin.id), role='admin', factor_tag=tag)
+    yield {'Authorization': 'Bearer ' + token}, mailbox
+    db.rollback()
+    ids = [u.id for u in db.query(User).filter_by(name='Invitation fixture')]
+    for table in (mfa.Enrollment, Invitation, mfa.Challenge, PortalAccess, PersonalProfile):
+        db.query(table).filter(table.user_id.in_(ids + [admin.id])).delete(synchronize_session=False)
+    db.query(User).filter(User.id.in_(ids)).delete(synchronize_session=False)
+    db.commit()
+
+
+def body(role):
+    return dict(name='Invitation fixture', email='invite-' + role + '@example.org', rooms=['P101'],
+                role=role, admin_pin=os.environ['ADMIN_PIN'])
+
+
+@pytest.mark.parametrize('role', ['staff', 'hospital'])
+def test_activation(client, db, invited_admin, role):
+    headers, box = invited_admin
+    data = body(role)
+    assert client.post(PATH, headers=headers, json=data | dict(role='admin')).status_code == 422
+    assert client.post(PATH, headers=headers, json=data | dict(admin_pin='0000')).status_code == 403
+    response = client.post(PATH, headers=headers, json=data)
+    assert response.status_code == 200, response.text
+    assert 'pin' not in response.json()
+    target = dict(employee_code=box['invite'], email=data['email'])
+    assert client.post(PATH, headers=headers, json=data).status_code == 409
+    assert client.post(PATH+'/request', json=target | dict(email='other@example.org')).status_code == 200
+    assert 'otp' not in box
+    assert client.post(PATH+'/request', json=target).status_code == 200
+    assert client.post(PATH+'/request', json=target).status_code == 429
+    proof = target | dict(code=box['otp'])
+    response = client.post(PATH+'/verify', json=proof)
+    assert response.status_code == 200 and 'no-store' in response.headers['cache-control']
+    assert client.post(PATH+'/verify', json=proof).status_code == 400
+    setup = response.json()
+    otp = pyotp.TOTP(setup['secret']).now()
+    finish = dict(ticket=setup['ticket'], new_pin='91823450', otp=otp)
+    assert client.post(PATH+'/activate', json=finish | dict(otp=str((int(otp)+1)%1000000).zfill(6))).status_code == 400
+    assert client.post(PATH+'/activate', json=finish).json() == dict(activated=True, role=role)
+    assert client.post(PATH+'/activate', json=finish).status_code == 400
+    assert client.post('/auth/staff-login', json=target | dict(portal=role, pin=finish['new_pin'])).status_code == 202
+    assert client.post('/auth/staff-email/request', json=target | dict(portal=role)).status_code == 200
+    assert not db.query(Invitation).filter_by(mailbox=main.profile_email.digest('portal-mail', data['email'])).first()
+
+
+def test_resend_cancel(client, db, invited_admin, monkeypatch):
+    headers, box = invited_admin
+    data = body('staff')
+    monkeypatch.setattr(main.resend_mail, 'send_invitation', lambda *_: False)
+    assert client.post(PATH, headers=headers, json=data).status_code == 503
+    directory = client.get('/auth/accounts', headers=headers).json()['accounts']
+    row = next(r for r in directory if r['name'] == data['name'])
+    assert row['pending'] and not row['is_active']
+    url = PATH + '/' + str(row['id'])
+    action = dict(admin_pin=data['admin_pin'])
+    assert client.post(url+'/resend', headers=headers, json=action).status_code == 429
+    db.get(Invitation, row['id']).issued = int(time.time()) - 61
+    db.commit()
+    monkeypatch.setattr(main.resend_mail, 'send_invitation', lambda *_: True)
+    assert client.post(url+'/resend', headers=headers, json=action).status_code == 200
+    target = dict(employee_code=row['employee_code'], email=data['email'])
+    assert client.post(PATH+'/request', json=target).status_code == 200
+    assert client.post(url+'/cancel', headers=headers, json=action).status_code == 200
+    assert client.post(PATH+'/verify', json=target | dict(code=box['otp'])).status_code == 400
+    assert not db.get(User, row['id']).is_active

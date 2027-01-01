@@ -117,8 +117,9 @@ type Account = {
   role: "staff" | "hospital" | "admin";
   rooms: string[];
   is_active: boolean;
+  pending?: boolean;
 };
-type Mode = "create" | "reset" | "disable" | "rooms";
+type Mode = "invite" | "resend" | "cancel" | "create" | "reset" | "disable" | "rooms";
 const input =
   "w-full min-h-11 rounded-xl border border-border-strong bg-surface px-3 text-base text-ink";
 const button =
@@ -127,6 +128,14 @@ const button =
 export default function EmployeeAccounts() {
   const { locale, t } = useI18n();
   const c = copy[locale];
+  const [invite, email, pending, resend, cancel, sent, cancelled, mailFailed, invalid] = {
+    vi: ["Mời qua email", "Email", "Chờ kích hoạt", "Gửi lại lời mời", "Hủy lời mời", "Đã gửi lời mời.", "Đã hủy lời mời.", "Không gửi được email. Hãy gửi lại từ danh sách tài khoản.", "Kiểm tra email và thông tin tài khoản."],
+    en: ["Invite by email", "Email", "Pending activation", "Resend invitation", "Cancel invitation", "Invitation sent.", "Invitation cancelled.", "Email delivery failed. Resend from the accounts list.", "Check the email and account details."],
+    fr: ["Inviter par e-mail", "E-mail", "En attente d’activation", "Renvoyer l’invitation", "Annuler l’invitation", "Invitation envoyée.", "Invitation annulée.", "Échec de l’envoi. Renvoyez l’invitation depuis la liste des comptes.", "Vérifiez l’e-mail et les informations du compte."],
+    es: ["Invitar por correo", "Correo electrónico", "Activación pendiente", "Reenviar invitación", "Cancelar invitación", "Invitación enviada.", "Invitación cancelada.", "No se pudo enviar el correo. Reenvía la invitación desde la lista de cuentas.", "Comprueba el correo y los datos de la cuenta."],
+    zh: ["通过邮件邀请", "邮箱", "待激活", "重新发送邀请", "取消邀请", "邀请已发送。", "邀请已取消。", "邮件发送失败。请从账户列表重新发送邀请。", "请检查邮箱和账户信息。"],
+    hi: ["ईमेल से आमंत्रित करें", "ईमेल", "सक्रियण लंबित", "निमंत्रण दोबारा भेजें", "निमंत्रण रद्द करें", "निमंत्रण भेजा गया।", "निमंत्रण रद्द किया गया।", "ईमेल नहीं भेजा जा सका। खातों की सूची से निमंत्रण दोबारा भेजें।", "ईमेल और खाते की जानकारी जाँचें।"],
+  }[locale];
   const [member, lookup, missing, base, extra, clear, reception, lab, emergency, training] = {
     vi: ['Mã thẻ Member · dùng chung theo tài khoản gia đình','Tra thẻ','Không tìm thấy thẻ. Mở bản đồ 3D để lấy mã MB-.','Mặc định','Bổ sung','Xóa quyền bổ sung','Tiếp đón','Cận lâm sàng','Cấp cứu','Đào tạo'],
     en: ['Member ID · shared family account','Find card','Unknown card. Get the MB- code on the 3D map.','Default','Additional','Clear extras','Reception','Diagnostics','Emergency','Training'],
@@ -152,11 +161,11 @@ export default function EmployeeAccounts() {
   const [roomQuery, findRoom] = useState("");
   const [busy, lock] = useState(false);
   const [task, edit] = useState<{ mode: Mode; user?: Account; key?: string }>();
-  const [result, show] = useState<{ employee_code: string; pin?: string }>();
+  const [result, show] = useState<{ employee_code: string; pin?: string; mailFailed?: boolean }>();
   const modal = useRef<HTMLDialogElement>(null);
   const seq = useRef(0);
   const submitting = useRef(false);
-  const title = { create: c[1], rooms: c[3], reset: c[4], disable: c[5] };
+  const title = { invite, resend, cancel, create: c[1], rooms: c[3], reset: c[4], disable: c[5] };
   async function load() {
     const id = ++seq.current;
     fail("");
@@ -215,16 +224,22 @@ export default function EmployeeAccounts() {
     fail("");
     (form.elements.namedItem("admin_pin") as HTMLInputElement).value = "";
     try {
+      const managingInvite = mode === "resend" || mode === "cancel";
+      const path = managingInvite ? `/auth/invitations/${user?.id}/${mode}`
+        : mode === "invite" ? "/auth/invitations"
+        : task.key ? "/auth/member-cards/" + task.key
+        : user ? `/auth/accounts/${user.id}/action` : "/auth/accounts";
       const res = await portalFetch(
-        task.key ? "/auth/member-cards/" + task.key : "/auth/accounts" + (user ? "/" + user.id + "/action" : ""),
+        path,
         {
           method: "POST",
           cache: "no-store",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             admin_pin: values.get("admin_pin"),
-            rooms: values.getAll("rooms"),
-            ...(task.key ? {} : user
+            ...(!managingInvite && { rooms: values.getAll("rooms") }),
+            ...(mode === "invite" && { email: String(values.get("email")).trim() }),
+            ...(task.key || managingInvite ? {} : user
               ? { action: mode }
               : {
                   role: values.get("role"),
@@ -234,7 +249,15 @@ export default function EmployeeAccounts() {
         },
       );
       if (id !== seq.current) return;
+      if (res.status === 503 && (mode === "invite" || mode === "resend")) {
+        show({ employee_code: user?.employee_code ?? "", mailFailed: true });
+        search("");
+        void load();
+        return;
+      }
       if (!res.ok) {
+        if ((managingInvite || mode === "invite") && [400, 409, 422].includes(res.status))
+          return fail(invalid);
         fail(
           res.status === 403
             ? c[14]
@@ -244,7 +267,7 @@ export default function EmployeeAccounts() {
         );
         return;
       }
-      const r = await res.json();
+      const r = managingInvite ? { employee_code: user?.employee_code } : await res.json();
       if (id === seq.current) {
         show(task.key ? {employee_code:task.key} : r);
         save(undefined);
@@ -294,6 +317,13 @@ export default function EmployeeAccounts() {
                 <button
                   className="min-h-11 rounded-xl bg-primary px-4 font-bold text-white"
                   disabled={busy}
+                  onClick={() => start("invite")}
+                >
+                  + {invite}
+                </button>
+                <button
+                  className={button}
+                  disabled={busy}
                   onClick={() => start("create")}
                 >
                   + {c[1]}
@@ -331,12 +361,12 @@ export default function EmployeeAccounts() {
                       <div className="mr-auto min-w-0 break-words">
                         <strong>{u.name}</strong> · {t(`login.role.${u.role}`)}
                         <p className="text-ink-muted">
-                          {u.employee_code} {!u.is_active && c[8]}
+                          {u.employee_code} {u.pending ? pending : !u.is_active && c[8]}
                         </p>
                       </div>
-                      {u.role !== "admin" && u.is_active && (
+                      {u.role !== "admin" && (u.pending || u.is_active) && (
                         <div className="flex flex-wrap gap-2">
-                          {(["rooms", "reset", "disable"] as const).map((m) => (
+                          {(u.pending ? ["resend", "cancel"] as const : ["rooms", "reset", "disable"] as const).map((m) => (
                             <button
                               key={m}
                               className={button}
@@ -378,7 +408,10 @@ export default function EmployeeAccounts() {
             </h2>
             {result ? (
               <div role="status" className="space-y-4">
-                <p>{result.pin ? c[9] : c[11]}</p>
+                {result.mailFailed ? <p role="alert">{mailFailed}</p> : (
+                  <p>{task.mode === "invite" || task.mode === "resend" ? sent
+                    : task.mode === "cancel" ? cancelled : result.pin ? c[9] : c[11]}</p>
+                )}
                 <p className="select-all text-xl font-bold">
                   {result.employee_code}
                 </p>
@@ -406,7 +439,7 @@ export default function EmployeeAccounts() {
                   void submit(e.currentTarget);
                 }}
               >
-                {task.mode === "create" && (
+                {(task.mode === "invite" || task.mode === "create") && (
                   <>
                     <label className="block">
                       {c[2]}
@@ -418,6 +451,12 @@ export default function EmployeeAccounts() {
                         pattern=".*\S.*"
                       />
                     </label>
+                    {task.mode === "invite" && (
+                      <label className="block">
+                        {email}
+                        <input className={input} name="email" type="email" required maxLength={254} />
+                      </label>
+                    )}
                     <select
                       name="role" onChange={e=>setRole(e.target.value)}
                       aria-label={t("portals.title")}
@@ -430,7 +469,7 @@ export default function EmployeeAccounts() {
                     </select>
                   </>
                 )}
-                {["rooms", "create"].includes(task.mode) ? (
+                {["rooms", "create", "invite"].includes(task.mode) ? (
                   <fieldset>
                     <legend className="font-bold">{c[3]}</legend>
                     <p className="my-1 text-ink-muted">{c[10]}</p>
@@ -495,6 +534,8 @@ export default function EmployeeAccounts() {
                       })}
                     </div>
                   </fieldset>
+                ) : task.mode === "resend" || task.mode === "cancel" ? (
+                  <p>{task.user?.name}</p>
                 ) : (
                   <label className="flex min-h-11 items-center gap-2">
                     <input type="checkbox" required />

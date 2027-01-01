@@ -29,6 +29,17 @@ def send(email: str, code: str) -> bool:
                     f"Mã xác minh / Verification code: {code}. Không chia sẻ mã này. Do not share this code.")
 
 
+def send_invitation(email: str, code: str, role: str) -> bool:
+    label = 'Nhân viên / Staff' if role == 'staff' else 'Quản lý bệnh viện / Hospital manager'
+    return _deliver(email, 'QueueLess: Mời kích hoạt / Account invitation',
+                    f'{label} · Mã tài khoản / Account code: {code}\n'
+                    'https://youngboyyenduyen2004.app/activate\n'
+                    'Trong 24 giờ, nhập mã và email này, xác minh OTP, đặt PIN và thiết lập ứng dụng xác thực. '
+                    'Không chia sẻ mã. Nếu không mong đợi thư này, hãy bỏ qua.\n'
+                    'Within 24 hours, enter this code and email, verify the OTP, set a PIN and add an authenticator. '
+                    'Never share your codes. Ignore unexpected invitations.')
+
+
 def send_reset(email: str, code: str) -> bool:
     if not re.fullmatch(r'[0-9]{6}', code):
         return False

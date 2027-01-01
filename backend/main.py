@@ -76,6 +76,7 @@ import operations
 import operations_api
 import personal_profiles
 import profile_email
+import invitations
 import operations_migration
 from visit_commands import TERMINAL_STATUSES, require_status, transition_status
 from fastapi.exceptions import RequestValidationError
@@ -1292,6 +1293,7 @@ def _profile_throttle(request, verify):
 
 
 app.include_router(profile_email.routes(otp_store, _profile_throttle, OTP_TTL_MINUTES * 60, OTP_RESEND_SECONDS))
+app.include_router(invitations.routes(otp_store, _profile_throttle, OTP_TTL_MINUTES * 60, OTP_RESEND_SECONDS))
 
 
 def _link_owner(claims):
@@ -1420,7 +1422,7 @@ def _patient_session(phone: str, *, phone_verified: bool = True):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
-    if request.url.path.startswith(('/auth/staff-email/', '/profile/')):
+    if request.url.path.removeprefix('/api').startswith(('/auth/staff-email/', '/auth/invitations', '/profile/')):
         return JSONResponse({'detail': 'Invalid profile or email request.'}, status_code=422)
     if request.url.path.rstrip('/').endswith(('/auth/staff-login', '/auth/staff-verify')):
         return JSONResponse({'detail': 'Invalid sign-in request.'}, status_code=422)
