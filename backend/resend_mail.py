@@ -29,6 +29,15 @@ def send(email: str, code: str) -> bool:
                     f"Mã xác minh / Verification code: {code}. Không chia sẻ mã này. Do not share this code.")
 
 
+def send_reset(email: str, code: str) -> bool:
+    if not re.fullmatch(r'[0-9]{6}', code):
+        return False
+    return _deliver(email, 'QueueLess: Đặt lại PIN / Reset PIN',
+                    f'OTP: {code}. Hết hạn sau 5 phút. Đây không phải PIN. Không chia sẻ mã. '
+                    'This is a PIN reset code, valid for 5 minutes. Never share it. '
+                    'If you did not request this, contact your administrator.')
+
+
 def staff_alert(email: str) -> bool:
     return _deliver(email, "QueueLess: xác minh đăng nhập / Sign-in alert",
                     "Mã nhân viên và PIN vừa được nhập đúng. Nếu không phải bạn, hãy yêu cầu quản trị viên khóa tài khoản ngay. Không chia sẻ OTP. "

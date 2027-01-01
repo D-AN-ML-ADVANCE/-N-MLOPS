@@ -1,8 +1,9 @@
 import Image from 'next/image';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getPatientSession, patientFetch, portalFetch, portalHeaders, type PatientSession, type PortalSession } from '@/lib/auth';
+import { clearPortalSession, LOGIN_ROUTES, getPatientSession, patientFetch, portalFetch, portalHeaders, type PatientSession, type PortalSession } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
-import { copy, reauthenticate } from './copy';
+import { useChallenge } from '@/lib/useChallenge';
+import { security, copy, reauthenticate } from './copy';
 
 type Profile = {
   role: 'patient' | PortalSession['role'];
@@ -16,7 +17,7 @@ type Profile = {
   version: number;
 };
 
-type Notice = 'busy' | 'done' | 'sent' | 'error' | 'invalid' | 'stale' | 'patient' | 'reauth' | null;
+type Notice = 'busy' | 'done' | 'sent' | 'error' | 'invalid' | 'stale' | 'patient' | 'reauth' | 'pinAuth' | 'pinInvalid' | 'mismatch' | null;
 const card = 'space-y-3 rounded-2xl border border-border bg-surface p-5';
 const field = 'focus-ring mt-1 block min-h-11 w-full rounded-xl border border-border bg-surface-muted p-2';
 const button = 'focus-ring min-h-11 rounded-xl bg-primary px-4 py-2 font-semibold text-white disabled:opacity-60';
@@ -30,7 +31,11 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
   const [notice, setNotice] = useState<Notice>('busy');
   const [detailsRevision, setDetailsRevision] = useState(0);
   const [email, setEmail] = useState('');
-  const [challenge, setChallenge] = useState(false);
+  const sec = security[locale];
+  const pin = useChallenge();
+  const { start: startPin, cancel: cancelPin, throttle: throttlePin } = pin;
+  const enrollment = useChallenge();
+  const { start: startEmail, cancel: cancelEmail, throttle: throttleEmail } = enrollment;
   const [code, setCode] = useState('');
   const [photo, setPhoto] = useState<string | null>();
   const pending = useRef(false);
@@ -50,14 +55,38 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
       let response = await request(path, init);
       const stale = response.status === 409;
       if (stale) {
+        cancelPin();
         setProfile(undefined);
-        setChallenge(false);
+        cancelEmail();
         setCode('');
         setEmail('');
         setPhoto(undefined);
         response = await request('me');
       }
       if (!current()) return;
+      const pinAction = path.startsWith('pin/');
+      if (!stale && response.status === 429 && (pinAction || path.startsWith('email/'))) {
+        (pinAction ? throttlePin : throttleEmail)(response);
+        setNotice(null);
+        return;
+      }
+      if (!stale && pinAction && role !== 'patient') {
+        if (response.status === 403) {
+          cancelPin();
+          setNotice('pinAuth');
+        } else if (!response.ok) {
+          setNotice(response.status === 400 ? 'pinInvalid' : 'error');
+        } else if (path === 'pin/request') {
+          const timing = await response.json();
+          if (!current()) return;
+          startPin(timing);
+          setNotice('sent');
+        } else if (response.status === 200) {
+          clearPortalSession();
+          window.location.replace(LOGIN_ROUTES[role]);
+        } else setNotice('error');
+        return;
+      }
       if (!response.ok) {
         const emailAction = path.startsWith('email');
         if (emailAction && response.status === 403 && role !== 'patient') setNotice('reauth');
@@ -66,7 +95,9 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
         return;
       }
       if (!stale && path === 'email/request') {
-        setChallenge(true);
+        const timing = await response.json();
+        if (!current()) return;
+        startEmail(timing);
         setCode('');
         setNotice('sent');
         return;
@@ -76,8 +107,9 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
       if (next.role !== role || !Number.isInteger(next.version)) throw new Error('Unexpected profile');
       setPhoto(undefined);
       if (stale || path.startsWith('me')) setDetailsRevision(value => value + 1);
+      cancelPin();
       setProfile(next);
-      setChallenge(false);
+      cancelEmail();
       setCode('');
       setEmail(next.email ?? '');
       setNotice(stale ? 'stale' : init ? 'done' : null);
@@ -86,7 +118,7 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
     } finally {
       pending.current = false;
     }
-  }, [current, request, role]);
+  }, [current, request, role, cancelPin, cancelEmail, startPin, startEmail, throttlePin, throttleEmail]);
 
   useEffect(() => { void run(); }, [run]);
   useEffect(() => {
@@ -115,12 +147,24 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
   }, [profile, current, request]);
 
   const status = <div role="status" className="sticky top-0 z-10 bg-surface font-semibold">
-    {notice === 'reauth' ? <a className="underline" href="/sections">{reauthenticate[locale]}</a> : notice && l[notice]}
+    {notice === 'pinAuth' ? <a className="underline" href={role === 'patient' ? '/sections' : LOGIN_ROUTES[role]}>{sec.hint}</a>
+      : notice === 'pinInvalid' ? sec.invalid : notice === 'mismatch' ? sec.mismatch
+      : notice === 'reauth' ? <a className="underline" href="/sections">{reauthenticate[locale]}</a> : notice && l[notice]}
   </div>;
   if (!profile) return <>{status}{notice !== 'busy' && <button className={button} onClick={() => run()}>{l.retry}</button>}</>;
   const { version } = profile;
   function json(path: string, data: object) {
-    void run(path, { method: path === 'me' ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, version }) });
+    void run(path, { method: path === 'me' ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(path.startsWith('pin/') ? data : { ...data, version }) });
+  }
+  function sendLabel(flow: ReturnType<typeof useChallenge>) {
+    const label = flow.requested ? sec.resend : l.send;
+    return flow.wait ? `${label} (${flow.wait} ${sec.unit})` : label;
+  }
+  function timing(flow: ReturnType<typeof useChallenge>) {
+    return <>
+      {flow.blocked > 0 && <p>{sec.wait} {flow.blocked} {sec.unit}</p>}
+      {flow.requested && <p>{flow.expires ? `${sec.expires} ${flow.expires} ${sec.unit}` : sec.expired}</p>}
+    </>;
   }
   function deletion(path: string, label: string, message = `${label}?`) {
     return <button type="button" className={remove} onClick={() => {
@@ -145,15 +189,37 @@ export default function Editor({ owner }: { owner: PatientSession | PortalSessio
         <h2 className="break-words text-lg font-bold">{l.email}{profile.email && `: ${profile.email}`}</h2>
         <p>{role === 'patient' ? l.patient : l.staff}</p>
         <form className="space-y-3" autoComplete="off" onSubmit={e => { e.preventDefault(); json('email/request', { email }); }}>
-          <input aria-label={l.email} className={field} type="email" required value={email} onChange={e => { setEmail(e.target.value); setChallenge(false); setCode(''); setNotice(null); }} />
-          <button className={button}>{l.send}</button>
+          <input aria-label={l.email} className={field} type="email" required value={email} onChange={e => { setEmail(e.target.value); cancelEmail(); setCode(''); setNotice(null); }} />
+          <button disabled={!!enrollment.wait} className={button}>{sendLabel(enrollment)}</button>
         </form>
-        {challenge && <form className="space-y-3" onSubmit={e => { e.preventDefault(); json('email/verify', { email, code }); }}>
+        {timing(enrollment)}
+        {enrollment.expires > 0 && <form className="space-y-3" onSubmit={e => { e.preventDefault(); json('email/verify', { email, code }); }}>
           <label className="block">{l.code}<input className={field} required autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={code} onChange={e => setCode(e.target.value)} /></label>
-          <button className={button}>{l.verify}</button>
+          <button disabled={!!enrollment.blocked} className={button}>{l.verify}</button>
         </form>}
         {profile.email && deletion('email', l.removeEmail)}
       </section>
+      {role !== 'patient' && profile.email && <section className={card}>
+        <h2 className="text-lg font-bold">{sec.reset}</h2>
+        <p>{sec.hint}</p>
+        <p className="break-words">{profile.email}</p>
+        <button type="button" className={button} disabled={!!pin.wait} onClick={() => json('pin/request', {})}>{sendLabel(pin)}</button>
+        {timing(pin)}
+        {pin.expires > 0 && <form key={pin.expiry} className="space-y-3" onSubmit={event => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          const new_pin = data.get('new_pin');
+          if (new_pin !== data.get('confirm')) return setNotice('mismatch');
+          json('pin/verify', { code: data.get('code'), new_pin });
+        }}>
+          <label className="block">{l.code}<input className={field} name="code" required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} /></label>
+          {(['new_pin', 'confirm'] as const).map(name => <label key={name} className="block">
+            {name === 'confirm' ? sec.confirm : sec.pin}
+            <input className={field} name={name} required type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{6,8}" maxLength={8} />
+          </label>)}
+          <button className={button} disabled={!!pin.blocked}>{sec.reset}</button>
+        </form>}
+      </section>}
       <section className={card}>
         <h2 className="text-lg font-bold">{l.photo}</h2>
         {profile.has_photo && (photo ? <Image unoptimized width={128} height={160} src={photo} alt={l.photo} className="h-40 w-32 rounded-lg object-contain" onError={() => setPhoto(null)} /> : photo === null ? <p role="alert">{l.photoError}</p> : l.busy)}

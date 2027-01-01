@@ -23,6 +23,7 @@ app = fixture.main
 app.OTP_DEBUG = False
 app.resend_mail.enabled = lambda: True
 app.resend_mail.send = lambda address, code: not mail.update({address: code})
+app.resend_mail.send_reset = app.resend_mail.send
 app.resend_mail.staff_alert = lambda *_: True
 os.environ.update(PATIENT_EMAIL_ONLY='true', PATIENT_MAILBOX_KEY='test' * 12)
 accounts = {'staff': 'DR-101', 'admin': 'ADM-001', 'hospital': 'HOSP-001'}
@@ -74,7 +75,10 @@ with fixture.TestClient(app.app) as client, sync_playwright() as pw:
             page.route('**/*', local)
             page.on('pageerror', lambda exc, errors=errors: errors.append(str(exc)))
             page.goto(origin + '/login/' + role)
-            page.locator('#section-login-form button[aria-pressed]').nth(2 if mode == 'register' else 1).click()
+            if mode == 'register':
+                page.locator('#section-login-form button[aria-pressed]').nth(2).click()
+            else:
+                page.get_by_text('Forgot PIN?', exact=True).click()
             page.fill('#employee-code', code)
             submit = page.locator('#section-login-form button[type=submit]')
             if mode == 'register':
@@ -103,6 +107,19 @@ with fixture.TestClient(app.app) as client, sync_playwright() as pw:
                 # Simulate a subsequent sign-in window in this isolated database.
                 with fixture.SessionLocal.begin() as db:
                     db.query(staff_mfa.Challenge).delete()
+            else:
+                page.wait_for_url('**/profile?as=portal')
+                reset = page.locator('section:has(h2:text-is("Reset PIN"))')
+                reset.locator('button').first.click()
+                reset.locator('[name=code]').wait_for()
+                expect(reset.locator('button').first).to_be_disabled()
+                reset.locator('[name=code]').fill(mail.pop(address))
+                reset.locator('[name=new_pin]').fill('724683')
+                reset.locator('[name=confirm]').fill('724683')
+                with page.expect_response('**/profile/pin/verify') as changed:
+                    reset.locator('form button').click()
+                assert changed.value.status == 200
+                page.wait_for_url('**/login/' + role)
             assert not errors, errors
             page.close()
             print('PASS', role, mode, flush=True)

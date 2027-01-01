@@ -70,3 +70,12 @@ export const reauthenticate = {
   es: 'Vuelve a iniciar sesión con MFA. El cambio requiere una sesión de menos de 15 minutos.',
   zh: '请重新进行多因素认证登录。修改邮箱需在登录后15分钟内进行。',
 };
+
+export const security = {
+  en: { reset: 'Reset PIN', pin: 'New PIN (6–8 digits)', confirm: 'Repeat new PIN', hint: 'Requires MFA sign-in within 15 minutes. Resetting signs you out.', mismatch: 'PINs do not match.', invalid: 'Check the code and new PIN.', resend: 'Resend code', expires: 'Code expires in', expired: 'Code expired. Request another.', wait: 'Try again in', unit: 's' },
+  vi: { reset: 'Đặt lại mã PIN', pin: 'Mã PIN mới (6–8 chữ số)', confirm: 'Nhập lại mã PIN mới', hint: 'Cần đăng nhập với MFA trong vòng 15 phút. Đặt lại mã sẽ đăng xuất bạn.', mismatch: 'Mã PIN không khớp.', invalid: 'Kiểm tra mã xác minh và mã PIN mới.', resend: 'Gửi lại mã', expires: 'Mã hết hạn sau', expired: 'Mã đã hết hạn. Hãy yêu cầu mã mới.', wait: 'Thử lại sau', unit: 'giây' },
+  hi: { reset: 'पिन रीसेट करें', pin: 'नया पिन (6–8 अंक)', confirm: 'नया पिन दोहराएँ', hint: 'पिछले 15 मिनट में MFA से लॉगिन आवश्यक है। रीसेट करने पर आप लॉग आउट हो जाएँगे।', mismatch: 'पिन मेल नहीं खाते।', invalid: 'कोड और नया पिन जाँचें।', resend: 'कोड फिर भेजें', expires: 'कोड की शेष अवधि', expired: 'कोड समाप्त हुआ। नया कोड माँगें।', wait: 'दोबारा प्रयास तक', unit: 'सेकंड' },
+  fr: { reset: 'Réinitialiser le PIN', pin: 'Nouveau PIN (6 à 8 chiffres)', confirm: 'Confirmer le nouveau PIN', hint: 'Connexion MFA requise depuis 15 minutes maximum. Vous serez déconnecté après la réinitialisation.', mismatch: 'Les PIN ne correspondent pas.', invalid: 'Vérifiez le code et le nouveau PIN.', resend: 'Renvoyer le code', expires: 'Expiration dans', expired: 'Code expiré. Demandez un nouveau code.', wait: 'Réessayez dans', unit: 's' },
+  es: { reset: 'Restablecer PIN', pin: 'PIN nuevo (6 a 8 dígitos)', confirm: 'Repite el PIN nuevo', hint: 'Requiere inicio de sesión con MFA en los últimos 15 minutos. Se cerrará tu sesión al cambiar el PIN.', mismatch: 'Los PIN no coinciden.', invalid: 'Comprueba el código y el PIN nuevo.', resend: 'Reenviar código', expires: 'El código caduca en', expired: 'Código caducado. Solicita otro.', wait: 'Vuelve a intentarlo en', unit: 's' },
+  zh: { reset: '重置 PIN 码', pin: '新 PIN 码（6 至 8 位数字）', confirm: '再次输入新 PIN 码', hint: '需在多因素认证登录后 15 分钟内操作。重置后将退出登录。', mismatch: '两次输入的 PIN 码不一致。', invalid: '请检查验证码和新 PIN 码。', resend: '重新发送验证码', expires: '验证码剩余时间', expired: '验证码已过期，请重新申请。', wait: '重试倒计时', unit: '秒' },
+} satisfies Record<Locale, Record<string, string>>;
