@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { portalFetch } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
 import type { Directory, StaffAssignment } from '@/lib/rooms';
+import { DepartmentLabel, PermissionPresets } from './PermissionPresets';
 import { permissionHelp } from './permissionHelp';
 
 type Model = Omit<Directory, 'staff'> & { staff: StaffAssignment; enforced: boolean };
@@ -52,7 +53,7 @@ export default function AccountPermissions({account,title,close}: {
     setMessage(0);
   }
   async function save() {
-    if (!draft || saving.current || !draft.department_id || message >= 7) return;
+    if (!draft || saving.current || !draft.department_id || (draft.capabilities.includes('doctor') && !draft.doctor_id) || message >= 7) return;
     saving.current = true;
     setBusy(true);
     setMessage(0);
@@ -79,25 +80,23 @@ export default function AccountPermissions({account,title,close}: {
       <p className={model.enforced?'font-bold text-success':'rounded-xl border border-warning p-3 font-semibold text-warning'}>{text[model.enforced?11:5]}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label>{t('common.department')}<select data-permission-dept className={select} value={draft.department_id??''}
-          onChange={e=>change({department_id:Number(e.target.value),doctor_id:null,capabilities:draft.capabilities.filter(c=>c!=='doctor')})}>
-          <option value="" disabled>—</option>{model.departments.map(d=><option value={d.id} key={d.id}>{d.name}</option>)}
+          onChange={e=>change({department_id:Number(e.target.value),doctor_id:null})}>
+          <option value="" disabled>—</option>{model.departments.map(d=><option value={d.id} key={d.id}><DepartmentLabel dept={d}/></option>)}
         </select></label>
         <label>{text[4]}<select className={select} value={draft.doctor_id??''} disabled={!draft.department_id}
           onChange={e=>change({doctor_id:Number(e.target.value)||null,capabilities:[...draft.capabilities.filter(c=>c!=='doctor'),...(e.target.value?['doctor']:[])]})}>
           <option value="">—</option>{model.doctors.filter(d=>d.department_id===draft.department_id).map(d=><option value={d.id} key={d.id}>{d.name} (#{d.id})</option>)}
         </select></label>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <button type="button" className={action} onClick={()=>change({doctor_id:null,capabilities:['intake','dispatch','queue']})}>{text[2]}</button>
-        <button type="button" className={action} onClick={()=>change({doctor_id:null,capabilities:[]})}>{text[3]}</button>
-      </div>
+      <PermissionPresets caps={draft.capabilities} dept={draft.department_id} doctor={draft.doctor_id}
+        apply={capabilities=>change({capabilities, doctor_id:capabilities.includes('doctor') ? draft.doctor_id : null})}/>
       <div className="grid items-start gap-2 sm:grid-cols-2">
         {Object.entries(permissionHelp[locale]).map(([key,[label,what,who,avoid]])=>{
           const checked = draft.capabilities.includes(key);
           return <div key={key} className={'rounded-xl border p-2 '+(checked?'border-emerald-500':'border-border')}>
             <div className="flex items-start gap-2">
               <label className="flex min-h-11 flex-1 items-center gap-2 font-bold">
-                <input type="checkbox" className="size-5" value={key} checked={checked} disabled={key==='doctor'}
+                <input type="checkbox" className="size-5" value={key} checked={checked} disabled={key==='doctor' && !!draft.doctor_id}
                   onChange={()=>change({capabilities:checked?draft.capabilities.filter(c=>c!==key):[...draft.capabilities,key]})}/>{label}
               </label>
               <button type="button" className="size-11 shrink-0 rounded-full border border-border text-base font-black text-info" aria-label={label+' (!)'} aria-expanded={help===key} aria-controls={'help-'+key} onClick={()=>setHelp(help===key?'':key)}>(!)</button>
@@ -110,7 +109,7 @@ export default function AccountPermissions({account,title,close}: {
     <footer className="sticky bottom-0 flex items-center justify-between gap-2 border-t border-border bg-surface p-4">
       <span role={message>=7?'alert':'status'}>{message ? text[message] : draft ? draft.capabilities.length+' / 8' : ''}</span>
       {message>=7 ? <button type="button" className={action} onClick={()=>{setModel(undefined);edit(undefined);setMessage(0);refresh(n=>n+1);}}>{text[9]}</button>
-        : <button type="button" className="min-h-11 shrink-0 rounded-xl bg-emerald-700 px-4 font-bold text-white disabled:opacity-50" disabled={busy || !draft || !model?.departments.some(d=>d.id===draft.department_id) || draft===model.staff} onClick={save}>{t('hospital.save')}</button>}
+        : <button type="button" className="min-h-11 shrink-0 rounded-xl bg-emerald-700 px-4 font-bold text-white disabled:opacity-50" disabled={busy || !draft || (draft.capabilities.includes('doctor') && !draft.doctor_id) || !model?.departments.some(d=>d.id===draft.department_id) || draft===model.staff} onClick={save}>{t('hospital.save')}</button>}
     </footer>
   </dialog>;
 }

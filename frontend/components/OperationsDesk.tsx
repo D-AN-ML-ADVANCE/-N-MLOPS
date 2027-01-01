@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import RoomShifts, { isMappedRoom } from "@/app/admin/RoomShifts";
+import { DepartmentLabel, PermissionPresets } from './PermissionPresets';
+import { permissionHelp } from './permissionHelp';
 import { useI18n } from "@/lib/i18n";
 import { usePortalOperations } from "@/lib/PortalGuard";
 import {
@@ -27,16 +29,7 @@ const input =
   "block min-h-11 w-full min-w-0 rounded-xl border border-border bg-surface px-3";
 const button =
   "focus-ring min-h-11 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white disabled:opacity-50";
-const capabilities = {
-  intake: ["Tiếp đón", "Intake"],
-  dispatch: ["Điều phối", "Dispatch"],
-  shift: ["Trực phòng", "Room shifts"],
-  doctor: ["Bác sĩ", "Doctor"],
-  queue: ["Hàng đợi", "Queue"],
-  clinical: ["Cận lâm sàng", "Clinical"],
-  priority: ["Ưu tiên", "Priority"],
-  pharmacy: ["Dược", "Pharmacy"],
-};
+
 const reasons: Record<string, string[]> = {
   NOT_ASSIGNED: ["Không được phân công", "Not assigned"],
   CAPABILITY_DENIED: ["Thiếu quyền", "Permission required"],
@@ -183,11 +176,11 @@ function Assignment({
   const vi = locale === "vi";
   const [dept, setDept] = useState(staff.department_id ?? 0);
   const [doctor, setDoctor] = useState(staff.doctor_id ?? 0);
+  const [caps, setCaps] = useState(staff.capabilities);
+  const invalid = !dept || (caps.includes('doctor') && !doctor);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const caps = data.getAll("capability").map(String);
-    if (doctor) caps.push("doctor");
+    if (invalid) return;
     save({
       department_id: dept,
       doctor_id: doctor || null,
@@ -213,7 +206,7 @@ function Assignment({
               <option value="">{t("register.departmentPlaceholder")}</option>
               {directory.departments.map((d) => (
                 <option key={d.id} value={d.id}>
-                  {d.name} ({d.code})
+                  <DepartmentLabel dept={d}/>
                 </option>
               ))}
             </select>
@@ -223,7 +216,10 @@ function Assignment({
             <select
               className={input}
               value={doctor}
-              onChange={(e) => setDoctor(Number(e.target.value))}
+              onChange={(e) => {
+                setDoctor(Number(e.target.value));
+                setCaps([...caps.filter(c=>c!=='doctor'), ...(e.target.value ? ['doctor'] : [])]);
+              }}
             >
               <option value={0}>
                 {vi ? "Không liên kết bác sĩ" : "No doctor link"}
@@ -243,23 +239,26 @@ function Assignment({
             ? "Liên kết hồ sơ sẽ cấp quyền bác sĩ. Bỏ liên kết để thu hồi quyền."
             : "Linking a profile grants doctor access. Unlink to revoke it."}
         </p>
+        <PermissionPresets caps={caps} dept={dept} doctor={doctor} apply={next=>{
+          if (!next.includes('doctor')) setDoctor(0);
+          setCaps(next);
+        }}/>
         <div className="flex flex-wrap gap-x-5">
-          {Object.entries(capabilities).map(([cap, labels]) => (
+          {Object.entries(permissionHelp[locale]).map(([cap, labels]) => (
             <label key={cap} className="flex min-h-11 items-center gap-2">
               <input
                 type="checkbox"
                 name="capability"
                 value={cap}
                 className="size-5"
-                {...(cap === "doctor"
-                  ? { disabled: true, checked: Boolean(doctor) }
-                  : { defaultChecked: staff.capabilities.includes(cap) })}
+                checked={caps.includes(cap)} disabled={cap==='doctor' && !!doctor}
+                onChange={e=>setCaps(e.target.checked ? [...caps,cap] : caps.filter(c=>c!==cap))}
               />
-              {labels[vi ? 0 : 1]}
+              {labels[0]}
             </label>
           ))}
         </div>
-        <button className={button}>{t("hospital.save")}</button>
+        <button disabled={invalid} className={button}>{t("hospital.save")}</button>
       </fieldset>
     </form>
   );

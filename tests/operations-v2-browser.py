@@ -1,4 +1,4 @@
-"""Chromium V2: use ONLY a fresh local fixture with test seeds on port 8797."""
+"""Chromium V2: use ONLY a fresh local fixture with QL_MAP_ROOMS=true and test seeds on port 8797."""
 import os
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
@@ -51,7 +51,7 @@ def assign(uid, doctor=False):
     if doctor:
         form.locator('select').last.select_option(index=1)
     form.locator('[value=shift]').check()
-    write(m, form.locator('button'), '/operations/staff/' + str(uid))
+    write(m, form.get_by_role('button', name='Save', exact=True), '/operations/staff/' + str(uid))
     m.reload()
     expect(m.get_by_text('Staff assignments', exact=True)).to_be_visible()
 
@@ -71,18 +71,15 @@ with sync_playwright() as pw:
     m = login('hospital', 'HOSP-001')
     assign(3, True)
     assign(4)
-    m.fill('input[name=code]', 'E73')
-    m.fill('input[name=name]', 'QA Ward')
-    room = m.locator('form:has(input[name=code])')
-    room.locator('select').first.select_option('general')
-    rid = write(m, room.locator('button[type=submit]'), '/rooms')['id']
+    expect(m.locator('input[name=code]')).to_have_count(0)
+    rid = m.locator('#shift-room option').filter(has_text='P101').get_attribute('value')
     form = m.locator('form:has(select[name=room_id])')
     form.locator('[name=room_id]').select_option(str(rid))
     form.locator('[name=assigned_user_id]').select_option('3')
     times(form, -2)
     sid = write(m, form.locator('button[type=submit]'), '/rooms/shifts')['id']
     p = login('staff','DR-101',width=390)
-    card = p.locator('article').filter(has_text='QA Ward')
+    card = p.locator('article').filter(has_text='P101')
     signal = card.get_by_text('Send signal',exact=True)
     expect(signal).to_be_disabled()
     check = f'/rooms/shifts/{sid}/check-in'
@@ -111,7 +108,7 @@ with sync_playwright() as pw:
     b = login('staff', new['employee_code'], new['pin'])
     expect(b.get_by_text('No shifts', exact=True)).to_be_visible()
     expect(b.locator('button').filter(has_text=' · #')).to_have_count(0)
-    row = m.locator('article').filter(has_text='QA Ward')
+    row = m.locator('article').filter(has_text='P101')
     row.locator('[name=successor]').select_option('4')
     write(m,row.get_by_text('Hand over and pause intake'), '/handover')
     expect(row).to_contain_text('New intake paused')
@@ -146,4 +143,7 @@ with sync_playwright() as pw:
     expect(m.get_by_text('Emergency relief E73',exact=False)).to_be_visible()
     assert not errors, errors
     print('PASS manager notice and admin audit; no page errors')
+    for context in browser.contexts:
+        for page in context.pages:
+            page.unroute_all(behavior='wait')
     browser.close()

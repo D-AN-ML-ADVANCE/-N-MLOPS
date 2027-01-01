@@ -81,6 +81,14 @@ def run(browser):
         expect(hint).to_have_attribute('aria-expanded', 'true')
         expect(modal.locator('#' + hint.get_attribute('aria-controls'))).to_contain_text('Not for')
     modal.locator('[data-permission-dept]').select_option(index=1)
+    for preset, expected in {'doctor': ['doctor','shift','queue'], 'dispatch':['dispatch','queue'],
+                             'triage':['intake','priority'], 'clinical':['clinical','shift'],
+                             'pharmacy':['pharmacy','shift'], 'shift':['shift'], 'clear':[]}.items():
+        modal.locator(f'[data-preset="{preset}"]').click()
+        checked = modal.locator('input:checked').evaluate_all('(nodes)=>nodes.map(n=>n.value)')
+        assert sorted(checked) == sorted(expected), (preset, checked)
+        if preset == 'doctor':
+            expect(modal.locator('footer button')).to_be_disabled()
     modal.get_by_text('Reception preset').click()
     expect(modal.locator('input:checked')).to_have_count(3)
     modal.locator('footer button').click()
