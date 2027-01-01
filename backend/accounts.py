@@ -3,18 +3,25 @@ import logging
 import secrets
 from typing import Literal
 
+from auth import (
+    check_login_rate_limit,
+    hash_pin,
+    record_login_failure,
+    require_patient_or_role,
+    require_role,
+    reset_login_attempts,
+    verify_pin,
+)
+from database import get_db
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import JSONResponse
+from models.user import MemberCard, PortalAccess, User
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from auth import (require_patient_or_role, require_role, hash_pin, verify_pin, check_login_rate_limit,
-                  record_login_failure, reset_login_attempts)
-from database import get_db
-from models.user import User, PortalAccess, MemberCard
-
 router = APIRouter(prefix='/auth')
+db_session = Depends(get_db)
 admin = Depends(require_role('admin'))
 card_owner = Depends(require_patient_or_role('staff', 'hospital', 'admin'))
 logger = logging.getLogger(__name__)
@@ -90,7 +97,7 @@ def member_card(db, phone):
 
 
 @router.get('/map-access')
-def map_access(claims: dict = card_owner, db: Session = Depends(get_db)):
+def map_access(claims: dict = card_owner, db: Session = db_session):
     if claims['kind'] == 'patient':
         grant = member_card(db, claims['phone'])
         role, key = 'member', grant.key_id
@@ -111,13 +118,13 @@ def lookup(db, key_id):
 
 
 @router.get('/member-cards/{key_id}')
-def member_access(key_id: str, claims: dict = admin, db: Session = Depends(get_db)):
+def member_access(key_id: str, claims: dict = admin, db: Session = db_session):
     card = lookup(db, key_id)
     return private(dict(key_id=card.key_id, rooms=rooms_for(card)))
 
 
 @router.post('/member-cards/{key_id}')
-def update_member_access(key_id: str, payload: Mutation, claims: dict = admin, db: Session = Depends(get_db)):
+def update_member_access(key_id: str, payload: Mutation, claims: dict = admin, db: Session = db_session):
     actor = verify_admin(db, claims, payload)
     card = lookup(db, key_id)
     card.rooms = ','.join(sorted(set(payload.rooms)))
@@ -126,13 +133,19 @@ def update_member_access(key_id: str, payload: Mutation, claims: dict = admin, d
 
 
 @router.get('/accounts')
-def accounts(claims: dict = admin, db: Session = Depends(get_db)):
+def accounts(claims: dict = admin, db: Session = db_session):
     from invitations import Invitation
-    rows = (db.query(User, PortalAccess, Invitation.user_id)
+    from personal_profiles import PersonalProfile
+    from staff_mfa import Enrollment
+    rows = (db.query(User, PortalAccess, Invitation.address == '', Enrollment.user_id, PersonalProfile.user_id)
+            .outerjoin(Enrollment, Enrollment.user_id == User.id)
+            .outerjoin(PersonalProfile, PersonalProfile.user_id == User.id)
             .outerjoin(PortalAccess, PortalAccess.user_id == User.id)
             .outerjoin(Invitation, Invitation.user_id == User.id).order_by(User.id.desc()))
     return private({'defaults': DEFAULTS, 'presets': PRESETS, 'accounts': [dict(id=u.id, employee_code=u.employee_code, name=u.name,
-        role=u.role, is_active=u.is_active, rooms=rooms_for(g), pending=invited is not None) for u, g, invited in rows], 'room_codes': sorted(CODES)})
+        role=u.role, is_active=u.is_active, rooms=rooms_for(g), pending=key_only is not None,
+        setup_key=bool(key_only), can_setup=u.role in ('staff', 'hospital') and u.is_active
+        and enrolled is None and profile is None) for u, g, key_only, enrolled, profile in rows], 'room_codes': sorted(CODES)})
 
 
 def issue_pin():
@@ -149,7 +162,7 @@ def save(db, actor, target, action):
 
 
 @router.post('/accounts')
-def create(payload: Create, claims: dict = admin, db: Session = Depends(get_db)):
+def create(payload: Create, claims: dict = admin, db: Session = db_session):
     actor = verify_admin(db, claims, payload)
     name = ' '.join(payload.name.split())
     if not name or not name.isprintable():
@@ -169,7 +182,7 @@ def create(payload: Create, claims: dict = admin, db: Session = Depends(get_db))
 
 
 @router.post('/accounts/{user_id}/action')
-def change(user_id: int, payload: Action, claims: dict = admin, db: Session = Depends(get_db)):
+def change(user_id: int, payload: Action, claims: dict = admin, db: Session = db_session):
     actor = verify_admin(db, claims, payload)
     user = db.query(User).filter_by(id=user_id).with_for_update().first()
     if not user or not user.is_active or user.role not in ('staff', 'hospital'):

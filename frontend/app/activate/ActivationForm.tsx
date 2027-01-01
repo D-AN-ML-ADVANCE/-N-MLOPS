@@ -1,5 +1,7 @@
 "use client";
 
+import { setupCopy } from "@/app/activate/setupCopy";
+
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
@@ -7,7 +9,7 @@ import { apiUrl } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { copy } from "./copy";
 
-type Identity = { employee_code: string; email: string };
+type Identity = { employee_code: string; email: string; activation_key?: string };
 type Stage =
   | { step: "request" }
   | { step: "verify"; identity: Identity; resend: number; end: number }
@@ -63,6 +65,7 @@ export default function ActivationForm() {
       if (stage.step === "request" || (stage.step === "verify" && resend)) {
         const identity = stage.step === "verify" ? stage.identity : {
           employee_code: value("employee_code"), email: value("email"),
+          ...(value("activation_key") && { activation_key: value("activation_key").toUpperCase() }),
         };
         const result = await post("request", identity);
         const time = Date.now();
@@ -100,6 +103,7 @@ export default function ActivationForm() {
               {stage.step === "request" && <>
                 <label className="block">{t.employee}<input className={field} name="employee_code" pattern=".*\S.*" required /></label>
                 <label className="block">{t.email}<input className={field} type="email" name="email" required /></label>
+                <label className="block">{setupCopy[locale][1]}<input className={field} name="activation_key" autoComplete="off" spellCheck={false} pattern="[a-fA-F0-9]{24}" /></label>
               </>}
               {stage.step === "verify" && <>
                 <p className="break-all text-ink-muted">{stage.identity.email}</p>

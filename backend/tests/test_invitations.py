@@ -96,3 +96,38 @@ def test_resend_cancel(client, db, invited_admin, monkeypatch):
     assert client.post(url+'/cancel', headers=headers, json=action).status_code == 200
     assert client.post(PATH+'/verify', json=target | dict(code=box['otp'])).status_code == 400
     assert not db.get(User, row['id']).is_active
+
+
+@pytest.mark.parametrize('role', ['staff', 'hospital'])
+def test_self_setup(client, db, invited_admin, role):
+    headers, box = invited_admin
+    data = body(role)
+    email = data.pop('email').replace('invite-', 'setup-')
+    created = client.post('/auth/accounts', headers=headers, json=data).json()
+    code = created['employee_code']
+    user = db.query(User).filter_by(employee_code=code).one()
+    path = f'{PATH}/{user.id}/setup'
+    confirm = dict(admin_pin=data['admin_pin'])
+    assert client.post(path, json=confirm).status_code == 401
+    assert client.post(path, headers=headers, json={'admin_pin': '0000'}).status_code == 403
+    def issue():
+        r = client.post(path, headers=headers, json=confirm)
+        assert r.status_code == 200 and 'no-store' in r.headers['cache-control']
+        return r.json()['activation_key']
+    old = issue()
+    token = issue()
+    target = dict(employee_code=code, email=email, activation_key=token)
+    assert client.post(PATH+'/request', json=target | dict(activation_key=old, email='stale@example.org')).status_code == 400
+    assert not box
+    assert client.post(PATH+'/request', json=target).status_code == 200
+    proof = target | dict(code=box['otp'])
+    assert client.post(PATH+'/verify', json=proof | dict(email='wrong@example.org')).status_code == 400
+    setup = client.post(PATH+'/verify', json=proof).json()
+    assert client.post(path, headers=headers, json=confirm).status_code == 409
+    finish = dict(ticket=setup['ticket'], new_pin='91823450', otp=pyotp.TOTP(setup['secret']).now())
+    assert client.post(PATH+'/activate', json=finish).status_code == 200
+    assert client.post(path, headers=headers, json=confirm).status_code == 409
+    login = dict(employee_code=code, portal=role, email=email)
+    assert client.post('/auth/staff-login', json=login | dict(pin=created['pin'])).status_code == 401
+    assert client.post('/auth/staff-login', json=login | dict(pin=finish['new_pin'])).status_code == 202
+    assert client.post('/auth/staff-email/request', json=login).status_code == 200

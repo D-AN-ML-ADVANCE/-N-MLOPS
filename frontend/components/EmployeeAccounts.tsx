@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { setupCopy } from "@/app/activate/setupCopy";
 import { roomById } from "@/lib/clinic2d-data";
 import { roomNameFor } from "@/lib/clinic2d-i18n";
 import { byCode } from "@/app/clinic-2d/clinic3d/wards";
@@ -118,8 +119,10 @@ type Account = {
   rooms: string[];
   is_active: boolean;
   pending?: boolean;
+  setup_key?: boolean;
+  can_setup?: boolean;
 };
-type Mode = "invite" | "resend" | "cancel" | "create" | "reset" | "disable" | "rooms";
+type Mode = "setup" | "invite" | "resend" | "cancel" | "create" | "reset" | "disable" | "rooms";
 const input =
   "w-full min-h-11 rounded-xl border border-border-strong bg-surface px-3 text-base text-ink";
 const button =
@@ -161,11 +164,11 @@ export default function EmployeeAccounts() {
   const [roomQuery, findRoom] = useState("");
   const [busy, lock] = useState(false);
   const [task, edit] = useState<{ mode: Mode; user?: Account; key?: string }>();
-  const [result, show] = useState<{ employee_code: string; pin?: string; mailFailed?: boolean }>();
+  const [result, show] = useState<{ employee_code: string; pin?: string; activation_key?: string; mailFailed?: boolean }>();
   const modal = useRef<HTMLDialogElement>(null);
   const seq = useRef(0);
   const submitting = useRef(false);
-  const title = { invite, resend, cancel, create: c[1], rooms: c[3], reset: c[4], disable: c[5] };
+  const title = { setup: setupCopy[locale][0], invite, resend, cancel, create: c[1], rooms: c[3], reset: c[4], disable: c[5] };
   async function load() {
     const id = ++seq.current;
     fail("");
@@ -224,7 +227,7 @@ export default function EmployeeAccounts() {
     fail("");
     (form.elements.namedItem("admin_pin") as HTMLInputElement).value = "";
     try {
-      const managingInvite = mode === "resend" || mode === "cancel";
+      const managingInvite = mode === "setup" || mode === "resend" || mode === "cancel";
       const path = managingInvite ? `/auth/invitations/${user?.id}/${mode}`
         : mode === "invite" ? "/auth/invitations"
         : task.key ? "/auth/member-cards/" + task.key
@@ -267,7 +270,7 @@ export default function EmployeeAccounts() {
         );
         return;
       }
-      const r = managingInvite ? { employee_code: user?.employee_code } : await res.json();
+      const r = managingInvite && mode !== "setup" ? { employee_code: user?.employee_code } : await res.json();
       if (id === seq.current) {
         show(task.key ? {employee_code:task.key} : r);
         save(undefined);
@@ -366,7 +369,7 @@ export default function EmployeeAccounts() {
                       </div>
                       {u.role !== "admin" && (u.pending || u.is_active) && (
                         <div className="flex flex-wrap gap-2">
-                          {(u.pending ? ["resend", "cancel"] as const : ["rooms", "reset", "disable"] as const).map((m) => (
+                          {(u.setup_key ? ["setup", "cancel"] as const : u.pending ? ["resend", "cancel"] as const : u.can_setup && process.env.NEXT_PUBLIC_REQUIRE_STAFF_MFA === "true" ? ["setup", "rooms", "disable"] as const : ["rooms", "reset", "disable"] as const).map((m) => (
                             <button
                               key={m}
                               className={button}
@@ -410,11 +413,12 @@ export default function EmployeeAccounts() {
               <div role="status" className="space-y-4">
                 {result.mailFailed ? <p role="alert">{mailFailed}</p> : (
                   <p>{task.mode === "invite" || task.mode === "resend" ? sent
-                    : task.mode === "cancel" ? cancelled : result.pin ? c[9] : c[11]}</p>
+                    : task.mode === "setup" ? setupCopy[locale][4] : task.mode === "cancel" ? cancelled : result.pin ? c[9] : c[11]}</p>
                 )}
                 <p className="select-all text-xl font-bold">
                   {result.employee_code}
                 </p>
+                {result.activation_key && <code className="block select-all break-all text-lg font-bold">{result.activation_key}</code>}
                 {result.pin && (
                   <p className="text-xl">
                     PIN:{" "}
@@ -439,6 +443,7 @@ export default function EmployeeAccounts() {
                   void submit(e.currentTarget);
                 }}
               >
+                {task.mode === "setup" && <p>{setupCopy[locale][3]}</p>}
                 {(task.mode === "invite" || task.mode === "create") && (
                   <>
                     <label className="block">

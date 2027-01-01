@@ -41,6 +41,7 @@ class Invite(accounts.Create):
 
 
 class Target(Mail):
+    activation_key: str | None = Field(default=None, pattern=r'^[0-9A-F]{24}$', repr=False)
     employee_code: str = Field(min_length=4, max_length=40)
 
 
@@ -107,6 +108,36 @@ def routes(store, throttle, ttl, cooldown):
         db.add(row)
         return dispatch(db, user, row, actor)
 
+    @router.post('/{user_id}/setup')
+    def setup(user_id: int, payload: accounts.Mutation, claims: dict = accounts.admin, db: Session = session):
+        check_config()
+        actor = accounts.verify_admin(db, claims, payload)
+        user = db.query(User).filter_by(id=user_id).with_for_update().first()
+        if not user or user.role not in ('staff', 'hospital'):
+            raise HTTPException(403, 'Access denied')
+        item = db.get(Invitation, user_id, with_for_update=True)
+        # Only unbound accounts or rotations of an unused key. Never reset an existing factor.
+        if ((item is None and not user.is_active) or (item is not None and item.address)
+                or db.get(mfa.Enrollment, user_id) or db.query(PersonalProfile).filter_by(user_id=user_id).first()):
+            raise HTTPException(409, 'Account not eligible')
+        if not item:
+            item = Invitation(user_id=user_id)
+            db.add(item)
+        code = user.employee_code
+        token = secrets.token_hex(12).upper()
+        # Empty encrypted address distinguishes a one-time key from an email invitation.
+        item.address = ''
+        item.mailbox = digest('setup-key', code, token)
+        item.version = secrets.token_hex(16)
+        item.issued = int(time.time())
+        user.is_active = False
+        user.pin_hash = 'disabled'
+        grant = db.get(PortalAccess, user_id)
+        if grant:
+            grant.revision += 1
+        accounts.save(db, actor, user_id, 'setup-key')
+        return accounts.private(dict(employee_code=code, activation_key=token))
+
     @router.post('/{user_id}/resend')
     def resend(user_id: int, payload: accounts.Mutation, claims: dict = accounts.admin, db: Session = session):
         check_config()
@@ -114,6 +145,8 @@ def routes(store, throttle, ttl, cooldown):
         match = pending(db).filter(Invitation.user_id == user_id).with_for_update().first()
         if not match:
             raise HTTPException(409, 'Not pending')
+        if not match.Invitation.address:
+            raise HTTPException(409, 'Rotate unused setup key instead')
         if match.Invitation.issued + cooldown > time.time():
             raise HTTPException(429, 'Wait before resending')
         return dispatch(db, match.User, match.Invitation, actor)
@@ -129,8 +162,11 @@ def routes(store, throttle, ttl, cooldown):
         return accounts.private({'cancelled': True})
 
     def target(db, payload, lock=False):
-        query = pending(db).filter(User.employee_code == payload.employee_code.upper(),
-                                   Invitation.mailbox == digest('portal-mail', payload.email),
+        code = payload.employee_code.upper()
+        mailbox = (digest('setup-key', code, payload.activation_key) if payload.activation_key
+                   else digest('portal-mail', payload.email))
+        query = pending(db).filter(User.employee_code == code,
+                                   Invitation.mailbox == mailbox,
                                    Invitation.issued > int(time.time()) - DAY)
         row = (query.with_for_update() if lock else query).first()
         return row
@@ -143,6 +179,8 @@ def routes(store, throttle, ttl, cooldown):
         check_config()
         throttle(request, False)
         row = target(db, payload)
+        if payload.activation_key and not row:
+            raise HTTPException(400, 'Invalid or expired activation key')
         binding = row.Invitation.version if row else None
         db.close()
         challenge, retry = otp.issue(key(payload), False, binding)
@@ -168,13 +206,25 @@ def routes(store, throttle, ttl, cooldown):
             raise HTTPException(409, 'Invitation changed')
         ticket, secret = secrets.token_hex(32), pyotp.random_base32()
         item = row.Invitation
+        if payload.activation_key:
+            mailbox = digest('portal-mail', payload.email)
+            if (db.query(PersonalProfile.owner).filter_by(staff_mailbox=mailbox).first()
+                    or db.query(Invitation.user_id).filter_by(mailbox=mailbox).first()):
+                raise HTTPException(409, 'Address unavailable')
+            item.mailbox = mailbox
+            item.address = vault('invite:' + str(item.user_id)).encrypt(payload.email.encode()).decode()
+            item.version = secrets.token_hex(16)
         item.attempts = 0
         item.ticket = digest('activation', ticket)
         item.seed = vault(item.ticket).encrypt(secret.encode()).decode()
         item.expiry = min(item.issued + DAY, int(time.time()) + 600)
         response = dict(ticket=ticket, secret=secret, role=row.User.role,
                         expires_in_seconds=item.expiry - int(time.time()))
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            raise HTTPException(409, 'Account changed') from None
         return accounts.private(response)
 
     @router.post('/activate')
@@ -195,18 +245,20 @@ def routes(store, throttle, ttl, cooldown):
             db.commit()
             raise HTTPException(400, 'Invalid authenticator code')
         uid, role, code = user.id, user.role, user.employee_code
+        grant = db.get(PortalAccess, uid)
+        revision = grant.revision if grant else 0
         entry = dict(totp=secret, version=secrets.token_hex(16))
         factor = mfa.parse_entries(code, role, {code: entry})
         sealed = mfa.vault().encrypt(json.dumps(dict(id=uid, code=code, role=role, entry=entry)).encode())
         db.add(mfa.Enrollment(user_id=uid, sealed=sealed.decode(), fingerprint=digest('enroll:totp:' + secret)))
         # A code used for enrolment must not double as a sign-in proof.
         db.add(mfa.Challenge(user_id=uid, key=secrets.token_hex(32), issued=0, attempts=0,
-                             last_step=now // 30, revision=0, factor_tag=factor.tag, used=1))
+                             last_step=now // 30, revision=revision, factor_tag=factor.tag, used=1))
         address = vault('invite:' + str(uid)).decrypt(item.address.encode())
         owner = 'employee:' + str(uid)
         db.add(PersonalProfile(owner=owner, user_id=uid, version=secrets.randbelow(2**52 - 1) + 1,
                                email_sealed=vault(owner).encrypt(address),
-                               staff_mailbox=item.mailbox, login_generation=generation(uid, role, 0, factor.tag)))
+                               staff_mailbox=item.mailbox, login_generation=generation(uid, role, revision, factor.tag)))
         user.pin_hash = accounts.hash_pin(payload.new_pin)
         user.is_active = True
         db.delete(item)

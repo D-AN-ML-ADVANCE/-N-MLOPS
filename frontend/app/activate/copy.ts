@@ -1,7 +1,7 @@
 export const copy = {
   en: {
     title: "Activate account",
-    employee: "Employee code from your invitation",
+    employee: "Employee code",
     email: "Work email",
     request: "Send email code",
     code: "Email code (6 digits)",
@@ -21,7 +21,7 @@ export const copy = {
   },
   vi: {
     title: "Kích hoạt tài khoản",
-    employee: "Mã nhân viên trong thư mời",
+    employee: "Mã nhân viên hoặc mã quản lý",
     email: "Email công việc",
     request: "Gửi mã qua email",
     code: "Mã email (6 chữ số)",
@@ -41,7 +41,7 @@ export const copy = {
   },
   hi: {
     title: "खाता सक्रिय करें",
-    employee: "निमंत्रण में दिया कर्मचारी कोड",
+    employee: "कर्मचारी कोड",
     email: "कार्य ईमेल",
     request: "ईमेल पर कोड भेजें",
     code: "ईमेल कोड (6 अंक)",
@@ -61,7 +61,7 @@ export const copy = {
   },
   fr: {
     title: "Activer le compte",
-    employee: "Code employé de l’invitation",
+    employee: "Code employé",
     email: "E-mail professionnel",
     request: "Envoyer le code par e-mail",
     code: "Code reçu par e-mail (6 chiffres)",
@@ -81,7 +81,7 @@ export const copy = {
   },
   es: {
     title: "Activar cuenta",
-    employee: "Código de empleado de la invitación",
+    employee: "Código de empleado",
     email: "Correo laboral",
     request: "Enviar código por correo",
     code: "Código del correo (6 dígitos)",
@@ -101,7 +101,7 @@ export const copy = {
   },
   zh: {
     title: "激活账户",
-    employee: "邀请函中的员工编号",
+    employee: "员工编号",
     email: "工作邮箱",
     request: "发送邮箱验证码",
     code: "邮箱验证码（6 位）",

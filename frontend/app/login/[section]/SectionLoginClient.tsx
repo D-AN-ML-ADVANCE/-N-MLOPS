@@ -1,5 +1,7 @@
 "use client";
 
+import { setupCopy } from "@/app/activate/setupCopy";
+
 import { useEffect, useRef, useState } from "react";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
@@ -695,7 +697,10 @@ export default function SectionLoginClient() {
                         <p className="mt-2 text-ink-muted">{copy.missing}</p>
                       </div>
                     )}
-                    {registering ? <p className="text-sm text-ink-muted">{copy.instructions}</p> : (
+                    {registering ? <>
+                      {section !== "admin" && <Link className="block rounded-lg bg-primary p-3 text-center font-semibold text-on-primary" href="/activate">{setupCopy[locale][2]}</Link>}
+                      <p className="text-sm text-ink-muted">{copy.instructions}</p>
+                    </> : (
                     <div>
                       <label htmlFor="staff-email" className="mb-2 block text-sm font-semibold text-ink">Email</label>
                       <input id="staff-email" name="email" type="email" autoComplete="email" maxLength={254}
