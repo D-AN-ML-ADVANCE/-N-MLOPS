@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DEPARTMENT_KEYS, useI18n } from "@/lib/i18n";
 import {
   type Directory,
+  type OperationalShift,
   eligibleStaff,
   checkInShift,
   createRoom,
@@ -77,7 +78,7 @@ const copy = {
   zh: ["签到", "班次重叠，请更改时间。", "即将开始", "班次已结束"],
 };
 
-export default function RoomShifts({ directory, onCreated }: { directory?: Directory; onCreated?: () => void } = {}) {
+export default function RoomShifts({ directory, onCreated, managed, reloadManaged }: { directory?: Directory; onCreated?: () => void; managed?: OperationalShift[]; reloadManaged?: () => void } = {}) {
   const { t, locale } = useI18n();
   const [allRooms, setRooms] = useState<RoomInfo[]>([]);
   const [loadingRooms, setLoadingRooms] = useState(true);
@@ -144,7 +145,8 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
   const overlaps = shifts.some(s => Date.parse(openAt + "+07:00") < utc(s.close_at) && Date.parse(closeAt + "+07:00") > utc(s.open_at));
   const expired = Date.parse(closeAt + "+07:00") <= now;
   const text = copy[locale] ?? copy.en;
-  const blocked = loadError || !selected || (legacy && (!inventory || overlaps || expired));
+  const conflicts = managed?.filter(s => s.room_id === selected?.id && Date.parse(openAt + '+07:00') < utc(s.close_at) && Date.parse(closeAt + '+07:00') > utc(s.open_at)) ?? [];
+  const blocked = loadError || !selected || (legacy ? !inventory || overlaps || expired : !managed || conflicts.length > 0);
   const deepLink = useRef(false);
   useEffect(() => {
     if (!loadingRooms && !deepLink.current && location.hash === "#shift-form") {
@@ -267,11 +269,12 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
         });
       } catch (err) {
         setMessage({
-          text: errorText(err, t("roomShifts.errorOpenShift"), t),
+          text: directory && err instanceof Error && err.message.includes('already has shift #') ? text[1] : errorText(err, t("roomShifts.errorOpenShift"), t),
           kind: "error",
         });
       } finally {
         if (legacy) refresh();
+        else reloadManaged?.();
       }
     });
   }
@@ -485,6 +488,14 @@ export default function RoomShifts({ directory, onCreated }: { directory?: Direc
               </div>
             </div>
             {shiftAction && message && <p role={message.kind === "error" ? "alert" : "status"} className={message.kind === "error" ? "text-danger" : "text-ink"}>{message.text}</p>}
+            {conflicts.map(s => <div key={s.id} data-shift-conflict={s.id} className="space-y-2 rounded-xl border border-warning bg-canvas p-3 text-ink">
+              <strong>{selected?.code} · #{s.id} · {text[1]}</strong>
+              <p>{[s.open_at,s.close_at].map(v=>localInputValue(new Date(utc(v))).replace('T',' ')).join(' → ')} ICT</p>
+              <button type="button" className="min-h-11 rounded-lg bg-primary px-4 font-bold text-on-primary" onClick={()=>{
+                const card = document.getElementById('duty-'+s.id);
+                card?.focus(); card?.scrollIntoView({block:'center'});
+              }}>{{vi:'Xem ca và bàn giao',en:'View shift / hand over',es:'Ver turno y relevar',fr:'Voir la garde et transmettre',zh:'查看班次并交接',hi:'शिफ़्ट देखें और सौंपें'}[locale]} #{s.id} →</button>
+            </div>)}
             {legacy && <div id="shift-inventory" className="space-y-2 rounded-xl border border-border bg-canvas p-3 text-sm text-ink">
               {!inventory ? failed ? <button type="button" onClick={refresh} className="min-h-11 underline">{t("roomShifts.errorLoad")} · {t("common.retry")}</button> : t("rooms.loadingRooms") : <>
                 {selected && !current && <p>{t("twin.shiftClosed")}</p>}

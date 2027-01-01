@@ -51,7 +51,7 @@ function useResource<T>(load: () => Promise<T>) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState("");
   const [version, bump] = useState(0);
-  const refresh = () => bump((v) => v + 1);
+  const refresh = useCallback(() => bump((v) => v + 1), []);
   useEffect(() => {
     let active = true;
     load().then(
@@ -270,7 +270,9 @@ function Shifts({
   directory,
   rooms,
   userId,
+  onUpdated,
 }: {
+  onUpdated?: () => void;
   directory?: Directory;
   rooms?: RoomInfo[];
   userId: number;
@@ -278,10 +280,23 @@ function Shifts({
   const { locale, t } = useI18n();
   const vi = locale === "vi";
   const { data, refresh, status } = useResource(directory ? inventory : mine);
-  const { run, busy, notice } = useAction(refresh);
+  const { run, busy, notice } = useAction(() => { refresh(); onUpdated?.(); });
+  useEffect(() => {
+    const sync = () => { if (!document.hidden && !busy) refresh(); };
+    const timer = window.setInterval(sync, 10000);
+    window.addEventListener('focus',sync);
+    document.addEventListener('visibilitychange',sync);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus',sync);
+      document.removeEventListener('visibilitychange',sync);
+    };
+  },[refresh,busy]);
   const name = (id: number) => directory?.staff.find((s) => s.id === id)?.name;
   return (
-    <section className={panel}>
+    <>
+    {directory && <RoomShifts directory={directory} managed={data?.shifts} reloadManaged={refresh} onCreated={onUpdated}/>}
+    <section id="duty-list" className={panel}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-bold">
           {directory
@@ -296,7 +311,7 @@ function Shifts({
       </div>
       {notice}
       {status}
-      {!directory && (
+      {!directory && !data?.shifts.length && (
         <p>
           {vi
             ? "Nếu thiếu ca hoặc quyền, liên hệ quản lý bệnh viện."
@@ -307,20 +322,20 @@ function Shifts({
         <p>{vi ? "Chưa có ca trực" : "No shifts"}</p>
       )}
       {data?.shifts.map((s) => (
-        <article className="space-y-2 border-t border-border pt-3" key={s.id}>
+        <article id={'duty-'+s.id} tabIndex={-1} className="space-y-2 scroll-mt-16 rounded-xl border border-border p-3 focus:ring-2 focus:ring-emerald-500" key={s.id}>
           <h3 className="font-bold">
             #{s.id} · {s.room_code} · {s.room_name}
           </h3>
           <p>
             {localDate(s.open_at, locale, "Asia/Ho_Chi_Minh")} – {localDate(s.close_at, locale, "Asia/Ho_Chi_Minh")} ICT ·{" "}
-            {s.checked_in_by ? t("twin.checkInYes") : t("twin.checkInNo")}
+            {s.checked_in_by && s.checked_in_by === s.assigned_user_id ? t("twin.checkInYes") : t("twin.checkInNo")}
           </p>
           {!s.accepts_new && (
             <p className="font-semibold text-amber-800">
               {vi ? "Dừng nhận lượt mới" : "New intake paused"}
             </p>
           )}
-          {s.pending_user_id && (
+          {s.pending_user_id != null && (
             <p>
               {vi ? "Chờ nhận bàn giao" : "Awaiting handover"}{" "}
               {name(s.pending_user_id)} #{s.pending_user_id}
@@ -329,7 +344,7 @@ function Shifts({
           {directory ? (
             <>
               <p>
-                {s.assigned_user_id ? (
+                {s.pending_user_id && !s.assigned_user_id ? (vi ? 'Đã gửi yêu cầu. Người nhận vào Ca của tôi → Nhận ca để mở nhận lượt.' : 'Request sent. The recipient must check in under My shifts to open intake.') : s.assigned_user_id ? (
                   <>
                     {name(s.assigned_user_id) ?? s.staff_name} #
                     {s.assigned_user_id}
@@ -351,7 +366,7 @@ function Shifts({
                 }}
               >
                 <select
-                  key={String(s.pending_user_id)}
+                  key={[s.id,s.pending_user_id,s.assigned_user_id].join(':')}
                   className={input}
                   name="successor"
                   required
@@ -370,7 +385,7 @@ function Shifts({
                     directory,
                     rooms?.find((r) => r.id === s.room_id)?.department_code,
                   )
-                    .filter((p) => p.id !== s.assigned_user_id)
+                    .filter((p) => p.id !== s.assigned_user_id && p.id !== s.pending_user_id)
                     .map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name} (#{p.id})
@@ -386,10 +401,12 @@ function Shifts({
             </>
           ) : (
             <div className="flex flex-wrap gap-4">
+              {s.pending_user_id === userId && <p className="w-full font-bold text-success">{vi ? 'Quản lý đã bàn giao. Nhấn Nhận ca để mở nhận bệnh nhân.' : 'Handover pending. Check in to open intake.'}</p>}
               {(["check_in", "signal"] as const).map((key) => {
                 const action = s.actions[key];
                 const check = key === "check_in";
                 if (check && s.checked_in_by === userId) return null;
+                if (!check && s.pending_user_id === userId) return null;
                 return (
                   <div key={key}>
                     <button
@@ -425,6 +442,7 @@ function Shifts({
         </article>
       ))}
     </section>
+    </>
   );
 }
 
@@ -627,14 +645,7 @@ function Management({ admin, userId }: { admin: boolean; userId: number }) {
       {directory.data && !admin && (
         <>
           <StaffEditor directory={directory.data} refresh={directory.refresh} />
-          <RoomShifts
-            directory={directory.data}
-            onCreated={() => {
-              rooms.refresh();
-              bump((v) => v + 1);
-            }}
-          />
-          <Shifts
+          <Shifts onUpdated={rooms.refresh}
             key={version}
             directory={directory.data}
             rooms={rooms.data}
@@ -712,14 +723,14 @@ function Preparation() {
   </section>;
 }
 
-export default function OperationsDesk() {
+export default function OperationsDesk({onDutyChange}: {onDutyChange?:()=>void} = {}) {
   const ops = usePortalOperations();
   if (ops?.preparing && ops.role === 'hospital') return <Preparation />;
   if (!ops?.enabled) return null;
   return (
     <div className="mx-auto my-4 w-full max-w-7xl space-y-4 text-ink [overflow-wrap:anywhere]">
       {ops.role === "staff" ? (
-        <Shifts userId={ops.user_id} />
+        <Shifts key={ops.user_id} userId={ops.user_id} onUpdated={onDutyChange} />
       ) : (
         <Management admin={ops.role === "admin"} userId={ops.user_id} />
       )}

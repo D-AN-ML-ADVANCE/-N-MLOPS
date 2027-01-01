@@ -585,7 +585,7 @@ function Workspace({ ops }: { ops: OperationContext }) {
           </ol>
           {canDispatch && <p className="mt-2 px-1 text-sm text-ink">{assignmentHint}</p>}
         </nav>}
-        <OperationsDesk />
+        <OperationsDesk onDutyChange={() => void refresh(true)} />
         {staffCan("intake") && <TicketScanner />}
         {staffCan("intake") && <AppointmentDesk />}
         {banner && (

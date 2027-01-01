@@ -27,6 +27,12 @@ export default function RoomDutyHint({ room, serviceFilter = false }: { room?: R
   const desk = !ops.enabled && session.role === "admin" ? "/admin/rooms"
     : ops.enabled && session.role === "hospital" ? "/hospital" : null;
   const mine = ops.enabled && session.role === "staff" && ops.capabilities.includes("shift");
+  if (mine && serviceFilter && room.has_active_shift) return <div className="mt-3 text-sm">
+    <p>{reason}</p>
+    <Link prefetch={false} className="inline-flex min-h-11 items-center font-bold text-info underline" href="/reception#duty-list">
+      {locale === 'vi' ? 'Kiểm tra Ca của tôi → Nhận ca nếu được giao' : 'My shifts → Check in if assigned'} · {room.code}
+    </Link>
+  </div>;
   return <div className="mt-3 rounded-xl border border-border bg-canvas px-3 py-2 text-sm">
     <p className="font-semibold">{reason}</p>
     {desk || mine ? <Link prefetch={false} className="focus-ring inline-flex min-h-11 items-center font-bold text-info underline"

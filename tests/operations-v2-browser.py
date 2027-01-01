@@ -78,6 +78,12 @@ with sync_playwright() as pw:
     form.locator('[name=assigned_user_id]').select_option('3')
     times(form, -2)
     sid = write(m, form.locator('button[type=submit]'), '/rooms/shifts')['id']
+    form.locator('[name=assigned_user_id]').select_option('3')
+    expect(form.locator('[data-shift-conflict]')).to_contain_text(f'#{sid}')
+    expect(form.locator('button[type=submit]')).to_be_disabled()
+    form.locator('[data-shift-conflict] button').click()
+    expect(m.locator(f'#duty-{sid}')).to_be_focused()
+    print('PASS duplicate shift blocked and linked to correct handover')
     p = login('staff','DR-101',width=390)
     card = p.locator('article').filter(has_text='P101')
     signal = card.get_by_text('Send signal',exact=True)
@@ -112,8 +118,9 @@ with sync_playwright() as pw:
     row.locator('[name=successor]').select_option('4')
     write(m,row.get_by_text('Hand over and pause intake'), '/handover')
     expect(row).to_contain_text('New intake paused')
-    b.reload()
+    expect(b.locator(f'#duty-{sid}')).to_contain_text('Handover pending',timeout=17000)
     hand = write(b,b.get_by_text('Check in',exact=True),check)
+    assert hand['accepts_new'] is True
     assert hand['checked_in_by']==hand['assigned_user_id']==4
     with p.expect_response(lambda r: r.request.method == 'POST' and r.url.endswith('/signal')) as denied:
         signal.click()
