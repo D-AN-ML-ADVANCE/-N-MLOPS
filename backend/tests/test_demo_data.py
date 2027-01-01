@@ -580,7 +580,7 @@ def test_env_example_render_and_requirements_contracts():
 
     render = (backend.parent / "render.yaml").read_text(encoding="utf-8")
     assert "healthCheckPath: /health" in render
-    for key in ("AUTH_SECRET", "OTP_DEBUG", "OTP_REQUEST_IP_LIMIT", "OTP_VERIFY_IP_LIMIT", "PATIENT_RETENTION_DAYS", "TRUST_PROXY_HEADERS", "APP_ENV", "ADMIN_PIN", "HOSPITAL_PIN", "STAFF_PIN"):
+    for key in ("AUTH_SECRET", "OTP_DEBUG", "OTP_REQUEST_IP_LIMIT", "OTP_VERIFY_IP_LIMIT", "PATIENT_RETENTION_DAYS", "TRUST_PROXY_HEADERS", "APP_ENV", "ADMIN_PIN"):
         assert f"key: {key}" in render, key
     import yaml
     doc = yaml.safe_load(render)
@@ -595,9 +595,11 @@ def test_env_example_render_and_requirements_contracts():
     assert workers >= 2 and pool > 0 and overflow >= 0 and workers * (pool + overflow) <= 10
     assert api_env["OTP_DEBUG"]["value"] == "false"
     assert api_env["TRUST_PROXY_HEADERS"]["value"] == "true"
-    for pin_key in ("ADMIN_PIN", "HOSPITAL_PIN", "STAFF_PIN"):
-        assert api_env[pin_key].get("sync") is False, pin_key
-        assert "value" not in api_env[pin_key], pin_key
+    # Only admin bootstrap is a Render secret. Staff and manager PINs belong
+    # to individual database accounts, including after rotation.
+    assert api_env["ADMIN_PIN"].get("sync") is False
+    assert "value" not in api_env["ADMIN_PIN"]
+    assert {"STAFF_PIN", "HOSPITAL_PIN"}.isdisjoint(api_env)
     web = next(s for s in doc["services"] if s["name"] == "queueless-web")
     web_env = {entry["key"]: entry for entry in web["envVars"]}
     assert web_env["NODE_VERSION"]["value"] == "22.24.0"
