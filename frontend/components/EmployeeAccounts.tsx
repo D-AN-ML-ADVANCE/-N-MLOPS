@@ -8,6 +8,11 @@ import { UsersRound, ChevronDown } from "lucide-react";
 import { portalFetch } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 
+import dynamic from 'next/dynamic';
+
+const Permissions = dynamic(() => import('./AccountPermissions'));
+const permissionTitle = { vi: 'Quyền nghiệp vụ', en: 'Operational permissions', fr: 'Droits métier', es: 'Permisos operativos', hi: 'कार्य अनुमतियाँ', zh: '业务权限' };
+
 const pinState = {
   vi: ["Chờ kích hoạt · chưa thể đăng nhập bằng PIN", "PIN đã lưu. Dùng PIN mới và Authenticator của tài khoản, không dùng PIN khởi tạo trên Render.", "Tạo tài khoản bằng mã kích hoạt"],
   en: ["Activation pending · PIN sign-in unavailable", "PIN saved. Use the new PIN with the account’s Authenticator, not the initial Render PIN.", "Create with activation key"],
@@ -141,6 +146,7 @@ const button =
 export default function EmployeeAccounts() {
   const { locale, t } = useI18n();
   const c = copy[locale];
+  const [permissionUser, setPermissionUser] = useState<Account | null>(null);
   const [invite, email, pending, resend, cancel, sent, cancelled, mailFailed, invalid] = {
     vi: ["Mời qua email", "Email", "Chờ kích hoạt", "Gửi lại lời mời", "Hủy lời mời", "Đã gửi lời mời.", "Đã hủy lời mời.", "Không gửi được email. Hãy gửi lại từ danh sách tài khoản.", "Kiểm tra email và thông tin tài khoản."],
     en: ["Invite by email", "Email", "Pending activation", "Resend invitation", "Cancel invitation", "Invitation sent.", "Invitation cancelled.", "Email delivery failed. Resend from the accounts list.", "Check the email and account details."],
@@ -382,6 +388,12 @@ export default function EmployeeAccounts() {
                       </div>
                       {u.role !== "admin" && (u.pending || u.is_active) && (
                         <div className="flex flex-wrap gap-2">
+                          {u.role === 'staff' && u.is_active && !u.pending && !u.setup_key && (
+                            <button type="button" disabled={busy} data-permissions={u.id}
+                              className={button} onClick={() => setPermissionUser(u)}>
+                              {permissionTitle[locale]}
+                            </button>
+                          )}
                           {(u.setup_key ? ["setup", "cancel"] as const : u.pending ? ["resend", "cancel"] as const : u.can_setup && process.env.NEXT_PUBLIC_REQUIRE_STAFF_MFA === "true" ? ["setup", "rooms", "disable"] as const : ["rooms", "reset", "disable"] as const).map((m) => (
                             <button
                               key={m}
@@ -402,6 +414,8 @@ export default function EmployeeAccounts() {
           )}
         </div>
       )}
+      {permissionUser && <Permissions key={permissionUser.id} account={permissionUser}
+        title={permissionTitle[locale]} close={() => setPermissionUser(null)} />}
       <dialog
         ref={modal}
         aria-labelledby="account-title"

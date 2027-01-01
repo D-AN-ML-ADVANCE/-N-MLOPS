@@ -39,6 +39,38 @@ def ops(client, db, monkeypatch):
     db.commit()
 
 
+@pytest.mark.parametrize('mode', ['0', 'prepare', '1'])
+def test_admin_permissions(client, ops, db, monkeypatch, mode):
+    manager, admin, user, dept, doctor = ops
+    monkeypatch.setenv('QL_OPERATIONS_V2', mode)
+    url = f'/operations/accounts/{user}/permissions'
+    staff = headers(client, 'STAFF')
+    body = dict(revision=0, department_id=dept, capabilities=['intake', 'dispatch', 'queue'])
+    for forbidden in (manager, staff):
+        assert client.get(url, headers=forbidden).status_code == 403
+        assert client.put(url, headers=forbidden, json=body).status_code == 403
+    initial = client.get(url, headers=admin).json()
+    assert initial['enforced'] == (mode == '1')
+    assert initial['staff']['revision'] == 0
+    other = db.query(User).filter_by(role='admin').first()
+    assert client.put(f'/operations/accounts/{other.id}/permissions', headers=admin, json=body).status_code == 403
+    for invalid in (['admin'], ['doctor']):
+        assert client.put(url, headers=admin, json={**body, 'capabilities': invalid}).status_code == 422
+    assert client.put(url, headers=admin, json=body).status_code == 200
+    assert client.put(url, headers=admin, json=body).status_code == 409
+    saved = client.get(url, headers=admin).json()['staff']
+    assert saved['capabilities'] == sorted(body['capabilities']) and saved['revision'] == 1
+    assert client.get('/operations/me', headers=staff).json()['capabilities'] == (
+        saved['capabilities'] if mode == '1' else [])
+    if mode == '1':
+        assert client.get('/rooms/dispatch-board?service=general', headers=staff).status_code == 200
+    assert client.put(url, headers=admin, json={**body, 'revision': 1, 'capabilities': []}).status_code == 200
+    assert client.get(url, headers=admin).json()['staff']['capabilities'] == []
+    if mode == '1':
+        assert client.get('/rooms/dispatch-board?service=general', headers=staff).status_code == 403
+    assert db.query(OperationAudit).filter_by(action='staff.assign', target=str(user)).count() >= 2
+
+
 def test_link_by_id_and_revoke(client, ops, db):
     manager, admin, user, dept, doc = ops
     path = f'/operations/staff/{user}'

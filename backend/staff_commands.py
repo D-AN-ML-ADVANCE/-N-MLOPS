@@ -29,7 +29,9 @@ class Staffing(BaseModel):
 
 
 def assign_staff(user_id: int, body: Staffing, *, claims: dict, db: Session):
-    if mode() == 'legacy':
+    # Admin may stage a profile before the global V2 cutover. The manager
+    # endpoint retains its original rollout and department restrictions.
+    if claims['role'] != 'admin' and (claims['role'] != 'hospital' or mode() == 'legacy'):
         deny()
     caps = set(body.capabilities)
     if not caps <= CAPS or ('doctor' in caps) != bool(body.doctor_id):

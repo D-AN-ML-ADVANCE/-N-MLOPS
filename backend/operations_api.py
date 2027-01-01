@@ -58,6 +58,29 @@ def directory(claims: dict = Depends(require_role('hospital', 'admin')), db: Ses
                 departments=[dict(id=d.id, name=d.name, code=d.code) for d in departments.order_by(Department.id)])
 
 
+@router.get('/accounts/{user_id}/permissions')
+def account_permissions(user_id: int, claims: dict = admin, db: Session = Depends(get_db)):
+    _user(db, claims)
+    if not 0 < user_id <= 2147483647:
+        deny()
+    user = db.query(User).filter_by(id=user_id, role='staff', is_active=True).first()
+    if not user:
+        deny()
+    linked = db.query(StaffProfile.doctor_id).filter(
+        StaffProfile.user_id != user_id, StaffProfile.doctor_id.isnot(None))
+    doctors = db.query(Doctor).filter(~Doctor.id.in_(linked)).order_by(Doctor.id)
+    departments = db.query(Department).filter(Department.is_active.is_(True)).order_by(Department.id)
+    return dict(enforced=enabled(), staff=_staff(user, db.get(StaffProfile, user_id)),
+                doctors=[dict(id=d.id, name=d.name, department_id=d.department_id) for d in doctors],
+                departments=[dict(id=d.id, name=d.name, code=d.code) for d in departments])
+
+
+@router.put('/accounts/{user_id}/permissions')
+def save_account_permissions(user_id: int, body: Staffing, claims: dict = admin, db: Session = Depends(get_db)):
+    _user(db, claims)
+    return staff_commands.assign_staff(user_id, body, claims=claims, db=db)
+
+
 @router.put('/staff/{user_id}')
 def assign_staff(user_id: int, body: Staffing, claims: dict = manager, db: Session = Depends(get_db)):
     return staff_commands.assign_staff(user_id, body, claims=claims, db=db)
