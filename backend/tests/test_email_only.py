@@ -43,6 +43,7 @@ def test_no_sms_or_link(client,mail):
     assert client.post('/auth/request-otp',json={'phone':'9000000001'}).status_code == 410
     assert client.post(BASE+'request',json=dict(email='a@example.org',phone='9000000001')).status_code == 422
     assert client.post(BASE+'request',json=dict(email='bad')).status_code == 422
+    assert client.post("/auth/verify-otp", json=dict(phone="9000000001", code="123456")).status_code == 410
     mail.assert_not_called()
 
 
@@ -51,34 +52,3 @@ def test_failure_does_not_activate(client,mail):
     data=dict(email='fail@example.org')
     assert client.post(BASE+'request',json=data).status_code == 503
     assert client.post(BASE+'verify',json=dict(data,code=mail.call_args.args[1])).status_code == 400
-
-
-def test_phone_backup(client, mail, monkeypatch):
-    monkeypatch.setenv('PATIENT_PHONE_BACKUP', 'true')
-    monkeypatch.setenv('OTP_SMS_PREFIXES', '+84')
-    monkeypatch.setattr(main.whatsapp_cloud, 'prefixes', lambda: [])
-    assert client.get('/auth/otp-options').json()['email_only']
-    channel = 'whatsapp'
-    phone = '+84912345678'
-    other = '+84912345679'
-    monkeypatch.setattr(main.whatsapp_cloud, 'prefixes', lambda: ['+84'])
-    sms, wa = Mock(return_value=True), Mock(return_value=True)
-    monkeypatch.setattr(main, 'send_sms', sms)
-    monkeypatch.setattr(main.whatsapp_cloud, 'send', wa)
-    options = client.get('/auth/otp-options').json()
-    assert options['email'] and options['phone_backup'] and not options['prefixes']
-    assert options['whatsapp'] == ['+84']
-    assert client.post('/auth/request-otp', json={'phone': other}).status_code == 410
-    sms.assert_not_called()
-    assert client.post('/auth/request-otp', json=dict(phone=phone, channel=channel)).status_code == 200
-    sent, unused = wa, sms
-    unused.assert_not_called()
-    proof = dict(phone=phone, code=sent.call_args.args[1])
-    result = client.post('/auth/verify-otp', json=proof).json()
-    headers = {'Authorization': 'Bearer '+result['patient_token']}
-    visit = dict(name='Fixture', age=24, department='general')
-    assert client.post('/patients', json=dict(visit, phone=other), headers=headers).status_code == 403
-    assert client.post('/patients', json=visit, headers=headers).status_code == 201
-    assert client.post(BASE+'request', json={'email':'first@example.org'}).status_code == 200
-    session = client.post(BASE+'verify', json=dict(email='first@example.org',code=mail.call_args.args[1])).json()
-    assert client.get('/patients/mine/active',headers={'Authorization':'Bearer '+session['patient_token']}).json() == []

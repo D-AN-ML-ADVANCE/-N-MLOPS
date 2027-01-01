@@ -58,7 +58,6 @@ from models import (
 import firebase_phone
 import resend_mail
 import verify_sdk
-import whatsapp_cloud
 from pydantic import EmailStr
 from typing import Literal
 import care
@@ -1103,7 +1102,7 @@ OTP_STORE = otp_store('sms')
 
 class OtpRequest(BaseModel):
     phone: PatientPhone
-    channel: Literal["sms", "whatsapp"] = "sms"
+    channel: Literal["sms"] = "sms"
 
 
 class OtpVerify(BaseModel):
@@ -1276,25 +1275,16 @@ def ready(db: Session = Depends(get_db)):
 # MOBILE OTP VERIFICATION
 # --------------------------------------------------
 
-def patient_phone_backup():
-    return (email_only() and not OTP_DEBUG and bool(whatsapp_cloud.prefixes())
-            and os.getenv('PATIENT_PHONE_BACKUP') == 'true')
-
-
 @app.get("/auth/otp-options")
 def otp_options():
     if email_only():
         options = {'debug': False, 'prefixes': [], 'email_only': True,
                    'email': not OTP_DEBUG and resend_mail.enabled()}
-        if patient_phone_backup():
-            options.update(email_only=False, phone_backup=True, whatsapp=whatsapp_cloud.prefixes())
         return JSONResponse(options, headers={'Cache-Control': 'no-store'})
     # Health/capability probe needs neither a patient identifier nor a paid SMS.
     prefixes = verify_sdk.prefixes() if sms_provider() == "twilio" and verify_sdk.enabled() else sms_prefixes()
     options = {"debug": OTP_DEBUG, "prefixes": [] if OTP_DEBUG else prefixes}
     if not OTP_DEBUG:
-        if whatsapp := whatsapp_cloud.prefixes():
-            options["whatsapp"] = whatsapp
         if config := firebase_web():
             options["firebase"] = config
         if resend_mail.enabled():
@@ -1314,17 +1304,12 @@ def firebase_web():
 
 @app.post("/auth/request-otp")
 def request_otp(payload: OtpRequest, request: Request):
-    if email_only() and (payload.channel != "whatsapp" or not patient_phone_backup()):
+    if email_only():
         raise HTTPException(410, 'Use email sign-in')
     _enforce_ip_rate(request, "otp-request", OTP_REQUEST_IP_LIMIT)
-    whatsapp = payload.channel == "whatsapp"
-    managed = not OTP_DEBUG and not whatsapp and sms_provider() == "twilio" and verify_sdk.enabled()
-    if whatsapp and OTP_DEBUG:
-        raise HTTPException(503, "WhatsApp unavailable")
+    managed = not OTP_DEBUG and sms_provider() == "twilio" and verify_sdk.enabled()
     if not OTP_DEBUG:
-        destination = verify_sdk.mobile_destination(payload.phone)
-        if whatsapp and not destination.startswith(tuple(whatsapp_cloud.prefixes())):
-            raise HTTPException(503, "WhatsApp unavailable")
+        verify_sdk.mobile_destination(payload.phone)
     challenge, retry_after = OTP_STORE.issue(payload.phone, managed)
 
     if challenge is None:
@@ -1335,8 +1320,7 @@ def request_otp(payload: OtpRequest, request: Request):
         )
 
     sid = verify_sdk.start(payload.phone) if managed else None
-    send = whatsapp_cloud.send if whatsapp else send_sms
-    if not managed and not OTP_DEBUG and (not challenge.code or not send(payload.phone, challenge.code)):
+    if not managed and not OTP_DEBUG and (not challenge.code or not send_sms(payload.phone, challenge.code)):
         raise HTTPException(status_code=503, detail="SMS unavailable", headers={"Retry-After": str(OTP_RESEND_SECONDS)})
     if not OTP_STORE.accept(payload.phone, challenge, sid):
         raise HTTPException(status_code=503, detail="SMS unavailable", headers={"Retry-After": str(OTP_RESEND_SECONDS)})
@@ -1351,7 +1335,7 @@ def request_otp(payload: OtpRequest, request: Request):
 
 @app.post("/auth/verify-otp")
 def verify_otp(payload: OtpVerify, request: Request):
-    if email_only() and not patient_phone_backup():
+    if email_only():
         raise HTTPException(410, 'Use email sign-in')
     _enforce_ip_rate(request, "otp-verify", OTP_VERIFY_IP_LIMIT)
     OTP_STORE.verify(payload.phone, payload.code)
@@ -1652,8 +1636,7 @@ def create_patient(
 def _create_patient_locked(patient, claims, db):
     if email_only():
         owner = claims.get("phone", "")
-        phone_owner = patient_phone_backup() and claims.get('phone_verified') is True
-        if not isinstance(owner, str) or not owner or not (owner.startswith("em_") or phone_owner):
+        if not isinstance(owner, str) or not owner.startswith("em_"):
             raise HTTPException(403, "Sign in with email before registering.")
         # Existing clients can still send the account key, but cannot select another owner.
         if patient.phone is None:

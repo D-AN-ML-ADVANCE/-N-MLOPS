@@ -15,13 +15,12 @@ def channels(monkeypatch):
     monkeypatch.setenv("FIREBASE_WEB_APP_ID", "web-id")
     monkeypatch.setenv("FIREBASE_WEB_API_KEY", "web-key")
     monkeypatch.setattr(main.firebase_phone, "prefixes", lambda: ["+84"])
-    monkeypatch.setattr(main.whatsapp_cloud, "prefixes", lambda: ["+84"])
     monkeypatch.setattr(main.resend_mail, "enabled", lambda: True)
 
 
 def test_options_and_firebase_session(client, channels, monkeypatch):
     opts = client.get("/auth/otp-options").json()
-    assert opts["email"] and opts["whatsapp"] == opts["firebase"]["prefixes"] == ["+84"]
+    assert opts["email"] and opts["firebase"]["prefixes"] == ["+84"]
     assert opts["prefixes"] == []
     verify = Mock(side_effect=[HTTPException(400, "Rejected"), None])
     monkeypatch.setattr(main.firebase_phone, "verify", verify)
@@ -32,23 +31,6 @@ def test_options_and_firebase_session(client, channels, monkeypatch):
     verify.assert_called_with(payload["phone"], payload["id_token"])
     assert client.post("/auth/firebase", json=dict(payload, phone="9876543210")).status_code == 400
     assert verify.call_count == 2
-
-
-@pytest.mark.parametrize("ok", [True, False])
-def test_whatsapp_session(client, channels, monkeypatch, ok):
-    send = Mock(return_value=ok)
-    monkeypatch.setattr(main.whatsapp_cloud, "send", send)
-    monkeypatch.setattr(main, "send_sms", Mock(side_effect=AssertionError))
-    phone = "+8491234588" + ("2" if ok else "3")
-    result = client.post("/auth/request-otp", json={"phone": phone, "channel": "whatsapp"})
-    assert result.status_code == (200 if ok else 503)
-    if ok:
-        assert result.json()["delivery"] == "whatsapp" and not result.json()["dev_code"]
-    target, code = send.call_args.args
-    assert target == phone and code not in result.text
-    proof = {"phone": phone, "code": code}
-    assert client.post("/auth/verify-otp", json=proof).status_code == (200 if ok else 400)
-    assert client.post("/auth/verify-otp", json=proof).status_code == 400
 
 
 def test_email_requires_patient_and_cannot_sign_in(client, monkeypatch):
