@@ -1,6 +1,5 @@
 "use client";
 
-import { setupCopy } from "@/app/activate/setupCopy";
 
 import { useEffect, useRef, useState } from "react";
 import { useParams, usePathname, useRouter } from "next/navigation";
@@ -160,6 +159,16 @@ const emailLogin = {
   },
 };
 
+const activationCopy = {
+  vi: ["Kích hoạt tài khoản", "Kích hoạt quản trị viên", "Trên máy quản trị, mở QueueLess-MFA.cmd do người vận hành cung cấp. Liên kết Authenticator theo hướng dẫn, sau đó đăng nhập bằng PIN và mã mới trong ứng dụng. Nếu đã liên kết, không cần chạy lại."],
+  en: ["Activate account", "Activate administrator", "On the admin device, open QueueLess-MFA.cmd supplied by your operator. Follow the steps to link Authenticator, then sign in with your PIN and a fresh app code. Skip setup if already linked."],
+  es: ["Activar cuenta", "Activar administrador", "En el equipo de administración abre QueueLess-MFA.cmd del operador. Vincula Authenticator y entra con tu PIN y un código nuevo. No repitas la configuración si ya está vinculado."],
+  fr: ["Activer le compte", "Activer le compte administrateur", "Sur le poste administrateur, ouvrez QueueLess-MFA.cmd fourni par l’opérateur. Associez Authenticator puis utilisez votre PIN et un nouveau code. Inutile de refaire une association existante."],
+  hi: ["खाता सक्रिय करें", "एडमिन सक्रिय करें", "एडमिन डिवाइस पर ऑपरेटर की दी हुई QueueLess-MFA.cmd खोलें। Authenticator जोड़कर PIN और नए ऐप कोड से लॉगिन करें। पहले से जुड़ा है तो दोबारा न चलाएँ।"],
+  zh: ["激活账户", "激活管理员账户", "在管理员设备上打开运营方提供的 QueueLess-MFA.cmd。按提示绑定身份验证器，再用 PIN 和新的应用验证码登录。已绑定则无需重复操作。"],
+};
+const activateStyle = "focus-ring flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-primary bg-surface px-3 py-2 text-center text-sm font-semibold text-ink hover:bg-canvas";
+
 const credentialErrors = {
   vi: ["Kiểm tra mã nhân viên và PIN mới nhất. PIN cũ không còn hiệu lực sau khi cấp lại. Không cần email.", "Chờ mã mới của đúng tài khoản trong Authenticator. Bật giờ tự động trên điện thoại. Nếu vẫn lỗi, đăng nhập lại."],
   en: ["Check your employee code and latest PIN. A reset replaces the old PIN. No email required.", "Wait for a fresh Authenticator code for this account. Enable automatic time on your phone. If needed, sign in again."],
@@ -260,6 +269,7 @@ export default function SectionLoginClient() {
   const emailOtpInput = useRef<HTMLInputElement>(null);
   const viaEmail = method === "email";
   const registering = method === "register";
+  const [adminSetup, setAdminSetup] = useState(false);
   const [linkExisting, setLinkExisting] = useState(false);
   const chooseSetup = registering && section !== "admin" && !linkExisting;
   const [retryAt, setRetryAt] = useState(0);
@@ -727,6 +737,21 @@ export default function SectionLoginClient() {
                   </div>
                 ) : (
                   <>
+                    {!emailSent && (section === "admin" ? (
+                      <div>
+                        <button type="button" data-activate className={activateStyle} disabled={busy}
+                          aria-expanded={adminSetup} aria-controls="admin-activation" onClick={() => setAdminSetup(open => !open)}>
+                          <ShieldCheck size={18} aria-hidden />{activationCopy[locale][1]}
+                        </button>
+                        <p id="admin-activation" hidden={!adminSetup} className="mt-2 rounded-xl bg-canvas p-3 text-sm leading-6 text-ink">
+                          {activationCopy[locale][2]}
+                        </p>
+                      </div>
+                    ) : !busy && (
+                      <Link data-activate className={activateStyle} href="/activate">
+                        <ShieldCheck size={18} aria-hidden />{activationCopy[locale][0]}
+                      </Link>
+                    ))}
                     <AccessHelp />
                     <div className="flex flex-wrap gap-2">
                       {(["pin", "email", "register"] as const).map(option => (
@@ -749,7 +774,6 @@ export default function SectionLoginClient() {
                       </div>
                     )}
                     {registering ? <>
-                      {section !== "admin" && <Link className="block rounded-lg bg-primary p-3 text-center font-semibold text-on-primary" href="/activate">{setupCopy[locale][2]}</Link>}
                       {chooseSetup ? <button type="button" data-link-existing className="w-full min-h-11 rounded-lg border border-border p-3 text-info" onClick={() => setLinkExisting(true)}>{guidance[0]}</button>
                         : <p className="text-sm text-ink-muted">{copy.instructions}</p>}
                     </> : viaEmail && (
@@ -857,9 +881,6 @@ export default function SectionLoginClient() {
                 {error && (
                   <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700">
                     {error}
-                    {!viaEmail && !challenge && section !== "admin" && (
-                      <Link className="mt-2 flex min-h-11 items-center underline" href="/activate">{setupCopy[locale][2]}</Link>
-                    )}
                   </div>
                 )}
 
