@@ -607,7 +607,20 @@ def test_env_example_render_and_requirements_contracts():
     for name in ("requirements.txt", "requirements-dev.txt"):
         lines = [l.strip() for l in (backend / name).read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#") and not l.startswith("-")]
         assert lines, name
-        assert all(("==" in l) for l in lines), (name, lines)
+        import re
+        for requirement in lines:
+            if requirement.startswith("Pillow @ "):
+                # Verify both the upstream revision and the downloaded archive.
+                assert re.fullmatch(
+                    r"Pillow @ https://github\.com/python-pillow/Pillow/archive/"
+                    r"f1d7ae17507a9131ee5f7599dd045a6ef4d40e08\.tar\.gz#sha256=[a-f0-9]{64}",
+                    requirement,
+                )
+                lock = (backend / "requirements-ci.txt").read_text(encoding="utf-8")
+                assert requirement in lock
+                assert "--hash=sha256:" + requirement.split("#sha256=")[1] in lock
+            else:
+                assert re.fullmatch(r"[A-Za-z0-9_.-]+==[A-Za-z0-9_.+-]+", requirement), (name, requirement)
     req = (backend / "requirements.txt").read_text(encoding="utf-8")
     for pkg in ("fastapi", "uvicorn", "SQLAlchemy", "pydantic", "psycopg2-binary", "PyJWT"):
         assert pkg in req, pkg

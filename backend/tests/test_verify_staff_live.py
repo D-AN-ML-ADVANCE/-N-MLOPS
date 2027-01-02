@@ -1,14 +1,10 @@
 import argparse
-import json
-from unittest.mock import patch
 
+import auth
 import pytest
-from cryptography.fernet import Fernet
-import re
-
-import enroll_staff
 import staff_mfa
 import verify_staff_live as live
+from cryptography.fernet import Fernet
 from models.user import User
 
 
@@ -43,7 +39,7 @@ def test_cli_requires_receipt(monkeypatch, capsys):
 
 def test_retired_sms_cannot_authenticate(client, db, monkeypatch):
     code = 'E-SMS-01'
-    user = User(employee_code=code, role='staff', name='QA', pin_hash=enroll_staff.auth.hash_pin('123456'))
+    user = User(employee_code=code, role='staff', name='QA', pin_hash=auth.hash_pin('123456'))
     db.add(user)
     db.commit()
     phone = '+84912345678'
@@ -55,3 +51,15 @@ def test_retired_sms_cannot_authenticate(client, db, monkeypatch):
         staff_mfa.send_staff_sms(phone, '123456')
     assert error.value.status_code == 503
     assert client.post('/auth/staff-login', json=dict(employee_code=code, pin='123456', portal='staff')).status_code == 503
+
+
+def test_existing_bindings_keep_their_digest(monkeypatch):
+    import hashlib
+    import hmac
+
+    from pg_otp import digest
+
+    monkeypatch.setattr(auth, '_SECRET', 'fixture')
+    for parts in [('enroll:totp:fixture',), ('email', 'fixture@example.org')]:
+        legacy = hmac.new(b'fixture', '\0'.join(parts).encode(), hashlib.sha256)
+        assert digest(*parts) == legacy.hexdigest()

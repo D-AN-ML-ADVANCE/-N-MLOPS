@@ -3,6 +3,8 @@ version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/frontend"
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
       day: monday
@@ -16,6 +18,8 @@ updates:
       prefix: "chore(deps):"
   - package-ecosystem: "npm"
     directory: "/"
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
       day: monday
@@ -29,6 +33,8 @@ updates:
       prefix: "chore(deps):"
   - package-ecosystem: "pip"
     directory: "/backend"
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
       day: monday
@@ -42,6 +48,8 @@ updates:
       prefix: "chore(deps):"
   - package-ecosystem: "cargo"
     directory: "/backend_rust"
+    cooldown:
+      default-days: 7
     schedule:
       interval: monthly
       day: monday
@@ -55,6 +63,8 @@ updates:
       prefix: "chore(deps):"
   - package-ecosystem: "github-actions"
     directory: "/"
+    cooldown:
+      default-days: 7
     schedule:
       interval: weekly
       day: monday
@@ -68,6 +78,8 @@ updates:
       prefix: "chore(deps):"
   - package-ecosystem: "docker"
     directory: "/backend_rust"
+    cooldown:
+      default-days: 7
     schedule:
       interval: monthly
       day: monday

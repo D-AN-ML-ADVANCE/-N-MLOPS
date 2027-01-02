@@ -8,6 +8,16 @@ import re
 _ADDRESS = r"[^@\s,;<>\x00-\x1f\x7f]+@[^@\s,;<>\x00-\x1f\x7f]+"
 
 
+def _valid_recipient(email: str) -> bool:
+    if not isinstance(email, str) or not 3 <= len(email) <= 254:
+        return False
+    local, _, domain = email.partition('@')
+    return bool(local and domain and '@' not in domain and all(
+        c not in ',;<>' and not c.isspace() and ord(c) >= 32 and ord(c) != 127
+        for c in email
+    ))
+
+
 def _credentials() -> tuple[str, str]:
     key = os.getenv("RESEND_API_KEY", "").strip()
     sender = os.getenv("RESEND_FROM", "").strip()
@@ -57,7 +67,7 @@ def staff_alert(email: str) -> bool:
 
 def _deliver(email: str, subject: str, message: str) -> bool:
     key, sender = _credentials()
-    if not key or len(email) > 254 or not re.fullmatch(_ADDRESS, email):
+    if not key or not _valid_recipient(email):
         return False
     body = json.dumps(
         {

@@ -34,6 +34,12 @@ class ResendTests(unittest.TestCase):
             self.assertFalse(resend_mail.send(email, code))
         self.https.assert_not_called()
 
+    def test_reject_malformed_recipient_before_transport(self):
+        for address in ('a@', '@b', 'a@b@c', 'a@b\r\nX: test', 'a@b\x00', 'a@b\x7f',
+                        'a b@c', '<a@b>', 'a@b;c@d', 'a' * 253 + '@b'):
+            self.assertFalse(resend_mail.send(address, '123456'))
+        self.https.assert_not_called()
+
     def test_minimal_request(self):
         self.assertTrue(resend_mail.enabled())
         self.assertTrue(resend_mail.send(EMAIL, "012345"))

@@ -1,19 +1,19 @@
 """Shared patient OTP, independent of which Uvicorn worker handles a request."""
-import hashlib
 import hmac
 import secrets
 from datetime import timedelta
 
-from fastapi import HTTPException
-from sqlalchemy import Boolean, Column, DateTime, Integer, String, func, text
-
 import auth
 import verify_sdk
 from database import Base, SessionLocal
+from fastapi import HTTPException
+from sqlalchemy import Boolean, Column, DateTime, Integer, String, func, text
 
 
 def digest(*parts):
-    return hmac.new(auth._SECRET.encode(), '\0'.join(parts).encode(), hashlib.sha256).hexdigest()
+    # Stable keyed identifiers and short-lived challenge MACs, not password hashes.
+    # Preserve the exact byte framing used by existing mailbox and MFA bindings.
+    return hmac.digest(auth._SECRET.encode(), '\0'.join(parts).encode(), 'sha256').hex()
 
 
 class PatientEmailLink(Base):

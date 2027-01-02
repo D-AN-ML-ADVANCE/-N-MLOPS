@@ -161,7 +161,11 @@ def save(db, actor, target, action, *, reset_code=None):
         raise HTTPException(409, 'Concurrent update; refresh and retry') from None
     if reset_code:
         clear_pin_failures(reset_code, target)
-    logger.info('portal account action=%s actor=%s target=%s', action, actor, target)
+    # Card keys are not user IDs and must not be written to the account log.
+    target_id = target if type(target) is int else None
+    logger.info('portal account action=%s actor=%s target=%s',
+                action.replace('\r', '').replace('\n', ''), int(actor),
+                int(target_id) if target_id is not None else 'member-card')
 
 
 def clear_pin_failures(code, target):
@@ -169,7 +173,7 @@ def clear_pin_failures(code, target):
     try:
         reset_login_attempts(code)
     except SQLAlchemyError:
-        logger.warning('PIN rotated; login cooldown cleanup failed for target=%s', target)
+        logger.warning('PIN rotated; login cooldown cleanup failed for target=%s', int(target))
 
 
 @router.post('/accounts')

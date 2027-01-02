@@ -1,7 +1,6 @@
 """Trusted IT console, not an employee self-service flow. Requires existing DB user."""
 import argparse
 import getpass
-import hashlib
 import hmac
 import json
 import os
@@ -10,13 +9,12 @@ import time
 import warnings
 
 import pyotp
-from email_validator import validate_email
-
-import auth
 import resend_mail
 import staff_mfa as mfa
 from database import SessionLocal
+from email_validator import validate_email
 from models.user import PortalAccess, User
+from pg_otp import digest
 from verify_sdk import mobile_destination
 
 
@@ -57,7 +55,7 @@ def enroll(code, method, value, email, read):
         raise ValueError
     sealed = vault.encrypt(json.dumps(dict(id=uid, code=code, role=role, entry=entry)).encode()).decode()
     channel = 'sms' if method == 'firebase' else method
-    fingerprint = hmac.new(auth._SECRET.encode(), ('enroll:'+channel+':'+value).encode(), hashlib.sha256).hexdigest()
+    fingerprint = digest('enroll:' + channel + ':' + value)
     with SessionLocal.begin() as db:
         db.query(User).filter_by(id=uid, employee_code=code, role=role, is_active=True).with_for_update().one()
         access = db.get(PortalAccess, uid, with_for_update=True)

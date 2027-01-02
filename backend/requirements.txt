@@ -11,4 +11,6 @@ twilio==9.14.1
 phonenumberslite==9.0.46
 firebase-admin==7.8.0
 email-validator==2.4.0
-Pillow==13.0.0
+# GHSA-rr9w-vmjp-9cg9: upstream fix, PR 10641. Switch to a patched wheel once released.
+# Source builds require libjpeg and zlib development headers.
+Pillow @ https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz#sha256=df52016021bf423b62e56a09d5feb303d3ff429c320df4b2dbe7dff6bff25e05
