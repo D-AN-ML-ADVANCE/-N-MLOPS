@@ -856,6 +856,7 @@ def test_priority_requires_staff_and_snapshot(client, caplog):
         response = client.patch(path, json=body)
     assert response.json() == {"priority": "elderly"}
     audit = next(m for m in caplog.messages if "priority update staff_id=" in m)
+    assert "patient_id=" not in audit and "elderly" not in audit
     for field in ("name", "phone", "symptoms"):
         assert visit[field] not in audit
     assert client.patch(path, json=body).status_code == 409

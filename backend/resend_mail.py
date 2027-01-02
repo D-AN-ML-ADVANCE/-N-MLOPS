@@ -57,7 +57,7 @@ def staff_alert(email: str) -> bool:
 
 def _deliver(email: str, subject: str, message: str) -> bool:
     key, sender = _credentials()
-    if not key or not re.fullmatch(_ADDRESS, email):
+    if not key or len(email) > 254 or not re.fullmatch(_ADDRESS, email):
         return False
     body = json.dumps(
         {

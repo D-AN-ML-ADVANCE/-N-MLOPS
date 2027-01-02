@@ -150,18 +150,29 @@ async fn create_tables(pool: &DbPool) -> Result<(), sqlx::Error> {
     // created_at plus unique (department, token_day, token_number). Older
     // Rust-created DBs lack the column, so add it when absent and backfill
     // from created_at (+25200s = ICT offset), mirroring the Python migration.
-    let cols: Vec<(String,)> = sqlx::query_as("SELECT name FROM pragma_table_info('patients')").fetch_all(pool).await.unwrap_or_default();
+    let cols: Vec<(String,)> = sqlx::query_as("SELECT name FROM pragma_table_info('patients')")
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
     if !cols.iter().any(|(n,)| n == "token_day") {
-        sqlx::query("ALTER TABLE patients ADD COLUMN token_day DATE").execute(pool).await?;
+        sqlx::query("ALTER TABLE patients ADD COLUMN token_day DATE")
+            .execute(pool)
+            .await?;
     }
     // Every-boot backfill mirroring ensure_missing_columns (database.py):
     // heal NULL created_at first, fill NULL token_day from created_at (+25200s
     // ICT), residual NULLs heal to current ICT day. Existing non-NULL
     // token_day values (even if inconsistent with created_at) are NEVER
     // overwritten — exactly Python's token_day IS NULL guard.
-    sqlx::query("UPDATE patients SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL").execute(pool).await?;
+    sqlx::query("UPDATE patients SET created_at = CURRENT_TIMESTAMP WHERE created_at IS NULL")
+        .execute(pool)
+        .await?;
     sqlx::query("UPDATE patients SET token_day = DATE(created_at, '+25200 seconds') WHERE token_day IS NULL AND created_at IS NOT NULL").execute(pool).await?;
-    sqlx::query("UPDATE patients SET token_day = DATE('now', '+25200 seconds') WHERE token_day IS NULL").execute(pool).await?;
+    sqlx::query(
+        "UPDATE patients SET token_day = DATE('now', '+25200 seconds') WHERE token_day IS NULL",
+    )
+    .execute(pool)
+    .await?;
     // Unique backstop created AFTER the column exists (legacy DBs: the CREATE
     // TABLE block above runs before ALTER, so indexing token_day there fails
     // with "no such column" on pre-token_day databases).
@@ -186,17 +197,65 @@ async fn seed_initial_data(pool: &DbPool) -> Result<(), sqlx::Error> {
     if dept_count.0 == 0 {
         info!("Seeding initial departments and doctors...");
         let seeds = [
-            ("cardiology", "Cardiology", "Heart and cardiovascular care", "Dr. Sharma", "Cardiologist", "Room 204", "9 AM - 5 PM"),
-            ("general", "General Medicine", "Primary healthcare & diagnostics", "Dr. Singh", "Physician", "Room 101", "9 AM - 6 PM"),
-            ("orthopedics", "Orthopedics", "Bone, joint, and trauma care", "Dr. Kapoor", "Orthopedic Surgeon", "Room 302", "10 AM - 5 PM"),
-            ("dental", "Dental", "Oral health and dental surgery", "Dr. Mehta", "Dentist", "Room 108", "10 AM - 4 PM"),
-            ("neurology", "Neurology", "Brain, spine, and nerve disorders", "Dr. Verma", "Neurologist", "Room 401", "9 AM - 3 PM"),
-            ("gastro", "Gastroenterology", "Digestive and liver health", "Dr. Malhotra", "Gastroenterologist", "Room 205", "9 AM - 2 PM"),
+            (
+                "cardiology",
+                "Cardiology",
+                "Heart and cardiovascular care",
+                "Dr. Sharma",
+                "Cardiologist",
+                "Room 204",
+                "9 AM - 5 PM",
+            ),
+            (
+                "general",
+                "General Medicine",
+                "Primary healthcare & diagnostics",
+                "Dr. Singh",
+                "Physician",
+                "Room 101",
+                "9 AM - 6 PM",
+            ),
+            (
+                "orthopedics",
+                "Orthopedics",
+                "Bone, joint, and trauma care",
+                "Dr. Kapoor",
+                "Orthopedic Surgeon",
+                "Room 302",
+                "10 AM - 5 PM",
+            ),
+            (
+                "dental",
+                "Dental",
+                "Oral health and dental surgery",
+                "Dr. Mehta",
+                "Dentist",
+                "Room 108",
+                "10 AM - 4 PM",
+            ),
+            (
+                "neurology",
+                "Neurology",
+                "Brain, spine, and nerve disorders",
+                "Dr. Verma",
+                "Neurologist",
+                "Room 401",
+                "9 AM - 3 PM",
+            ),
+            (
+                "gastro",
+                "Gastroenterology",
+                "Digestive and liver health",
+                "Dr. Malhotra",
+                "Gastroenterologist",
+                "Room 205",
+                "9 AM - 2 PM",
+            ),
         ];
 
         for (code, name, desc, doc_name, spec, room, timing) in seeds {
             let dept_id = sqlx::query(
-                "INSERT INTO departments (code, name, description, is_active) VALUES (?, ?, ?, 1)"
+                "INSERT INTO departments (code, name, description, is_active) VALUES (?, ?, ?, 1)",
             )
             .bind(code)
             .bind(name)
@@ -263,7 +322,9 @@ mod tests {
 
     #[tokio::test]
     async fn test_init_db_in_memory() {
-        let pool = init_db("sqlite::memory:").await.expect("in-memory db init should succeed");
+        let pool = init_db("sqlite::memory:")
+            .await
+            .expect("in-memory db init should succeed");
 
         let dept_count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM departments")
             .fetch_one(&pool)
@@ -282,47 +343,99 @@ mod tests {
     async fn test_init_db_creates_day_composite_indexes() {
         // Mirrors Python ix_patients_day_* / ix_patients_phone_day composites
         // (backend/models/patient.py) serving `created_at >= today_start` queries.
-        let pool = init_db("sqlite::memory:").await.expect("in-memory db init should succeed");
-        let rows: Vec<(String,)> = sqlx::query_as("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'patients'")
-            .fetch_all(&pool).await.expect("list indexes");
+        let pool = init_db("sqlite::memory:")
+            .await
+            .expect("in-memory db init should succeed");
+        let rows: Vec<(String,)> = sqlx::query_as(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'patients'",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("list indexes");
         let names: Vec<&str> = rows.iter().map(|r| r.0.as_str()).collect();
-        for expected in ["idx_patients_day_department", "idx_patients_day_status", "idx_patients_phone_day"] {
-            assert!(names.contains(&expected), "missing composite index {expected}: {names:?}");
+        for expected in [
+            "idx_patients_day_department",
+            "idx_patients_day_status",
+            "idx_patients_phone_day",
+        ] {
+            assert!(
+                names.contains(&expected),
+                "missing composite index {expected}: {names:?}"
+            );
         }
         // Idempotent: re-running create_tables on an existing DB must not fail or duplicate.
-        create_tables(&pool).await.expect("create_tables idempotent");
+        create_tables(&pool)
+            .await
+            .expect("create_tables idempotent");
     }
 
     #[tokio::test]
     async fn test_parity3_migration_token_day_on_legacy_db() {
         // Build a FRESH in-memory DB with the OLD patients schema (no token_day),
         // seeded rows straddling ICT midnight (17:00 UTC), then run create_tables.
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("mem pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("mem pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at DATETIME)").execute(&pool).await.expect("legacy table");
-        for (created, tok, phone) in [("2026-01-01 16:59:59", 5i64, "9000000001"), ("2026-01-01 17:00:00", 5i64, "9000000002"), ("2026-01-01 00:00:00", 9i64, "9000000003"), ("2026-01-02 16:59:59", 6i64, "9000000004")] {
+        for (created, tok, phone) in [
+            ("2026-01-01 16:59:59", 5i64, "9000000001"),
+            ("2026-01-01 17:00:00", 5i64, "9000000002"),
+            ("2026-01-01 00:00:00", 9i64, "9000000003"),
+            ("2026-01-02 16:59:59", 6i64, "9000000004"),
+        ] {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at) VALUES ('Legacy',30,?,'cardiology',?,'waiting','regular',?)").bind(phone).bind(tok).bind(created).execute(&pool).await.expect("seed legacy");
         }
         create_tables(&pool).await.expect("migration");
         // backfill = DATE(created_at, '+25200 seconds') per row (ICT day)
-        let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT created_at, token_day FROM patients ORDER BY created_at").fetch_all(&pool).await.expect("read back");
-        assert_eq!(rows, vec![
-            ("2026-01-01 00:00:00".to_string(), Some("2026-01-01".to_string())),
-            ("2026-01-01 16:59:59".to_string(), Some("2026-01-01".to_string())), // 23:59:59 ICT Jan1
-            ("2026-01-01 17:00:00".to_string(), Some("2026-01-02".to_string())), // 00:00:00 ICT Jan2
-            ("2026-01-02 16:59:59".to_string(), Some("2026-01-02".to_string())),
-        ]);
+        let rows: Vec<(String, Option<String>)> =
+            sqlx::query_as("SELECT created_at, token_day FROM patients ORDER BY created_at")
+                .fetch_all(&pool)
+                .await
+                .expect("read back");
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "2026-01-01 00:00:00".to_string(),
+                    Some("2026-01-01".to_string())
+                ),
+                (
+                    "2026-01-01 16:59:59".to_string(),
+                    Some("2026-01-01".to_string())
+                ), // 23:59:59 ICT Jan1
+                (
+                    "2026-01-01 17:00:00".to_string(),
+                    Some("2026-01-02".to_string())
+                ), // 00:00:00 ICT Jan2
+                (
+                    "2026-01-02 16:59:59".to_string(),
+                    Some("2026-01-02".to_string())
+                ),
+            ]
+        );
         // same token_number 5 on different ICT days coexists; same-day duplicate is rejected by unique index
         let dup = sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('Dup',30,'9000000009','cardiology',5,'waiting','regular','2026-01-01 10:00:00','2026-01-01')").execute(&pool).await;
-        assert!(dup.is_err(), "unique index must reject same dept/day/token duplicate");
+        assert!(
+            dup.is_err(),
+            "unique index must reject same dept/day/token duplicate"
+        );
         let idx: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='uq_patients_dept_day_token'").fetch_one(&pool).await.expect("idx");
         assert_eq!(idx.0, 1);
         // dirty legacy DB (pre-existing duplicate groups): boot must NOT crash and must skip the index (Python ensure_indexes parity)
-        let dirty = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("dirty pool");
+        let dirty = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("dirty pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at DATETIME)").execute(&dirty).await.expect("legacy dirty");
         for phone in ["9000000011", "9000000012"] {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at) VALUES ('Dup',30,?,'cardiology',3,'waiting','regular','2026-01-01 10:00:00')").bind(phone).execute(&dirty).await.expect("seed dirty");
         }
-        create_tables(&dirty).await.expect("dirty boot must not crash");
+        create_tables(&dirty)
+            .await
+            .expect("dirty boot must not crash");
         let idx2: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='uq_patients_dept_day_token'").fetch_one(&dirty).await.expect("idx2");
         assert_eq!(idx2.0, 0, "unique index skipped on dirty DB");
     }
@@ -333,22 +446,53 @@ mod tests {
         // one WRONG (inconsistent with created_at), one NULL created_at.
         // Python semantics: backfill ONLY token_day IS NULL rows (healing NULL
         // created_at first); wrong-but-non-NULL values are never overwritten.
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at DATETIME, token_day DATE)").execute(&pool).await.expect("tbl");
         for (phone, created, td) in [
-            ("9100000001", Some("2026-01-01 17:00:00"), Some("2026-01-02")), // correct ICT
-            ("9100000002", Some("2026-01-01 16:59:59"), None),               // NULL -> Jan1
-            ("9100000003", Some("2026-01-01 17:00:00"), Some("1999-12-31")), // WRONG non-NULL -> untouched
-            ("9100000004", None, None),                                       // NULL/NULL -> healed
+            (
+                "9100000001",
+                Some("2026-01-01 17:00:00"),
+                Some("2026-01-02"),
+            ), // correct ICT
+            ("9100000002", Some("2026-01-01 16:59:59"), None), // NULL -> Jan1
+            (
+                "9100000003",
+                Some("2026-01-01 17:00:00"),
+                Some("1999-12-31"),
+            ), // WRONG non-NULL -> untouched
+            ("9100000004", None, None),                        // NULL/NULL -> healed
         ] {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'cardiology',1,'waiting','regular',?,?)").bind(phone).bind(created).bind(td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
-        let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as("SELECT phone, created_at, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-        assert_eq!(rows[0].2.as_deref(), Some("2026-01-02"), "correct row untouched: {rows:?}");
-        assert_eq!(rows[1].2.as_deref(), Some("2026-01-01"), "NULL backfilled to ICT day: {rows:?}");
-        assert_eq!(rows[2].2.as_deref(), Some("1999-12-31"), "WRONG non-NULL never overwritten (Python IS NULL guard): {rows:?}");
-        assert!(rows[3].1.is_some() && rows[3].2.is_some(), "NULL created_at healed then token_day filled: {rows:?}");
+        let rows: Vec<(String, Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT phone, created_at, token_day FROM patients ORDER BY phone")
+                .fetch_all(&pool)
+                .await
+                .expect("read");
+        assert_eq!(
+            rows[0].2.as_deref(),
+            Some("2026-01-02"),
+            "correct row untouched: {rows:?}"
+        );
+        assert_eq!(
+            rows[1].2.as_deref(),
+            Some("2026-01-01"),
+            "NULL backfilled to ICT day: {rows:?}"
+        );
+        assert_eq!(
+            rows[2].2.as_deref(),
+            Some("1999-12-31"),
+            "WRONG non-NULL never overwritten (Python IS NULL guard): {rows:?}"
+        );
+        assert!(
+            rows[3].1.is_some() && rows[3].2.is_some(),
+            "NULL created_at healed then token_day filled: {rows:?}"
+        );
         // boot 2 on same DB: no crash, wrong value still untouched, index present iff clean.
         // (rows 9100000001 and 9100000003 share token 1 but different token_day -> clean)
         create_tables(&pool).await.expect("boot2");
@@ -359,26 +503,47 @@ mod tests {
     async fn test_parity4_empty_db_and_dirty_boot2_no_renumber() {
         // completely empty DB (no tables): full schema + index from zero
         let pool = init_db("sqlite::memory:").await.expect("empty boot");
-        let n: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='patients'").fetch_one(&pool).await.expect("tbl");
+        let n: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='patients'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("tbl");
         assert_eq!(n.0, 1);
         let idx: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='uq_patients_dept_day_token'").fetch_one(&pool).await.expect("idx");
         assert_eq!(idx.0, 1, "empty DB gets unique index");
         // dirty DB boot twice: both succeed, rows unchanged (no renumber), index absent both times
-        let dirty = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let dirty = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at DATETIME, token_day DATE)").execute(&dirty).await.expect("tbl");
         for phone in ["9200000001", "9200000002"] {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('D',30,?,'cardiology',3,'waiting','regular','2026-01-01 10:00:00','2026-01-01')").bind(phone).execute(&dirty).await.expect("seed");
         }
         create_tables(&dirty).await.expect("dirty boot1");
-        create_tables(&dirty).await.expect("dirty boot2 must not crash");
-        let toks: Vec<(i64, String)> = sqlx::query_as("SELECT token_number, token_day FROM patients ORDER BY phone").fetch_all(&dirty).await.expect("read");
+        create_tables(&dirty)
+            .await
+            .expect("dirty boot2 must not crash");
+        let toks: Vec<(i64, String)> =
+            sqlx::query_as("SELECT token_number, token_day FROM patients ORDER BY phone")
+                .fetch_all(&dirty)
+                .await
+                .expect("read");
         assert_eq!(toks.len(), 2);
-        assert!(toks.iter().all(|(t, d)| *t == 3 && d == "2026-01-01"), "no silent renumber: {toks:?}");
+        assert!(
+            toks.iter().all(|(t, d)| *t == 3 && d == "2026-01-01"),
+            "no silent renumber: {toks:?}"
+        );
         let idx2: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='uq_patients_dept_day_token'").fetch_one(&dirty).await.expect("idx2");
         assert_eq!(idx2.0, 0);
         // idempotent re-run keeps NULL-token_day backfill stable (no error, rows unchanged)
         create_tables(&pool).await.expect("idempotent");
-        let n: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM patients WHERE token_day IS NULL").fetch_one(&pool).await.expect("nulls");
+        let n: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM patients WHERE token_day IS NULL")
+            .fetch_one(&pool)
+            .await
+            .expect("nulls");
         assert_eq!(n.0, 0);
     }
 
@@ -387,19 +552,42 @@ mod tests {
         // Row with BOTH created_at and token_day NULL: heal created_at=CURRENT_TIMESTAMP
         // then residual token_day = current ICT day (Python deterministic rule).
         // Row with token_day exactly 1 day off created_at ICT day (non-NULL): never overwritten.
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at DATETIME, token_day DATE)").execute(&pool).await.expect("tbl");
         sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('NullNull',30,'9300000001','cardiology',1,'waiting','regular',NULL,NULL)").execute(&pool).await.expect("seed1");
         // created 2026-01-01 17:00 UTC = ICT 2026-01-02 00:00; stored token_day 2026-01-01 is exactly 1 day early -> must stay
         sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('OffByOne',30,'9300000002','cardiology',2,'waiting','regular','2026-01-01 17:00:00','2026-01-01')").execute(&pool).await.expect("seed2");
         create_tables(&pool).await.expect("boot");
-        let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as("SELECT phone, created_at::text, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.unwrap_or_else(|_| Vec::new());
+        let rows: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT phone, created_at::text, token_day FROM patients ORDER BY phone",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap_or_else(|_| Vec::new());
         // sqlite ::text cast may not parse; fall back to plain select if empty
         let rows = if rows.is_empty() {
-            sqlx::query_as("SELECT phone, CAST(created_at AS TEXT), token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read2")
-        } else { rows };
-        assert!(rows[0].1.is_some() && rows[0].2.is_some(), "NULL/NULL healed: {rows:?}");
-        assert_eq!(rows[1].2.as_deref(), Some("2026-01-01"), "off-by-one-day non-NULL untouched: {rows:?}");
+            sqlx::query_as(
+                "SELECT phone, CAST(created_at AS TEXT), token_day FROM patients ORDER BY phone",
+            )
+            .fetch_all(&pool)
+            .await
+            .expect("read2")
+        } else {
+            rows
+        };
+        assert!(
+            rows[0].1.is_some() && rows[0].2.is_some(),
+            "NULL/NULL healed: {rows:?}"
+        );
+        assert_eq!(
+            rows[1].2.as_deref(),
+            Some("2026-01-01"),
+            "off-by-one-day non-NULL untouched: {rows:?}"
+        );
         // healed created row's token_day is a valid ICT date string (current ICT day at boot)
         let td = rows[0].2.clone().expect("td");
         assert_eq!(td.len(), 10, "YYYY-MM-DD: {td}");
@@ -410,10 +598,18 @@ mod tests {
         // Independent oracle (test-local, no Rust helper reuse): ICT day = UTC date of (created_at + 7h).
         fn oracle_ict_day(created: &str) -> String {
             // parse "YYYY-MM-DD HH:MM:SS" (naive UTC), add 25200s by hand via chrono arithmetic on naive dt
-            let dt = chrono::NaiveDateTime::parse_from_str(created, "%Y-%m-%d %H:%M:%S").expect("dt");
-            (dt + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(created, "%Y-%m-%d %H:%M:%S").expect("dt");
+            (dt + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at DATETIME, token_day DATE)").execute(&pool).await.expect("tbl");
         // NULL/NULL row: after heal, created_at becomes boot-time CURRENT_TIMESTAMP; token_day must equal oracle of THAT healed value.
         sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('NN',30,'9400000001','cardiology',1,'waiting','regular',NULL,NULL)").execute(&pool).await.expect("s1");
@@ -421,13 +617,30 @@ mod tests {
         sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('EdgeA',30,'9400000002','cardiology',2,'waiting','regular','2026-01-01 16:59:59','2026-01-01')").execute(&pool).await.expect("s2");
         sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('EdgeB',30,'9400000003','cardiology',3,'waiting','regular','2026-01-01 17:00:00','2026-01-01')").execute(&pool).await.expect("s3");
         create_tables(&pool).await.expect("boot");
-        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as("SELECT phone, CAST(created_at AS TEXT), token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+        let rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+            "SELECT phone, CAST(created_at AS TEXT), token_day FROM patients ORDER BY phone",
+        )
+        .fetch_all(&pool)
+        .await
+        .expect("read");
         assert_eq!(rows.len(), 3);
         // oracle check on healed row
         assert_eq!(rows[0].2.as_deref(), Some(oracle_ict_day(&rows[0].1).as_str()), "residual token_day must equal oracle ICT day of healed created_at: {rows:?} vs oracle {}", oracle_ict_day(&rows[0].1));
-        assert_eq!(rows[1].2.as_deref(), Some("2026-01-01"), "16:59:59Z correct row untouched");
-        assert_eq!(rows[2].2.as_deref(), Some("2026-01-01"), "off-by-one non-NULL untouched (oracle would say 2026-01-02): {rows:?}");
-        assert_eq!(oracle_ict_day("2026-01-01 17:00:00"), "2026-01-02", "oracle sanity");
+        assert_eq!(
+            rows[1].2.as_deref(),
+            Some("2026-01-01"),
+            "16:59:59Z correct row untouched"
+        );
+        assert_eq!(
+            rows[2].2.as_deref(),
+            Some("2026-01-01"),
+            "off-by-one non-NULL untouched (oracle would say 2026-01-02): {rows:?}"
+        );
+        assert_eq!(
+            oracle_ict_day("2026-01-01 17:00:00"),
+            "2026-01-02",
+            "oracle sanity"
+        );
     }
 
     #[tokio::test]
@@ -435,7 +648,11 @@ mod tests {
         // Legacy typeless table: created_at stored as TEXT in an untyped column.
         // SQLite DATE(created_at, '+25200 seconds') handles TEXT identically; rows
         // with correct token_day stay, wrong ones (non-NULL) stay, NULLs fill.
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless tbl");
         for (phone, created, td) in [
             ("9500000001", "2026-01-01 16:59:59", Some("2026-01-01")), // correct ICT (23:59:59 Jan1)
@@ -447,22 +664,44 @@ mod tests {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'cardiology',1,'waiting','regular',?,?)").bind(phone).bind(created).bind(td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot");
-        let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-        assert_eq!(rows.iter().map(|r| r.1.as_deref()).collect::<Vec<_>>(), vec![Some("2026-01-01"), Some("2026-01-01"), Some("2026-01-02"), Some("2026-01-01"), Some("2026-06-06")], "per-row decisions: {rows:?}");
+        let rows: Vec<(String, Option<String>)> =
+            sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                .fetch_all(&pool)
+                .await
+                .expect("read");
+        assert_eq!(
+            rows.iter().map(|r| r.1.as_deref()).collect::<Vec<_>>(),
+            vec![
+                Some("2026-01-01"),
+                Some("2026-01-01"),
+                Some("2026-01-02"),
+                Some("2026-01-01"),
+                Some("2026-06-06")
+            ],
+            "per-row decisions: {rows:?}"
+        );
     }
 
     #[tokio::test]
     async fn test_parity8_typeless_oracle_fresh_seed() {
         fn oracle(created: &str) -> String {
-            let dt = chrono::NaiveDateTime::parse_from_str(created, "%Y-%m-%d %H:%M:%S").expect("dt");
-            (dt + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(created, "%Y-%m-%d %H:%M:%S").expect("dt");
+            (dt + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         // (phone, created_at TEXT, stored token_day) — fresh seed vs vòng 7
         let seed = [
-            ("9700000001", "2027-03-02 16:59:59", None),               // NULL -> oracle ICT Mar2
-            ("9700000002", "2027-03-02 17:00:00", None),               // NULL -> oracle ICT Mar3
+            ("9700000001", "2027-03-02 16:59:59", None), // NULL -> oracle ICT Mar2
+            ("9700000002", "2027-03-02 17:00:00", None), // NULL -> oracle ICT Mar3
             ("9700000003", "2027-03-02 17:00:00", Some("2027-03-03")), // correct -> untouched
             ("9700000004", "2027-03-02 17:00:00", Some("2027-03-02")), // off-by-one -> untouched
             ("9700000005", "2027-03-02 00:00:00", Some("2027-03-02")), // correct -> untouched
@@ -471,41 +710,71 @@ mod tests {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'neurology',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
-        let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))).collect();
+        let expect: Vec<Option<String>> = seed
+            .iter()
+            .map(|(_, created, td)| {
+                Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))
+            })
+            .collect();
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot} per-row decisions");
-            if boot == 0 { create_tables(&pool).await.expect("boot2 idempotent"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2 idempotent");
+            }
         }
     }
 
     #[tokio::test]
     async fn test_parity9_typeless_oracle_fresh_seed() {
         fn oracle(created: &str) -> String {
-            let dt = chrono::NaiveDateTime::parse_from_str(created, "%Y-%m-%d %H:%M:%S").expect("dt");
-            (dt + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(created, "%Y-%m-%d %H:%M:%S").expect("dt");
+            (dt + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9800000001", "2028-11-30 16:59:59", None),                // NULL -> Nov30 ICT
-            ("9800000002", "2028-11-30 17:00:00", None),                // NULL -> Dec1 ICT
-            ("9800000003", "2028-11-30 17:00:00", Some("2028-12-01")),  // correct -> untouched
-            ("9800000004", "2028-11-30 16:59:59", Some("2028-12-01")),  // wrong +1d -> untouched
-            ("9800000005", "2028-11-30 05:00:00", Some("2028-11-30")),  // correct -> untouched
-            ("9800000006", "2028-11-30 05:00:00", None),                // NULL -> Nov30
+            ("9800000001", "2028-11-30 16:59:59", None), // NULL -> Nov30 ICT
+            ("9800000002", "2028-11-30 17:00:00", None), // NULL -> Dec1 ICT
+            ("9800000003", "2028-11-30 17:00:00", Some("2028-12-01")), // correct -> untouched
+            ("9800000004", "2028-11-30 16:59:59", Some("2028-12-01")), // wrong +1d -> untouched
+            ("9800000005", "2028-11-30 05:00:00", Some("2028-11-30")), // correct -> untouched
+            ("9800000006", "2028-11-30 05:00:00", None), // NULL -> Nov30
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
-        let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))).collect();
+        let expect: Vec<Option<String>> = seed
+            .iter()
+            .map(|(_, created, td)| {
+                Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))
+            })
+            .collect();
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot} per-row");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -515,27 +784,45 @@ mod tests {
             // created_at TEXT may carry a time suffix with seconds; DATE() in SQLite parses the date part + applies modifier.
             let base = &created[..19.min(created.len())];
             let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("dt");
-            (dt + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (dt + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9900000001", "2030-01-15 16:59:59", None),                // NULL -> Jan15 ICT
-            ("9900000002", "2030-01-15 17:00:00", None),                // NULL -> Jan16 ICT
+            ("9900000001", "2030-01-15 16:59:59", None), // NULL -> Jan15 ICT
+            ("9900000002", "2030-01-15 17:00:00", None), // NULL -> Jan16 ICT
             ("9900000003", "2030-01-15 17:00:00.500", Some("2030-01-16")), // fractional suffix, correct -> untouched
-            ("9900000004", "2030-01-15 17:00:00.500", None),            // fractional suffix, NULL -> filled via DATE()
-            ("9900000005", "2030-01-15 16:59:59", Some("2030-01-16")),  // off-by-one wrong -> untouched
+            ("9900000004", "2030-01-15 17:00:00.500", None), // fractional suffix, NULL -> filled via DATE()
+            ("9900000005", "2030-01-15 16:59:59", Some("2030-01-16")), // off-by-one wrong -> untouched
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
-        let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))).collect();
+        let expect: Vec<Option<String>> = seed
+            .iter()
+            .map(|(_, created, td)| {
+                Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))
+            })
+            .collect();
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -544,27 +831,45 @@ mod tests {
         fn oracle(created: &str) -> String {
             let base = &created[..19.min(created.len())];
             let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("dt");
-            (dt + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (dt + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9950000001", "2029-07-04 16:59:59.999", None),                // .999 before midnight, NULL -> Jul4 ICT
-            ("9950000002", "2029-07-04 17:00:00.001", None),                // .001 after midnight, NULL -> Jul5 ICT
-            ("9950000003", "2029-07-04 16:59:59.999", Some("2029-07-04")),  // correct -> untouched
-            ("9950000004", "2029-07-04 17:00:00.001", Some("2029-07-04")),  // off-by-one wrong -> untouched
-            ("9950000005", "2029-07-04 17:00:00.001", Some("2029-07-05")),  // correct -> untouched
+            ("9950000001", "2029-07-04 16:59:59.999", None), // .999 before midnight, NULL -> Jul4 ICT
+            ("9950000002", "2029-07-04 17:00:00.001", None), // .001 after midnight, NULL -> Jul5 ICT
+            ("9950000003", "2029-07-04 16:59:59.999", Some("2029-07-04")), // correct -> untouched
+            ("9950000004", "2029-07-04 17:00:00.001", Some("2029-07-04")), // off-by-one wrong -> untouched
+            ("9950000005", "2029-07-04 17:00:00.001", Some("2029-07-05")), // correct -> untouched
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
-        let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))).collect();
+        let expect: Vec<Option<String>> = seed
+            .iter()
+            .map(|(_, created, td)| {
+                Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))
+            })
+            .collect();
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -573,28 +878,46 @@ mod tests {
         fn oracle(created: &str) -> String {
             let base = &created[..19.min(created.len())];
             let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("dt");
-            (dt + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (dt + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9980000001", "2031-12-31 16:59:59.999", None),                // NULL .999 before -> Dec31 ICT
-            ("9980000002", "2031-12-31 17:00:00.001", None),                // NULL .001 after -> Jan1 ICT
-            ("9980000003", "2031-12-31 17:00:00.001", Some("2032-01-01")),  // correct -> untouched
-            ("9980000004", "2031-12-31 16:59:59.999", Some("2032-01-01")),  // wrong +1d -> untouched
-            ("9980000005", "2031-12-31 06:00:00", Some("2031-12-31")),      // correct -> untouched
-            ("9980000006", "2031-12-31 06:00:00", None),                   // NULL -> Dec31
+            ("9980000001", "2031-12-31 16:59:59.999", None), // NULL .999 before -> Dec31 ICT
+            ("9980000002", "2031-12-31 17:00:00.001", None), // NULL .001 after -> Jan1 ICT
+            ("9980000003", "2031-12-31 17:00:00.001", Some("2032-01-01")), // correct -> untouched
+            ("9980000004", "2031-12-31 16:59:59.999", Some("2032-01-01")), // wrong +1d -> untouched
+            ("9980000005", "2031-12-31 06:00:00", Some("2031-12-31")), // correct -> untouched
+            ("9980000006", "2031-12-31 06:00:00", None),     // NULL -> Dec31
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
-        let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))).collect();
+        let expect: Vec<Option<String>> = seed
+            .iter()
+            .map(|(_, created, td)| {
+                Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))
+            })
+            .collect();
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -605,33 +928,52 @@ mod tests {
             // date-only TEXT: SQLite DATE() treats it as midnight UTC that day; +25200s stays same date.
             if created.len() == 10 {
                 let d = chrono::NaiveDate::parse_from_str(created, "%Y-%m-%d").expect("date");
-                let dt = d.and_hms_opt(0, 0, 0).expect("midnight") + chrono::Duration::seconds(25200);
+                let dt =
+                    d.and_hms_opt(0, 0, 0).expect("midnight") + chrono::Duration::seconds(25200);
                 return dt.date().format("%Y-%m-%d").to_string();
             }
             let base = &created[..19.min(created.len())];
             let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("dt");
-            (dt + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (dt + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9990000001", "2033-02-28 16:59:59.999", None),                 // NULL -> Feb28 ICT
-            ("9990000002", "2033-02-28 17:00:00.001", None),                 // NULL -> Mar01 ICT
-            ("9990000003", "2033-02-28", None),                               // date-only NULL -> Feb28 (midnight UTC +7:00 same day)
-            ("9990000004", "2033-02-28", Some("2033-02-28")),                // date-only correct -> untouched
-            ("9990000005", "2033-02-28 17:00:00.001", Some("2033-02-28")),   // off-by-one wrong -> untouched
-            ("9990000006", "2033-02-28 16:59:59.999", Some("2033-03-01")),   // wrong +1d -> untouched
+            ("9990000001", "2033-02-28 16:59:59.999", None), // NULL -> Feb28 ICT
+            ("9990000002", "2033-02-28 17:00:00.001", None), // NULL -> Mar01 ICT
+            ("9990000003", "2033-02-28", None), // date-only NULL -> Feb28 (midnight UTC +7:00 same day)
+            ("9990000004", "2033-02-28", Some("2033-02-28")), // date-only correct -> untouched
+            ("9990000005", "2033-02-28 17:00:00.001", Some("2033-02-28")), // off-by-one wrong -> untouched
+            ("9990000006", "2033-02-28 16:59:59.999", Some("2033-03-01")), // wrong +1d -> untouched
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
-        let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))).collect();
+        let expect: Vec<Option<String>> = seed
+            .iter()
+            .map(|(_, created, td)| {
+                Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))
+            })
+            .collect();
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -643,36 +985,72 @@ mod tests {
         // denotes ICT wall time so UTC = wall-7:00, then +25200s lands back on wall date).
         fn oracle(created: &str) -> String {
             fn parse_wall(s: &str) -> chrono::NaiveDateTime {
-                chrono::NaiveDateTime::parse_from_str(&s[..19.min(s.len())], "%Y-%m-%d %H:%M:%S").expect("wall")
+                chrono::NaiveDateTime::parse_from_str(&s[..19.min(s.len())], "%Y-%m-%d %H:%M:%S")
+                    .expect("wall")
             }
             let wall = created.replace('T', " ");
-            let offset_secs: i64 = if wall.ends_with('Z') { 0 }
-                else if let Some(i) = wall.rfind('+') { let t = &wall[i + 1..]; let (h, m) = t.split_once(':').unwrap_or((t, "00")); h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60 }
-                else if let Some(i) = wall.rfind('-') { if wall[..i].matches('-').count() >= 2 { let t = &wall[i + 1..]; if t.contains(':') { let (h, m) = t.split_once(':').unwrap(); -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60) } else { 0 } } else { 0 } }
-                else { 0 };
+            let offset_secs: i64 = if wall.ends_with('Z') {
+                0
+            } else if let Some(i) = wall.rfind('+') {
+                let t = &wall[i + 1..];
+                let (h, m) = t.split_once(':').unwrap_or((t, "00"));
+                h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60
+            } else if let Some(i) = wall.rfind('-') {
+                if wall[..i].matches('-').count() >= 2 {
+                    let t = &wall[i + 1..];
+                    if t.contains(':') {
+                        let (h, m) = t.split_once(':').unwrap();
+                        -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
             let utc_wall = parse_wall(&wall) - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9991000001", "2035-05-06 16:59:59+00:00", None),                // NULL -> May6 ICT (23:59:59)
-            ("9991000002", "2035-05-06 17:00:00Z", None),                     // NULL -> May7 ICT
-            ("9991000003", "2035-05-06T17:00:00+00:00", None),               // NULL, T-form -> May7 ICT
-            ("9991000004", "2035-05-06 17:00:00+07:00", None),               // NULL, ICT wall -> May6 ICT date
-            ("9991000005", "2035-05-06 17:00:00Z", Some("2035-05-07")),      // correct -> untouched
-            ("9991000006", "2035-05-06 17:00:00Z", Some("2035-05-06")),      // off-by-one -> untouched
+            ("9991000001", "2035-05-06 16:59:59+00:00", None), // NULL -> May6 ICT (23:59:59)
+            ("9991000002", "2035-05-06 17:00:00Z", None),      // NULL -> May7 ICT
+            ("9991000003", "2035-05-06T17:00:00+00:00", None), // NULL, T-form -> May7 ICT
+            ("9991000004", "2035-05-06 17:00:00+07:00", None), // NULL, ICT wall -> May6 ICT date
+            ("9991000005", "2035-05-06 17:00:00Z", Some("2035-05-07")), // correct -> untouched
+            ("9991000006", "2035-05-06 17:00:00Z", Some("2035-05-06")), // off-by-one -> untouched
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
-        let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))).collect();
+        let expect: Vec<Option<String>> = seed
+            .iter()
+            .map(|(_, created, td)| {
+                Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))
+            })
+            .collect();
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -683,38 +1061,71 @@ mod tests {
         fn oracle(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
-            let offset_secs: i64 = if suffix.is_empty() || suffix == "Z" { 0 } else {
+            let offset_secs: i64 = if suffix.is_empty() || suffix == "Z" {
+                0
+            } else {
                 let sign: i64 = if suffix.starts_with('-') { -1 } else { 1 };
                 let t = suffix.trim_start_matches(['+', '-']);
                 let (h, m) = t.split_once(':').unwrap_or((t, "00"));
                 sign * (h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
             };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9995000001", "2036-08-10 16:59:59-05:00", None),                // NULL: UTC=21:59:59, +7:00 -> Aug11 ICT
-            ("9995000002", "2036-08-10 13:00:00-05:00", None),                // NULL: UTC=18:00, +7:00 -> Aug11 ICT (01:00)
-            ("9995000003", "2036-08-10 17:00:00+05:45", None),                // NULL: UTC=11:15, +7:00 -> Aug10 ICT
-            ("9995000004", "2036-08-10 12:45:00+05:45", None),                // NULL: UTC=07:00 -> Aug10 ICT
-            ("9995000005", "2036-08-10 18:44:59+05:45", Some("2036-08-10")),  // correct (UTC 12:59:59 -> 19:59:59 ICT) -> untouched
-            ("9995000006", "2036-08-10 16:59:59-05:00", Some("2036-08-10")),  // wrong (oracle Aug11) -> untouched
-            ("9995000007", "2036-08-10 17:00:00+05:45", Some("2036-08-11")),  // wrong +1d -> untouched
+            ("9995000001", "2036-08-10 16:59:59-05:00", None), // NULL: UTC=21:59:59, +7:00 -> Aug11 ICT
+            ("9995000002", "2036-08-10 13:00:00-05:00", None), // NULL: UTC=18:00, +7:00 -> Aug11 ICT (01:00)
+            ("9995000003", "2036-08-10 17:00:00+05:45", None), // NULL: UTC=11:15, +7:00 -> Aug10 ICT
+            ("9995000004", "2036-08-10 12:45:00+05:45", None), // NULL: UTC=07:00 -> Aug10 ICT
+            (
+                "9995000005",
+                "2036-08-10 18:44:59+05:45",
+                Some("2036-08-10"),
+            ), // correct (UTC 12:59:59 -> 19:59:59 ICT) -> untouched
+            (
+                "9995000006",
+                "2036-08-10 16:59:59-05:00",
+                Some("2036-08-10"),
+            ), // wrong (oracle Aug11) -> untouched
+            (
+                "9995000007",
+                "2036-08-10 17:00:00+05:45",
+                Some("2036-08-11"),
+            ), // wrong +1d -> untouched
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
-        let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))).collect();
+        let expect: Vec<Option<String>> = seed
+            .iter()
+            .map(|(_, created, td)| {
+                Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))
+            })
+            .collect();
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -723,37 +1134,66 @@ mod tests {
         fn oracle(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
-            let offset_secs: i64 = if suffix.is_empty() || suffix == "Z" { 0 } else {
+            let offset_secs: i64 = if suffix.is_empty() || suffix == "Z" {
+                0
+            } else {
                 let sign: i64 = if suffix.starts_with('-') { -1 } else { 1 };
                 let t = suffix.trim_start_matches(['+', '-']);
                 let (h, m) = t.split_once(':').unwrap_or((t, "00"));
                 sign * (h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
             };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9996000001", "2037-04-01 00:00:00+14:00", None),                // NULL: UTC Mar31 10:00 +7:00 -> Mar31 ICT
-            ("9996000002", "2037-04-01 10:00:00+14:00", None),                // NULL: UTC Mar31 20:00 +7:00 -> Apr1 ICT
-            ("9996000003", "2037-04-01 16:59:59-12:00", None),                // NULL: UTC Apr2 04:59:59 +7:00 -> Apr2 ICT
-            ("9996000004", "2037-04-01 06:29:59-12:00", None),                // NULL: UTC 18:29:59 +7:00 -> Apr2 ICT
-            ("9996000005", "2037-04-01 00:00:00+14:00", Some("2037-03-31")),   // correct -> untouched
-            ("9996000006", "2037-04-01 16:59:59-12:00", Some("2037-04-01")),  // wrong (oracle Apr2) -> untouched
+            ("9996000001", "2037-04-01 00:00:00+14:00", None), // NULL: UTC Mar31 10:00 +7:00 -> Mar31 ICT
+            ("9996000002", "2037-04-01 10:00:00+14:00", None), // NULL: UTC Mar31 20:00 +7:00 -> Apr1 ICT
+            ("9996000003", "2037-04-01 16:59:59-12:00", None), // NULL: UTC Apr2 04:59:59 +7:00 -> Apr2 ICT
+            ("9996000004", "2037-04-01 06:29:59-12:00", None), // NULL: UTC 18:29:59 +7:00 -> Apr2 ICT
+            (
+                "9996000005",
+                "2037-04-01 00:00:00+14:00",
+                Some("2037-03-31"),
+            ), // correct -> untouched
+            (
+                "9996000006",
+                "2037-04-01 16:59:59-12:00",
+                Some("2037-04-01"),
+            ), // wrong (oracle Apr2) -> untouched
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
-        let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))).collect();
+        let expect: Vec<Option<String>> = seed
+            .iter()
+            .map(|(_, created, td)| {
+                Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle(created)))
+            })
+            .collect();
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -766,31 +1206,53 @@ mod tests {
         fn oracle_today() -> String {
             // ICT day of now, computed independently in-test
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9997000001", "2038-09-09 16:59:59+0530", None),               // DATE() NULL -> residual today-ICT
-            ("9997000002", "2038-09-09 17:00:00+0530", None),               // NULL -> residual today-ICT
-            ("9997000003", "2038-09-09 17:00:00 UTC", None),                // NULL -> residual today-ICT
-            ("9997000004", "2038-09-09 12:30:00 UTC", Some("2038-09-09")),   // non-NULL decoy -> untouched
-            ("9997000005", "2038-09-09 17:00:00+0530", Some("2030-01-01")),  // wrong non-NULL -> untouched
+            ("9997000001", "2038-09-09 16:59:59+0530", None), // DATE() NULL -> residual today-ICT
+            ("9997000002", "2038-09-09 17:00:00+0530", None), // NULL -> residual today-ICT
+            ("9997000003", "2038-09-09 17:00:00 UTC", None),  // NULL -> residual today-ICT
+            ("9997000004", "2038-09-09 12:30:00 UTC", Some("2038-09-09")), // non-NULL decoy -> untouched
+            ("9997000005", "2038-09-09 17:00:00+0530", Some("2030-01-01")), // wrong non-NULL -> untouched
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         let today = oracle_today();
-        let expect: Vec<Option<String>> = seed.iter().map(|(_, _c, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| today.clone()))).collect();
+        let expect: Vec<Option<String>> = seed
+            .iter()
+            .map(|(_, _c, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| today.clone())))
+            .collect();
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             // residual rows get boot-day ICT; allow oracle recomputed at assert time (same boot day within test)
-            let expect_now: Vec<Option<String>> = seed.iter().map(|(_, _c, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle_today()))).collect();
-            assert_eq!(got, expect_now, "boot {boot}: {rows:?} vs residual-oracle {expect_now:?}");
+            let expect_now: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, _c, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(oracle_today)))
+                .collect();
+            assert_eq!(
+                got, expect_now,
+                "boot {boot}: {rows:?} vs residual-oracle {expect_now:?}"
+            );
             let _ = &expect;
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -802,27 +1264,50 @@ mod tests {
         // lúc boot (đúng ensure_missing_columns dùng cùng SQL ở Python).
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9998000001", "2039-01-15 16:59:59+05:30:45", None),               // DATE()=NULL -> residual today
-            ("9998000002", "2039-01-15 17:00:00 UTC+05:30", None),            // DATE()=NULL -> residual today
-            ("9998000003", "2039-01-15t17:00:00Z", None),                     // DATE()=NULL (lowercase t) -> residual today
-            ("9998000004", "2039-01-15t16:59:59", Some("2039-01-15")),        // non-NULL decoy -> untouched
-            ("9998000005", "2039-01-15 16:59:59+05:30:45", Some("2020-01-01")), // wrong non-NULL -> untouched
+            ("9998000001", "2039-01-15 16:59:59+05:30:45", None), // DATE()=NULL -> residual today
+            ("9998000002", "2039-01-15 17:00:00 UTC+05:30", None), // DATE()=NULL -> residual today
+            ("9998000003", "2039-01-15t17:00:00Z", None), // DATE()=NULL (lowercase t) -> residual today
+            ("9998000004", "2039-01-15t16:59:59", Some("2039-01-15")), // non-NULL decoy -> untouched
+            (
+                "9998000005",
+                "2039-01-15 16:59:59+05:30:45",
+                Some("2020-01-01"),
+            ), // wrong non-NULL -> untouched
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, _c, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle_today()))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, _c, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(oracle_today)))
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
-            assert_eq!(got, expect, "boot {boot}: {rows:?} vs residual-oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            assert_eq!(
+                got, expect,
+                "boot {boot}: {rows:?} vs residual-oracle {expect:?}"
+            );
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -834,27 +1319,54 @@ mod tests {
         // ngày ICT hiện tại lúc boot (cùng cơ chế ensure_missing_columns như vòng 17-C).
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9999000001", "2040-06-15 16:59:59+05:30:45", None),               // DATE()=NULL -> residual today
-            ("9999000002", "2040-06-15 17:00:00+05:30:45", None),               // DATE()=NULL -> residual today
-            ("9999000003", "2040-06-15 13:00:00+05:30:45", None),              // DATE()=NULL -> residual today
-            ("9999000004", "2040-06-15 16:59:59+05:30:45", Some("2040-06-15")), // non-NULL decoy -> untouched
-            ("9999000005", "2040-06-15 17:00:00+05:30:45", Some("1999-01-01")), // wrong non-NULL -> untouched
+            ("9999000001", "2040-06-15 16:59:59+05:30:45", None), // DATE()=NULL -> residual today
+            ("9999000002", "2040-06-15 17:00:00+05:30:45", None), // DATE()=NULL -> residual today
+            ("9999000003", "2040-06-15 13:00:00+05:30:45", None), // DATE()=NULL -> residual today
+            (
+                "9999000004",
+                "2040-06-15 16:59:59+05:30:45",
+                Some("2040-06-15"),
+            ), // non-NULL decoy -> untouched
+            (
+                "9999000005",
+                "2040-06-15 17:00:00+05:30:45",
+                Some("1999-01-01"),
+            ), // wrong non-NULL -> untouched
         ];
         for (phone, created, td) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, _c, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle_today()))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, _c, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(oracle_today)))
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
-            assert_eq!(got, expect, "boot {boot}: {rows:?} vs residual-oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            assert_eq!(
+                got, expect,
+                "boot {boot}: {rows:?} vs residual-oracle {expect:?}"
+            );
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -868,7 +1380,8 @@ mod tests {
         fn oracle(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             // only the space-before-sign form is parseable by SQLite DATE(); others -> residual path (handled by caller)
             let suffix = &wall[19.min(wall.len())..];
             let trimmed = suffix.trim_start();
@@ -878,38 +1391,85 @@ mod tests {
                 let t = &trimmed[1..];
                 if t.starts_with(|c: char| c.is_ascii_digit()) {
                     let (h, m) = t.split_once(':').unwrap_or((t, "00"));
-                    sign * (h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-                } else { return String::new(); }
-            } else { return String::new(); };
+                    sign * (h.parse::<i64>().unwrap_or(0) * 3600
+                        + m.parse::<i64>().unwrap_or(0) * 60)
+                } else {
+                    return String::new();
+                }
+            } else {
+                return String::new();
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         // (phone, created, stored, oracle_kind) oracle_kind: "residual" -> today-ICT at boot; "parsed" -> oracle(created)
         let seed = [
-            ("9991000001", "2041-03-03 16:59:59+05:30+05:30", None, "residual"),
+            (
+                "9991000001",
+                "2041-03-03 16:59:59+05:30+05:30",
+                None,
+                "residual",
+            ),
             ("9991000002", "2041-03-03 17:00:00ZZ", None, "residual"),
             ("9991000003", "2041-03-03 17:00:00 +05:30", None, "parsed"),
             ("9991000004", "2041-03-03 16:59:59 +05:30", None, "parsed"),
             ("9991000005", "2041-03-03 17:00:00+ 05:30", None, "residual"),
-            ("9991000006", "2041-03-03 17:00:00 +05:30", Some("2041-03-03"), "parsed"), // correct parsed -> untouched
-            ("9991000007", "2041-03-03 17:00:00ZZ", Some("1999-01-01"), "residual"), // wrong non-NULL -> untouched
+            (
+                "9991000006",
+                "2041-03-03 17:00:00 +05:30",
+                Some("2041-03-03"),
+                "parsed",
+            ), // correct parsed -> untouched
+            (
+                "9991000007",
+                "2041-03-03 17:00:00ZZ",
+                Some("1999-01-01"),
+                "residual",
+            ), // wrong non-NULL -> untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -921,29 +1481,73 @@ mod tests {
         // dạng DATE()=NULL -> residual ngày ICT hiện tại lúc boot (cùng SQL Python).
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9993000001", "2042-10-20 16:59:59+05:30:45", None, "residual"), // odd-seconds -> DATE()=NULL
-            ("9993000002", "2042-10-20 17:00:00+0530", None, "residual"),      // no-colon -> NULL
-            ("9993000003", "2042-10-20 17:00:00 UTC+05:30", None, "residual"),// UTC-word -> NULL
-            ("9993000004", "2042-10-20t17:00:00Z", None, "residual"),         // lowercase t -> NULL (measured)
-            ("9993000005", "2042-10-20 17:00:00+05:30+05:30", None, "residual"), // repeated offset -> NULL
-            ("9993000006", "2042-10-20 17:00:00+00:00", Some("2042-10-21"), "parsed"),   // correct parsed (17:00Z+7:00=00:00 next) -> untouched
-            ("9993000007", "2042-10-20 17:00:00+05:30:45", Some("1999-01-01"), "residual"), // wrong non-NULL -> untouched
+            (
+                "9993000001",
+                "2042-10-20 16:59:59+05:30:45",
+                None,
+                "residual",
+            ), // odd-seconds -> DATE()=NULL
+            ("9993000002", "2042-10-20 17:00:00+0530", None, "residual"), // no-colon -> NULL
+            (
+                "9993000003",
+                "2042-10-20 17:00:00 UTC+05:30",
+                None,
+                "residual",
+            ), // UTC-word -> NULL
+            ("9993000004", "2042-10-20t17:00:00Z", None, "residual"), // lowercase t -> NULL (measured)
+            (
+                "9993000005",
+                "2042-10-20 17:00:00+05:30+05:30",
+                None,
+                "residual",
+            ), // repeated offset -> NULL
+            (
+                "9993000006",
+                "2042-10-20 17:00:00+00:00",
+                Some("2042-10-21"),
+                "parsed",
+            ), // correct parsed (17:00Z+7:00=00:00 next) -> untouched
+            (
+                "9993000007",
+                "2042-10-20 17:00:00+05:30:45",
+                Some("1999-01-01"),
+                "residual",
+            ), // wrong non-NULL -> untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, _c, td, _k)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle_today()))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, _c, td, _k)| Some(td.map(|x| x.to_string()).unwrap_or_else(oracle_today)))
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
-            assert_eq!(got, expect, "boot {boot}: {rows:?} vs residual-oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            assert_eq!(
+                got, expect,
+                "boot {boot}: {rows:?} vs residual-oracle {expect:?}"
+            );
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -957,9 +1561,16 @@ mod tests {
         // Bổ sung ca kề cận: "+05" (giờ trần) và "GMT" cũng NULL thật; row non-NULL giữ nguyên.
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
             ("9999000001", "2043-05-17 16:59:59+05:30:45", None),
@@ -976,11 +1587,23 @@ mod tests {
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, _c, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| oracle_today()))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, _c, td)| Some(td.map(|x| x.to_string()).unwrap_or_else(oracle_today)))
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
-            assert_eq!(got, expect, "boot {boot}: {rows:?} vs residual-oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            assert_eq!(
+                got, expect,
+                "boot {boot}: {rows:?} vs residual-oracle {expect:?}"
+            );
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -997,7 +1620,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             // Offset may follow a fractional part (" .999+05:30"): locate the
@@ -1010,35 +1634,84 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         // (phone, created_at, stored, kind) kind: "residual" -> DATE()=NULL heal today; "parsed" -> oracle_parsed
         let seed = [
-            ("9999000001", "2044-11-05 16:59:59+05:30UTC", None, "residual"),
-            ("9999000002", "2044-11-05 17:00:00GMT+05:30", None, "residual"),
+            (
+                "9999000001",
+                "2044-11-05 16:59:59+05:30UTC",
+                None,
+                "residual",
+            ),
+            (
+                "9999000002",
+                "2044-11-05 17:00:00GMT+05:30",
+                None,
+                "residual",
+            ),
             ("9999000003", "2044-11-05T17:00:00+05:30Z", None, "residual"),
             ("9999000004", "2044-11-05 17:00:00+05:30 ", None, "parsed"),
-            ("9999000005", "2044-11-05 17:00:00.999+05:30", None, "parsed"),
-            ("9999000006", "2044-11-05 16:59:59+05:30UTC", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999000005",
+                "2044-11-05 17:00:00.999+05:30",
+                None,
+                "parsed",
+            ),
+            (
+                "9999000006",
+                "2044-11-05 16:59:59+05:30UTC",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1054,7 +1727,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1065,34 +1739,83 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9999000101", "2045-07-11 16:59:59+07:00ICT", None, "residual"),
-            ("9999000102", "2045-07-11 17:00:00+05:30:45.999", None, "residual"),
+            (
+                "9999000101",
+                "2045-07-11 16:59:59+07:00ICT",
+                None,
+                "residual",
+            ),
+            (
+                "9999000102",
+                "2045-07-11 17:00:00+05:30:45.999",
+                None,
+                "residual",
+            ),
             ("9999000103", "2045-07-11 17:00:00.999Z", None, "parsed"),
-            ("9999000104", "2045-07-11T17:00:00.999+05:30", None, "parsed"),
+            (
+                "9999000104",
+                "2045-07-11T17:00:00.999+05:30",
+                None,
+                "parsed",
+            ),
             ("9999000105", "2045-07-11 17:00:00 +05:30 ", None, "parsed"),
-            ("9999000106", "2045-07-11 16:59:59+07:00ICT", Some("2020-01-01"), "residual"),
+            (
+                "9999000106",
+                "2045-07-11 16:59:59+07:00ICT",
+                Some("2020-01-01"),
+                "residual",
+            ),
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1106,7 +1829,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1117,34 +1841,83 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9999000201", "2046-03-09 17:00:00.123456+05:30", None, "parsed"),
-            ("9999000202", "2046-03-09 17:00:00+05:30XYZ", None, "residual"),
+            (
+                "9999000201",
+                "2046-03-09 17:00:00.123456+05:30",
+                None,
+                "parsed",
+            ),
+            (
+                "9999000202",
+                "2046-03-09 17:00:00+05:30XYZ",
+                None,
+                "residual",
+            ),
             ("9999000203", "2046-03-09T17:00:00.5Z", None, "parsed"),
             ("9999000204", "2046-03-09 17:00:00-05:30", None, "parsed"),
-            ("9999000205", "2046-03-09 16:59:59.999-05:30", None, "parsed"),
-            ("9999000206", "2046-03-09 17:00:00+05:30XYZ", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999000205",
+                "2046-03-09 16:59:59.999-05:30",
+                None,
+                "parsed",
+            ),
+            (
+                "9999000206",
+                "2046-03-09 17:00:00+05:30XYZ",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1158,7 +1931,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1169,34 +1943,73 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
             ("9999000301", "2046-12-25 17:00:00.12+05:30", None, "parsed"),
-            ("9999000302", "2046-12-25 17:00:00+00:00ABC", None, "residual"),
+            (
+                "9999000302",
+                "2046-12-25 17:00:00+00:00ABC",
+                None,
+                "residual",
+            ),
             ("9999000303", "2046-12-25T17:00:00.12Z", None, "parsed"),
             ("9999000304", "2046-12-25 17:00:00.5-05:30", None, "parsed"),
             ("9999000305", "2046-12-25 17:00:00 Z", None, "parsed"),
-            ("9999000306", "2046-12-25 17:00:00+00:00ABC", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999000306",
+                "2046-12-25 17:00:00+00:00ABC",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1210,7 +2023,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1221,34 +2035,73 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
-            ("9999000401", "2047-02-14 17:00:00.123+00:00", None, "parsed"),
+            (
+                "9999000401",
+                "2047-02-14 17:00:00.123+00:00",
+                None,
+                "parsed",
+            ),
             ("9999000402", "2047-02-14 17:00:00UT", None, "residual"),
             ("9999000403", "2047-02-14T17:00:00.7+05:30", None, "parsed"),
             ("9999000404", "2047-02-14 17:00:00.25-03:00", None, "parsed"),
             ("9999000405", "2047-02-14 17:00:00.9Z", None, "parsed"),
-            ("9999000406", "2047-02-14 17:00:00UT", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999000406",
+                "2047-02-14 17:00:00UT",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1262,7 +2115,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1273,15 +2127,27 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
             ("9999000501", "2047-11-30 17:00:00.42+05:30", None, "parsed"),
@@ -1289,18 +2155,40 @@ mod tests {
             ("9999000503", "2047-11-30T17:00:00.42+05:30", None, "parsed"),
             ("9999000504", "2047-11-30 17:00:00.8-05:30", None, "parsed"),
             ("9999000505", "2047-11-30 17:00:00.42Z", None, "parsed"),
-            ("9999000506", "2047-11-30 17:00:00XX", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999000506",
+                "2047-11-30 17:00:00XX",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1314,7 +2202,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1325,15 +2214,27 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
             ("9999000701", "2048-01-19 17:00:00.33+05:30", None, "parsed"),
@@ -1341,18 +2242,40 @@ mod tests {
             ("9999000703", "2048-01-19T17:00:00.33Z", None, "parsed"),
             ("9999000704", "2048-01-19 17:00:00.33-02:00", None, "parsed"),
             ("9999000705", "2048-01-19 17:00:00.33+00:00", None, "parsed"),
-            ("9999000706", "2048-01-19 17:00:00+05:30Z", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999000706",
+                "2048-01-19 17:00:00+05:30Z",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1367,7 +2290,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1378,15 +2302,27 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
             ("9999000801", "2048-08-08 17:00:00.55+05:30", None, "parsed"),
@@ -1394,18 +2330,40 @@ mod tests {
             ("9999000803", "2048-08-08T17:00:00.55-01:00", None, "parsed"),
             ("9999000804", "2048-08-08 17:00:00.55Z", None, "parsed"),
             ("9999000805", "2048-08-08 17:00:00.55+00:00", None, "parsed"),
-            ("9999000806", "2048-08-08 17:00:00+09:00X", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999000806",
+                "2048-08-08 17:00:00+09:00X",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1420,7 +2378,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1431,34 +2390,73 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
             ("9999000901", "2049-02-26 17:00:00.66+05:30", None, "parsed"),
-            ("9999000902", "2049-02-26 17:00:00+09:00QQ", None, "residual"),
+            (
+                "9999000902",
+                "2049-02-26 17:00:00+09:00QQ",
+                None,
+                "residual",
+            ),
             ("9999000903", "2049-02-26T17:00:00.66-01:00", None, "parsed"),
             ("9999000904", "2049-02-26 17:00:00.66Z", None, "parsed"),
             ("9999000905", "2049-02-26 17:00:00.66+00:00", None, "parsed"),
-            ("9999000906", "2049-02-26 17:00:00+09:00QQ", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999000906",
+                "2049-02-26 17:00:00+09:00QQ",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1473,7 +2471,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1484,34 +2483,73 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
             ("9999100901", "2049-09-16 17:00:00.77+05:30", None, "parsed"),
-            ("9999100902", "2049-09-16 17:00:00+09:00RR", None, "residual"),
+            (
+                "9999100902",
+                "2049-09-16 17:00:00+09:00RR",
+                None,
+                "residual",
+            ),
             ("9999100903", "2049-09-16T17:00:00.77-01:00", None, "parsed"),
             ("9999100904", "2049-09-16 17:00:00.77Z", None, "parsed"),
             ("9999100905", "2049-09-16 17:00:00.77+00:00", None, "parsed"),
-            ("9999100906", "2049-09-16 17:00:00+09:00RR", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999100906",
+                "2049-09-16 17:00:00+09:00RR",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1527,7 +2565,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1538,34 +2577,73 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
             ("9999200901", "2050-04-06 17:00:00.88+05:30", None, "parsed"),
-            ("9999200902", "2050-04-06 17:00:00+09:00SS", None, "residual"),
+            (
+                "9999200902",
+                "2050-04-06 17:00:00+09:00SS",
+                None,
+                "residual",
+            ),
             ("9999200903", "2050-04-06T17:00:00.88-01:00", None, "parsed"),
             ("9999200904", "2050-04-06 17:00:00.88Z", None, "parsed"),
             ("9999200905", "2050-04-06 17:00:00.88+00:00", None, "parsed"),
-            ("9999200906", "2050-04-06 17:00:00+09:00SS", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999200906",
+                "2050-04-06 17:00:00+09:00SS",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 
@@ -1581,7 +2659,8 @@ mod tests {
         fn oracle_parsed(created: &str) -> String {
             let wall = created.replace('T', " ");
             let base = &wall[..19.min(wall.len())];
-            let dt = chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
+            let dt =
+                chrono::NaiveDateTime::parse_from_str(base, "%Y-%m-%d %H:%M:%S").expect("wall");
             let suffix = &wall[19.min(wall.len())..];
             let suffix = suffix.trim();
             let off_at = suffix.rfind(['+', '-']).unwrap_or(suffix.len());
@@ -1592,34 +2671,73 @@ mod tests {
             } else if let Some(rest) = suffix.strip_prefix('-') {
                 let (h, m) = rest.split_once(':').unwrap_or((rest, "00"));
                 -(h.parse::<i64>().unwrap_or(0) * 3600 + m.parse::<i64>().unwrap_or(0) * 60)
-            } else { 0 };
+            } else {
+                0
+            };
             let utc_wall = dt - chrono::Duration::seconds(offset_secs);
-            (utc_wall + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (utc_wall + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
         fn oracle_today() -> String {
             let now_utc = chrono::Utc::now().naive_utc();
-            (now_utc + chrono::Duration::seconds(25200)).date().format("%Y-%m-%d").to_string()
+            (now_utc + chrono::Duration::seconds(25200))
+                .date()
+                .format("%Y-%m-%d")
+                .to_string()
         }
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.expect("pool");
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .expect("pool");
         sqlx::query("CREATE TABLE patients (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, age INTEGER NOT NULL, phone TEXT NOT NULL, department TEXT NOT NULL, token_number INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'waiting', symptoms TEXT, priority TEXT NOT NULL DEFAULT 'regular', created_at, token_day)").execute(&pool).await.expect("typeless");
         let seed = [
             ("9999300901", "2050-10-25 17:00:00.99+05:30", None, "parsed"),
-            ("9999300902", "2050-10-25 17:00:00+09:00TT", None, "residual"),
+            (
+                "9999300902",
+                "2050-10-25 17:00:00+09:00TT",
+                None,
+                "residual",
+            ),
             ("9999300903", "2050-10-25T17:00:00.99-01:00", None, "parsed"),
             ("9999300904", "2050-10-25 17:00:00.99Z", None, "parsed"),
             ("9999300905", "2050-10-25 17:00:00.99+00:00", None, "parsed"),
-            ("9999300906", "2050-10-25 17:00:00+09:00TT", Some("2020-01-01"), "residual"), // wrong non-NULL untouched
+            (
+                "9999300906",
+                "2050-10-25 17:00:00+09:00TT",
+                Some("2020-01-01"),
+                "residual",
+            ), // wrong non-NULL untouched
         ];
         for (phone, created, td, _k) in &seed {
             sqlx::query("INSERT INTO patients (name,age,phone,department,token_number,status,priority,created_at,token_day) VALUES ('P',30,?,'general',1,'waiting','regular',?,?)").bind(*phone).bind(*created).bind(*td).execute(&pool).await.expect("seed");
         }
         create_tables(&pool).await.expect("boot1");
         for boot in 0..2 {
-            let rows: Vec<(String, Option<String>)> = sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone").fetch_all(&pool).await.expect("read");
-            let expect: Vec<Option<String>> = seed.iter().map(|(_, created, td, kind)| Some(td.map(|x| x.to_string()).unwrap_or_else(|| if *kind == "parsed" { oracle_parsed(created) } else { oracle_today() }))).collect();
+            let rows: Vec<(String, Option<String>)> =
+                sqlx::query_as("SELECT phone, token_day FROM patients ORDER BY phone")
+                    .fetch_all(&pool)
+                    .await
+                    .expect("read");
+            let expect: Vec<Option<String>> = seed
+                .iter()
+                .map(|(_, created, td, kind)| {
+                    Some(td.map(|x| x.to_string()).unwrap_or_else(|| {
+                        if *kind == "parsed" {
+                            oracle_parsed(created)
+                        } else {
+                            oracle_today()
+                        }
+                    }))
+                })
+                .collect();
             let got: Vec<Option<String>> = rows.iter().map(|r| r.1.clone()).collect();
             assert_eq!(got, expect, "boot {boot}: {rows:?} vs oracle {expect:?}");
-            if boot == 0 { create_tables(&pool).await.expect("boot2"); }
+            if boot == 0 {
+                create_tables(&pool).await.expect("boot2");
+            }
         }
     }
 }

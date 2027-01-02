@@ -324,7 +324,7 @@ function Workspace() {
               ))}
             </dl>
             {canDispatch && (
-              <Link prefetch={false} href={`/reception?service=${service}#desk-pending`} className="focus-ring inline-flex min-h-11 items-center text-sm font-bold text-info underline">
+              <Link prefetch={false} href={`/reception?service=${encodeURIComponent(service)}#desk-pending`} className="focus-ring inline-flex min-h-11 items-center text-sm font-bold text-info underline">
                 {openPending} →
               </Link>
             )}

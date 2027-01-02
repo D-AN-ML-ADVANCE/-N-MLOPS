@@ -39,7 +39,7 @@ export const metadata: Metadata = {
 
 // No inline color-scheme here: globals.css declares `color-scheme` on :root
 // for light and dark, so pinning it inline would lock every route to light.
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en" suppressHydrationWarning

@@ -332,7 +332,7 @@ def _normalize_predicate(value) -> str | None:
     # Loop23 chunk D: fold E-string literals to standard form first:
     # E'it\\'s' == 'it''s' and E'a\\\\b' == 'a\\b' in PG; only
     # e-prefixed literals fold, standard literals untouched.
-    _working = _re.sub(r"([=(,\s]|^)(?:e)'((?:\\.|''|[^'])*)'", lambda m: m.group(1) + "'" + m.group(2).replace('\\\\', '\x03').replace("\\'", "''").replace('\x03', '\\') + "'", _working, flags=_re.IGNORECASE)
+    _working = _re.sub(r"([=(,\s]|^)(?:e)'((?:\\.|''|[^'\\])*)'", lambda m: m.group(1) + "'" + m.group(2).replace('\\\\', '\x03').replace("\\'", "''").replace('\x03', '\\') + "'", _working, flags=_re.IGNORECASE)
     _working = _re.sub(r"(?<=[=(,\s])e'", "'", _working)
     _lits = []
     def _park(m):

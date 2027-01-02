@@ -2075,8 +2075,7 @@ def update_patient_priority(
         raise HTTPException(status_code=409, detail="Queue entry changed or not waiting today. Refresh and retry.")
     db.commit()
     logger.info(
-        "priority update staff_id=%s patient_id=%s from=%s to=%s",
-        claims["sub"], patient_id, change.expected_priority.value, change.priority.value,
+        "priority update staff_id=%s", claims["sub"],
     )
     return {"priority": change.priority.value}
 
