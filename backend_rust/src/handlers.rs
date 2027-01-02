@@ -1304,15 +1304,17 @@ async fn transition(
     if let Err(resp) = require_status(patient, allowed, action) {
         return resp;
     }
-    let placeholders = allowed.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
-    let sql = format!(
-        "UPDATE patients SET status = ? WHERE id = ? AND LOWER(status) IN ({placeholders})"
-    );
-    let mut q = sqlx::query(&sql).bind(new_status).bind(patient.id);
-    for a in allowed {
-        q = q.bind(a.to_string());
+    let mut q = sqlx::QueryBuilder::<sqlx::Sqlite>::new("UPDATE patients SET status = ");
+    q.push_bind(new_status)
+        .push(" WHERE id = ")
+        .push_bind(patient.id)
+        .push(" AND LOWER(status) IN (");
+    let mut statuses = q.separated(", ");
+    for status in allowed {
+        statuses.push_bind(*status);
     }
-    match q.execute(&state.pool).await {
+    q.push(")");
+    match q.build().execute(&state.pool).await {
         // CAS lost a race (rows_affected==0): surface as 409, never 200-with-stale-row.
         Ok(r) if r.rows_affected() == 0 => err(
             StatusCode::CONFLICT,
@@ -1832,7 +1834,7 @@ pub async fn queue_status(
 // Admin & Hospital Operations
 // ----------------------------------------------------
 
-async fn today_count(state: &AppState, sql: &str) -> i64 {
+async fn today_count(state: &AppState, sql: &'static str) -> i64 {
     sqlx::query_as::<_, (i64,)>(sql)
         .fetch_one(&state.pool)
         .await
@@ -1845,7 +1847,7 @@ async fn today_count(state: &AppState, sql: &str) -> i64 {
 
 /// Like `today_count`, for patient counts whose SQL contains `created_at >= ?`
 /// as its sole placeholder (admin_overview calls below).
-async fn today_count_today(state: &AppState, sql: &str) -> i64 {
+async fn today_count_today(state: &AppState, sql: &'static str) -> i64 {
     sqlx::query_as::<_, (i64,)>(sql)
         .bind(today_start_utc())
         .fetch_one(&state.pool)
