@@ -18,3 +18,22 @@ tsconfig.tsbuildinfo
 .e2e-run/
 coverage/
 .wrangler/
+
+# Never upload workspace credentials, local records or browser captures.
+**/.env*
+.env*
+**/.venv*/
+**/.wrangler/
+**/.vercel/
+**/.npmrc
+**/*.pem
+**/*.key
+**/*.p12
+**/*.db*
+**/*.sqlite*
+**/*.dump
+**/*.bak
+**/test-results/
+**/playwright-report/
+**/test-reports/
+**/.mimosa/

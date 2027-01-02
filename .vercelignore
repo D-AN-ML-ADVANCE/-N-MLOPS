@@ -33,3 +33,22 @@ frontend/tsconfig.tsbuildinfo
 .env.*.local
 backend/.env
 frontend/.env.local
+
+# Never upload workspace credentials, local records or browser captures.
+**/.env*
+.env*
+**/.venv*/
+**/.wrangler/
+**/.vercel/
+**/.npmrc
+**/*.pem
+**/*.key
+**/*.p12
+**/*.db*
+**/*.sqlite*
+**/*.dump
+**/*.bak
+**/test-results/
+**/playwright-report/
+**/test-reports/
+**/.mimosa/

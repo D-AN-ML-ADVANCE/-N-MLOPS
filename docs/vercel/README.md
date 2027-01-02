@@ -1,8 +1,6 @@
 # QueueLess trên Vercel: cấu hình sẵn sàng, chưa deploy
 
-> Trạng thái: **CHƯA DEPLOY**. Code hệ thống chưa xong nên mọi file trong đợt này chỉ là cấu hình và tài liệu.
-> Không có lệnh `vercel deploy`, không có `vercel link`, không có thư mục `.vercel/` được tạo.
-> Không một dòng code ứng dụng nào bị sửa. Bằng chứng checksum ghi ở cuối tài liệu này.
+> **31/12/2026 — chỉ kiểm tra local, không cutover.** Cả hai root và cả hai mẫu đều tắt Git deploy. Không dùng các tệp mẫu như cấu hình production đã xác minh. Chạy `python3 tests/vercel-guard.py` từ gốc repo; kiểm tra cục bộ không thay thế kiểm tra Dashboard, CLI hoặc quyền deploy thủ công.
 
 ## 1. Hiện trạng repo và quyết định kiến trúc
 
@@ -11,10 +9,10 @@ Dự án hiện có ba tầng:
 | Tầng | Công nghệ | Deploy hiện tại |
 | --- | --- | --- |
 | Frontend | Next.js 16, React 19, App Router, Tailwind 4 trong `frontend/` | Render (`queueless-web`), Cloudflare Pages (`out` static export) |
-| Backend Python, chính | FastAPI 0.115, SQLAlchemy 2, `backend/main.py` | Render (`queueless-api`, `uvicorn main:app`) |
+| Backend Python, chính | FastAPI 0.170.4, SQLAlchemy 2, `backend/main.py` | Render (`queueless-api`, `uvicorn main:app`) |
 | Backend Rust, phụ | Axum 0.7 trong `backend_rust/` | Chưa có production chính thức, mới có Dockerfile |
 
-PostgreSQL là database production trong `render.yaml`. SQLite chỉ là fallback local/test, và trong `backend/database.py` khi chạy trên Vercel mà không có `DATABASE_URL` thì app fallback sang SQLite trong `/tmp`, tức là **mất dữ liệu sau mỗi cold start**. Vì vậy database không được phép để trống khi cutover.
+PostgreSQL bắt buộc nếu APP_ENV=production, VERCEL=1 hoặc VERCEL_ENV là preview/production. Thiếu URL PostgreSQL hoặc driver thì dừng khởi động, không ghi lượt khám vào SQLite tạm. Dùng DB preview riêng, tuyệt đối không dùng chung dữ liệu production.
 
 ## 2. Hai giai đoạn, không nhảy thẳng lên toàn bộ
 
@@ -51,11 +49,11 @@ flowchart LR
 
 | File | Mục đích | Ghi chú |
 | --- | --- | --- |
-| `vercel.json` ở root | Chặn mọi auto-deploy | `git.deploymentEnabled` để `main: false` và `*: false`. Import repo vào Vercel lúc này cũng không tự deploy |
+| vercel.json và frontend/vercel.json | Chặn Git deploy | Kiểm tra cả hai Root Directory |
 | `.vercelignore` ở root | Loại artifact, cache, DB local, env khỏi upload | Tránh bundle phình và rò rỉ `.env`, `queueless.db` |
 | `frontend/.nvmrc` | Ghim Node `22.24.0` | LTS mới nhất tại thời điểm nghiên cứu 2026-12-13, đạt 2026-12-07 |
-| `docs/vercel/vercel.phase1-frontend-only.json` | Mẫu Giai đoạn 1 | Đã validate khớp schema `https://openapi.vercel.sh/vercel.json`, chưa kích hoạt |
-| `docs/vercel/vercel.phase2-services.json` | Mẫu Giai đoạn 2 | Đã validate khớp schema, chưa kích hoạt |
+| `docs/vercel/vercel.phase1-frontend-only.json` | Mẫu Giai đoạn 1 | Mẫu dry-run, cần kiểm lại schema trước cutover |
+| `docs/vercel/vercel.phase2-services.json` | Mẫu Giai đoạn 2 | Mẫu dry-run, cần kiểm lại schema trước cutover |
 | `.github/workflows/ci.yml` đã có từ trước | CI gate | Đã bổ sung job Vercel dry-run guard, xem mục 8 |
 
 Muốn kích hoạt thật thì copy một file mẫu đè lên `vercel.json`, hoặc copy vào `frontend/vercel.json` khi Root Directory là `frontend`, sửa placeholder rồi mới deploy thủ công. Tuyệt đối không copy trước khi code xong.
@@ -88,7 +86,7 @@ Ba rào cản kỹ thuật phải xử lý ở đợt code riêng, ngoài phạm
 
 1. **Database bắt buộc là PostgreSQL ngoài Vercel.** Không dùng SQLite `/tmp` cho production. `DATABASE_URL` lấy từ Neon/Supabase/Render Postgres cùng region `sin1`, bật pooler, và kiểm tra `/health` trả `database: reachable`.
 2. **FastAPI lifespan và startup seeding.** Vercel Functions chạy serverless, lạnh khởi động nhiều lần. Các việc nặng lúc import như tạo DB, seed user, purge retention cần được rà soát lại khi cutover, nếu không sẽ chậm và có thể chạy lặp.
-3. **State trong bộ nhớ.** OTP store và rate limit trong `backend/main.py` đang dựa vào bộ nhớ tiến trình. Serverless nhiều instance sẽ làm chúng không nhất quán. Cần chuyển sang Redis/Upstash hoặc chấp nhận rủi ro có chủ đích trước khi dùng OTP thật.
+3. **Nhiều instance.** Kiểm tra OTP, rate limit và MFA qua nhiều worker với PostgreSQL riêng. Không suy ra khả năng chịu tải serverless từ kết quả chạy Render. Xác minh reconnect SSE khi function hết thời lượng.
 
 `excludeFiles` trong mẫu Giai đoạn 2 loại `tests/`, `demo_data/`, `*.db`, venv khỏi bundle Python để khỏi chạm giới hạn bundle và khỏi vô tình đóng gói dữ liệu demo.
 
@@ -100,7 +98,7 @@ Type `Secret` cho mọi giá trị nhạy cảm, type `Config` cho giá trị đ
 
 | Biến | Production | Preview | Development | Ghi chú |
 | --- | --- | --- | --- | --- |
-| `NEXT_PUBLIC_API_URL` | `/api` ở Giai đoạn 2, hoặc URL Render ở Giai đoạn 1 | `/api` | bỏ trống để dùng fallback local | Giai đoạn 1 phải thay bằng host API thật trước build |
+| `NEXT_PUBLIC_API_URL` | `/api` ở Giai đoạn 2, hoặc URL Render ở Giai đoạn 1 | API thử nghiệm ở GĐ1, /api ở GĐ2 | bỏ trống để dùng fallback local | Giai đoạn 1 phải thay bằng host API thật trước build |
 | `NEXT_PUBLIC_SITE_URL` | domain production đầy đủ `https://...` | domain preview đầy đủ | bỏ trống khi dev local | Đọc ở `layout.tsx`, `robots.ts`, `sitemap.ts`. Thiếu biến này sẽ trỏ về domain Render cũ. Xem `docs/vercel/OPTIMIZATION.md` mục 5 |
 | `NODE_ENV` | Vercel tự đặt `production` | Vercel tự đặt | `development` | Không cần thêm thủ công |
 | `STATIC_EXPORT` | trống | trống | trống | Tuyệt đối không đặt `true` trên Vercel |
@@ -111,7 +109,7 @@ Type `Secret` cho mọi giá trị nhạy cảm, type `Config` cho giá trị đ
 
 | Biến | Production | Preview | Development | Ghi chú |
 | --- | --- | --- | --- | --- |
-| `DATABASE_URL` | Secret, Postgres thật | Secret, database preview riêng | file `.env` local, không commit | Thiếu biến này app fallback SQLite `/tmp`, cấm dùng production |
+| `DATABASE_URL` | Secret, Postgres thật | Secret, database preview riêng | file `.env` local, không commit | Thiếu URL PostgreSQL hợp lệ, backend Vercel dừng khi khởi động |
 | `FRONTEND_ORIGINS` | domain production, phân tách dấu phẩy | thêm domain preview nếu cần | `http://localhost:3000` | Backend cũng đã có sẵn regex `*.vercel.app`, nhưng production vẫn khai rõ |
 | `AUTH_SECRET` | Secret, chuỗi ngẫu nhiên dài | Secret riêng cho preview | giá trị dev riêng | Không đặt thì mỗi instance tự sinh secret tạm, session chết khi restart |
 | `OTP_DEBUG` | `false` | `false` | chỉ local dev mới `true` | Code fail-safe, chỉ lộ `dev_code` khi đúng `true/1/yes` |
@@ -135,7 +133,7 @@ Không tự tạo `API_URL` thủ công trong dashboard khi dùng Services, vì 
 - Giai đoạn 2 rewrite theo thứ tự: `/api/(.*)` và `/api` vào service `backend` trước, mọi path còn lại vào service `frontend`. Thứ tự này quan trọng, đổi ngược sẽ nuốt mất API.
 - Service nhận nguyên path gốc. `/api/users` tới backend vẫn là `/api/users`, `ApiPrefixMiddleware` lo phần cắt tiền tố.
 - Region chọn `sin1` cho cả frontend function và backend để gần PostgreSQL Singapore và người dùng Việt Nam. Static files vẫn phân phối toàn cầu qua CDN.
-- Header bảo mật đã có trong mẫu: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` tắt camera/microphone/geolocation là quyền mặc định chưa dùng. Chưa thêm CSP vì CSP sai có thể làm vỡ app ngay, phải thí điểm trên Preview ở đợt code riêng.
+- Mẫu frontend dùng no-referrer, nosniff, DENY, camera=(self) cho QR lễ tân, tắt microphone và geolocation. Endpoint API đặt private, no-store. Chưa áp dụng header của mẫu lên dịch vụ đang chạy.
 - Function `maxDuration` để 30 giây trong mẫu là điểm khởi đầu. Danh sách bệnh nhân lớn hoặc báo cáo nặng có thể cần tăng theo gói cước, nhưng không tăng mù vì chi phí và timeout của client.
 - Python bundle mặc định giới hạn 500 MB. Repo chứa `demo_data`, node_modules ở root, target Rust rất lớn, nên `.vercelignore` và `excludeFiles` là bắt buộc chứ không phải tùy chọn.
 - Rust backend chưa có đường chạy native trên Vercel Services ở giai đoạn này. Muốn đưa lên phải đóng container image hoặc giữ ở Render/Hetzner. Đợt này giữ nguyên, không đụng `backend_rust/`.
@@ -144,7 +142,7 @@ Không tự tạo `API_URL` thủ công trong dashboard khi dùng Services, vì 
 
 Trong `.github/workflows/ci.yml` đã có job `vercel-guard` chạy không cần secret và không gọi Vercel API:
 
-- Nếu `vercel.json` ở root còn bật `git.deploymentEnabled` cho `main`, job fail kèm thông báo phải hoàn tất checklist ở tài liệu này.
+- Từ chối khóa JSON trùng, quy tắc bật deploy kể cả nhánh riêng, thiếu loại trừ secret hoặc sai header camera, referrer, cache API.
 - Nếu xuất hiện thư mục `.vercel/` đã commit, job fail.
 - Nếu `frontend/.nvmrc` lệch khỏi Node 22, job fail.
 
@@ -158,7 +156,7 @@ Job này là hàng rào quy trình, không phải bằng chứng đã deploy. Mu
 - [ ] Đã quyết định Giai đoạn 1 hay Giai đoạn 2, ghi vào PR cutover
 - [ ] Đã có PostgreSQL production ngoài Vercel, backup bật, `DATABASE_URL` dạng Secret đã sẵn sàng trong trình quản lý mật khẩu, không dán vào chat hay commit
 - [ ] Đã chốt `AUTH_SECRET` mới, toàn bộ mã PIN cổng thật, và khẳng định `OTP_DEBUG=false` ở Production
-- [ ] Đã rà soát startup seeding, OTP in-memory, rate-limit in-memory ở mục 5 và chấp nhận hoặc đã xử lý
+- [ ] Kiểm tra startup, OTP, MFA, rate limit và SSE qua nhiều instance với DB preview.
 
 ### Tạo project trên Vercel
 
@@ -189,11 +187,11 @@ Job này là hàng rào quy trình, không phải bằng chứng đã deploy. Mu
 - Không chạy `vercel deploy`, `vercel deploy --prod`, `vercel --prod`, `vercel link` trong đợt chuẩn bị này.
 - Không tạo thư mục `.vercel/` và không commit token Vercel vào repo.
 - Không đặt `STATIC_EXPORT=true` lên Vercel.
-- Không để production thiếu `DATABASE_URL` rồi chạy SQLite `/tmp`.
+- Không bỏ qua lỗi khởi động khi thiếu `DATABASE_URL`, không dùng SQLite tạm.
 - Không dùng PIN demo `123456` hay OTP cố định cho dữ liệu bệnh nhân thật.
 - Không sửa code ứng dụng để phục vụ riêng cho Vercel nếu chưa có đợt code riêng được duyệt.
 
-## 11. Bằng chứng không sửa code trong đợt này
+## 11. Checksum lịch sử của đợt cấu hình đầu tiên (không dùng cho bản hiện tại)
 
 Baseline SHA256 chụp trước khi tạo file:
 

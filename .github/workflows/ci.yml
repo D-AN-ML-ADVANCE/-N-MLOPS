@@ -237,7 +237,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22.18.0
+          node-version-file: frontend/.nvmrc
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies (lockfile-exact)
@@ -257,6 +257,8 @@ jobs:
       - name: Next.js production build
         working-directory: frontend
         run: npm run build
+      - name: Check route JS budgets and private metadata
+        run: python3 tests/initial-js.py frontend/.next --check
       - name: Upload build trace
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -376,12 +378,7 @@ jobs:
           persist-credentials: false
       - name: Assert Vercel stays in dry-run mode
         run: |
-          test -f vercel.json
-          test ! -d .vercel
-          test ! -d frontend/.vercel
-          grep -Eq '"main"[[:space:]]*:[[:space:]]*false' vercel.json
-          grep -Eq '"\*"[[:space:]]*:[[:space:]]*false' vercel.json
-          test "$(cat frontend/.nvmrc)" = "22.24.0"
+          python3 tests/vercel-guard.py
           echo "Vercel guard OK: root vercel.json blocks every branch, no .vercel dir, Node pinned. See docs/vercel/README.md."
 
   ci-gate:

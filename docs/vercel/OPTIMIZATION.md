@@ -1,3 +1,7 @@
+# Ghi chú lịch sử — chưa triển khai Vercel
+
+> Ưu tiên [hướng dẫn hiện tại](README.md). Các nhận định về font tải online, OTP, trạng thái DB và dung lượng ở dưới là snapshot cũ. Bản 31/12/2026 dùng font cục bộ, tách JS theo tính năng và bắt buộc PostgreSQL trên Vercel.
+
 # Tối ưu Vercel theo đặc thù QueueLess
 
 > Đợt tối ưu thứ hai, vẫn **không deploy**, vẫn **không sửa code ứng dụng**.
