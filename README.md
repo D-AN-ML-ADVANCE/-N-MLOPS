@@ -48,7 +48,13 @@ Mở trang QueueLess do bệnh viện cung cấp, chọn **Tiếng Việt** và 
 
 **Lưu ý dòng 2:** `DR101` là nhãn trong ảnh, còn mã đăng nhập được bàn giao là `DR-101` (có dấu gạch nối). Nhãn Authenticator không thay đổi mã tài khoản trên hệ thống. Nếu bạn có mã khác, dùng đúng mã và khóa được cấp cho mình. Hai ảnh trong Git đã ẩn mật khẩu và khóa riêng.
 
-### Thêm tài khoản vào Authenticator một lần
+### Nhập khóa vào ứng dụng Authenticator để lấy mã OTP
+
+**Lần đầu:** Mở ứng dụng Authenticator trên điện thoại → chọn **+** → **Nhập khóa thiết lập** → nhập **khóa riêng của đúng tài khoản** → chọn **Dựa trên thời gian** → **Thêm**.
+
+**Khi đăng nhập:** Nhập mã nhân viên và PIN trên QueueLess. Mở Authenticator, chọn đúng tài khoản rồi nhập **mã OTP 6 chữ số do ứng dụng tạo** vào màn hình xác thực của QueueLess. Không nhập khóa thiết lập vào ô OTP và không chờ email.
+
+#### Cách lấy khóa thiết lập từ thông tin bàn giao
 
 1. Mở ứng dụng xác thực trên điện thoại, chẳng hạn Google Authenticator. Chọn **+ → Nhập khóa thiết lập**. Nếu đã có đúng tài khoản, bỏ qua bước thiết lập này.
 2. Đặt tên dễ nhận ra, ví dụ `QueueLess – DR-101`. Chọn loại khóa **Dựa trên thời gian** (TOTP).
