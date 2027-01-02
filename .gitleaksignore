@@ -1,0 +1,8 @@
+# French map keyboard help
+c7aebce4924b198f500ae55111f91a9184d24516:frontend/lib/fr.ts:generic-api-key:440
+# 2D translation coverage assertion
+a2754d386608b7328f48302963b2d06125876947:HANDOFF_SWARM_RESET_2026-12-16/clinic2d_v92_inherit.mjs:generic-api-key:233
+# Queue projection uses variable names, not a credential
+a2754d386608b7328f48302963b2d06125876947:backend/rooms_api.py:generic-api-key:417
+# Unsigned synthetic JWT required to fail decoding
+a2754d386608b7328f48302963b2d06125876947:backend_rust/src/auth.rs:jwt:232

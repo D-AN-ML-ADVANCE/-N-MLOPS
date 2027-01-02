@@ -96,19 +96,22 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended
-      - name: Install Rust toolchain (manual build only)
-        if: matrix.language == 'rust' && matrix.build-mode == 'manual'
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (unversioned upstream)
-        with:
-          toolchain: stable
-      - name: Build Rust backend for CodeQL tracing
-        if: matrix.language == 'rust' && matrix.build-mode == 'manual'
-        working-directory: backend_rust
-        run: cargo build --locked
+      # GitHub default setup owns the code-scanning upload. Run the
+      # additional security-extended suite independently and gate its SARIF.
       - name: Perform CodeQL analysis
         uses: github/codeql-action/analyze@ffc7fcb0bf2af26a8781c331b5da2f3c9cbe7a2e # v4.39.6
         with:
-          category: "/language:${{ matrix.language }}"
+          upload: never
+          output: ${{ runner.temp }}/extended-results
+      - name: Retain extended CodeQL findings
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: codeql-extended-${{ matrix.language }}
+          path: ${{ runner.temp }}/extended-results/*.sarif
+          if-no-files-found: error
+          retention-days: 7
+      - name: Reject high or critical CodeQL findings
+        run: python3 .github/check_codeql.py "$RUNNER_TEMP/extended-results"
 
   workflow-lint:
     name: Workflow lint (zizmor + actionlint)

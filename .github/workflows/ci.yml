@@ -352,7 +352,7 @@ jobs:
           export OTP_DEBUG="false"
           uvicorn main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/uvicorn.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/uvicorn.pid"
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8000/health; then break; fi
             sleep 2
           done

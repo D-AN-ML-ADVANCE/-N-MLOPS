@@ -48,14 +48,14 @@ jobs:
           export AUTH_SECRET="ci-e2e-secret-not-for-production"
           export OTP_DEBUG="false"
           nohup uvicorn main:app --host 127.0.0.1 --port 8000 > "$RUNNER_TEMP/backend.log" 2>&1 &
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break; sleep 2; done
+          for _ in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health && break; sleep 2; done
       - name: Start frontend (production build)
         working-directory: frontend
         run: |
           npm ci
           NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 npm run build
           nohup npm run start -- --port 3000 > "$RUNNER_TEMP/frontend.log" 2>&1 &
-          for i in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:3000 && break; sleep 2; done
+          for _ in $(seq 1 30); do curl -fsS -o /dev/null http://127.0.0.1:3000 && break; sleep 2; done
       - name: Run E2E suite
         run: npx e2e run --config e2e.config.ts || npx e2e test || true
       - name: Upload E2E reports

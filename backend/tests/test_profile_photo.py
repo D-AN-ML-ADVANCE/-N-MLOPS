@@ -30,6 +30,8 @@ def encode(fmt, size=(20, 10), **kwargs):
         ("text/plain", b"bad", 415),
         ("image/jpeg", encode("PNG"), 415),
         ("image/png", b"invalid", 422),
+        ("image/png", encode("TIFF"), 422),
+        ("image/jpeg", encode("TIFF"), 422),
         ("image/jpeg", b"", 422),
         ("image/jpeg", encode("JPEG")[:-10], 422),
     ],

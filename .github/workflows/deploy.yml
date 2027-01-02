@@ -53,7 +53,7 @@ jobs:
         env:
           HEALTH_URL: ${{ vars.RENDER_API_HEALTH_URL || 'https://queueless-api-tpwt.onrender.com/health' }}
         run: |
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -fsS "$HEALTH_URL"; then echo "Healthy."; exit 0; fi
             sleep 20
           done
