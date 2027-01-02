@@ -2,11 +2,15 @@
 
 # QueueLess | Mô phỏng và tối ưu luồng khám ngoại trú
 
+**Website:** [youngboyyenduyen2004.app](https://youngboyyenduyen2004.app) · **Mã nguồn:** [D-AN-ML-ADVANCE/-N-MLOPS](https://github.com/D-AN-ML-ADVANCE/-N-MLOPS)
+
 Người bệnh lấy số, theo dõi lượt trên điện thoại và tìm đường đến phòng khám. Lễ tân phân phòng, bác sĩ xác nhận kết thúc khám, rồi lễ tân gọi người tiếp theo. **Có vé chưa có nghĩa là đã có phòng. Có phòng chưa có nghĩa là đã đến lượt vào khám.**
+
+Nhóm phát triển phiên bản này từ một bản fork của [WARRIORXR/Hospital-Management](https://github.com/WARRIORXR/Hospital-Management).
 
 ## Bắt đầu từ đây
 
-Mở trang QueueLess do bệnh viện cung cấp, chọn **Tiếng Việt** và đúng vai trò trong **Chọn mục phù hợp với bạn** (`/sections`). Các đường dẫn bên dưới tính từ trang web đó. Nếu bạn chạy trên máy cá nhân, xem [cài đặt](#cai-dat).
+Mở [QueueLess](https://youngboyyenduyen2004.app), chọn **Tiếng Việt**, rồi chọn vai trò của bạn tại [Chọn mục phù hợp với bạn](https://youngboyyenduyen2004.app/sections). Các đường dẫn bên dưới tính từ trang web đó. Nếu bạn chạy trên máy cá nhân, xem [cài đặt](#cai-dat).
 
 | Bạn muốn làm gì? | Mở trang | Hướng dẫn |
 |---|---|---|
