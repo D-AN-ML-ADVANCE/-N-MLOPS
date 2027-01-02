@@ -5,6 +5,8 @@ from datetime import timedelta
 
 import auth
 import verify_sdk
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.hmac import HMAC
 from database import Base, SessionLocal
 from fastapi import HTTPException
 from sqlalchemy import Boolean, Column, DateTime, Integer, String, func, text
@@ -13,7 +15,9 @@ from sqlalchemy import Boolean, Column, DateTime, Integer, String, func, text
 def digest(*parts):
     # Stable keyed identifiers and short-lived challenge MACs, not password hashes.
     # Preserve the exact byte framing used by existing mailbox and MFA bindings.
-    return hmac.digest(auth._SECRET.encode(), '\0'.join(parts).encode(), 'sha256').hex()
+    mac = HMAC(auth._SECRET.encode(), hashes.SHA256())
+    mac.update('\0'.join(parts).encode())
+    return mac.finalize().hex()
 
 
 class PatientEmailLink(Base):

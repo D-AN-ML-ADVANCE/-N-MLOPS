@@ -87,6 +87,7 @@ jobs:
         run: |
           uv venv --python ${{ matrix.python-version }} .ci-venv
           . .ci-venv/bin/activate
+          source ../.github/jpeg-build.sh
           uv pip install --python .ci-venv/bin/python --require-hashes -r requirements-ci.txt
       - name: Ruff (lint + format check, advisory until baseline is clean)
         continue-on-error: true
@@ -112,7 +113,8 @@ jobs:
         working-directory: backend
         run: |
           . .ci-venv/bin/activate
-          pip-audit -r requirements.txt --strict --format json --output pip-audit.json
+          # OSV supports the upstream Pillow revision not indexed by PyPI.
+          pip-audit -r requirements.txt --strict --vulnerability-service osv --format json --output pip-audit.json
       - name: Upload security reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -152,6 +154,7 @@ jobs:
         run: |
           uv venv --python ${{ matrix.python-version }} .ci-venv
           . .ci-venv/bin/activate
+          source ../.github/jpeg-build.sh
           uv pip install --python .ci-venv/bin/python --require-hashes -r requirements-ci.txt
       - name: Run pytest with JUnit + coverage report
         working-directory: backend
@@ -213,6 +216,7 @@ jobs:
         run: |
           uv venv --python 3.12 .ci-venv
           . .ci-venv/bin/activate
+          source ../.github/jpeg-build.sh
           uv pip install --python .ci-venv/bin/python --require-hashes -r requirements-ci.txt
       - name: Run gated Postgres suite only (tests_pg)
         working-directory: backend
@@ -342,6 +346,7 @@ jobs:
         run: |
           uv venv --python 3.12 .ci-venv
           . .ci-venv/bin/activate
+          source ../.github/jpeg-build.sh
           uv pip install --python .ci-venv/bin/python --require-hashes -r requirements-ci.txt
       - name: Boot FastAPI on SQLite and probe /health
         working-directory: backend
