@@ -306,7 +306,7 @@ jobs:
       - name: cargo audit (install pinned, then check)
         working-directory: backend_rust
         run: |
-          cargo install --locked cargo-audit 0.22.1
+          cargo install --locked cargo-audit --version 0.22.1
           cargo audit
       - name: cargo test (locked)
         working-directory: backend_rust
