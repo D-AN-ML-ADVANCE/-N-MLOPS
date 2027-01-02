@@ -1,0 +1,8 @@
+# cargo-audit config: fail on vulnerabilities; advisories ignored with reason.
+[advisories]
+vulnerability = "deny"
+unmaintained = "warn"
+unsound = "warn"
+yanked = "warn"
+notice = "warn"
+# ignore = []  # add RUSTSEC-IDs here with a written justification, never silently

@@ -9,6 +9,20 @@ const isGithubPages = process.env.GITHUB_PAGES === "true";
 const REPO_NAME = "Hospital-Management";
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  // Static deployments use public/_headers. Next cannot apply headers in export mode.
+  ...(!isExport ? {
+    async headers() {
+      return [{ source: "/:path*", headers: [
+        { key: "X-Content-Type-Options", value: "nosniff" },
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
+      ] }];
+    },
+  } : {}),
+  turbopack: { root: __dirname },
+  env: { NEXT_PUBLIC_RECOVERY_BASE: isGithubPages ? `/${REPO_NAME}` : "" },
   ...(isExport ? { output: "export" as const } : {}),
   ...(isGithubPages
     ? { basePath: `/${REPO_NAME}`, trailingSlash: true }

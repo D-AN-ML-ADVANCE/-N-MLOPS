@@ -1,0 +1,194 @@
+{
+  "cards": [
+    {
+      "dot": "cyan",
+      "items": [
+        "SSE báo thay đổi để tải lại; không truyền hồ sơ."
+      ],
+      "title": "Phiếu"
+    },
+    {
+      "dot": "emerald",
+      "items": [
+        "Không có ước tính khi đang chờ kết quả cận lâm sàng."
+      ],
+      "title": "Thời gian chờ"
+    }
+  ],
+  "components": [
+    {
+      "id": "web",
+      "label": "Phiếu khám",
+      "pos": [
+        30,
+        260
+      ],
+      "size": [
+        178,
+        72
+      ],
+      "sources": [
+        {
+          "end_line": 290,
+          "line": 274,
+          "path": "frontend/app/queue/[id]/QueueClient.tsx"
+        },
+        {
+          "end_line": 445,
+          "line": 421,
+          "path": "frontend/app/queue/[id]/QueueClient.tsx"
+        }
+      ],
+      "sublabel": "QueueClient · React",
+      "type": "frontend"
+    },
+    {
+      "id": "api",
+      "label": "FastAPI",
+      "pos": [
+        360,
+        260
+      ],
+      "size": [
+        178,
+        72
+      ],
+      "sources": [
+        {
+          "end_line": 2442,
+          "line": 2404,
+          "path": "backend/main.py"
+        }
+      ],
+      "sublabel": "GET queue-status",
+      "type": "backend"
+    },
+    {
+      "id": "eta",
+      "label": "Ước tính phòng",
+      "pos": [
+        690,
+        260
+      ],
+      "size": [
+        178,
+        72
+      ],
+      "sources": [
+        {
+          "end_line": 34,
+          "line": 18,
+          "path": "backend/queue_eta.py"
+        },
+        {
+          "end_line": 71,
+          "line": 61,
+          "path": "backend/queue_eta.py"
+        }
+      ],
+      "sublabel": "queue_eta.snapshot",
+      "type": "backend"
+    },
+    {
+      "id": "stream",
+      "label": "Thông báo SSE",
+      "pos": [
+        30,
+        50
+      ],
+      "size": [
+        178,
+        72
+      ],
+      "sources": [
+        {
+          "end_line": 36,
+          "line": 15,
+          "path": "backend/ticket_stream.py"
+        },
+        {
+          "end_line": 51,
+          "line": 38,
+          "path": "backend/ticket_stream.py"
+        }
+      ],
+      "sublabel": "GET updates",
+      "type": "backend"
+    },
+    {
+      "id": "db",
+      "label": "Cơ sở dữ liệu",
+      "pos": [
+        690,
+        50
+      ],
+      "size": [
+        178,
+        72
+      ],
+      "sources": [
+        {
+          "end_line": 188,
+          "line": 166,
+          "path": "backend/database.py"
+        },
+        {
+          "end_line": 27,
+          "line": 17,
+          "path": "backend/ticket_stream.py"
+        }
+      ],
+      "sublabel": "SQLAlchemy · phiên đọc",
+      "type": "database"
+    }
+  ],
+  "connections": [
+    {
+      "from": "web",
+      "id": "web-api",
+      "label": "GET · 5 giây",
+      "to": "api"
+    },
+    {
+      "from": "api",
+      "id": "api-eta",
+      "label": "Thử theo phòng",
+      "to": "eta"
+    },
+    {
+      "from": "eta",
+      "id": "eta-db",
+      "label": "Đọc hàng",
+      "to": "db"
+    },
+    {
+      "from": "stream",
+      "id": "stream-web",
+      "label": "refresh",
+      "to": "web"
+    },
+    {
+      "from": "stream",
+      "id": "stream-db",
+      "label": "Đọc phiên bản",
+      "to": "db"
+    },
+    {
+      "from": "api",
+      "id": "api-db",
+      "label": "Đọc lượt",
+      "to": "db"
+    }
+  ],
+  "diagram_type": "architecture",
+  "meta": {
+    "output": ".archify/architecture-ticket-20261231-120410/ticket.html",
+    "quality_profile": "showcase",
+    "repository": {
+      "revision": "3e4fc3659d116c8700667cfdef897b798ca2000f",
+      "url": "https://github.com/D-AN-ML-ADVANCE/-N-MLOPS.git"
+    },
+    "title": "QueueLess · Cập nhật phiếu khám"
+  },
+  "schema_version": 1
+}

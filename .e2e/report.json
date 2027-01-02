@@ -1,0 +1,2387 @@
+{
+  "schemaVersion": "report-1",
+  "run": {
+    "id": "01a212ae-8d77-7358-b08f-71179aad3870",
+    "specVersion": "0.1",
+    "runner": {
+      "name": "e2e",
+      "version": "0.24.0"
+    },
+    "status": "passed",
+    "exitCode": 0,
+    "startedAt": "2026-11-25T12:29:20.079Z",
+    "finishedAt": "2026-11-25T12:29:39.786Z",
+    "project": {
+      "id": "unportable-658892156b968d3093a315b88416da03",
+      "configDigest": "f83cdcd293bec69c677b690d9fc927cf9c2f66120ae410c6d7510b135f52428c"
+    },
+    "environment": {
+      "ci": false,
+      "trustNoticeShown": false,
+      "os": "win32 10.0.26300",
+      "arch": "x64",
+      "runtime": "node v24.13.0"
+    },
+    "targets": [
+      {
+        "id": "edge",
+        "index": 0,
+        "platform": "web",
+        "baseOrigin": "http://localhost:3000",
+        "environment": "test",
+        "engine": {
+          "name": "web",
+          "version": "0.16.1",
+          "spiVersion": 1
+        },
+        "capabilities": [
+          "actions",
+          "artifacts",
+          "browser",
+          "computed-style",
+          "keyboard",
+          "location",
+          "observation",
+          "pointer",
+          "state"
+        ],
+        "artifactCapabilities": [
+          "screenshot",
+          "video"
+        ],
+        "stateCapability": true
+      }
+    ],
+    "serialGroups": [],
+    "results": [
+      {
+        "id": "f4b96985c7571596c8dc20d3dab05128d6535234d52b38dd3b12e2c349f017f4",
+        "testId": "tests/admin-portal.e2e.ts::Admin%20Portal%20Flow::admin%20can%20login%20with%20employee%20code%20and%20PIN",
+        "kind": "test",
+        "declarationIndex": 0,
+        "titlePath": [
+          "Admin Portal Flow",
+          "admin can login with employee code and PIN"
+        ],
+        "file": "tests/admin-portal.e2e.ts",
+        "source": {
+          "file": "tests/admin-portal.e2e.ts",
+          "line": 5,
+          "column": 3
+        },
+        "targetId": "edge",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a212ae-9928-75a1-8fbf-e417fd0ae515",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-11-25T12:29:22.089Z",
+            "durationMs": 12455,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "environment": {
+              "browser": "chromium 158.0.4370.33",
+              "user agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"
+            },
+            "steps": [
+              {
+                "id": "01a212ae-9928-75a1-8fbf-e417fd0ae515:0",
+                "index": 0,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/login/admin",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:23.000Z",
+                "durationMs": 4160,
+                "events": [],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/admin",
+                  "nodes": 16,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9928-75a1-8fbf-e417fd0ae515:1",
+                "index": 1,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: \"Admin Sign In\") → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:27.168Z",
+                "durationMs": 175,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:27.169Z",
+                    "durationMs": 174,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9928-75a1-8fbf-e417fd0ae515:2",
+                "index": 2,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /Employee code/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:27.345Z",
+                "durationMs": 667,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:27.346Z",
+                    "durationMs": 666,
+                    "status": "passed",
+                    "detail": "fill textbox \"Employee code\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/admin",
+                  "nodes": 16,
+                  "since": 0,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"ADM-001\" purpose=username (was: textbox \"Employee code\" purpose=username)"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9928-75a1-8fbf-e417fd0ae515:3",
+                "index": 3,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /PIN/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.018Z",
+                "durationMs": 199,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:28.018Z",
+                    "durationMs": 199,
+                    "status": "passed",
+                    "detail": "fill textbox \"PIN\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/admin",
+                  "nodes": 16,
+                  "since": 2,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9928-75a1-8fbf-e417fd0ae515:4",
+                "index": 4,
+                "kind": "locator",
+                "api": "locator.click",
+                "label": "getByRole(\"button\", name: /Sign in/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.220Z",
+                "durationMs": 581,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "tap",
+                    "startedAt": "2026-11-25T12:29:28.220Z",
+                    "durationMs": 581,
+                    "status": "passed",
+                    "detail": "tap button \"Sign in\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/admin",
+                  "nodes": 16,
+                  "since": 3,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"ADM-001\" purpose=username [disabled] (was: textbox \"Employee code\" value=\"ADM-001\" purpose=username)",
+                    "changed textbox \"PIN\" value=<secure> purpose=password [disabled secure] (was: textbox \"PIN\" value=<secure> purpose=password [secure])",
+                    "changed button \"Signing in...\" [disabled] (was: button \"Sign in\")"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9928-75a1-8fbf-e417fd0ae515:5",
+                "index": 5,
+                "kind": "assertion",
+                "api": "expect.toHaveURL",
+                "label": "/\\/admin/",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.803Z",
+                "durationMs": 3,
+                "events": [],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9928-75a1-8fbf-e417fd0ae515:6",
+                "index": 6,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: /Admin Dashboard|Admin Portal|Overview/i) → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.807Z",
+                "durationMs": 5617,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:33.042Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/admin"
+                  },
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:28.807Z",
+                    "durationMs": 5617,
+                    "status": "passed",
+                    "count": 27,
+                    "detail": "absent x26 -> at 5617ms visible"
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              }
+            ],
+            "appLog": [
+              {
+                "source": "console",
+                "level": "info",
+                "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:25.985Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[HMR] connected (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:26.555Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[Fast Refresh] rebuilding (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:29.831Z",
+                "step": 6
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[Fast Refresh] done in 2076ms (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:31.827Z",
+                "step": 6
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[Fast Refresh] rebuilding (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:33.462Z",
+                "step": 6
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[Fast Refresh] done in 180ms (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:33.530Z",
+                "step": 6
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "27423c529bf592d4e1f862f17a126af02ec80317355653d82556164109a762f9",
+        "testId": "tests/admin-portal.e2e.ts::Admin%20Portal%20Operations::admin%20can%20view%20hospital-wide%20analytics%20and%20oversight",
+        "kind": "test",
+        "declarationIndex": 1,
+        "titlePath": [
+          "Admin Portal Operations",
+          "admin can view hospital-wide analytics and oversight"
+        ],
+        "file": "tests/admin-portal.e2e.ts",
+        "source": {
+          "file": "tests/admin-portal.e2e.ts",
+          "line": 30,
+          "column": 3
+        },
+        "targetId": "edge",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a212ae-c9d6-7cc5-99f8-71f11711d5e5",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-11-25T12:29:34.551Z",
+            "durationMs": 5059,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "environment": {
+              "browser": "chromium 158.0.4370.33",
+              "user agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"
+            },
+            "steps": [
+              {
+                "id": "01a212ae-c9d6-7cc5-99f8-71f11711d5e5:0",
+                "index": 0,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/login/admin",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:34.713Z",
+                "durationMs": 1570,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:36.208Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/login/admin"
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/admin",
+                  "nodes": 16,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c9d6-7cc5-99f8-71f11711d5e5:1",
+                "index": 1,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: \"Admin Sign In\") → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:36.287Z",
+                "durationMs": 131,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:36.288Z",
+                    "durationMs": 131,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c9d6-7cc5-99f8-71f11711d5e5:2",
+                "index": 2,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /Employee code/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:36.420Z",
+                "durationMs": 328,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:36.420Z",
+                    "durationMs": 325,
+                    "status": "passed",
+                    "detail": "fill textbox \"Employee code\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/admin",
+                  "nodes": 16,
+                  "since": 0,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"ADM-001\" purpose=username (was: textbox \"Employee code\" purpose=username)"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c9d6-7cc5-99f8-71f11711d5e5:3",
+                "index": 3,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /PIN/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:36.751Z",
+                "durationMs": 283,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:36.752Z",
+                    "durationMs": 281,
+                    "status": "passed",
+                    "detail": "fill textbox \"PIN\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/admin",
+                  "nodes": 16,
+                  "since": 2,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c9d6-7cc5-99f8-71f11711d5e5:4",
+                "index": 4,
+                "kind": "locator",
+                "api": "locator.click",
+                "label": "getByRole(\"button\", name: /Sign in/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.037Z",
+                "durationMs": 518,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "tap",
+                    "startedAt": "2026-11-25T12:29:37.038Z",
+                    "durationMs": 518,
+                    "status": "passed",
+                    "detail": "tap button \"Sign in\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/admin",
+                  "nodes": 16,
+                  "since": 3,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"ADM-001\" purpose=username [disabled] (was: textbox \"Employee code\" value=\"ADM-001\" purpose=username)",
+                    "changed textbox \"PIN\" value=<secure> purpose=password [disabled secure] (was: textbox \"PIN\" value=<secure> purpose=password [secure])",
+                    "changed button \"Signing in...\" [disabled] (was: button \"Sign in\")"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c9d6-7cc5-99f8-71f11711d5e5:5",
+                "index": 5,
+                "kind": "assertion",
+                "api": "expect.toHaveURL",
+                "label": "/\\/admin/",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.558Z",
+                "durationMs": 1,
+                "events": [],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c9d6-7cc5-99f8-71f11711d5e5:6",
+                "index": 6,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: /Admin Dashboard|Admin Portal|Overview/i) → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.560Z",
+                "durationMs": 1348,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:38.469Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/admin"
+                  },
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:37.560Z",
+                    "durationMs": 1348,
+                    "status": "passed",
+                    "count": 9,
+                    "detail": "absent x8 -> at 1348ms visible"
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c9d6-7cc5-99f8-71f11711d5e5:7",
+                "index": 7,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByText(/Analytics|Bottlenecks|Overview|Hospital-wide/i).first() → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:38.909Z",
+                "durationMs": 31,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:38.909Z",
+                    "durationMs": 30,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c9d6-7cc5-99f8-71f11711d5e5:8",
+                "index": 8,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByText(/Active OPDs|Total Patients|Queue|Wait Time/i).first() → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:38.940Z",
+                "durationMs": 116,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:38.941Z",
+                    "durationMs": 115,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              }
+            ],
+            "appLog": [
+              {
+                "source": "console",
+                "level": "info",
+                "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:36.017Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[HMR] connected (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:36.091Z",
+                "step": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "b8bb6fc555bad6b5f6777133741d6f65d3be5f906d4429b407e71b7d3d6ffbb5",
+        "testId": "tests/hospital-portal.e2e.ts::Hospital%20Portal%20Flow::hospital%20admin%20can%20login%20with%20employee%20code%20and%20PIN",
+        "kind": "test",
+        "declarationIndex": 0,
+        "titlePath": [
+          "Hospital Portal Flow",
+          "hospital admin can login with employee code and PIN"
+        ],
+        "file": "tests/hospital-portal.e2e.ts",
+        "source": {
+          "file": "tests/hospital-portal.e2e.ts",
+          "line": 5,
+          "column": 3
+        },
+        "targetId": "edge",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a212ae-9921-7120-8f41-615d9010bba2",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-11-25T12:29:22.081Z",
+            "durationMs": 9591,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "environment": {
+              "browser": "chromium 158.0.4370.33",
+              "user agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"
+            },
+            "steps": [
+              {
+                "id": "01a212ae-9921-7120-8f41-615d9010bba2:0",
+                "index": 0,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/login/hospital",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:24.228Z",
+                "durationMs": 2934,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:27.109Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/login/hospital"
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/hospital",
+                  "nodes": 16,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9921-7120-8f41-615d9010bba2:1",
+                "index": 1,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: \"Hospital Sign In\") → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:27.170Z",
+                "durationMs": 166,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:27.171Z",
+                    "durationMs": 164,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9921-7120-8f41-615d9010bba2:2",
+                "index": 2,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /Employee code/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:27.337Z",
+                "durationMs": 700,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:27.338Z",
+                    "durationMs": 699,
+                    "status": "passed",
+                    "detail": "fill textbox \"Employee code\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/hospital",
+                  "nodes": 16,
+                  "since": 0,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"HOSP-001\" purpose=username (was: textbox \"Employee code\" purpose=username)"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9921-7120-8f41-615d9010bba2:3",
+                "index": 3,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /PIN/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.042Z",
+                "durationMs": 175,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:28.042Z",
+                    "durationMs": 175,
+                    "status": "passed",
+                    "detail": "fill textbox \"PIN\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/hospital",
+                  "nodes": 16,
+                  "since": 2,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9921-7120-8f41-615d9010bba2:4",
+                "index": 4,
+                "kind": "locator",
+                "api": "locator.click",
+                "label": "getByRole(\"button\", name: /Sign in/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.219Z",
+                "durationMs": 575,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "tap",
+                    "startedAt": "2026-11-25T12:29:28.220Z",
+                    "durationMs": 574,
+                    "status": "passed",
+                    "detail": "tap button \"Sign in\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/hospital",
+                  "nodes": 16,
+                  "since": 3,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"HOSP-001\" purpose=username [disabled] (was: textbox \"Employee code\" value=\"HOSP-001\" purpose=username)",
+                    "changed textbox \"PIN\" value=<secure> purpose=password [disabled secure] (was: textbox \"PIN\" value=<secure> purpose=password [secure])",
+                    "changed button \"Signing in...\" [disabled] (was: button \"Sign in\")"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9921-7120-8f41-615d9010bba2:5",
+                "index": 5,
+                "kind": "assertion",
+                "api": "expect.toHaveURL",
+                "label": "/\\/hospital/",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.798Z",
+                "durationMs": 3,
+                "events": [],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9921-7120-8f41-615d9010bba2:6",
+                "index": 6,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: /Hospital Setup|Hospital Portal/i) → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.803Z",
+                "durationMs": 2773,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:31.395Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/hospital"
+                  },
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:28.803Z",
+                    "durationMs": 2771,
+                    "status": "passed",
+                    "count": 22,
+                    "detail": "absent x21 -> at 2771ms visible"
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              }
+            ],
+            "appLog": [
+              {
+                "source": "console",
+                "level": "info",
+                "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:27.036Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[HMR] connected (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:27.061Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[Fast Refresh] rebuilding (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:29.820Z",
+                "step": 6
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "e2622cf2d524841ee2b8892e2ab2b5abc889e8c4b1bd2d81e5fbff27e3b24722",
+        "testId": "tests/hospital-portal.e2e.ts::Hospital%20Portal%20Operations::hospital%20admin%20can%20manage%20departments%2C%20doctors%2C%20and%20OPD%20hours",
+        "kind": "test",
+        "declarationIndex": 1,
+        "titlePath": [
+          "Hospital Portal Operations",
+          "hospital admin can manage departments, doctors, and OPD hours"
+        ],
+        "file": "tests/hospital-portal.e2e.ts",
+        "source": {
+          "file": "tests/hospital-portal.e2e.ts",
+          "line": 30,
+          "column": 3
+        },
+        "targetId": "edge",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a212ae-bea5-72c5-943a-e26f803b1d79",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-11-25T12:29:31.688Z",
+            "durationMs": 5635,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "environment": {
+              "browser": "chromium 158.0.4370.33",
+              "user agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"
+            },
+            "steps": [
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:0",
+                "index": 0,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/login/hospital",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:31.848Z",
+                "durationMs": 2290,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:34.059Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/login/hospital"
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/hospital",
+                  "nodes": 16,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:1",
+                "index": 1,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: \"Hospital Sign In\") → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:34.140Z",
+                "durationMs": 131,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:34.140Z",
+                    "durationMs": 131,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:2",
+                "index": 2,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /Employee code/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:34.272Z",
+                "durationMs": 442,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:34.272Z",
+                    "durationMs": 442,
+                    "status": "passed",
+                    "detail": "fill textbox \"Employee code\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/hospital",
+                  "nodes": 16,
+                  "since": 0,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"HOSP-001\" purpose=username (was: textbox \"Employee code\" purpose=username)"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:3",
+                "index": 3,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /PIN/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:34.716Z",
+                "durationMs": 812,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:34.717Z",
+                    "durationMs": 810,
+                    "status": "passed",
+                    "detail": "fill textbox \"PIN\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/hospital",
+                  "nodes": 16,
+                  "since": 2,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:4",
+                "index": 4,
+                "kind": "locator",
+                "api": "locator.click",
+                "label": "getByRole(\"button\", name: /Sign in/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:35.532Z",
+                "durationMs": 509,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "tap",
+                    "startedAt": "2026-11-25T12:29:35.532Z",
+                    "durationMs": 508,
+                    "status": "passed",
+                    "detail": "tap button \"Sign in\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/hospital",
+                  "nodes": 16,
+                  "since": 3,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"HOSP-001\" purpose=username [disabled] (was: textbox \"Employee code\" value=\"HOSP-001\" purpose=username)",
+                    "changed textbox \"PIN\" value=<secure> purpose=password [disabled secure] (was: textbox \"PIN\" value=<secure> purpose=password [secure])",
+                    "changed button \"Signing in...\" [disabled] (was: button \"Sign in\")"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:5",
+                "index": 5,
+                "kind": "assertion",
+                "api": "expect.toHaveURL",
+                "label": "/\\/hospital/",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:36.042Z",
+                "durationMs": 1,
+                "events": [],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:6",
+                "index": 6,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: /Hospital Setup|Hospital Portal/i) → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:36.044Z",
+                "durationMs": 1123,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:36.958Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/hospital"
+                  },
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:36.044Z",
+                    "durationMs": 1123,
+                    "status": "passed",
+                    "count": 10,
+                    "detail": "absent x9 -> at 1123ms visible"
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:7",
+                "index": 7,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByText(/Departments/i).first() → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.169Z",
+                "durationMs": 29,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:37.169Z",
+                    "durationMs": 29,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:8",
+                "index": 8,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"button\", name: /Add Department|Add department/i).first() → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.199Z",
+                "durationMs": 21,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:37.199Z",
+                    "durationMs": 21,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:9",
+                "index": 9,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"button\", name: /Add Doctor|Add doctor/i).first() → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.221Z",
+                "durationMs": 20,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:37.221Z",
+                    "durationMs": 20,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-bea5-72c5-943a-e26f803b1d79:10",
+                "index": 10,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByText(/OPD hours/i).first() → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.242Z",
+                "durationMs": 20,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:37.243Z",
+                    "durationMs": 19,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              }
+            ],
+            "appLog": [
+              {
+                "source": "console",
+                "level": "info",
+                "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:33.933Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[HMR] connected (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:34.016Z",
+                "step": 0
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "d4441d9277e7171f744cf6fa3a3652dfdd678bfa561734baa14ebd10ca305043",
+        "testId": "tests/patient-registration.e2e.ts::Patient%20Registration%20Flow::patient%20can%20register%20with%20OTP%20and%20enter%20queue",
+        "kind": "test",
+        "declarationIndex": 0,
+        "titlePath": [
+          "Patient Registration Flow",
+          "patient can register with OTP and enter queue"
+        ],
+        "file": "tests/patient-registration.e2e.ts",
+        "source": {
+          "file": "tests/patient-registration.e2e.ts",
+          "line": 5,
+          "column": 3
+        },
+        "targetId": "edge",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a212ae-991a-7a39-882c-acedf90d3bdf",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-11-25T12:29:22.075Z",
+            "durationMs": 8589,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "environment": {
+              "browser": "chromium 158.0.4370.33",
+              "user agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"
+            },
+            "steps": [
+              {
+                "id": "01a212ae-991a-7a39-882c-acedf90d3bdf:0",
+                "index": 0,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:23.738Z",
+                "durationMs": 3453,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:27.120Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/"
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/",
+                  "nodes": 45,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-991a-7a39-882c-acedf90d3bdf:1",
+                "index": 1,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: \"Choose your section\") → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:27.201Z",
+                "durationMs": 178,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:27.202Z",
+                    "durationMs": 177,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-991a-7a39-882c-acedf90d3bdf:2",
+                "index": 2,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/verify",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:27.380Z",
+                "durationMs": 774,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:28.091Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/verify"
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/verify",
+                  "nodes": 14,
+                  "since": 0,
+                  "changes": [
+                    "added text=\"QUEUELESS\"",
+                    "added heading \"Verify Your Mobile\"",
+                    "added text=\"Verify your mobile number before getting your hospital queue token.\"",
+                    "added text=\"Mobile Number\"",
+                    "added text=\"+91\"",
+                    "added textbox \"Mobile Number\"",
+                    "added text=\"We'll send a verification code to this number.\"",
+                    "added button \"Send OTP\"",
+                    "added text=\"🔒 Your mobile number is securely handled by QueueLess.\"",
+                    "removed link \"Q QueueLess Smart Hospital Flow\" href=\"/\"",
+                    "removed text=\"Q\"",
+                    "removed text=\"QueueLess\""
+                  ],
+                  "more": 37
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-991a-7a39-882c-acedf90d3bdf:3",
+                "index": 3,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: \"Verify Your Mobile\") → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.158Z",
+                "durationMs": 209,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:28.158Z",
+                    "durationMs": 209,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-991a-7a39-882c-acedf90d3bdf:4",
+                "index": 4,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /Mobile Number/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.368Z",
+                "durationMs": 385,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:28.369Z",
+                    "durationMs": 385,
+                    "status": "passed",
+                    "detail": "fill textbox \"Mobile Number\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/verify",
+                  "nodes": 14,
+                  "since": 2,
+                  "changes": [
+                    "changed textbox \"Mobile Number\" value=\"9876543210\" (was: textbox \"Mobile Number\")"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-991a-7a39-882c-acedf90d3bdf:5",
+                "index": 5,
+                "kind": "locator",
+                "api": "locator.click",
+                "label": "getByRole(\"button\", name: /Send OTP/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.756Z",
+                "durationMs": 238,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "tap",
+                    "startedAt": "2026-11-25T12:29:28.756Z",
+                    "durationMs": 238,
+                    "status": "passed",
+                    "detail": "tap button \"Send OTP\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/verify",
+                  "nodes": 14,
+                  "since": 4,
+                  "changes": [
+                    "changed button \"Sending OTP...\" [disabled] (was: button \"Send OTP\")"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-991a-7a39-882c-acedf90d3bdf:6",
+                "index": 6,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"textbox\", name: /Enter OTP/i) → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.995Z",
+                "durationMs": 15,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:28.995Z",
+                    "durationMs": 15,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-991a-7a39-882c-acedf90d3bdf:7",
+                "index": 7,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /Enter OTP/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:29.032Z",
+                "durationMs": 92,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:29.032Z",
+                    "durationMs": 92,
+                    "status": "passed",
+                    "detail": "fill textbox \"Enter OTP\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/verify",
+                  "nodes": 17,
+                  "since": 5,
+                  "changes": [
+                    "added text=\"OTP sent to +91 9876543210\"",
+                    "added text=\"Prototype OTP: 898712\"",
+                    "added text=\"Enter OTP\"",
+                    "added textbox \"Enter OTP\" value=\"898712\"",
+                    "added button \"Verify & Continue\"",
+                    "added button \"Resend OTP in 30s\" [disabled]",
+                    "added button \"Change Mobile Number\"",
+                    "added text=\"OTP sent successfully. It expires in 5 minutes.\"",
+                    "removed text=\"Mobile Number\"",
+                    "removed text=\"+91\"",
+                    "removed textbox \"Mobile Number\" value=\"9876543210\"",
+                    "removed text=\"We'll send a verification code to this number.\""
+                  ],
+                  "more": 1
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-991a-7a39-882c-acedf90d3bdf:8",
+                "index": 8,
+                "kind": "locator",
+                "api": "locator.click",
+                "label": "getByRole(\"button\", name: /Verify & Continue/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:29.128Z",
+                "durationMs": 427,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "tap",
+                    "startedAt": "2026-11-25T12:29:29.128Z",
+                    "durationMs": 427,
+                    "status": "passed",
+                    "detail": "tap button \"Verify & Continue\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/verify",
+                  "nodes": 16,
+                  "since": 7,
+                  "changes": [
+                    "changed button \"Verifying...\" [disabled] (was: button \"Verify & Continue\")",
+                    "removed text=\"OTP sent successfully. It expires in 5 minutes.\""
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-991a-7a39-882c-acedf90d3bdf:9",
+                "index": 9,
+                "kind": "assertion",
+                "api": "expect.toBeVisible",
+                "label": "getByRole(\"heading\", name: /^#\\d+$/)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:29.587Z",
+                "durationMs": 995,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:30.201Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/queue/1"
+                  },
+                  {
+                    "kind": "poll",
+                    "name": "expect",
+                    "startedAt": "2026-11-25T12:29:29.588Z",
+                    "durationMs": 993,
+                    "status": "passed",
+                    "count": 9,
+                    "detail": "no node (0 matches) x8 -> at 993ms default states (1 match)"
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              }
+            ],
+            "appLog": [
+              {
+                "source": "console",
+                "level": "info",
+                "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:27.042Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[HMR] connected (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:27.063Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:27.983Z",
+                "step": 2
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[HMR] connected (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:28.028Z",
+                "step": 2
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[Fast Refresh] rebuilding (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:29.834Z",
+                "step": 9
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "49252d4c8d2a064bdafa2ce6d2e29927742e554ee59ad154bc9347c86ca3da1c",
+        "testId": "tests/staff-portal.e2e.ts::Staff%20Portal%20Flow::staff%20can%20login%20with%20employee%20code%20and%20PIN",
+        "kind": "test",
+        "declarationIndex": 0,
+        "titlePath": [
+          "Staff Portal Flow",
+          "staff can login with employee code and PIN"
+        ],
+        "file": "tests/staff-portal.e2e.ts",
+        "source": {
+          "file": "tests/staff-portal.e2e.ts",
+          "line": 5,
+          "column": 3
+        },
+        "targetId": "edge",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a212ae-9919-7920-840f-262fab2bcc57",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-11-25T12:29:22.074Z",
+            "durationMs": 10447,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "environment": {
+              "browser": "chromium 158.0.4370.33",
+              "user agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"
+            },
+            "steps": [
+              {
+                "id": "01a212ae-9919-7920-840f-262fab2bcc57:0",
+                "index": 0,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/login/staff",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:23.046Z",
+                "durationMs": 4125,
+                "events": [],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/staff",
+                  "nodes": 16,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9919-7920-840f-262fab2bcc57:1",
+                "index": 1,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: \"Staff Sign In\") → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:27.179Z",
+                "durationMs": 182,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:27.180Z",
+                    "durationMs": 181,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9919-7920-840f-262fab2bcc57:2",
+                "index": 2,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /Employee code/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:27.362Z",
+                "durationMs": 672,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:27.363Z",
+                    "durationMs": 672,
+                    "status": "passed",
+                    "detail": "fill textbox \"Employee code\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/staff",
+                  "nodes": 16,
+                  "since": 0,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"DR-101\" purpose=username (was: textbox \"Employee code\" purpose=username)"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9919-7920-840f-262fab2bcc57:3",
+                "index": 3,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /PIN/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.041Z",
+                "durationMs": 184,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:28.041Z",
+                    "durationMs": 184,
+                    "status": "passed",
+                    "detail": "fill textbox \"PIN\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/staff",
+                  "nodes": 16,
+                  "since": 2,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9919-7920-840f-262fab2bcc57:4",
+                "index": 4,
+                "kind": "locator",
+                "api": "locator.click",
+                "label": "getByRole(\"button\", name: /Sign in/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.227Z",
+                "durationMs": 579,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "tap",
+                    "startedAt": "2026-11-25T12:29:28.228Z",
+                    "durationMs": 578,
+                    "status": "passed",
+                    "detail": "tap button \"Sign in\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/staff",
+                  "nodes": 16,
+                  "since": 3,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"DR-101\" purpose=username [disabled] (was: textbox \"Employee code\" value=\"DR-101\" purpose=username)",
+                    "changed textbox \"PIN\" value=<secure> purpose=password [disabled secure] (was: textbox \"PIN\" value=<secure> purpose=password [secure])",
+                    "changed button \"Signing in...\" [disabled] (was: button \"Sign in\")"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9919-7920-840f-262fab2bcc57:5",
+                "index": 5,
+                "kind": "assertion",
+                "api": "expect.toHaveURL",
+                "label": "/\\/doctor/",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:28.808Z",
+                "durationMs": 2704,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:31.442Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/doctor"
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-9919-7920-840f-262fab2bcc57:6",
+                "index": 6,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: /Queue is Clear/i) → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:31.513Z",
+                "durationMs": 926,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:31.513Z",
+                    "durationMs": 926,
+                    "status": "passed",
+                    "count": 2,
+                    "detail": "absent -> at 926ms visible"
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              }
+            ],
+            "appLog": [
+              {
+                "source": "console",
+                "level": "info",
+                "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:26.722Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[HMR] connected (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:26.982Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[Fast Refresh] rebuilding (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:29.793Z",
+                "step": 5
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[Fast Refresh] done in 2074ms (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:31.832Z",
+                "step": 6
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "e8d6606b8ef153dbc756c3eee2dea4ff0fc121584ab88b920001f7f664362be5",
+        "testId": "tests/staff-portal.e2e.ts::Staff%20Queue%20Operations::staff%20can%20call%2C%20consult%2C%20complete%2C%20skip%2C%20and%20requeue%20patients",
+        "kind": "test",
+        "declarationIndex": 1,
+        "titlePath": [
+          "Staff Queue Operations",
+          "staff can call, consult, complete, skip, and requeue patients"
+        ],
+        "file": "tests/staff-portal.e2e.ts",
+        "source": {
+          "file": "tests/staff-portal.e2e.ts",
+          "line": 30,
+          "column": 3
+        },
+        "targetId": "edge",
+        "platform": "web",
+        "agent": "default",
+        "repeat": 0,
+        "tags": [],
+        "selected": true,
+        "status": "passed",
+        "attempts": [
+          {
+            "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4",
+            "index": 0,
+            "status": "passed",
+            "startedAt": "2026-11-25T12:29:32.525Z",
+            "durationMs": 5233,
+            "artifacts": [],
+            "secondaryErrors": [],
+            "cleanup": "complete",
+            "environment": {
+              "browser": "chromium 158.0.4370.33",
+              "user agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"
+            },
+            "steps": [
+              {
+                "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4:0",
+                "index": 0,
+                "kind": "app",
+                "api": "app.open",
+                "label": "/login/staff",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:32.624Z",
+                "durationMs": 1554,
+                "events": [],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/staff",
+                  "nodes": 16,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4:1",
+                "index": 1,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: \"Staff Sign In\") → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:34.179Z",
+                "durationMs": 110,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:34.201Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/login/staff"
+                  },
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:34.179Z",
+                    "durationMs": 110,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4:2",
+                "index": 2,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /Employee code/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:34.290Z",
+                "durationMs": 213,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:34.290Z",
+                    "durationMs": 213,
+                    "status": "passed",
+                    "detail": "fill textbox \"Employee code\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/staff",
+                  "nodes": 16,
+                  "since": 0,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"DR-101\" purpose=username (was: textbox \"Employee code\" purpose=username)"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4:3",
+                "index": 3,
+                "kind": "locator",
+                "api": "locator.fill",
+                "label": "getByRole(\"textbox\", name: /PIN/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:34.506Z",
+                "durationMs": 878,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "fill",
+                    "startedAt": "2026-11-25T12:29:34.506Z",
+                    "durationMs": 878,
+                    "status": "passed",
+                    "detail": "fill textbox \"PIN\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/staff",
+                  "nodes": 16,
+                  "since": 2,
+                  "changes": []
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4:4",
+                "index": 4,
+                "kind": "locator",
+                "api": "locator.click",
+                "label": "getByRole(\"button\", name: /Sign in/i)",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:35.390Z",
+                "durationMs": 629,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "tap",
+                    "startedAt": "2026-11-25T12:29:35.390Z",
+                    "durationMs": 629,
+                    "status": "passed",
+                    "detail": "tap button \"Sign in\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/login/staff",
+                  "nodes": 16,
+                  "since": 3,
+                  "changes": [
+                    "changed textbox \"Employee code\" value=\"DR-101\" purpose=username [disabled] (was: textbox \"Employee code\" value=\"DR-101\" purpose=username)",
+                    "changed textbox \"PIN\" value=<secure> purpose=password [disabled secure] (was: textbox \"PIN\" value=<secure> purpose=password [secure])",
+                    "changed button \"Signing in...\" [disabled] (was: button \"Sign in\")"
+                  ]
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4:5",
+                "index": 5,
+                "kind": "assertion",
+                "api": "expect.toHaveURL",
+                "label": "/\\/doctor/",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:36.021Z",
+                "durationMs": 1001,
+                "events": [
+                  {
+                    "kind": "navigation",
+                    "startedAt": "2026-11-25T12:29:36.937Z",
+                    "durationMs": 0,
+                    "status": "passed",
+                    "detail": "navigated to http://localhost:3000/doctor"
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4:6",
+                "index": 6,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"heading\", name: /Queue is Clear/i) → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.024Z",
+                "durationMs": 234,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:37.024Z",
+                    "durationMs": 234,
+                    "status": "passed",
+                    "count": 2,
+                    "detail": "absent -> at 234ms visible"
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4:7",
+                "index": 7,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"button\", name: /Call Next Patient|Call|Consult|Complete|Skip|Requeue/i).first() → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.259Z",
+                "durationMs": 21,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:37.259Z",
+                    "durationMs": 21,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4:8",
+                "index": 8,
+                "kind": "locator",
+                "api": "locator.waitFor",
+                "label": "getByRole(\"button\", name: /Doctor Available|Available|Break|On Break/i).first() → visible",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.281Z",
+                "durationMs": 191,
+                "events": [
+                  {
+                    "kind": "poll",
+                    "name": "waitFor",
+                    "startedAt": "2026-11-25T12:29:37.282Z",
+                    "durationMs": 189,
+                    "status": "passed",
+                    "count": 1
+                  }
+                ],
+                "artifacts": [],
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              },
+              {
+                "id": "01a212ae-c1ec-77cc-bf34-d177e0a0dee4:9",
+                "index": 9,
+                "kind": "locator",
+                "api": "locator.click",
+                "label": "getByRole(\"button\", name: /Doctor Available|Available|Break|On Break/i).first()",
+                "status": "passed",
+                "startedAt": "2026-11-25T12:29:37.474Z",
+                "durationMs": 236,
+                "events": [
+                  {
+                    "kind": "engine",
+                    "name": "tap",
+                    "startedAt": "2026-11-25T12:29:37.475Z",
+                    "durationMs": 236,
+                    "status": "passed",
+                    "detail": "tap button \"Doctor On Break\""
+                  }
+                ],
+                "artifacts": [],
+                "screen": {
+                  "location": "http://localhost:3000/doctor",
+                  "nodes": 48,
+                  "since": 4,
+                  "changes": [
+                    "added link \"Q QueueLess Staff & Doctor Portal\" href=\"/\"",
+                    "added text=\"QueueLess\"",
+                    "added text=\"Staff & Doctor Portal\"",
+                    "added text=\"🩺 Duty Doctor\"",
+                    "added text=\"•\"",
+                    "added text=\"Dr. Sharma\"",
+                    "added text=\"•\"",
+                    "added text=\"Room 204\"",
+                    "added text=\"Live (Refreshed 17:59:37)\"",
+                    "added button \"Doctor On Break\"",
+                    "added button \"Sign out\"",
+                    "added link \"Public View ↗\" href=\"/\""
+                  ],
+                  "more": 46
+                },
+                "source": {
+                  "file": "unknown",
+                  "line": 1,
+                  "column": 1
+                }
+              }
+            ],
+            "appLog": [
+              {
+                "source": "console",
+                "level": "info",
+                "text": "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:34.007Z",
+                "step": 0
+              },
+              {
+                "source": "console",
+                "level": "info",
+                "text": "[HMR] connected (at http://localhost:3000/_next/static/chunks/19xk_next_dist_0okv6cw._.js:777)",
+                "at": "2026-11-25T12:29:34.074Z",
+                "step": 0
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "errors": [],
+    "summary": {
+      "discovered": 7,
+      "selected": 7,
+      "executed": 7,
+      "passed": 7,
+      "failed": 0,
+      "interrupted": 0,
+      "flaky": 0,
+      "skipped": 0
+    },
+    "limits": {
+      "maxAgentContextBytes": 16384,
+      "maxLedgerBytes": 8192,
+      "maxObservationBytes": 262144,
+      "maxEventsPerStep": 1000,
+      "maxModelTokensPerCall": 64000
+    },
+    "usage": {
+      "discoveredResults": 7,
+      "maxAgentContextBytes": 0,
+      "maxLedgerBytes": 0,
+      "maxObservationBytes": 0,
+      "artifactBytes": 0,
+      "downloads": 0,
+      "events": 60,
+      "modelTokens": 0,
+      "maxModelCallsInStep": 0,
+      "maxActionStepsInStep": 0
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "mimosa-finding-ledger-batch/v1",
+  "batchId": "stop-20261125T122327709Z-3984-8158fc723fee",
+  "runId": "20261125T122327709Z-3984-8158fc723fee",
+  "runStatus": "completed",
+  "coverage": {
+    "status": "complete",
+    "reasons": [
+      {
+        "code": "baseline_partial",
+        "stage": "baseline",
+        "target": ".",
+        "detail": "baseline capture had enumeration or snapshot errors",
+        "affectsCompletion": false
+      }
+    ]
+  },
+  "source": {
+    "component": "zcode-hook",
+    "operationId": "Stop"
+  },
+  "revision": null,
+  "diffHash": "17b96f6cbe16ef044ccd6af48e569fde636865683e980fab7ceab2085e7b8d4d",
+  "rulesVersion": "unavailable",
+  "sessionHash": "2c185509987da9c5ed1c22c33e1546af6ca6301a51d94febd5a08c6789b550d5",
+  "reportRef": ".mimosa/reports/task-review-sess_58c42833-c29c-4ade-a969-978d626e9a34-20261125T122327709Z-3984-8158fc723fee.json",
+  "events": [],
+  "observedFindingIds": [],
+  "verifiedFiles": [
+    {
+      "file": "tests/staff-portal.e2e.ts",
+      "direct": "complete",
+      "projectContext": "partial"
+    },
+    {
+      "file": "tests/hospital-portal.e2e.ts",
+      "direct": "complete",
+      "projectContext": "partial"
+    }
+  ],
+  "recordedAt": "2026-11-25T12:23:28.124Z"
+}

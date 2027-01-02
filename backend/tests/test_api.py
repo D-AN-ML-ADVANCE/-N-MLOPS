@@ -1,6 +1,9 @@
 """End-to-end tests for the QueueLess API."""
 
 import os
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
 from datetime import datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
@@ -49,6 +52,17 @@ def _register(client, phone="9000000001", department="general", priority="regula
         json=payload,
         headers=patient_headers(client, phone),
     )
+
+
+def _triage(client, priority, **fields):
+    created = _register(client, **fields)
+    assert created.status_code == 201, created.text
+    response = client.patch(
+        f"/patients/{created.json()['id']}/priority",
+        json={"priority": priority, "expected_priority": "regular"},
+    )
+    assert response.status_code == 200, response.text
+    return created
 
 
 def test_health_reports_database(client):
@@ -158,7 +172,7 @@ def test_full_visit_flow(client):
 
 def test_call_next_prefers_higher_priority(client):
     regular = _register(client, phone="9000000010", priority="regular").json()
-    emergency = _register(client, phone="9000000011", priority="emergency").json()
+    emergency = _triage(client, phone="9000000011", priority="emergency").json()
 
     called = client.put("/patients/call-next", params={"department": "general"})
     assert called.status_code == 200
@@ -182,7 +196,9 @@ def test_only_one_patient_can_occupy_the_room(client):
     assert blocked.status_code == 409
     assert f"Token #{first['token_number']}" in blocked.json()["detail"]
 
-    client.put(f"/patients/{first['id']}/complete")
+    assert client.put(f"/patients/{first['id']}/complete").status_code == 409
+    assert client.put(f"/patients/{first['id']}/consult").is_success
+    assert client.put(f"/patients/{first['id']}/complete").is_success
     assert client.put("/patients/call-next", params={"department": "general"}).status_code == 200
 
 
@@ -212,7 +228,8 @@ def test_by_phone_prefers_the_active_visit(client):
     phone = "9000000040"
     first = _register(client, phone=phone).json()
     client.put(f"/patients/{first['id']}/call")
-    client.put(f"/patients/{first['id']}/complete")
+    assert client.put(f"/patients/{first['id']}/consult").is_success
+    assert client.put(f"/patients/{first['id']}/complete").is_success
 
     second = _register(client, phone=phone).json()
     found = client.get(f"/patients/by-phone/{phone}")
@@ -230,6 +247,8 @@ def test_tokens_restart_each_hospital_day(client, db):
     yesterday = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=1)
     for row in db.query(main.Patient).all():
         row.created_at = yesterday
+        from database import ict_day_of as _ict_day_of
+        row.token_day = _ict_day_of(yesterday)
     db.commit()
 
     fresh = _register(client, phone="9000000051")
@@ -257,7 +276,7 @@ def test_admin_overview_counts_only_today(client):
 
 
 def test_admin_analytics_shape(client):
-    _register(client, phone="9000000080", priority="elderly")
+    _triage(client, phone="9000000080", priority="elderly")
     analytics = client.get("/admin/analytics", headers=_role_header(client, "admin")).json()
 
     assert len(analytics["department_workload"]) == 6
@@ -560,11 +579,14 @@ def _backdate(db, patient_id: int, days: int = 1) -> None:
     )
     assert row is not None
     row.created_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
+    # token_day must move with created_at (unique backstop keys on it).
+    from database import ict_day_of as _ict_day_of
+    row.token_day = _ict_day_of(row.created_at)
     db.commit()
 
 
 def test_yesterday_waiting_ghost_is_never_called_by_call_next(client, db):
-    ghost = _register(client, phone="9300000001", department="dental", priority="emergency").json()
+    ghost = _triage(client, phone="9300000001", department="dental", priority="emergency").json()
     _backdate(db, ghost["id"])
 
     today = _register(client, phone="9300000002", department="dental", priority="regular").json()
@@ -626,7 +648,7 @@ def test_full_priority_dispatch_order(client):
     """Emergency > Elderly > Pregnant > Follow-up > Regular, tokens as tiebreak."""
     order = ["regular", "follow_up", "pregnant", "elderly", "emergency"]
     created = {
-        priority: _register(
+        priority: _triage(
             client, phone=f"931000000{index}", department="dental", priority=priority
         ).json()
         for index, priority in enumerate(order)
@@ -641,6 +663,7 @@ def test_full_priority_dispatch_order(client):
         assert called.status_code == 200, called.text
         assert called.json()["id"] == created[priority]["id"]
         # Free the room before dispatching the next priority tier.
+        assert client.put(f"/patients/{created[priority]['id']}/consult").is_success
         assert (
             client.put(f"/patients/{created[priority]['id']}/complete").status_code == 200
         )
@@ -724,7 +747,7 @@ def test_cors_allows_github_pages_origin(client):
 
 def test_admin_csv_export_of_today(client, db):
     """Admins can download today's live queue as CSV; staff cannot."""
-    _register(
+    _triage(
         client,
         phone="9360000001",
         department="dental",
@@ -783,3 +806,93 @@ def test_double_submit_transitions_are_race_safe(client):
     assert client.put(f"/patients/{pid}/cancel").status_code == 409
     assert client.put(f"/patients/{pid}/requeue").status_code == 409
     assert client.get(f"/patients/{pid}").json()["status"] == "completed"
+
+
+@pytest.mark.parametrize("priority", ["elderly", "pregnant", "follow_up", "emergency"])
+def test_self_intake_rejects_priority(client, db, priority):
+    assert _register(client, priority=priority).status_code == 422
+    assert not db.query(main.Patient).count()
+
+
+@pytest.mark.parametrize("code", ["dental", "cardiology", "gastro", "orthopedics", "neurology", "general"])
+def test_self_intake_active_opds(client, code):
+    response = _register(client, department=code)
+    assert response.status_code == 201
+    assert response.json()["priority"] == "regular"
+
+
+@pytest.mark.parametrize("code", ["emergency", "surgery", "general_medicine", "icu", "general"])
+def test_self_intake_excludes_other_units_and_inactive_opd(client, db, code):
+    dept = db.query(main.Department).filter_by(code=code).first()
+    if dept is None:
+        dept = main.Department(code=code, name=code)
+        db.add(dept)
+        original = None
+    else:
+        original = dept.is_active
+    dept.is_active = code != "general"
+    db.commit()
+    try:
+        assert _register(client, department=code).status_code == 422
+    finally:
+        if original is None:
+            db.delete(dept)
+        else:
+            dept.is_active = original
+        db.commit()
+
+
+def test_priority_requires_staff_and_snapshot(client, caplog):
+    visit = _register(client, symptoms="private symptom").json()
+    path = f"/patients/{visit['id']}/priority"
+    body = {"priority": "elderly", "expected_priority": "regular"}
+    for role in ("admin", "hospital"):
+        assert client.patch(path, json=body, headers=_role_header(client, role)).status_code == 403
+    assert client.patch(path, json=body, headers=patient_headers(client, visit["phone"])).status_code == 401
+    assert client.patch(path, json={"priority": "elderly"}).status_code == 422
+    assert client.patch(path, json={**body, "priority": "invalid"}).status_code == 422
+    assert client.patch("/patients/99999999/priority", json=body).status_code == 404
+    with caplog.at_level("INFO", logger=main.__name__):
+        response = client.patch(path, json=body)
+    assert response.json() == {"priority": "elderly"}
+    audit = next(m for m in caplog.messages if "priority update staff_id=" in m)
+    assert "patient_id=" not in audit and "elderly" not in audit
+    for field in ("name", "phone", "symptoms"):
+        assert visit[field] not in audit
+    assert client.patch(path, json=body).status_code == 409
+
+
+def test_admin_cannot_set_priority_at_reception(client):
+    response = client.post("/rooms/visits", headers=_role_header(client, "admin"), json={
+        "name": "Demo", "phone": "9000000084", "age": 22, "service": "general",
+        "priority": "emergency", "idempotency_key": "admin-intake-check",
+    })
+    assert response.status_code == 403
+
+
+def test_priority_race_has_one_winner(client, db):
+    visit = _register(client).json()
+    def update(priority):
+        return client.patch(f"/patients/{visit['id']}/priority", json={
+            "priority": priority, "expected_priority": "regular",
+        })
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(update, ["elderly", "emergency"]))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    winner = next(r for r in results if r.status_code == 200)
+    assert db.get(main.Patient, visit["id"]).priority == winner.json()["priority"]
+
+
+@pytest.mark.parametrize("state", ["yesterday", "called", "completed", "skipped", "cancelled"])
+def test_priority_only_waiting_today(client, db, state):
+    pid = _register(client).json()["id"]
+    if state == "yesterday":
+        _backdate(db, pid)
+    else:
+        db.get(main.Patient, pid).status = state
+        db.commit()
+    response = client.patch(f"/patients/{pid}/priority", json={
+        "priority": "emergency", "expected_priority": "regular",
+    })
+    assert response.status_code == 409
+    assert db.get(main.Patient, pid).priority == "regular"

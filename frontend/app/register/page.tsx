@@ -1,26 +1,100 @@
 "use client";
+import VisitHistory from '@/components/VisitHistory';
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useI18n } from "@/lib/i18n";
+import { FamilyVisits, familyCopy } from "@/components/FamilyVisits";
+import { displayPhone } from "@/lib/phone";
+import { BadgeCheck, HeartPulse, ClipboardCheck } from "lucide-react";
+import { guide, outpatient } from "./intake";
+import { primaryAction, ReceptionLink } from "@/components/PhoneField";
+import Link from "next/link";
+import { DEPARTMENT_KEYS, useI18n, type TranslationKey } from "@/lib/i18n";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { clearPatientSession, patientFetch } from "@/lib/auth";
+import SkipLink from "@/components/SkipLink";
+import EmailVerification from "@/components/EmailVerification";
+import { clearPatientSession, getPatientSession, patientFetch, patientLandingRoute, useHydrated, usePatientSession } from "@/lib/auth";
+import { isNetworkError, isTimeoutError } from "@/lib/api";
+import {
+  classifyFailure,
+  failureText,
+  isTransportFailure,
+  type FailureState,
+} from "@/lib/fetch-state";
+
+// Pure error mapping: every non-2xx status resolves to a key that already
+// exists in both dictionaries, so no backend `detail` string is ever rendered.
+function registerErrorKey(status: number): TranslationKey {
+  return status === 429 ? "login.errorRateLimited" : "register.errorGeneric";
+}
+
+function registerErrorMessage(
+  error: unknown,
+  t: (key: TranslationKey) => string
+): string {
+  if (isNetworkError(error)) return t("login.errorUnreachable");
+  if (isTimeoutError(error)) return t("common.errorTimeout");
+  if (error instanceof Error && error.message) return error.message;
+  return t("register.errorGeneric");
+}
 
 export default function RegisterPage() {
-  const router = useRouter();
-  const { t } = useI18n();
+  const patient = usePatientSession();
+  return <RegistrationForm key={patient?.phone} />;
+}
 
-  // Hydrate-safe: sessionStorage is unavailable during SSR, so reading it in a
-  // useState initializer makes the server HTML ("") differ from the client's
-  // first render (the stored phone) and React regenerates the whole tree.
-  // Start empty and adopt the value inside the verification effect below —
-  // it already gates the page on `phoneVerified` anyway.
-  const [verifiedPhone, setVerifiedPhone] = useState("");
+function RegistrationForm() {
+  const router = useRouter();
+  const { t, locale } = useI18n();
+  const mailboxMode = process.env.NEXT_PUBLIC_EMAIL_ONLY === "true";
+  const [permission, conflict] = {
+    vi: ["Tôi được phép đăng ký cho người này. Ai xác minh được email này đều có thể xem và quản lý vé của cả gia đình.", "Mỗi tên chỉ được một vé, mỗi email tối đa 5 vé đang dùng. Nếu trùng tên, hãy đến quầy tiếp đón."],
+    en: ["I have permission to register this person. Anyone who verifies this email can view and manage all family tickets.", "One active ticket per name and five per email. Ask reception if names match."],
+    zh: ["我已获得授权。验证此邮箱的人可以查看和管理全家的排队号。", "每个姓名限一个排队号，每个邮箱限五个。同名请咨询前台。"],
+    fr: ["J’ai son autorisation. Toute personne qui vérifie cette adresse e-mail peut consulter et gérer les tickets de toute la famille.", "Un ticket actif par nom et cinq par adresse e-mail. En cas d’homonymie, contactez l’accueil."],
+    es: ["Tengo permiso. Quien verifique este correo podrá ver y gestionar todos los turnos de la familia.", "Un turno activo por nombre y cinco por correo. Si coinciden los nombres, acuda a recepción."],
+    hi: ["मुझे अनुमति है। इस ईमेल को सत्यापित करने वाला व्यक्ति परिवार के सभी टोकन देख और संभाल सकता है।", "एक नाम पर एक और एक ईमेल पर पाँच टोकन। नाम समान हों तो रिसेप्शन से मिलें।"],
+  }[locale];
+  const emailConsent = {
+    zh: "注册即表示您同意 QueueLess 使用您的邮箱和就诊信息管理排队，详情请参阅",
+    vi: "Khi đăng ký, bạn đồng ý để QueueLess xử lý email và thông tin lượt khám nhằm quản lý hàng đợi theo",
+    en: "By registering, you agree that QueueLess may process your email and visit details to manage the queue as described in the",
+    es: "Al registrarte, aceptas que QueueLess trate tu correo y los datos de tu visita para gestionar la cola según la",
+    fr: "En vous inscrivant, vous acceptez que QueueLess traite votre e-mail et les données de visite pour gérer la file selon la",
+    hi: "पंजीकरण करके आप कतार प्रबंधन के लिए अपने ईमेल और विज़िट विवरण के उपयोग की सहमति देते हैं। देखें:",
+  };
+  const copy = guide[locale];
+  const family = familyCopy[locale];
+  const [mode,setMode] = useState<"single"|"member"|"visits">("single");
+  const [consent,setConsent] = useState(false);
+
+  const hydrated = useHydrated();
+  const patient = usePatientSession();
+  const [checkedPatient, setCheckedPatient] = useState<typeof patient>(null);
+  const verifiedPhone = patient && checkedPatient === patient ? patient.phone : "";
+  const emailOnly = mailboxMode && verifiedPhone.startsWith("em_");
 
   const [name, setName] = useState("");
   const [age, setAge] = useState("");
   const [department, setDepartment] = useState("");
-  const [priority, setPriority] = useState("regular");
+  const [known, setKnown] = useState(false);
+  const [active, setActive] = useState<string[] | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const resolved = known ? department : "general";
+  const ready = active && (known ? active.length > 0 : active.includes("general"));
+  useEffect(() => {
+    if (!verifiedPhone) return;
+    const controller = new AbortController();
+    void patientFetch("/departments", { signal: controller.signal, cache: "no-store" })
+      .then(r => r.ok ? r.json() : [])
+      .then(data => {
+        if (controller.signal.aborted) return;
+        const choices = outpatient.filter(code => Array.isArray(data) && data.some(d => d?.code === code && d.is_active === true));
+        setActive(choices);
+        setDepartment(old => choices.includes(old) ? old : "");
+      }).catch(() => { if (!controller.signal.aborted) setActive([]); });
+    return () => controller.abort();
+  }, [verifiedPhone, refresh]);
   const [symptoms, setSymptoms] = useState("");
 
   const [errors, setErrors] = useState<{
@@ -29,27 +103,50 @@ export default function RegisterPage() {
     department?: string;
   }>({});
 
+  const submitting = useRef(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [serverError, setServerError] = useState("");
+  const [netFailure, setNetFailure] = useState<FailureState | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const ageInputRef = useRef<HTMLInputElement | null>(null);
+  const departmentInputRef = useRef<HTMLSelectElement | null>(null);
 
   // --------------------------------------------------
-  // CHECK MOBILE VERIFICATION
+  // CHECK PATIENT SESSION
   // --------------------------------------------------
 
   useEffect(() => {
-    const phoneVerified =
-      sessionStorage.getItem("phoneVerified");
-
-    const phone =
-      sessionStorage.getItem("verifiedPhone");
-
-    if (phoneVerified !== "true" || !phone) {
-      router.replace("/verify");
+    if (!hydrated) return;
+    const code = new URLSearchParams(window.location.search).get("department");
+    const selected = code && outpatient.includes(code) ? code : "";
+    if (!patient) {
+      router.replace(selected ? "/verify?department=" + selected : "/verify");
       return;
     }
 
-    setVerifiedPhone(phone);
-  }, [router]);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("visits") === "1" || params.get("member") === "1") {
+      setMode(params.has("visits") ? "visits" : "member");
+      setCheckedPatient(patient);
+      return;
+    }
+    let cancelled = false;
+    void patientLandingRoute(patient.phone).then((route) => {
+      if (cancelled || getPatientSession() !== patient) return;
+      if (route === "/register?visits=1") {
+        setMode("visits");
+        setCheckedPatient(patient);
+        return;
+      }
+      if (route !== "/register") {
+        router.replace(route);
+        return;
+      }
+      if (selected) { setDepartment(selected); setKnown(true); }
+      setCheckedPatient(patient);
+    });
+    return () => { cancelled = true; };
+  }, [hydrated, patient, router]);
 
   // --------------------------------------------------
   // VALIDATION
@@ -69,19 +166,32 @@ export default function RegisterPage() {
     if (!age) {
       newErrors.age = t("register.errorAge");
     } else if (
+      !/^\d+$/.test(age.trim()) ||
       Number(age) < 1 ||
       Number(age) > 120
     ) {
+      // Digits only: Number() alone let "1.5"/"1e2"/"0x1e" through and
+      // "abc" as NaN (both comparisons false), but the API contract is
+      // `age: int` (backend/schemas/patient.py) so those 422'd late.
       newErrors.age = t("register.errorAgeValid");
     }
 
-    if (!department) {
+    if (!active?.includes(resolved)) {
       newErrors.department = t("register.errorDepartment");
     }
 
     setErrors(newErrors);
 
-    return Object.keys(newErrors).length === 0;
+    const valid = Object.keys(newErrors).length === 0;
+    if (!valid) {
+      // Move focus to the first invalid field so a keyboard/screen-reader user
+      // is placed where the error is instead of staying on the submit button
+      // (the inline role="alert" still announces the messages).
+      if (newErrors.name) nameInputRef.current?.focus();
+      else if (newErrors.age) ageInputRef.current?.focus();
+      else if (newErrors.department) departmentInputRef.current?.focus();
+    }
+    return valid;
   };
 
   // --------------------------------------------------
@@ -93,6 +203,8 @@ export default function RegisterPage() {
   ) => {
     e.preventDefault();
 
+    if ((mode === "member" && !consent) || !ready || submitting.current || !verifiedPhone || getPatientSession() !== patient) return;
+
     const isValid = validateForm();
 
     if (!isValid) {
@@ -100,8 +212,24 @@ export default function RegisterPage() {
     }
 
     setServerError("");
+    setNetFailure(null);
+    submitting.current = true;
     setIsSubmitting(true);
 
+    // A timeout can occur *after* commit. Reconcile once without replaying the POST.
+    async function recoverTicket() {
+      if (!patient || patient !== getPatientSession()) return false;
+      try {
+        const res = await patientFetch('/patients/mine/active', {cache:'no-store'});
+        const rows = res.ok ? await res.json() : null;
+        if (!Array.isArray(rows) || getPatientSession() !== patient) return false;
+        const matches = rows.filter(row => row?.name === name.trim() && row.age === Number(age)
+          && row.department === resolved && Number.isSafeInteger(row.id) && row.id > 0);
+        if (matches.length !== 1) return false;
+        router.replace('/queue/' + matches[0].id);
+        return true;
+      } catch { return false; }
+    }
     try {
       const response = await patientFetch("/patients", {
         method: "POST",
@@ -113,24 +241,32 @@ export default function RegisterPage() {
         body: JSON.stringify({
           name: name.trim(),
           age: Number(age),
-          phone: verifiedPhone,
-          department: department,
-          priority: priority,
-          symptoms: symptoms.trim() || null,
+          ...(emailOnly ? {} : { phone: verifiedPhone }),
+          additional_member: mode === "member" && consent,
+          department: resolved,
+          symptoms: symptoms.replace(/\s+/g, " ").trim() || null,
         }),
       });
 
       const data =
         await response.json().catch(() => null);
 
+      const current = getPatientSession();
+      if (current !== patient && (current || response.status !== 401)) return;
       if (!response.ok) {
         if (response.status === 401) {
           // The OTP session expired — verify again, then come back.
           clearPatientSession();
-          router.replace(`/verify?phone=${verifiedPhone}`);
+          if (!emailOnly) try { sessionStorage.setItem("pendingVerifyPhone", verifiedPhone); } catch { /* Enter it again. */ }
+          router.replace(known ? `/verify?department=${department}` : "/verify");
           return;
         }
 
+        if (response.status === 422) {
+          setRefresh(v => v + 1);
+          setServerError(copy.unavailable);
+          return;
+        }
         const detail = data?.detail;
 
         // 409: this mobile number already holds a live token.
@@ -140,34 +276,45 @@ export default function RegisterPage() {
           typeof detail === "object" &&
           typeof detail.patient_id === "number"
         ) {
-          sessionStorage.setItem("phoneVerified", "true");
-          sessionStorage.setItem("verifiedPhone", verifiedPhone);
           router.push(`/queue/${detail.patient_id}`);
           return;
         }
 
-        throw new Error(
-          typeof detail === "string"
-            ? detail
-            : t("register.errorGeneric")
-        );
+        if (response.status === 409) {
+          setServerError(emailOnly ? conflict : family[3]);
+          return;
+        }
+        if (response.status >= 500 && await recoverTicket()) return;
+        throw new Error(t(registerErrorKey(response.status)));
       }
 
+      if (!Number.isSafeInteger(data?.id) || data.id <= 0 || data.phone !== verifiedPhone) {
+        if (await recoverTicket()) return;
+        throw new Error(t("register.errorGeneric"));
+      }
       router.push(`/queue/${data.id}`);
 
     } catch (error) {
+      // Transport/timeout failures get the shared state card with Retry; real
+      // server rejections keep their specific localized message below.
+      if (isTransportFailure(error)) {
+        if (await recoverTicket() || getPatientSession() !== patient) return;
+        const mapped = classifyFailure(error, "register.errorGeneric");
+        if (mapped) {
+          setNetFailure(mapped);
+          setServerError("");
+          return;
+        }
+      }
       console.error(
         "Registration error:",
         error
       );
 
-      setServerError(
-        error instanceof Error && error.message
-          ? error.message
-          : t("register.errorGeneric")
-      );
+      setServerError(registerErrorMessage(error, t));
 
     } finally {
+      submitting.current = false;
       setIsSubmitting(false);
     }
   };
@@ -176,87 +323,68 @@ export default function RegisterPage() {
   // PAGE
   // --------------------------------------------------
 
+  if (mode === "visits" && verifiedPhone) return <main id="main" className="mx-auto min-h-screen max-w-2xl px-4 py-6"><FamilyVisits /></main>;
+  if (!verifiedPhone) return (
+    <main id="main" className="p-6">
+      <h1 className="text-xl font-bold">{t("register.title")}</h1>
+      <p role="status">{t("common.loading")}</p>
+    </main>
+  );
+
   return (
-    <main className="min-h-screen bg-[#f6f9fc] px-6 py-10">
-
-      <div className="mx-auto max-w-3xl">
-
-        {/* HEADER */}
-
-        <div className="mb-8">
-
-          <p className="text-sm font-bold uppercase tracking-widest text-blue-600">
-            QUEUELESS
-          </p>
-
-          <h1 className="mt-2 text-4xl font-extrabold tracking-tight text-slate-950">
-            {t("register.title")}
-          </h1>
-
-          <p className="mt-3 text-sm font-medium text-slate-600">
-            {t("register.subtitle")}
-          </p>
-
-          <div className="mt-4">
-            <LanguageSwitcher />
-          </div>
-
+    <>
+      <SkipLink />
+      <main id="main" className="min-h-screen bg-canvas px-3 py-4 text-ink sm:px-6 sm:py-7">
+      <div className="mx-auto max-w-2xl">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{mode === "member" ? family[1] : t("register.title")}</h1>
+          <LanguageSwitcher />
         </div>
-
-        {/* REGISTRATION CARD */}
-
-        <div className="overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-xl shadow-slate-200/50">
-
-          {/* VERIFIED MOBILE */}
-
-          <div className="border-b border-slate-100 bg-emerald-50 px-6 py-5 sm:px-8">
-
-            <div className="flex items-center gap-3">
-
-              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
-                ✓
-              </div>
-
-              <div>
-
-                <p className="text-xs font-bold uppercase tracking-wider text-emerald-600">
-                  {t("register.verified")}
-                </p>
-
-                <p className="mt-1 text-sm font-semibold text-slate-800">
-                  +91 {verifiedPhone}
-                </p>
-
-              </div>
-
-            </div>
-
+        {mode === "single" && <VisitHistory/>}
+        {mode === "member" && <a className="mb-3 inline-flex min-h-11 items-center font-semibold text-blue-700 underline" href="/register?visits=1">← {family[0]}</a>}
+        <p className="mb-4 flex gap-3 rounded-xl border-l-4 border-danger bg-surface px-4 py-3 text-sm leading-6"><HeartPulse aria-hidden className="mt-0.5 shrink-0 text-danger" size={21} />{copy.urgent}</p>
+        <div className="access-panel rounded-2xl border border-border bg-surface">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-t-2xl border-b border-success-border bg-success-surface px-4 py-4 text-sm sm:px-6">
+            <BadgeCheck aria-hidden size={20} className="text-success" />
+            {emailOnly ? <span>{{ vi: "Email đã xác minh", en: "Email verified", es: "Correo verificado", fr: "E-mail vérifié", zh: "邮箱已验证", hi: "ईमेल सत्यापित" }[locale]}</span> : <>
+            <span>{t("register.verified")}</span>
+            <strong className="tabular-nums">{displayPhone(verifiedPhone, true)}</strong>
+            </>}
           </div>
-
           {/* FORM — noValidate keeps the styled bilingual inline errors as the
               single feedback channel (the number input's native min/max bubble
               would otherwise pre-empt them in the browser's language). */}
 
+          {!mailboxMode && verifiedPhone && <EmailVerification key={verifiedPhone} />}
           <form
+            id="register-form"
             onSubmit={handleSubmit}
             noValidate
-            className="space-y-6 p-6 sm:p-8"
+            className="space-y-5 p-4 sm:p-6"
           >
 
-            {/* NAME */}
+            {mode === "member" && <label className="flex items-start gap-3 rounded-xl bg-canvas p-3 text-sm leading-6">
+              <input required type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} className="mt-1 size-5 shrink-0" />{emailOnly ? permission : family[2]}
+            </label>}
+            <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
 
             <div>
 
               <label
                 htmlFor="name"
-                className="mb-2 block text-sm font-bold text-slate-900"
+                className="mb-2 block text-sm font-bold text-ink"
               >
                 {t("register.nameLabel")}
               </label>
 
               <input
+                ref={nameInputRef}
                 id="name"
+                name="name"
+                aria-invalid={Boolean(errors.name)}
+                aria-describedby={errors.name ? "name-error" : undefined}
                 type="text"
+                maxLength={120}
                 value={name}
                 onChange={(e) =>
                   setName(e.target.value)
@@ -264,13 +392,17 @@ export default function RegisterPage() {
                 placeholder={t("register.namePlaceholder")}
                 className={`w-full rounded-xl border ${
                   errors.name
-                    ? "border-red-400"
-                    : "border-slate-200"
-                } bg-white px-4 py-3 text-sm font-semibold text-slate-900 placeholder:text-slate-500 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
+                    ? "border-rose-400"
+                    : "border-border"
+                } bg-surface px-4 py-3 text-base font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
               />
 
               {errors.name && (
-                <p className="mt-1.5 text-xs font-semibold text-red-600">
+                <p
+                  id="name-error"
+                  role="alert"
+                  className="mt-1.5 text-xs font-semibold text-rose-600"
+                >
                   {errors.name}
                 </p>
               )}
@@ -283,16 +415,20 @@ export default function RegisterPage() {
 
               <label
                 htmlFor="age"
-                className="mb-2 block text-sm font-bold text-slate-900"
+                className="mb-2 block text-sm font-bold text-ink"
               >
                 {t("register.ageLabel")}
               </label>
 
               <input
+                ref={ageInputRef}
                 id="age"
-                type="number"
-                min="1"
-                max="120"
+                name="age"
+                aria-invalid={Boolean(errors.age)}
+                aria-describedby={errors.age ? "age-error" : undefined}
+                type="text"
+                maxLength={3}
+                inputMode="numeric"
                 value={age}
                 onChange={(e) =>
                   setAge(e.target.value)
@@ -300,168 +436,78 @@ export default function RegisterPage() {
                 placeholder={t("register.agePlaceholder")}
                 className={`w-full rounded-xl border ${
                   errors.age
-                    ? "border-red-400"
-                    : "border-slate-200"
-                } bg-white px-4 py-3 text-sm font-semibold text-slate-900 placeholder:text-slate-500 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
+                    ? "border-rose-400"
+                    : "border-border"
+                } bg-surface px-4 py-3 text-base font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
               />
 
               {errors.age && (
-                <p className="mt-1.5 text-xs font-semibold text-red-600">
+                <p
+                  id="age-error"
+                  role="alert"
+                  className="mt-1.5 text-xs font-semibold text-rose-600"
+                >
                   {errors.age}
                 </p>
               )}
 
             </div>
 
-            {/* DEPARTMENT */}
-
-            <div>
-
-              <label
-                htmlFor="department"
-                className="mb-2 block text-sm font-bold text-slate-900"
-              >
-                {t("register.departmentLabel")}
-              </label>
-
-              <select
-                id="department"
-                value={department}
-                onChange={(e) =>
-                  setDepartment(e.target.value)
-                }
-                className={`w-full rounded-xl border ${
-                  errors.department
-                    ? "border-red-400"
-                    : "border-slate-200"
-                } bg-white px-4 py-3 text-sm font-semibold text-slate-900 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100`}
-              >
-
-                <option value="">
-                  {t("register.departmentPlaceholder")}
-                </option>
-
-                <option value="general">
-                  {t("dept.general")}
-                </option>
-
-                <option value="dental">
-                  {t("dept.dental")}
-                </option>
-
-                <option value="cardiology">
-                  {t("dept.cardiology")}
-                </option>
-
-                <option value="gastro">
-                  {t("dept.gastro")}
-                </option>
-
-                <option value="orthopedics">
-                  {t("dept.orthopedics")}
-                </option>
-
-                <option value="neurology">
-                  {t("dept.neurology")}
-                </option>
-
-                <option value="emergency">
-                  {t("dept.emergency")}
-                </option>
-
-                <option value="surgery">
-                  {t("dept.surgery")}
-                </option>
-
-                <option value="general_medicine">
-                  {t("dept.general_medicine")}
-                </option>
-
-                <option value="icu">
-                  {t("dept.icu")}
-                </option>
-
-              </select>
-
-              {errors.department && (
-                <p className="mt-1.5 text-xs font-medium text-red-500">
-                  {errors.department}
-                </p>
+            </div>
+            <fieldset disabled={isSubmitting} className="min-w-0">
+              <legend className="mb-2 font-bold">{copy.route}</legend>
+              {[false, true].map(specific => (
+                <label key={String(specific)} className="mb-2 flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-border p-3 text-sm has-checked:border-info has-checked:bg-canvas">
+                  <input className="mt-1 shrink-0 accent-blue-700" type="radio" name="path" value={specific ? "known" : "unsure"} checked={specific === known}
+                    onChange={() => { setKnown(specific); setErrors(prev => ({ ...prev, department: undefined })); setServerError(""); }} />
+                  <span className="font-semibold">{specific ? copy.known : copy.unsure}
+                    {!specific && !known && active?.includes("general") && <span className="mt-1 block font-normal leading-5 text-ink-muted">{copy.explain}</span>}
+                  </span>
+                </label>
+              ))}
+              {!active ? <p role="status">{t("common.loading")}</p> : !ready ? (
+                <div role="status" className="text-sm">
+                  {copy.unavailable}
+                  <button className="focus-ring min-h-11 px-2 font-bold text-info" type="button" onClick={() => { setActive(null); setRefresh(v => v + 1); }}>{t("common.retry")}</button>
+                  <ReceptionLink />
+                </div>
+              ) : known && (
+                <div className="mt-4">
+                  <label className="mb-2 block text-sm font-semibold" htmlFor="department">{t("register.departmentLabel")}</label>
+                  <select className="focus-ring min-h-12 w-full rounded-xl border border-border-strong bg-surface px-3 text-base text-ink" ref={departmentInputRef} id="department" name="department" required value={department}
+                    aria-invalid={!!errors.department} aria-describedby={errors.department ? "department-error" : undefined}
+                    onChange={e => { setDepartment(e.target.value); setErrors(prev => ({ ...prev, department: undefined })); }}>
+                    <option value="">{t("register.departmentPlaceholder")}</option>
+                    {active.map(code => <option key={code} value={code}>{t(DEPARTMENT_KEYS[code])}</option>)}
+                  </select>
+                  {errors.department && <p id="department-error" role="alert" className="mt-2 text-sm text-danger">{errors.department}</p>}
+                </div>
               )}
-
-            </div>
-
-            {/* PRIORITY */}
-
-            <div>
-
-              <label
-                htmlFor="priority"
-                className="mb-2 block text-sm font-bold text-slate-900"
-              >
-                {t("register.priorityLabel")}
-              </label>
-
-              <select
-                id="priority"
-                value={priority}
-                onChange={(e) =>
-                  setPriority(e.target.value)
-                }
-                className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
-              >
-
-                <option value="regular">
-                  {t("priority.regular")}
-                </option>
-
-                <option value="emergency">
-                  {t("priority.emergency")}
-                </option>
-
-                <option value="elderly">
-                  {t("priority.elderly")}
-                </option>
-
-                <option value="pregnant">
-                  {t("priority.pregnant")}
-                </option>
-
-                <option value="follow_up">
-                  {t("priority.follow_up")}
-                </option>
-
-              </select>
-
-              <p className="mt-2 text-xs font-medium leading-5 text-slate-600">
-                {t("register.priorityNote")}
-              </p>
-
-            </div>
-
-            {/* SYMPTOMS */}
+            </fieldset>
 
             <div>
 
               <label
                 htmlFor="symptoms"
-                className="mb-2 block text-sm font-bold text-slate-900"
+                className="mb-2 block text-sm font-bold text-ink"
               >
-                {t("register.symptomsLabel")}
-                <span className="ml-1 font-semibold text-slate-500">
+                {copy.reason}
+                <span className="ml-1 font-semibold text-ink-subtle">
                   {t("register.optional")}
                 </span>
               </label>
 
               <textarea
                 id="symptoms"
+                name="symptoms"
+                maxLength={1000}
                 value={symptoms}
                 onChange={(e) =>
                   setSymptoms(e.target.value)
                 }
-                rows={4}
+                rows={2}
                 placeholder={t("register.symptomsPlaceholder")}
-                className="w-full resize-none rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-semibold text-slate-900 placeholder:text-slate-500 outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
+                className="w-full resize-y rounded-xl border border-border bg-surface px-4 py-3 text-base font-semibold text-ink placeholder:text-ink-subtle outline-none transition focus:border-blue-500 focus:ring-4 focus:ring-blue-100"
               />
 
             </div>
@@ -469,58 +515,82 @@ export default function RegisterPage() {
             {/* SERVER ERROR */}
 
             {serverError && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+              <div
+                className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3"
+                role="alert"
+                aria-live="polite"
+              >
 
-                <p className="text-sm font-medium text-red-600">
+                <p className="text-sm font-medium text-rose-700">
                   {serverError}
                 </p>
 
               </div>
             )}
 
-            {/* SUBMIT */}
+            {netFailure && (
+              <div
+                className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left"
+                role="alert"
+                aria-live="polite"
+              >
+                <p className="text-sm font-bold text-rose-700">
+                  {failureText(netFailure, t).title}
+                </p>
+                <p className="mt-1 text-xs font-medium text-rose-700">
+                  {failureText(netFailure, t).body}
+                </p>
+                <a className="inline-flex min-h-11 items-center font-bold underline" href="/register?visits=1">{family[0]}</a>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => {
+                      setNetFailure(null);
+                      const form = document.getElementById(
+                        "register-form"
+                      ) as HTMLFormElement | null;
+                      form?.requestSubmit();
+                    }}
+                    className="min-h-11 rounded-lg bg-rose-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {t("common.retry")}
+                  </button>
+                  <Link
+                    href="/verify"
+                    className="inline-flex min-h-11 items-center rounded-lg border border-rose-300 bg-surface px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    {t("verify.changeNumber")}
+                  </Link>
+                </div>
+              </div>
+            )}
 
-            <button
-              type="submit"
-              disabled={
-                isSubmitting || !verifiedPhone
-              }
-              className="w-full rounded-xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white transition hover:bg-blue-700 focus:outline-none focus:ring-4 focus:ring-blue-200 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-
-              {isSubmitting
-                ? t("register.submitting")
-                : t("register.submit")}
-
+            <p className="flex gap-2 border-t border-border pt-4 text-sm leading-6 text-ink-muted"><ClipboardCheck size={19} aria-hidden className="mt-0.5 shrink-0" />{copy.policy}</p>
+            <button type="submit" disabled={isSubmitting || !verifiedPhone || !ready || (mode === "member" && !consent)} className={primaryAction + " disabled:opacity-60"}>
+              {isSubmitting ? t("register.submitting") : t("register.submit")}
+              {!isSubmitting && active?.includes(resolved) && <span>· {t(DEPARTMENT_KEYS[resolved])}</span>}
             </button>
-
-            <p className="text-center text-xs font-medium text-slate-600">
-              {t("register.linkNote")}
-            </p>
-
             {/* DPDP consent notice: registering is the consent act. */}
-            <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-center text-xs leading-5 text-slate-600">
-              {t("register.consent")}{" "}
-              <a
+            <p className="rounded-xl border border-border bg-canvas px-4 py-3 text-center text-xs leading-5 text-ink-muted">
+              {emailOnly ? emailConsent[locale] : t("register.consent")}{" "}
+              <Link
                 href="/privacy"
-                className="font-bold text-blue-600 underline hover:text-blue-700"
+                className="inline-flex min-h-6 items-center font-bold text-blue-600 underline hover:text-blue-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
                 {t("register.consentLink")}
-              </a>
+              </Link>
             </p>
 
           </form>
 
         </div>
 
-        {/* FOOTER */}
-
-        <div className="mt-5 text-center text-xs font-medium text-slate-500">
-          {t("register.security")}
-        </div>
+        <ReceptionLink />
 
       </div>
 
-    </main>
+      </main>
+    </>
   );
 }

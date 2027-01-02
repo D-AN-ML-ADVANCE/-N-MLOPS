@@ -1,19 +1,9 @@
+import SessionBar from "@/components/SessionBar";
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import RoomAlerts from "@/components/RoomAlerts";
 import { LanguageProvider } from "@/lib/i18n";
 import "./globals.css";
-
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://queueless-web-4i0a.onrender.com";
+import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -24,6 +14,13 @@ export const metadata: Metadata = {
   description:
     "Real-time OPD queues, priority-aware digital tokens, and live wait times for hospital outpatients.",
   applicationName: "QueueLess",
+  // Home canonical. Next replaces (does not deep-merge) `alternates`, so every
+  // other route declares its own canonical in its segment layout and never
+  // inherits this one (app/not-found.tsx is the one exception; robots.txt
+  // already keeps error URLs out of crawl paths).
+  alternates: {
+    canonical: "/",
+  },
   openGraph: {
     title: "QueueLess — Smart Hospital Queue & OPD Flow",
     description:
@@ -40,15 +37,20 @@ export const metadata: Metadata = {
   },
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+// No inline color-scheme here: globals.css declares `color-scheme` on :root
+// for light and dark, so pinning it inline would lock every route to light.
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
-      lang="en"
-      style={{ colorScheme: "light" }}
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      lang="en" suppressHydrationWarning
+      className="h-full antialiased"
     >
+      <head>
+        {/* Resolve before paint on static exports; never interpolate user input. */}
+        <script dangerouslySetInnerHTML={{ __html: `(function(){var r=document.documentElement,p;try{p=localStorage.getItem('ql.theme')}catch{}if(p!=='dark'&&p!=='light')p='system';r.dataset.preference=p;r.dataset.theme=p==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p})()` }} />
+      </head>
       <body className="min-h-full flex flex-col">
-        <LanguageProvider>{children}</LanguageProvider>
+        <LanguageProvider><SessionBar /><RoomAlerts />{children}</LanguageProvider>
       </body>
     </html>
   );

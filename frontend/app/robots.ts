@@ -1,9 +1,8 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site";
 
 // Required for `output: export` (Cloudflare Pages builds).
 export const dynamic = "force-static";
-
-const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://queueless-web-4i0a.onrender.com";
 
 export default function robots(): MetadataRoute.Robots {
   return {
@@ -13,7 +12,7 @@ export default function robots(): MetadataRoute.Robots {
         allow: "/",
         // Patient identity (OTP/token flows) and staff portals should not be
         // indexed; the public transparency pages are the SEO surface.
-        disallow: ["/queue/", "/verify", "/register", "/doctor", "/hospital", "/admin", "/login"],
+        disallow: ["/queue/", "/verify", "/register", "/doctor", "/hospital", "/admin", "/login", "/journey", "/reception"],
       },
     ],
     sitemap: `${SITE_URL}/sitemap.xml`,

@@ -372,21 +372,15 @@ def test_demo_overview_reports_missing_dataset(client, db):
     }
 
 
-def test_patient_registration_accepts_imported_services(imported):
-    """Every imported service is a department patients can register into."""
+def test_imported_inpatient_services_are_not_outpatient_choices(imported):
+    """Import keeps the units for reporting, not self-service booking."""
     from pydantic import ValidationError
 
     from schemas.patient import PatientCreate
 
     for service in SERVICES:
-        payload = PatientCreate(
-            name="Demo Patient",
-            age=35,
-            phone="9000000000",
-            department=service,
-            priority="regular",
-        )
-        assert payload.department.value == service
+        with pytest.raises(ValidationError):
+            PatientCreate(name="Demo Patient", age=35, phone="9000000000", department=service)
 
     with pytest.raises(ValidationError):
         PatientCreate(
@@ -398,8 +392,8 @@ def test_patient_registration_accepts_imported_services(imported):
         )
 
 
-def test_registration_works_for_an_imported_department(client, db):
-    """A patient can take a token in a department the importer created."""
+def test_registration_denies_imported_icu(client, db):
+    """Even an active ICU is not a walk-in OPD."""
     department = Department(
         code="icu",
         name="Intensive Care Unit",
@@ -421,9 +415,8 @@ def test_registration_works_for_an_imported_department(client, db):
             },
             headers=patient_headers(client, "9222222222"),
         )
-        assert response.status_code == 201, response.text
-        assert response.json()["department"] == "icu"
-        assert response.json()["token_number"] == 1
+        assert response.status_code == 422
+        assert not db.query(Patient).filter(Patient.department == "icu").count()
     finally:
         db.query(Patient).filter(Patient.department == "icu").delete()
         db.query(Department).filter(Department.code == "icu").delete()
@@ -443,4 +436,303 @@ def test_registration_rejects_a_department_that_is_not_imported(client):
         headers=patient_headers(client, "9222222223"),
     )
     assert response.status_code == 422
-    assert "not available" in response.json()["detail"]
+    assert response.json()["detail"][0]["loc"][-1] == "department"
+
+
+# ---------------------------------------------------------------------------
+# Lane DEMO-DEPLOY additions: CSV error handling, retention, bench,
+# env/render/requirements contracts. These avoid the shared ``client``
+# fixture so they also pass where the ASGI client is unavailable.
+# ---------------------------------------------------------------------------
+
+_PATIENT_ROW = {
+    "patient_id": "1", "name": "Asha", "age": "30",
+    "arrival_date": "2025-01-01", "departure_date": "2025-01-02",
+    "service": "emergency", "satisfaction": "80",
+}
+
+
+def test_validate_patients_rejects_non_integer_satisfaction():
+    row = {**_PATIENT_ROW, "satisfaction": "eighty"}
+    with pytest.raises(importer.DemoDataError, match="satisfaction"):
+        importer.validate_patients([row])
+
+
+def test_validate_patients_accepts_blank_satisfaction():
+    visits = importer.validate_patients([{**_PATIENT_ROW, "satisfaction": ""}])
+    assert visits[0]["satisfaction"] is None
+
+
+def test_validate_weekly_rejects_nonpositive_week():
+    row = {
+        "week": "0", "month": "1", "service": "icu", "available_beds": "1",
+        "patients_request": "1", "patients_admitted": "1", "patients_refused": "0",
+        "patient_satisfaction": "50", "staff_morale": "50", "event": "none",
+    }
+    with pytest.raises(importer.DemoDataError, match="week 0"):
+        importer.validate_weekly([row])
+
+
+def test_load_rows_rejects_missing_column_and_extra_fields(tmp_path):
+    missing = tmp_path / "patients.csv"
+    missing.write_text("patient_id,name\n1,Asha\n", encoding="utf-8")
+    with pytest.raises(importer.DemoDataError, match="missing column"):
+        importer._load_rows(missing)  # noqa: SLF001 - contract under test
+
+    extra = tmp_path / "patients.csv"
+    extra.write_text(
+        "patient_id,name,age,arrival_date,departure_date,service,satisfaction\n"
+        "1,Asha,30,2025-01-01,2025-01-02,emergency,80,EXTRA\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(importer.DemoDataError, match="extra field"):
+        importer._load_rows(extra)  # noqa: SLF001
+
+
+def test_resolve_schedule_rejects_duplicate_and_bad_week():
+    staff = [{"staff_ref": "S1", "name": "Nurse A", "role": "nurse", "service": "icu"}]
+    base = {"staff_name": "Nurse A", "week": "1", "role": "nurse", "service": "icu", "present": "1"}
+    with pytest.raises(importer.DemoDataError, match="duplicate shift"):
+        importer.resolve_schedule([base, dict(base)], staff)
+    with pytest.raises(importer.DemoDataError, match="week"):
+        importer.resolve_schedule([{**base, "week": "0"}], staff)
+    with pytest.raises(importer.DemoDataError, match="staff_name"):
+        importer.resolve_schedule([{**base, "staff_name": ""}], staff)
+
+
+def test_retention_purge_respects_env(db, monkeypatch):
+    """purge_expired_visits (in main, read-only here) honours PATIENT_RETENTION_DAYS."""
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    old = Patient(name="Old", age=40, phone="9000000991", department="general",
+                  token_number=1, status="completed", priority="regular",
+                  created_at=now - timedelta(days=100))
+    fresh = Patient(name="Fresh", age=40, phone="9000000992", department="general",
+                    token_number=2, status="completed", priority="regular",
+                    created_at=now - timedelta(days=1))
+    db.add_all([old, fresh])
+    db.commit()
+    try:
+        monkeypatch.setenv("PATIENT_RETENTION_DAYS", "90")
+        deleted = main.purge_expired_visits()
+        assert deleted >= 1
+        # The purge opens its own session on the app DB, so verify via a
+        # fresh session rather than the fixture session's identity map.
+        db.expunge_all()
+        phones = {p.phone for p in db.query(Patient).all()}
+        assert "9000000991" not in phones
+        assert "9000000992" in phones
+
+        monkeypatch.setenv("PATIENT_RETENTION_DAYS", "0")
+        older = Patient(name="Older", age=40, phone="9000000993", department="general",
+                        token_number=3, status="completed", priority="regular",
+                        created_at=now - timedelta(days=1000))
+        db.add(older)
+        db.commit()
+        assert main.purge_expired_visits() == 0
+        db.expunge_all()
+        assert "9000000993" in {p.phone for p in db.query(Patient).all()}
+    finally:
+        db.query(Patient).filter(Patient.phone.in_(["9000000991", "9000000992", "9000000993"])).delete(synchronize_session=False)
+        db.commit()
+
+
+def test_bench_measure_counts_timed_queries(monkeypatch):
+    import bench_queries
+
+    calls = {"n": 0}
+
+    def fake(db=None):
+        calls["n"] += 1
+
+    class _Session:
+        def expunge_all(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(bench_queries, "SessionLocal", _Session)
+    result = bench_queries.measure("fake", fake, iterations=3)
+    # 1 warm-up + 3 timed calls; reporting must reflect the timed phase only.
+    assert calls["n"] == 4
+    assert result["queries_total"] == 0  # fake emits no SQL; warm-up not counted
+
+    with pytest.raises(ValueError):
+        bench_queries.measure("fake", fake, iterations=0)
+
+
+def test_env_example_render_and_requirements_contracts():
+    backend = importer.Path(__file__).resolve().parents[1]
+    env_text = (backend / ".env.example").read_text(encoding="utf-8")
+    for var in ("AUTH_SECRET", "DATABASE_URL", "FRONTEND_ORIGINS", "OTP_DEBUG", "APP_ENV", "LOG_LEVEL",
+                "OTP_REQUEST_IP_LIMIT", "OTP_VERIFY_IP_LIMIT", "PATIENT_RETENTION_DAYS",
+                "TRUST_PROXY_HEADERS",
+                "ADMIN_NAME", "HOSPITAL_NAME", "STAFF_NAME"):
+        assert f"{var}=" in env_text, var
+    assert "OTP_DEBUG=false" in env_text
+
+    frontend_env = (backend.parent / "frontend" / ".env.local.example").read_text(encoding="utf-8")
+    assert "NEXT_PUBLIC_API_URL=" in frontend_env
+    assert "NEXT_PUBLIC_SITE_URL=" in frontend_env
+    assert "\nSTATIC_EXPORT=true" not in frontend_env
+
+    render = (backend.parent / "render.yaml").read_text(encoding="utf-8")
+    assert "healthCheckPath: /health" in render
+    for key in ("AUTH_SECRET", "OTP_DEBUG", "OTP_REQUEST_IP_LIMIT", "OTP_VERIFY_IP_LIMIT", "PATIENT_RETENTION_DAYS", "TRUST_PROXY_HEADERS", "APP_ENV", "ADMIN_PIN"):
+        assert f"key: {key}" in render, key
+    import yaml
+    doc = yaml.safe_load(render)
+    api = next(s for s in doc["services"] if s["name"] == "queueless-api")
+    assert api["healthCheckPath"] == "/health"
+    assert "--workers $WEB_CONCURRENCY" in api["startCommand"]
+    assert "--timeout-graceful-shutdown 30" in api["startCommand"]
+    assert "$PORT" in api["startCommand"]
+    api_env = {entry["key"]: entry for entry in api["envVars"]}
+    assert api_env["APP_ENV"]["value"] == "production"
+    workers, pool, overflow = (int(api_env[k]["value"]) for k in ("WEB_CONCURRENCY", "DB_POOL_SIZE", "DB_MAX_OVERFLOW"))
+    assert workers >= 2 and pool > 0 and overflow >= 0 and workers * (pool + overflow) <= 10
+    assert api_env["OTP_DEBUG"]["value"] == "false"
+    assert api_env["TRUST_PROXY_HEADERS"]["value"] == "true"
+    # Only admin bootstrap is a Render secret. Staff and manager PINs belong
+    # to individual database accounts, including after rotation.
+    assert api_env["ADMIN_PIN"].get("sync") is False
+    assert "value" not in api_env["ADMIN_PIN"]
+    assert {"STAFF_PIN", "HOSPITAL_PIN"}.isdisjoint(api_env)
+    web = next(s for s in doc["services"] if s["name"] == "queueless-web")
+    web_env = {entry["key"]: entry for entry in web["envVars"]}
+    assert web_env["NODE_VERSION"]["value"] == "22.24.0"
+
+    for name in ("requirements.txt", "requirements-dev.txt"):
+        lines = [l.strip() for l in (backend / name).read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#") and not l.startswith("-")]
+        assert lines, name
+        import re
+        for requirement in lines:
+            if requirement.startswith("Pillow @ "):
+                # Verify both the upstream revision and the downloaded archive.
+                assert re.fullmatch(
+                    r"Pillow @ https://github\.com/python-pillow/Pillow/archive/"
+                    r"f1d7ae17507a9131ee5f7599dd045a6ef4d40e08\.tar\.gz#sha256=[a-f0-9]{64}",
+                    requirement,
+                )
+                lock = (backend / "requirements-ci.txt").read_text(encoding="utf-8")
+                assert requirement in lock
+                assert "--hash=sha256:" + requirement.split("#sha256=")[1] in lock
+            else:
+                assert re.fullmatch(r"[A-Za-z0-9_.-]+==[A-Za-z0-9_.+-]+", requirement), (name, requirement)
+    req = (backend / "requirements.txt").read_text(encoding="utf-8")
+    for pkg in ("fastapi", "uvicorn", "SQLAlchemy", "pydantic", "psycopg2-binary", "PyJWT"):
+        assert pkg in req, pkg
+
+
+def test_fk_pragma_is_skipped_on_postgres_and_runs_on_sqlite():
+    """PRAGMA foreign_keys is SQLite-only; postgres branch must never emit it."""
+    from unittest.mock import MagicMock
+
+    def fake_session(dialect_name):
+        session = MagicMock()
+        session.get_bind.return_value.dialect.name = dialect_name
+        return session
+
+    pg = fake_session("postgresql")
+    assert importer.enable_sqlite_foreign_keys(pg) is False
+    pg.execute.assert_not_called()
+
+    lite = fake_session("sqlite")
+    assert importer.enable_sqlite_foreign_keys(lite) is True
+    assert "PRAGMA foreign_keys=ON" in str(lite.execute.call_args.args[0])
+
+
+def test_reset_calls_fk_guard_before_any_delete():
+    """reset_demo_dataset must run the dialect-guarded FK pragma first.
+
+    Behavioural spy (replaces the old literal-count test): the wrapped
+    helper records whether demo rows still exist at call time, proving it
+    ran before any delete, and the reset then completes with FKs on.
+    """
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(bind=engine)
+    session = sessionmaker(bind=engine, autoflush=False, autocommit=False)()
+    try:
+        session.add(DemoVisit(patient_ref="PAT-spy", name="Spy", age=30,
+                              arrival_date=date(2025, 1, 1), departure_date=date(2025, 1, 2),
+                              service="icu", satisfaction=90))
+        session.add(Department(code="icu", name="Intensive Care Unit",
+                               description="critical", is_active=True))
+        session.commit()
+
+        seen = {"visits_at_guard": None, "calls": 0}
+        real_guard = importer.enable_sqlite_foreign_keys
+
+        def spy(db):
+            seen["calls"] += 1
+            seen["visits_at_guard"] = db.query(DemoVisit).count()
+            return real_guard(db)
+
+        original = importer.enable_sqlite_foreign_keys
+        importer.enable_sqlite_foreign_keys = spy
+        try:
+            importer.reset_demo_dataset(session)
+        finally:
+            importer.enable_sqlite_foreign_keys = original
+
+        assert seen["calls"] == 1
+        assert seen["visits_at_guard"] == 1  # guard ran before deletes emptied the table
+        assert session.query(DemoVisit).count() == 0
+        assert session.query(Department).filter(Department.code == "icu").count() == 0
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_demo_guard_refuses_production_env(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    with pytest.raises(importer.DemoDataError, match="APP_ENV=production"):
+        importer.assert_demo_db_allowed()
+    # Explicit demo flag must NOT override production.
+    with pytest.raises(importer.DemoDataError, match="APP_ENV=production"):
+        importer.assert_demo_db_allowed(allow_demo_db=True)
+
+
+def test_demo_guard_production_like_urls(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "dev")
+    monkeypatch.delenv("QL_DEMO_ALLOW", raising=False)
+    assert importer._db_looks_production_like("postgresql+psycopg2://u:p@h/queueless_prod")
+    assert importer._db_looks_production_like("sqlite:////srv/app/backend/queueless.db")
+    assert not importer._db_looks_production_like("postgresql+psycopg2://u:p@h/demo_test")
+    assert not importer._db_looks_production_like("sqlite:////tmp/demo.db")
+    assert not importer._db_looks_production_like("sqlite:///:memory:")
+    with pytest.raises(importer.DemoDataError, match="production-like"):
+        importer.assert_demo_db_allowed(
+            url="postgresql+psycopg2://u:p@h/queueless_prod")
+    # Explicit flag is the only escape hatch (non-production).
+    importer.assert_demo_db_allowed(
+        allow_demo_db=True, url="postgresql+psycopg2://u:p@h/queueless_prod")
+    monkeypatch.setenv("QL_DEMO_ALLOW", "1")
+    importer.assert_demo_db_allowed(url="sqlite:////srv/app/queueless.db")
+
+
+def test_demo_guard_blocks_import_and_reset_entrypoints(monkeypatch):
+    """import_dataset/reset_demo_dataset refuse before touching data when
+    the process DATABASE_URL looks production-like; scratch DBs pass."""
+    from sqlalchemy.orm import sessionmaker
+    path_engine = create_engine("sqlite://")
+    Base.metadata.create_all(bind=path_engine)
+    session = sessionmaker(bind=path_engine, autoflush=False, autocommit=False)()
+    try:
+        monkeypatch.setattr(importer, "DATABASE_URL", "sqlite:////srv/app/queueless.db")
+        monkeypatch.setenv("APP_ENV", "dev")
+        monkeypatch.delenv("QL_DEMO_ALLOW", raising=False)
+        with pytest.raises(importer.DemoDataError, match="production-like"):
+            importer.import_dataset(session, seed_live=False)
+        with pytest.raises(importer.DemoDataError, match="production-like"):
+            importer.reset_demo_dataset(session)
+        monkeypatch.setattr(importer, "DATABASE_URL", "sqlite:////tmp/demo_scratch.db")
+        importer.assert_demo_db_allowed()  # scratch passes the guard itself
+    finally:
+        session.close()
+        path_engine.dispose()

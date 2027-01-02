@@ -1,37 +1,74 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import PhoneField, { FieldError, PhoneShell, ReceptionLink, primaryAction, usePhoneCountry } from "@/components/PhoneField";
+import { patientPhone } from "@/lib/phone";
 import { useI18n } from "@/lib/i18n";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
-import { getPatientSession, patientFetch } from "@/lib/auth";
+import SkipLink from "@/components/SkipLink";
+import { familyDestination, getPatientSession, patientFetch, patientLandingRoute } from "@/lib/auth";
+import {
+  classifyFailure,
+  failureFromStatus,
+  failureText,
+  type FailureState,
+} from "@/lib/fetch-state";
 
 export default function CheckTokenPage() {
+  return process.env.NEXT_PUBLIC_EMAIL_ONLY === "true" ? <MyTickets /> : <LegacyLookup />;
+}
+
+function MyTickets() {
   const router = useRouter();
   const { t } = useI18n();
+  useEffect(() => {
+    let active = true;
+    const session = getPatientSession();
+    if (!session) router.replace('/verify?next=/check-token');
+    else void patientLandingRoute(session.phone).then(route => {
+      if (active && session === getPatientSession()) router.replace(route === '/register' ? '/register?visits=1' : route);
+      else if (active) router.replace('/verify?next=/check-token');
+    });
+    return () => { active = false; };
+  }, [router]);
+  return <main role="status" className="p-6">{t("common.loading")}</main>;
+}
 
-  const [phone, setPhone] = useState("");
+function LegacyLookup() {
+  const router = useRouter();
+  const { t } = useI18n();
+  const { country, setCountry } = usePhoneCountry();
+
+  const [draft, setDraft] = useState("");
+  const phone = patientPhone(draft, country);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+  const [failure, setFailure] = useState<FailureState | null>(null);
   const [notFound, setNotFound] = useState(false);
 
-  const handleLookup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
+  function rememberPhone() {
+    try {
+      if (phone) sessionStorage.setItem("pendingVerifyPhone", phone);
+      else sessionStorage.removeItem("pendingVerifyPhone");
+    } catch { /* Verification can continue without a prefilled number. */ }
+  }
+
+  const runLookup = async (cleanPhone: string) => {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setError(false);
+    setFailure(null);
     setNotFound(false);
-
-    const cleanPhone = phone.trim();
-
-    if (!/^[0-9]{10}$/.test(cleanPhone)) {
-      setError(t("verify.errorPhone"));
-      return;
-    }
-
     setLoading(true);
 
     try {
-      const response = await patientFetch(`/patients/by-phone/${cleanPhone}`);
+      const response = await patientFetch(`/patients/by-phone/${encodeURIComponent(cleanPhone)}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
 
       if (response.status === 404) {
         setNotFound(true);
@@ -39,165 +76,130 @@ export default function CheckTokenPage() {
       }
 
       if (!response.ok) {
-        throw new Error(`Server returned status ${response.status}`);
+        setFailure(failureFromStatus(response.status, "verify.errorUnreachable"));
+        return;
       }
 
       const patient = await response.json();
+      if (controller.signal.aborted) return;
 
       const active = getPatientSession();
       const verifiedForThisPhone = Boolean(active && active.phone === cleanPhone);
 
-      // Remember the identity for the private dashboard.
-      sessionStorage.setItem("phoneVerified", "true");
-      sessionStorage.setItem("verifiedPhone", cleanPhone);
-
-      if (verifiedForThisPhone || !patient.requires_verification) {
-        router.push(`/queue/${patient.id}`);
+      if (!Number.isSafeInteger(patient?.id) || patient.id <= 0 || (patient.phone && patient.phone !== cleanPhone)) {
+        setNotFound(true);
+        return;
+      }
+      if (verifiedForThisPhone && !patient.requires_verification) {
+        const destination = await familyDestination(cleanPhone, `/queue/${patient.id}`);
+        if (!controller.signal.aborted && active === getPatientSession()) router.push(destination);
         return;
       }
 
       // A record exists, but this browser has not proven the number yet.
-      router.push(`/verify?phone=${cleanPhone}&next=/queue/${patient.id}`);
+      rememberPhone();
+      router.push(`/verify?next=/queue/${patient.id}`);
     } catch (err) {
-      console.error("Check token error:", err);
-      setError(t("verify.errorUnreachable"));
+      const mapped = classifyFailure(err, "verify.errorUnreachable");
+      if (!mapped) return;
+      setFailure(mapped);
     } finally {
+      request.current = null;
       setLoading(false);
     }
   };
 
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPhone = phone.trim();
+
+    if (!cleanPhone) {
+      setError(true);
+      input.current?.focus();
+      return;
+    }
+
+    await runLookup(cleanPhone);
+  };
+
   return (
-    <main className="min-h-screen bg-[#f8fafc] text-slate-900">
-      <header className="sticky top-0 z-50 border-b border-slate-200/70 bg-white/90 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-          <Link href="/" className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-lg font-black text-white shadow-lg shadow-blue-200">
-              Q
-            </div>
+    <>
+      <SkipLink />
+      <main id="main" className="access-shell min-h-screen bg-canvas">
+        <PhoneShell title={t("check.title")}>
+          <p className="-mt-3 mb-5 text-sm leading-6 text-ink-muted">{t("check.subtitle")}</p>
+          <form onSubmit={handleLookup} className="space-y-5" aria-busy={loading}>
             <div>
-              <p className="text-lg font-extrabold tracking-tight">QueueLess</p>
-              <p className="text-[10px] font-semibold uppercase tracking-widest text-slate-400">
-                {t("brand.tagline")}
-              </p>
-            </div>
-          </Link>
-
-          <div className="flex items-center gap-3">
-            <LanguageSwitcher />
-            <Link
-              href="/"
-              className="text-sm font-semibold text-slate-600 transition hover:text-blue-600"
-            >
-              {t("common.backHome")}
-            </Link>
-          </div>
-        </div>
-      </header>
-
-      <div className="mx-auto flex min-h-[80vh] max-w-md flex-col justify-center px-6 py-12">
-        <div className="rounded-3xl border border-slate-200 bg-white p-8 shadow-xl shadow-slate-200/50">
-          <div className="text-center">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-2xl text-blue-600">
-              🔍
-            </div>
-            <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
-              {t("check.kicker")}
-            </p>
-            <h1 className="mt-2 text-2xl font-black text-slate-950">
-              {t("check.title")}
-            </h1>
-            <p className="mt-2 text-sm text-slate-500">{t("check.subtitle")}</p>
-          </div>
-
-          <form onSubmit={handleLookup} className="mt-8 space-y-5">
-            <div>
-              <label
-                htmlFor="phone"
-                className="block text-xs font-bold uppercase tracking-wider text-slate-600"
-              >
-                {t("check.phoneLabel")}
-              </label>
-              <div className="relative mt-2">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-sm font-bold text-slate-700">
-                  +91
-                </div>
-                <input
-                  id="phone"
-                  type="tel"
-                  maxLength={10}
-                  value={phone}
-                  onChange={(e) => {
-                    setPhone(e.target.value.replace(/\D/g, ""));
-                    setError("");
-                    setNotFound(false);
-                  }}
-                  onKeyDown={(e) => {
-                    // Belt-and-suspenders: some browsers/embedded views skip
-                    // implicit form submission on Enter.
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      e.currentTarget.form?.requestSubmit();
-                    }
-                  }}
-                  placeholder="9876543210"
-                  className="w-full rounded-xl border border-slate-200 bg-white py-3.5 pl-14 pr-4 text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:border-blue-600 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100"
-                  disabled={loading}
-                  autoFocus
-                />
-              </div>
+              <PhoneField
+                country={country}
+                setCountry={setCountry}
+                inputRef={input}
+                invalid={error}
+                disabled={loading}
+                value={draft}
+                onChange={(value) => {
+                  setDraft(value);
+                  setError(false);
+                  setFailure(null);
+                  setNotFound(false);
+                }}
+              />
+              {error && <FieldError>{t("verify.errorPhone")}</FieldError>}
             </div>
 
             {notFound && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700">
+              <div role="status" className="text-sm leading-6 text-ink-muted">
                 <p>{t("check.notFound")}</p>
                 <Link
-                  href="/verify"
-                  className="mt-2 inline-block font-bold text-blue-600 underline hover:text-blue-700"
+                  href="/verify" onNavigate={rememberPhone}
+                  className="focus-ring inline-flex min-h-11 items-center font-bold text-info underline underline-offset-4"
                 >
                   {t("check.registerNow")}
                 </Link>
               </div>
             )}
 
-            {error && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 text-xs font-semibold text-rose-700">
-                <p>{error}</p>
+            {failure && (
+              <div role="alert" className="text-sm leading-6">
+                <p className="font-bold text-danger">{failureText(failure, t).title}</p>
+                <p className="text-ink-muted">{failureText(failure, t).body}</p>
               </div>
             )}
 
             <button
               type="submit"
-              disabled={loading || phone.length < 10}
-              className="w-full rounded-xl bg-blue-600 py-3.5 text-sm font-bold text-white shadow-lg shadow-blue-200 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={loading}
+              aria-live="polite"
+              className={primaryAction}
             >
               {loading ? (
                 <span className="flex items-center justify-center gap-2">
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  <span className="h-4 w-4 motion-safe:animate-spin rounded-full border-2 border-white border-t-transparent" />
                   {t("check.searching")}
                 </span>
               ) : (
-                t("check.submit")
+                t(failure ? "common.retry" : "check.submit")
               )}
             </button>
+            <p role="status" aria-live="polite" className="sr-only">
+              {loading ? t("check.searching") : ""}
+            </p>
           </form>
 
-          <div className="mt-8 border-t border-slate-100 pt-6 text-center">
-            <p className="text-xs font-medium text-slate-600">
+          {!notFound && <div className="mt-4 border-t border-border pt-3 text-center">
+            <p className="text-sm font-medium text-ink-muted">
               {t("check.newHere")}{" "}
               <Link
-                href="/verify"
-                className="font-bold text-blue-600 hover:underline"
+                href="/verify" onNavigate={rememberPhone}
+                className="focus-ring inline-flex min-h-11 items-center text-info font-bold underline underline-offset-4"
               >
                 {t("check.getNew")}
               </Link>
             </p>
-          </div>
-        </div>
-
-        <div className="mt-6 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-4 text-center text-xs text-slate-500">
-          {t("check.security")}
-        </div>
-      </div>
-    </main>
+          </div>}
+          <ReceptionLink />
+        </PhoneShell>
+      </main>
+    </>
   );
 }

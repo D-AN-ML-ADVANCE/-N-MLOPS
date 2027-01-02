@@ -1,0 +1,45 @@
+{
+  "schemaVersion": "mimosa-finding-history/v1",
+  "runId": "20261124T142410952Z-25380-a1161440122e",
+  "runStatus": "inconclusive",
+  "errors": [
+    "baseline-read:CLAUDE.md: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:package-lock.json: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:package.json: baseline_snapshot_unreadable: file is missing from task baseline",
+    "baseline-read:frontend/next-env.d.ts: baseline_snapshot_unreadable: file is missing from task baseline",
+    "supply-chain-check:.: spawnSync C:\\Program Files\\nodejs\\node.exe ETIMEDOUT",
+    "agent-check:.: stop_budget_exhausted: focused agent configuration check was not run before the gate budget"
+  ],
+  "target": ".",
+  "revision": null,
+  "diffHash": "841039486d6514acab986b5bff4c196b3c185faf149ef708a4aff86ec1237a05",
+  "rulesVersion": "unavailable",
+  "recordedAt": "2026-11-24T14:24:10.952Z",
+  "timing": {
+    "startedAt": "2026-11-24T14:24:07.890Z",
+    "completedAt": "2026-11-24T14:24:10.952Z",
+    "durationMs": 3062
+  },
+  "tokens": {
+    "input": 0,
+    "output": 0,
+    "total": 0,
+    "modelCalls": 0,
+    "measurement": "known-zero"
+  },
+  "findings": {
+    "total": 0,
+    "bySeverity": {},
+    "byStatus": {}
+  },
+  "coverage": {
+    "status": "partial",
+    "reasonCounts": {
+      "baseline_snapshot_unreadable": 4,
+      "stop_budget_exhausted": 1,
+      "project_check_failed": 6
+    }
+  },
+  "evidenceBoundary": "static_only",
+  "immutableReport": ".mimosa/reports/task-review-sess_58c42833-c29c-4ade-a969-978d626e9a34-20261124T142410952Z-25380-a1161440122e.json"
+}

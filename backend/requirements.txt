@@ -1,6 +1,16 @@
-fastapi>=0.115,<1.0
-uvicorn>=0.34,<1.0
-SQLAlchemy>=2.0,<3.0
-pydantic>=2.0,<3.0
-psycopg2-binary>=2.9,<3.0
-PyJWT>=2.8,<3.0
+fastapi==0.170.4
+starlette==1.11.2
+uvicorn==0.30.6
+SQLAlchemy==2.1.10
+pydantic==2.9.0
+psycopg2-binary==2.9.10
+PyJWT==2.15.1
+pyotp==2.9.0
+cryptography==51.0.1
+twilio==9.14.1
+phonenumberslite==9.0.46
+firebase-admin==7.8.0
+email-validator==2.4.0
+# GHSA-rr9w-vmjp-9cg9: upstream fix, PR 10641. Switch to a patched wheel once released.
+# Source builds require libjpeg and zlib development headers.
+Pillow @ https://github.com/python-pillow/Pillow/archive/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08.tar.gz#sha256=df52016021bf423b62e56a09d5feb303d3ff429c320df4b2dbe7dff6bff25e05

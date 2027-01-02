@@ -6,16 +6,23 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
 
-export const LOCALES = ["en", "hi"] as const;
+import { viCore } from "./vi-core";
+import { viClinic } from "./vi-clinic";
+export const LOCALES = ["en", "vi", "hi", "fr", "es", "zh"] as const;
 export type Locale = (typeof LOCALES)[number];
 
 export const LOCALE_LABELS: Record<Locale, string> = {
   en: "English",
   hi: "हिन्दी",
+  vi: "Tiếng Việt",
+  fr: "Français",
+  es: "Español",
+  zh: "简体中文",
 };
 
 const STORAGE_KEY = "queueless.locale";
@@ -29,8 +36,6 @@ const en = {
   "brand.tagline": "Smart Hospital Flow",
 
   "nav.liveOpds": "Live OPDs",
-  "nav.howItWorks": "How It Works",
-  "nav.features": "Features",
   "nav.checkToken": "Check My Token",
   "nav.staff": "Staff",
   "nav.hospital": "Hospital",
@@ -45,32 +50,50 @@ const en = {
   "common.minutes": "min",
   "common.print": "🖨️ Print token slip",
   "common.loading": "Loading...",
-  "common.you": "You",
+  // Shared admin/doctor strings (round 91, report proposal batch 2).
+  "common.publicView": "Public View ↗",
+  "common.retrying": "Retrying…",
+  "common.loadingEllipsis": "Loading…",
+  "common.errorTimeout": "The server took too long to answer. Please try again.",
+  "common.department": "Department",
 
-  "home.systemOnline": "Hospital System Online",
-  "home.getToken": "Get My Token →",
+  // Shared request failure / loading state copy (fetch-state helper). Plain
+  // language for patients, distinct from the operator-facing error.offline* keys.
+  "state.offlineTitle": "Can't reach the hospital server",
+  "state.offlineBody":
+    "Your device may be offline, or the hospital server is temporarily unreachable. Check your connection and try again.",
+  "state.timeoutTitle": "This is taking too long",
+  "state.timeoutBody":
+    "The hospital server did not respond in time. It may be waking up. Please try again in a moment.",
+  "state.errorTitle": "Something went wrong",
+  "state.errorBody":
+    "We could not load this information right now. Please try again.",
 
-  "hero.badge": "Live OPD Wait-Time Transparency",
-  "hero.title1": "Know the queue",
-  "hero.title2": "before you arrive.",
-  "hero.subtitle":
-    "QueueLess provides real-time visibility into hospital outpatient departments, doctor availability, live patient queues, and estimated wait times. No more standing blindly in crowded waiting rooms.",
-  "hero.ctaPrimary": "Get My Digital Token →",
-  "hero.ctaSecondary": "Track Existing Token",
+  // Portal polling: last good data stays on screen but is marked as older.
+  "state.staleTitle": "Showing older data",
+  "state.staleBody":
+    "Showing data from {time}. The latest refresh failed, so this may be out of date.",
+  "state.staleBodyUnknown":
+    "Showing older data. The latest refresh failed, so this may be out of date.",
+  "state.retryRefresh": "Refresh now",
+  "hospital.emptyDept":
+    "No departments yet. Add your first department below to set up OPD hours and specialists.",
+  "twin.emptyAction":
+    "No dispatch rooms exist yet. Open the reception desk to create rooms and open shifts.",
+  "doctorRoom.emptyNoRoomsAction":
+    "No dispatch rooms are configured yet. Ask an admin to create a room and open a shift.",
+  "doctorRoom.emptyPickRoomAction":
+    "Choose a room above to see the patient currently in it and the waiting queue.",
 
-  "metrics.activeOpds": "Active OPDs",
-  "metrics.specialists": "Specialists",
-  "metrics.waiting": "Patients Waiting",
-  "metrics.avgWait": "Avg. Queue Wait",
-  "metrics.accepting": "Accepting patients",
-  "metrics.onDuty": "On duty today",
-  "metrics.acrossAll": "Across all OPDs",
-  "metrics.currentAverage": "Current hospital average",
+  "a11y.skipToContent": "Skip to main content",
 
-  "live.kicker": "Live Hospital Database",
-  "live.title": "Current OPD Queue & Availability",
-  "live.description":
-    "Real-time queue loads directly from the hospital database. To protect patient confidentiality, personal tokens and names are only visible on your private verified queue dashboard.",
+  "notFound.title": "Page not found",
+  "notFound.description":
+    "This link does not exist. If you followed a queue link, open your token from the home page with your mobile number.",
+
+  "live.title": "Department wait times",
+  "live.summary": "{open} of {total} departments open · {waiting} waiting",
+  "live.noEstimate": "Unavailable",
   "live.updated": "Updated {time}",
   "live.fetching": "Fetching live data...",
 
@@ -78,67 +101,21 @@ const en = {
   "error.offlineDescription":
     "FastAPI backend is currently unreachable at {url}. If this is the first request in a while, the free-tier server may be waking up — wait about 50 seconds and press Refresh. Operators: check that the backend is running and redeployed.",
 
-  "card.opdDept": "OPD Department",
-  "card.attending": "Attending Specialist",
-  "card.inQueue": "In Queue",
-  "card.patientWaiting": "patient waiting",
-  "card.patientsWaiting": "patients waiting",
-  "card.estWait": "Est. Wait",
-  "card.approximate": "approximate",
-  "card.nowServing": "Now Serving",
+  "card.inQueue": "Waiting",
+  "card.estWait": "Estimated wait",
+  "card.nowServing": "Now serving",
   "card.noneActive": "None active",
-  "card.opdHours": "OPD Hours",
   "card.noOpds": "No OPD records currently active.",
 
   "status.available": "Available",
   "status.busy": "Busy",
-  "status.onBreak": "Doctor on Break",
+  "status.onBreak": "On break",
   "wait.noWait": "No wait",
 
-  "how.kicker": "Transparent Patient Flow",
   "how.stepLabel": "STEP {number}",
-  "how.title": "Public transparency first. Private queue after verification.",
-  "how.step1.title": "Check OPD Availability",
-  "how.step1.description":
-    "Explore real-time queues, assigned doctors, and estimated wait times before stepping out of your house.",
-  "how.step2.title": "Verify Mobile & Register",
-  "how.step2.description":
-    "Verify your 10-digit phone number with an OTP to prevent fraudulent entries and generate your department token.",
-  "how.step3.title": "Track Live Queue Position",
-  "how.step3.description":
-    "Watch your live queue position, see how many patients are ahead, and know exactly when to head to the consultation room.",
 
-  "features.kicker": "Built for Modern Healthcare",
-  "features.title": "Engineered for realistic hospital flow.",
-  "features.description":
-    "QueueLess blends patient-facing convenience with hospital staff operational support, priority management, and bottleneck visibility.",
-  "features.tokens.title": "Department-Aware Tokens",
-  "features.tokens.description":
-    "Tokens are sequential and isolated per department, restarting every hospital day. Every registration is recorded directly in the database as the single source of truth.",
-  "features.priority.title": "Priority-Aware Scheduling",
-  "features.priority.description":
-    "Emergency, elderly, and pregnant cases are prioritized based on hospital workflow rules, avoiding naive first-come-first-served bottlenecks.",
-  "features.wait.title": "Transparent Wait Estimation",
-  "features.wait.description":
-    "Clear calculations based on active patients ahead and standard consultation durations, with no hidden guesswork.",
-  "features.privacy.title": "Privacy-First Design",
-  "features.privacy.description":
-    "Public screens display only operational statistics. Medical reasons, personal names, and private tokens are strictly protected.",
-  "features.staff.title": "Staff Queue Control",
-  "features.staff.description":
-    "Authorized doctors and attendants can call, consult, complete, skip, or requeue patients with full traceability across all transitions.",
-  "features.insights.title": "Hospital Operational Insights",
-  "features.insights.description":
-    "Track queue arrival velocities, peak congestion hours, and doctor utilization to optimize resource allocations.",
+  "features.privacy.title": "Privacy",
 
-  "cta.kicker": "Skip The Physical Line",
-  "cta.title": "Ready to get your OPD token?",
-  "cta.description":
-    "Verify your mobile number, select your department, and monitor your turn from your phone. Arrive when your doctor is ready.",
-  "cta.primary": "Get My Token Now →",
-  "cta.secondary": "Track Existing Token",
-
-  "footer.tagline": "Intelligent Hospital Queue & Patient Flow System",
   "footer.home": "Home",
   "footer.check": "Check Token",
   "footer.get": "Get Token",
@@ -152,7 +129,7 @@ const en = {
   "verify.sendHint": "We'll send a verification code to this number.",
   "verify.sendOtp": "Send OTP",
   "verify.sending": "Sending OTP...",
-  "verify.sentTo": "OTP sent to +91 {phone}",
+  "verify.sentTo": "OTP sent to {phone}",
   "verify.devOtp": "Prototype OTP: {code}",
   "verify.checkMessages": "Check your messages for the 6-digit code.",
   "verify.otpLabel": "Enter OTP",
@@ -164,8 +141,13 @@ const en = {
   "verify.changeNumber": "Change Mobile Number",
   "verify.sentNotice": "OTP sent successfully. It expires in 5 minutes.",
   "verify.security": "🔒 Your mobile number is securely handled by QueueLess.",
-  "verify.errorPhone": "Please enter a valid 10-digit mobile number.",
-  "verify.errorSend": "Could not send the OTP. Please try again.",
+  "verify.errorPhone": "Please enter a valid mobile number for the selected country.",
+  "verify.smsUnavailable": "SMS is unavailable for this number. Try again later or visit reception.",
+  "verify.smsConnection": "We can’t check SMS availability",
+  "verify.smsRecovery": "Try again or ask for help at reception.",
+  "verify.smsRegion": "SMS unavailable for {dial}",
+  "verify.smsAlternative": "Select another calling code if you have a different number, or visit reception.",
+  "verify.smsChecking": "Checking SMS availability…",
   "verify.errorVerify": "Verification failed. Please try again.",
   "verify.errorEnterOtp": "Please enter the OTP.",
   "verify.errorUnreachable":
@@ -222,7 +204,7 @@ const en = {
   "check.title": "Check Your Token",
   "check.kicker": "Patient Queue Lookup",
   "check.subtitle":
-    "Enter the 10-digit mobile number you used during OPD registration.",
+    "Use the number you registered with.",
   "check.phoneLabel": "Mobile Number",
   "check.submit": "Find My Queue Status →",
   "check.searching": "Searching Records...",
@@ -241,7 +223,6 @@ const en = {
   "queue.patient": "Patient",
   "queue.status": "Status",
   "queue.priority": "Priority",
-  "queue.liveQueue": "Live Queue",
   "queue.positionTitle": "Your Current Position",
   "queue.live": "LIVE",
   "queue.currentlyServing": "Currently Serving",
@@ -254,13 +235,10 @@ const en = {
   "queue.registrationDetails": "Registration Details",
   "queue.age": "Age",
   "queue.phone": "Phone",
-  "queue.share": "📤 Share on WhatsApp",
-  "queue.shareMessage":
-    "🏥 QueueLess — my OPD token #{token} ({department}). Position: {position} · approx wait: {wait} min. Track live: {link}",
   "queue.security": "🔒 Your queue information is securely handled by QueueLess.",
-  "queue.leave": "Leave queue",
+  "queue.leave": "Cancel token",
   "queue.cancelQuestion": "Cancel this token?",
-  "queue.yesLeave": "Yes, leave queue",
+  "queue.yesLeave": "Yes, cancel token",
   "queue.keepWaiting": "Keep waiting",
   "queue.cancelling": "Cancelling...",
   "queue.newToken": "Get a new token →",
@@ -285,6 +263,9 @@ const en = {
     "Keep this slip with you. Your queue position is shown on the QueueLess dashboard and refreshes every 5 seconds.",
   "queue.cancelFailed": "Could not cancel this token.",
 
+  "status.awaitingRoom": "Waiting for a room",
+  "status.absent": "Marked absent",
+  "queue.awaitingRoomHint": "Reception has your token. Your queue position will appear once staff assign a room.",
   "status.waiting": "Waiting",
   "status.called": "Called",
   "status.consulting": "Consulting",
@@ -300,7 +281,7 @@ const en = {
   "login.staffTitle": "Staff Sign In",
   "login.staffSubtitle": "Call, consult and complete patients from the console.",
   "login.patientTitle": "Patient Sign In",
-  "login.patientSubtitle": "Your mobile number is your identity in QueueLess.",
+  "login.patientSubtitle": "Verify with an email code",
   "login.employeeCode": "Employee code",
   "login.codePlaceholder": "e.g. ADM-001",
   "login.pin": "PIN",
@@ -308,7 +289,7 @@ const en = {
   "login.submit": "Sign in",
   "login.signingIn": "Signing in...",
   "login.signOut": "Sign out",
-  "login.errorInvalid": "Invalid employee code or PIN.",
+  "login.errorInvalid": "Check your employee code, PIN and email if entered.",
   "login.errorRateLimited": "Too many attempts. Wait a minute and try again.",
   "login.errorUnreachable": "Unable to reach the QueueLess server. Please try again.",
   "login.roleMismatch": "That code belongs to the {role} section.",
@@ -316,22 +297,26 @@ const en = {
   "login.role.admin": "Admin",
   "login.role.hospital": "Hospital",
   "login.role.staff": "Staff",
-  "login.patientHint":
-    "Patients sign in with the mobile number used during registration. Verify it with an OTP to register, track, or cancel a token.",
-  "login.patientCta": "Sign in with mobile OTP →",
+  "login.patientHint": "Enter your phone number and linked email to receive a one-time code. If not linked, use a backup method first.",
+  "login.patientCta": "Sign in by email →",
   "login.patientSignedIn": "Signed in as +91 {phone}",
   "login.continueToken": "Open my queue →",
   "login.patientSecurity": "🔒 Your verified mobile number unlocks only your own tokens.",
   "login.security": "🔒 Your session belongs to your employee code.",
+  "login.patientHow": "How it works",
+  "login.patientStep1": "Verify with an email code.",
+  "login.patientStep2": "Register with your name and department to get a token.",
+  "login.patientStep3": "Track your live position and head over when it is your turn.",
+  "login.otherSections": "Choose a different section",
 
   "sections.kicker": "Portal access",
   "sections.title": "Choose your section",
   "sections.subtitle": "QueueLess has four sections. Each one has its own sign-in and only shows what that role is allowed to see.",
   "sections.patient.title": "Patient",
   "sections.patient.description": "Register for an OPD token, track your position and leave the queue.",
-  "sections.patient.criterion1": "Signs in with a mobile number and OTP",
+  "sections.patient.criterion1": "Verify with an email code",
   "sections.patient.criterion2": "Sees only their own tokens and details",
-  "sections.patient.cta": "Sign in with mobile",
+  "sections.patient.cta": "Sign in by email",
   "sections.patient.secondary": "Check my token",
   "sections.patientContinue": "Open my queue →",
   "sections.patientSignedIn": "Verified +91 {phone}",
@@ -370,6 +355,7 @@ const en = {
   "hospital.active": "Active",
   "hospital.inactive": "Inactive",
   "hospital.deactivate": "Deactivate",
+  "hospital.confirmDeactivate": "Deactivate {name}?",
   "hospital.activate": "Activate",
   "hospital.addDoctor": "Add doctor",
   "hospital.doctorName": "Doctor name",
@@ -384,374 +370,652 @@ const en = {
   "hospital.errorLoad": "Unable to load hospital data.",
   "hospital.errorSave": "Could not save changes.",
 
+  // Clinic 3D map (/clinic-2d) — UI chrome only. Room/department names,
+  // codes and zone names stay in the data module and remain untranslated.
+  "clinic.loading3d": "Loading 3D map…",
+  "clinic.pageTitle": "3D Clinic Map — Floor 1",
+  "clinic.searchLabel": "Search clinics by name or code",
+  "clinic.searchPlaceholder": "Department, room or service",
+  "clinic.clearSearch": "Clear search keywords",
+  "clinic.clearFilters": "Clear all search and filters",
+  "clinic.filterZone": "Filter by zone",
+  "clinic.filterCategory": "Filter by specialty group",
+  "clinic.filterOpen": "Filter by open status",
+  "clinic.onlyOpen": "Show only open rooms",
+  "clinic.modeOverview": "Overview",
+  "clinic.modeWalk": "Walk",
+  "clinic.dockControls": "Move controls outside the map",
+  "clinic.floatControls": "Float controls over the map",
+  "clinic.inside": "Look inside",
+  "clinic.exitRoom": "Exit {code}",
+  "clinic.atDoor": "Go to door",
+  "clinic.openDoor": "Open door",
+  "clinic.closeDoor": "Close door",
+  "clinic.startAtGate": "Walk from entrance",
+  "clinic.previewRoom": "Look inside {code}",
+  "clinic.detailDoctor": "In charge",
+  "clinic.detailHours": "OPD hours",
+  "clinic.detailOffHours": "Outside OPD hours",
+  "clinic.detailLocation": "Location",
+  "clinic.detailServices": "Room services",
+  "clinic.listSort": "Sort",
+  "clinic.showAllRooms": "View all rooms",
+  "clinic.listEmpty": "No matching rooms",
+
+  // Clinic 2D/3D batch 2 P1 (round 83, 20 keys; only resultsCount has {n}).
+  "clinic.skipRoomList": "Skip to room list",
+  "clinic.home": "Home",
+  "clinic.pageTitle2d": "2D Clinic Map — Floor 1",
+  "clinic.zoneLabel": "Zone:",
+  "clinic.categoryLabel": "Group:",
+  "clinic.openNow": "Open now",
+  "clinic.closed": "Not accepting patients",
+  "clinic.zoomIn": "Zoom in map",
+  "clinic.zoomOut": "Zoom out map",
+  "clinic.homeView": "View full map",
+  "clinic.fullscreenEnter": "Open fullscreen map",
+  "clinic.hintOverview": "Drag to rotate · Scroll to zoom · 1/2 to switch mode · Home for full view",
+  "clinic.run": "Run",
+  "clinic.runHint": "Switch 1×, 3×, 5×. Hold Shift or push the stick beyond the ring for 5×.",
+  "clinic.mapCode": "Map room",
+  "clinic.hintWalk": "W A S D to move · Shift to run · Q/E to turn · Esc for overview · Home for full view",
+  "clinic.hint2d": "Tap a room to view · Pinch or scroll to zoom · Arrow keys move, Enter selects a room when the map is focused",
+  "clinic.journeyTitle": "Sample visit",
+  "clinic.journeyCta": "Start tour",
+  "clinic.endTour": "End tour",
+  "clinic.filters": "Filters",
+  "clinic.forecourt": "Front plaza",
+  "clinic.visitForecourt": "Preview the front plaza",
+  "clinic.kioskView": "QR kiosks",
+  "clinic.counterView": "Reception desks",
+  "clinic.waitingView": "Waiting hall",
+  "clinic.gateHelp": "Facing the clinic, turn right for tickets and reception (P203) or left for seating (P303).",
+  "clinic.deskHelp": "Two kiosks are to the left of desks 01–04. Select one to get a ticket or scan the QR code with your phone.",
+  "clinic.waitHelp": "Check the displays for your ticket number and counter.",
+  "clinic.viewDetails": "View {code} details",
+  "clinic.legendTitle": "Area legend",
+  "clinic.resultsCount": "{n} matching rooms",
+  "clinic.opdQueue": "OPD queue",
+
+  // Clinic 2D/3D batch 2 P2 (round 84, first 20 in report order; all static).
+  "clinic.searchShortcutTitle": "Press / to search rooms",
+  "clinic.fullscreenExit": "Exit fullscreen",
+  "clinic.fullscreenExitTitle": "Exit fullscreen (Esc)",
+  "clinic.fullscreenEnterTitle": "Open fullscreen map (f, Esc to exit)",
+  "clinic.homeViewTitle": "View full map (0)",
+  "clinic.zoomInTitle": "Zoom in map (+)",
+  "clinic.zoomOutTitle": "Zoom out map (-)",
+  "clinic.zoomAtMax": "Maximum zoom reached",
+  "clinic.zoomAtMin": "Minimum zoom reached",
+  "clinic.zoomControls": "Zoom controls",
+  "clinic.modeGroup": "3D map view modes",
+  "clinic.map3dLabel": "3D map, floor 1",
+  "clinic.map2dLabel": "2D floor plan, floor 1",
+  "clinic.detailPanelLabel": "Room details and room list",
+  "clinic.roomFunction": "Function room",
+  "clinic.waitingSim": "Waiting (illustrative)",
+  "clinic.noWaitingPerson": "No one waiting",
+  "clinic.noQueue": "No queue",
+  "clinic.queueBusy": "Long queue",
+  "clinic.journeyNextTitle": "Continue the journey",
+  // Clinic 2D/3D batch 2 P2 (round 85, next 20 in report order; all static).
+  "clinic.journeyFirstStep": "First step",
+  "clinic.journeyLastStep": "Last step",
+  "clinic.journeyFirstStepLabel": "This is the first step of the journey",
+  "clinic.journeyLastStepLabel": "This is the last step of the journey",
+  "clinic.journeyPrevLabel": "← Previous:",
+  "clinic.journeyNextLabel": "Next:",
+  "clinic.pickerPrev": "Previous",
+  "clinic.nearestRooms": "Nearest rooms",
+  "clinic.relatedRooms": "Related rooms",
+  "clinic.routeFromGate": "Directions from main gate",
+  "clinic.routeFromAmbulance": "Directions from ambulance bay",
+  "clinic.hideRoute": "Hide route",
+  "clinic.copyLink": "Copy link",
+  "clinic.linkCopied": "Link copied",
+  "clinic.pickerSelect": "Choose room",
+  "clinic.pickerGroup": "Choose a room with the keyboard",
+  "clinic.pickerCurrent": "Go to selected room",
+  "clinic.dragToWalk": "Drag to walk",
+  "clinic.viewAll": "View all",
+  // Clinic batch2 P2 remaining 45 keys (round 88; clinic.2dWaitSimLower skipped as duplicate of clinic.waitingSim).
+  "clinic.roomListTitle": "Room list",
+  "clinic.sortRelevance": "By relevance",
+  "clinic.sortMapOrder": "By map order",
+  "clinic.emptyOpen": "No open rooms match the current filters.",
+  "clinic.emptySearch": "No rooms found. Try another keyword, e.g. “cardiac”, “pediatric”, “emergency”.",
+  "clinic.filterNoneTitle": "No rooms match the current filters",
+  "clinic.hintTouchShort": "Tap a room to view · Pinch to zoom",
+  "clinic.walkTitle": "In walk mode",
+  "clinic.resetRouteLabel": "Return to route start",
+  "clinic.resetRouteText": "Back to gate",
+  "clinic.orbitLeft": "Rotate view left",
+  "clinic.orbitRight": "Rotate view right",
+  "clinic.turnLeftHold": "Hold to turn left while walking",
+  "clinic.turnRightHold": "Hold to turn right while walking",
+  "clinic.turnLeftTitle": "Turn left (Q)",
+  "clinic.turnRightTitle": "Turn right (E)",
+  "clinic.turnLeftHoldTitle": "Hold to turn left (Q)",
+  "clinic.turnRightHoldTitle": "Hold to turn right (E)",
+  "clinic.holdForward": "Hold to move forward",
+  "clinic.holdBack": "Hold to move back",
+  "clinic.footerNote": "Wayfinding note: Main gate (South) → Lobby P404 → Reception P203 to register → Waiting area P303 → Clinic rooms by department. West Wing has vaccination, blood draw and infusion. Emergency (ER), ICU and Operating Rooms are in East Wing — ambulances use the separate east entrance, not the main gate. Waiting counts on the map are illustrative; see actual queues at",
+  "clinic.webglError": "Could not load the 3D map. The room list below still lets you select and view room details.",
+  "clinic.webglRecovering": "3D graphics were interrupted and are recovering… The room list below is still usable.",
+  "clinic.journeyRouteError": "Could not build the journey route.",
+  "clinic.copyLinkTitle": "Copy link to {code} — {name}",
+  "clinic.sortStatus": "Sorting by: {label}",
+  "clinic.listCount": "Room list ({n})",
+  "clinic.headerMeta3d": "{rooms} rooms · {open} open · Select a room for directions",
+  "clinic.headerMeta2d": "{rooms} rooms · {open} open · Tap a room for details & directions from the main gate",
+  "clinic.waitBusyBadge": "Long wait ~{mins} min (illustrative)",
+  "clinic.waitBadge": "Wait ~{mins} min (illustrative)",
+  "clinic.waitCardLine": "~{n} people waiting · estimated ~{mins} min (illustrative)",
+  "clinic.waitPanelLine": "~{n} people · estimated wait ~{mins} min",
+  "clinic.2dReceptionNote": "Show reception P203",
+  "clinic.mapLink": "Clinic map",
+  "clinic.tokenScope": "This token joins the department queue. It does not reserve a room.",
+  "clinic.departmentToken": "Get token: {department}",
+  "clinic.staffHelp": "No online registration for this room. Ask staff for help.",
+  "clinic.2dClosedNotice": "Not accepting patients. Listed hours: {hours}.",
+  "clinic.2dBadgeOpenShort": "Open",
+  "clinic.2dBadgeClosedShort": "Closed",
+  "clinic.2dWaitShort": "wait (sim)",
+  "clinic.longWait": "Long wait",
+  // Clinic batch3 P1+P2 (round 93; 15 proposed, 11 unique after 4 cross-doc dedup).
+  "clinic.headerMetaShort": "{rooms} rooms · {open} open",
+  "clinic.2dWaitingInline": "~{n} waiting (illustrative)",
+  "clinic.walkDistance": "~{meters} m · ~{minutes} min",
+  "clinic.routeSummary": "From {origin} to {code}: ~{meters} m · ~{minutes} min walk",
+  "clinic.viewing": "Viewing",
+  "clinic.allLabel": "All",
+  "clinic.allZones": "All zones",
+  "clinic.allCategories": "All groups",
+  "clinic.waitInline": "· wait ~{mins} min",
+  "clinic.pickerNext": "Next",
+  "clinic.waitPanelLineBusy": "~{n} people · long wait expected ~{mins} min",
+  // Clinic batch3 P3 + shared status/sort keys (round 94; 54 new unique after dedup).
+  "clinic.filterQuery": "Keyword “{q}”",
+  "clinic.openOnlySr": "Show only open rooms ({n} rooms)",
+  "clinic.kbHelp2d": "Keyboard: focus the map, arrow keys move, plus/minus zoom, 0 or Home for full view, f for fullscreen, / or Ctrl+K to search rooms. Double-click or double-tap to zoom at the pointer. Tab to a room then press Enter or Space to view details. The room list below can also select rooms with the keyboard.",
+  "clinic.map2dDesc": "2D floor plan of hospital floor 1 with {n} rooms. Use arrow keys to move, plus/minus to zoom, Enter to select a room.",
+  "clinic.pointsAria": "Point A: {a} · Point B: {b}",
+  "clinic.journeySectionAria": "Journey: {title}",
+  "clinic.journeyProgress": "Step {n}/{total} · Current:",
+  "clinic.journeyPrevAria": "Go back to the previous journey step {title}: {code} — {name}",
+  "clinic.journeyNextAria": "Go to the next journey step {title}: {code} — {name}",
+  "clinic.nearestRoomsAria": "Rooms nearest to {code}",
+  "clinic.relatedRoomsAria": "Rooms related to {code}",
+  "clinic.viewRelatedAria": "View related room {code} — {name}",
+  "clinic.routeStepsAria": "Steps from {from} to {to}",
+  "clinic.filterZoneActive": "Zone: {zone}",
+  "clinic.filterCategoryActive": "Group: {category}",
+  "clinic.announceWalkMode": "Walk mode. Use W A S D or the buttons to move, Q E to turn, Esc for Overview. Viewing {code} — {name}.",
+  "clinic.announceOverviewMode": "Overview mode.",
+  "clinic.announceRoute": "From {origin} to {code}, about {meters} metres, roughly {minutes} minutes on foot.",
+  "clinic.announceSelected": "Selected {code} — {name}. {status}.",
+  "clinic.announceJourneyStart": "Journey started: {title}. {n} steps, about {meters} metres total.",
+  "clinic.journeyNavAria": "Standard visit journey",
+  "clinic.journeyStepsAria": "Steps: {title}",
+  "clinic.journeyStepAria": "Step {n}: {role} — {code} {name}",
+  "clinic.viewportAria": "3D viewport, floor 1.",
+  "clinic.modeAriaWalk": "Walk mode: use W A S D or the on-screen buttons to move, Q E to turn, Esc for overview.",
+  "clinic.modeAriaOverview": "Overview mode: drag to rotate, scroll to zoom, arrow keys to move the view.",
+  "clinic.sceneDesc3d": "This is a 3D map of hospital floor 1 with {n} rooms. When the view is focused, the keyboard controls the camera (W A S D, Q E, 1/2, Home, Esc). If the browser does not support WebGL, use the room list and details panel below to select and view rooms.",
+  "clinic.kbHelpWalk": "Keyboard: focus the map frame, hold Shift to run, W A S D or arrow keys to walk along the view direction, Q E or drag to turn, Esc or 1 for overview, Home for full view. The room list below can still select rooms. Tab to the Choose room cluster below the map: left/right arrows or the Previous/Next buttons change to adjacent rooms in the list, and the Go to selected room button flies to the current room then returns focus to the map frame.",
+  "clinic.kbHelpOverview": "Keyboard: focus the map frame, arrow keys move the view, plus/minus zoom, Q E rotate the view, 0 or Home for full view, 1 for overview, 2 for walk mode, f for fullscreen. Note that arrow keys only move the view while the map frame is focused; when Tab reaches the Choose room cluster below the map, left/right arrows change to adjacent rooms in the list and the Go to selected room button flies to the current room. The room list below can also select rooms with the keyboard.",
+  "clinic.pickerPrevAria": "Previous room: {code} — {name}",
+  "clinic.pickerPrevTitle": "Previous room (left arrow while this cluster is focused)",
+  "clinic.pickerCurrentAria": "Choose a room from the list, currently viewing {code} — {name}",
+  "clinic.pickerNextAria": "Next room: {code} — {name}",
+  "clinic.pickerNextTitle": "Next room (right arrow while this cluster is focused)",
+  "clinic.pickerFlyTitle": "Fly to the selected room, then use W A S D / arrow keys to control the camera",
+  "clinic.pickerHint": "Left/right arrows change to the adjacent room in the list · Home/End jump to the first/last room · Enter flies to the current room. When the map frame is focused, arrow keys still control the camera as before.",
+  "clinic.roomAriaBusy": "{code} — {name}, {status}, about {n} people waiting (illustrative figures), estimated long wait ~{mins} min",
+  "clinic.roomAriaWait": "{code} — {name}, {status}, about {n} people waiting (illustrative figures), estimated wait ~{mins} min",
+  "clinic.roomAriaNoQueue": "{code} — {name}, {status}, no queue",
+  "clinic.filterOptionSr": "{label} ({n} rooms)",
+  "clinic.viewNearestAria": "View {code} — {name}, about {meters} m away, about {minutes} min walk",
+  "clinic.announceViewing": "Viewing {code} — {name}.",
+  "clinic.pickerFlyAria": "Fly to the current room {code} — {name} and return focus to the 3D map frame",
+  "clinic.statusOpenWaiting": "Open now · ~{n} waiting",
+  "clinic.statusOpenWaitingSim": "Open now · ~{n} waiting (illustrative)",
+  "clinic.statusOpenEmpty": "Open now · no one waiting",
+  "clinic.sortOptionRelevance": "Most relevant",
+  "clinic.sortOptionCode": "Room code A-Z",
+  "clinic.sortOptionWaitAsc": "Shortest wait first",
+  "clinic.sortOptionWaitDesc": "Longest wait first",
+  "clinic.sortOptionQueueDesc": "Most people waiting",
+
+  // Admin console (/admin) + Doctor console (/doctor) — round 82 (Ops w1).
+  "admin.subtitle": "Operations & Analytics Console",
+  "admin.flowNominal": "Hospital Flow Nominal",
+  "admin.flowChecking": "Checking hospital flow…",
+  "admin.flowUnavailable": "Flow data unavailable",
+  "admin.exportToday": "⬇ Export today (CSV)",
+  "admin.doctorConsole": "Doctor Console →",
+  "admin.title": "Hospital Operations Overview",
+  "admin.errorBackendHint": "Ensure the backend server is running at {API_BASE_URL}.",
+  "admin.errorConnect": "Unable to connect to hospital analytics service.",
+  "admin.errorExport": "CSV export failed. Please try again.",
+  "admin.loadingAnalytics": "Loading hospital analytics…",
+  "admin.manageOpd": "Manage OPD →",
+  "admin.openConsole": "Open Console →",
+  "doctor.errorMetaTimeout": "Could not load departments and doctors: the request timed out.",
+  "doctor.errorAvailabilityUnconfirmed": "Availability status could not be confirmed. Refreshing queue...",
+  "doctor.errorAvailability": "Failed to update doctor availability.",
+  "doctor.errorAvailabilityUnreachable": "Failed to update doctor availability. Backend unreachable.",
+  "doctor.errorRefresh": "Could not refresh the queue. Showing last loaded patients.",
+  "doctor.errorCallNext": "Could not call the next patient.",
+  "doctor.errorCallNextUnreachable": "Failed to call next patient. Backend unreachable.",
+  "doctor.errorUpdateStatus": "Failed to update status to {action}.",
+  "doctor.subtitle": "Staff & Doctor Portal",
+  "doctor.doctorAvailable": "Doctor Available",
+  "doctor.doctorOnBreak": "Doctor On Break",
+  "doctor.selectDepartment": "Select Department:",
+  "doctor.closeBanner": "Close",
+  "doctor.btnStartConsult": "▶ Patient Entered — Start Consultation",
+  "doctor.btnComplete": "✓ Complete Consultation & Free Room",
+  "doctor.btnSkip": "⏭ Skip Patient (No Show)",
+  "doctor.btnCalling": "Calling Patient...",
+  "doctor.btnCallNext": "📢 Call Next Patient",
+  "doctor.btnCallNow": "Call Now",
+  "doctor.btnRequeue": "Requeue",
+  // Admin/doctor batch 2 (round 86, 30 keys: report priority pull-ups + admin table order).
+  // Clinical dispatch terms kept in English for both locales pending hospital glossary (see report).
+  "admin.alertBottlenecks": "{n} Bottleneck Alert(s)",
+  "doctor.priorityEmergency": "🚨 Emergency",
+  "doctor.priorityElderly": "👴 Elderly",
+  "doctor.priorityPregnant": "🤰 Pregnant",
+  "doctor.priorityFollowUp": "🔄 Follow-up",
+  "doctor.priorityRegular": "Regular",
+  "doctor.statWaiting": "Waiting Patients",
+  "doctor.statWaitingHint": "In line for {dept}",
+  "doctor.statPriority": "Priority Cases",
+  "doctor.statPriorityHint": "Emergency / Special care",
+  "admin.autoRefreshLast": "Auto-refreshing • Last: {time}",
+  "admin.description": "Live patient queues, department workloads, physician capacity, and operational bottleneck detection.",
+  "admin.todayLiveFlow": "📅 Today's Live Flow",
+  "admin.statTotalIntake": "Total Intake",
+  "admin.statTotalIntakeHint": "Registered today",
+  "admin.statWaiting": "Waiting in Queue",
+  "admin.statAvgWait": "~{n}m avg wait",
+  "admin.statConsulting": "Consulting Now",
+  "admin.statConsultingHint": "In doctor rooms",
+  "admin.statCompleted": "Completed Visits",
+  "admin.statCompletedHint": "Finished care",
+  "admin.statPriority": "Priority / Special",
+  "admin.statPriorityHint": "Emergency / Elderly",
+  "admin.statPhysicians": "Physicians Active",
+  "admin.statPhysiciansHint": "On duty",
+  "admin.bottleneckTitle": "Operational Bottleneck Engine & Resource Suggestions",
+  "admin.bottleneckDesc": "Automated operational recommendations based on active queue loads, doctor presence, and wait velocity.",
+  "admin.bottleneckBadge": "Rule-Based Intelligence",
+  "admin.queueLoad": "{dept} — {load_level} Queue Load",
+  "admin.waitingHint": "{n} waiting (~{m}m)",
+  // Admin/doctor batch 2 lô 3 (round 87, 30 keys in report §1 table order; all static).
+  "admin.allNominal": "All OPDs are operating within normal queue capacities. No bottlenecks detected. Average wait times are optimal.",
+  "admin.loadingDeptLoadsHint": "Loading department loads — bottleneck analysis will appear once live data arrives.",
+  "admin.flowChartTitle": "Hourly Patient Arrival Velocity vs Capacity",
+  "admin.flowChartDesc": "Patient registrations across OPD hours compared against peak handling capacity.",
+  "admin.opdHours": "OPD Hours (08:00 - 17:00)",
+  "admin.seriesPatientIntake": "Patient Intake",
+  "admin.seriesCapacity": "Handling Capacity",
+  "admin.loadingFlow": "Loading flow data...",
+  "admin.priorityChartTitle": "Intake Priority Breakdown",
+  "admin.priorityChartDesc": "Emergency vs regular hospital intake distribution.",
+  "admin.noPriorityData": "No priority data",
+  "admin.workloadChartTitle": "Department Workload Comparison",
+  "admin.workloadChartDesc": "Active waiting queues versus completed consultations per OPD department.",
+  "admin.loadingWorkload": "Loading department comparison...",
+  "admin.matrixTitle": "Live Department Queue Matrix & Doctor Availability",
+  "admin.matrixDesc": "Granular metrics for each outpatient department, current serving tokens, and status.",
+  "admin.colDoctor": "Attending Doctor",
+  "admin.colRoom": "Room",
+  "admin.colWaiting": "Waiting",
+  "admin.colNowServing": "Now Serving",
+  "admin.colEstWait": "Est. Wait",
+  "admin.colLoadLevel": "Load Level",
+  "admin.colAction": "Action",
+  "admin.loadingDeptLoads": "Loading department loads…",
+  "admin.noDeptLoads": "No department load data yet.",
+  "admin.onBreakBadge": "Break",
+  "admin.unitPatients": "patients",
+  "admin.noWait": "No wait",
+  "admin.histTitle": "Historical Hospital Dataset",
+  "admin.histDesc": "Imported completed visits, weekly service load and the staff roster. Reported separately from today's live queue.",
+  // Admin/doctor batch 2 lô 4 (round 89, 30 keys in report §1 table order).
+  // Service labels kept in English for both locales (hospital naming/glossary).
+  "admin.histBadge": "Demo import",
+  "admin.histVisits": "Historical Visits",
+  "admin.histVisitsHint": "{weeks} weeks · {services} services",
+  "admin.histAvgStay": "Avg. Length of Stay",
+  "admin.histAvgStayHint": "Arrival to departure",
+  "admin.histSatisfaction": "Avg. Patient Satisfaction",
+  "admin.histSatisfactionHint": "Across imported visits",
+  "admin.histStaff": "Staff Roster",
+  "admin.histStaffHint": "{shifts} weekly shifts imported",
+  "admin.demandChartTitle": "Weekly Demand vs Admissions",
+  "admin.demandChartDesc": "Summed across the four services for all 52 imported weeks.",
+  "admin.seriesRequested": "Patients Requested",
+  "admin.seriesAdmitted": "Patients Admitted",
+  "admin.seriesRefused": "Patients Refused",
+  "admin.servicePerfTitle": "Service Performance",
+  "admin.servicePerfDesc": "Visits, stay length, satisfaction and roster attendance per service.",
+  "admin.colService": "Service",
+  "admin.colVisits": "Visits",
+  "admin.colAvgStay": "Avg Stay",
+  "admin.colSatisfaction": "Satisfaction",
+  "admin.colStaff": "Staff",
+  "admin.colAttendance": "Attendance",
+  "admin.noServices": "No historical services imported.",
+  "admin.serviceEmergency": "Emergency",
+  "admin.serviceSurgery": "Surgery",
+  "admin.serviceGeneralMedicine": "General Medicine Ward",
+  "admin.serviceIcu": "Intensive Care Unit",
+  "admin.rosterTitle": "Roster Attendance",
+  "admin.rosterDesc": "Highest attendance across the imported 52-week schedule.",
+  "admin.noAttendance": "No staff attendance imported.",
+  // Admin/doctor batch 2 lô 5 (round 90, 30 keys: admin quality/histEmpty + doctor table order).
+  "admin.qualityTitle": "Import Quality Report",
+  "admin.qualitySummary": "Read {rows} schedule rows; {accepted} matched to the roster and {rejected} rejected because {n} names are not on it. {n} matched names had conflicting role/service values, resolved in the roster's favour.",
+  "admin.qualityMissing": "The importer did not leave a quality report for this dataset.",
+  "admin.qualitySeeded": "{n} dataset visits were also seeded as today's waiting tokens so the live screens stay populated. Historical rows never affect today's counters.",
+  "admin.histEmpty": "No historical dataset imported yet. Run {code} inside {dir} to load the CSVs.",
+  "doctor.fallbackDoctor": "Attending Specialist",
+  "doctor.fallbackRoom": "OPD Room",
+  "doctor.availabilitySet": "{name} status set to {status}. Public OPD updated!",
+  "doctor.statusAvailable": "Available",
+  "doctor.statusOnBreak": "On Break",
+  "doctor.announceCalling": "Calling the next patient.",
+  "doctor.noWaiting": "No patients currently waiting in this department.",
+  "doctor.msgCalled": "Token #{n} ({name}) has been called to {room}.",
+  "doctor.confirmSkip": "Skip this patient (no-show)?",
+  "doctor.confirmComplete": "Mark consultation completed?",
+  "doctor.msgConsultStarted": "Consultation started with",
+  "doctor.msgCompleted": "Consultation finished for",
+  "doctor.msgSkipped": "Marked as skipped for",
+  "doctor.msgCalledSpecific": "Called specific patient",
+  "doctor.msgRequeued": "Returned to the waiting queue:",
+  "doctor.msgTokenResult": "{label} Token #{n} ({name}).",
+  "doctor.liveRefreshed": "Live (Refreshed {time})",
+  "doctor.statServing": "Currently Serving",
+  "doctor.none": "None",
+  "doctor.waitingToCall": "Waiting to call",
+  "doctor.statTreated": "Treated Today",
+  "doctor.statTreatedHint": "Completed visits",
+  "doctor.activeConsultation": "Active Consultation",
+  "doctor.currentlyInRoom": "Currently In Room",
+  "doctor.tokenNumber": "Token Number",
+  // Admin/doctor batch 2 lô 6 (round 91, final 18 keys in report §2 table order).
+  // Priority dispatch rules kept in English for both locales (clinical glossary).
+  "doctor.ageMobile": "Age: {age} • Mobile: +91 {phone}",
+  "doctor.symptomsLabel": "Reason For Visit / Reported Symptoms",
+  "doctor.noSymptoms": "No specific symptoms reported during registration.",
+  "doctor.roomEmptyTitle": "Consultation Room Empty",
+  "doctor.roomEmptyDesc": "No patient is currently called. Click below to call the next eligible patient according to priority.",
+  "doctor.dispatchTitle": "Priority Dispatch",
+  "doctor.dispatchDesc": "Auto-selects Emergency → Elderly → Pregnant → Follow-up → Regular",
+  "doctor.waitingCount": "{n} waiting",
+  "doctor.tabWaiting": "Waiting Queue ({n})",
+  "doctor.tabResolved": "Resolved Today ({n})",
+  "doctor.loadingQueue": "Loading queue records...",
+  "doctor.queueClearTitle": "Queue is Clear",
+  "doctor.queueClearDesc": "There are no patients waiting in {dept}.",
+  "doctor.tokenPrefix": "Token #{n}",
+  "doctor.ageShort": "({age}y)",
+  "doctor.noTreated": "No patients treated yet today.",
+  "doctor.historyMeta": "Phone: +91 {phone} • Priority: {priority}",
+  "doctor.requeueTitle": "Return this patient to the waiting queue",
+
+  // New routes P1 batch 1 (v98, 24 keys): shared nav + journey + reception part 1.
+  "rooms.navReception": "Reception desk ↗",
+  "rooms.navTwin": "Coordination map ↗",
+  "rooms.navDoctorRoom": "Doctor room ↗",
+  "rooms.loadingRooms": "Loading rooms…",
+  "rooms.kicker": "Admin · dispatch setup",
+  "rooms.title": "Rooms & shifts",
+  "journey.kicker": "Patient visit",
+  "journey.title": "Room and visit history",
+  "journey.signedIn": "Signed in: {who}",
+  "journey.showJourney": "Show journey",
+  "journey.errorLoad": "Could not load this journey.",
+  "journey.errorVisitId": "Enter a positive visit id (printed on your token).",
+  "journey.errorNotFound": "We could not find that visit id. Check the number printed on your token.",
+  "journey.errorForbidden": "Sign in with the mobile number used for this visit to see it.",
+  "journey.atRoom": "Assigned room: {code}",
+  "journey.noRoom": "No room assigned yet",
+  "journey.tokenHeader": "Token #{token} · {name}",
+  "journey.roomHistory": "Room history",
+  "reception.kicker": "Reception dispatch",
+  "reception.title": "Reception desk",
+  "reception.issued": "Token #{token} issued for {name} — awaiting room assignment.",
+  "reception.errorIssue": "Could not issue this token.",
+  "reception.sentTo": "Token #{token} sent to {code}.",
+  "reception.errorAssign": "Assignment failed.",
+  "reception.cancelConfirm": "Cancel token #{token} for {name}?",
+  "reception.cancelled": "Token #{token} cancelled.",
+  // New routes P1 batch 2 (v98, 24 keys): reception part 2 + twin + roomShifts part 1.
+  "reception.errorCancel": "Cancel failed.",
+  "reception.transferring": "Transferring token #{token} — pick the destination room below.",
+  "reception.moved": "Token #{token} moved {from} → {to}.",
+  "reception.errorTransfer": "Transfer failed.",
+  "reception.issueToken": "Issue a token",
+  "reception.working": "Working…",
+  "reception.issueButton": "Issue token",
+  "reception.loadingQueue": "Loading reception queue…",
+  "reception.moveHere": "Move here",
+  "reception.sendHere": "Send here",
+  "reception.errorRoomQueues": "Could not load room queues.",
+  "reception.awaitingTitle": "Awaiting assignment ({n})",
+  "twin.kicker": "Coordination twin · UC08",
+  "twin.title": "Live room load",
+  "twin.streaming": "Streaming",
+  "twin.polling": "Polling",
+  "twin.loading": "Loading live snapshot…",
+  "twin.errorLoad": "Could not load the coordination snapshot.",
+  "twin.accepting": "Accepting new visits",
+  "twin.notAccepting": "Not accepting new visits right now",
+  "roomShifts.errorLoad": "Could not load rooms.",
+  "roomShifts.created": "Room {code} created.",
+  "roomShifts.errorCreate": "Could not create the room.",
+  "roomShifts.shiftOpened": "Shift #{id} opened. Check in to make the room eligible.",
+  // New routes P1 batch 3 (v98, 24 keys): roomShifts part 2 + doctorRoom.
+  "roomShifts.errorOpenShift": "Could not open this shift.",
+  "roomShifts.checkedIn": "Shift #{id} checked in — room is ready.",
+  "roomShifts.errorCheckIn": "Could not check in this shift.",
+  "roomShifts.heading": "Dispatch rooms & shifts",
+  "roomShifts.createTitle": "Create a room",
+  "roomShifts.openShiftTitle": "Open a shift",
+  "roomShifts.createButton": "Create room",
+  "roomShifts.openButton": "Open shift",
+  "roomShifts.checkInLatest": "Check in latest shift",
+  "doctorRoom.errorLoad": "Could not load this room.",
+  "doctorRoom.stepCreated": "Clinical step #{id} created.",
+  "doctorRoom.errorCreateStep": "Could not create clinical step.",
+  "doctorRoom.stepCompleted": "Clinical step #{id} completed.",
+  "doctorRoom.errorCompleteStep": "Could not complete clinical step.",
+  "doctorRoom.tokenNow": "Token #{token} is now {status}.",
+  "doctorRoom.errorUpdate": "Could not update this visit.",
+  "doctorRoom.kicker": "Doctor room · UC03",
+  "doctorRoom.title": "Room console",
+  "doctorRoom.startConsult": "Start consultation",
+  "doctorRoom.completeFree": "Complete & free room",
+  "doctorRoom.skip": "Skip",
+  "doctorRoom.completeStep": "Complete step",
+  "doctorRoom.addLabOrder": "Add lab order",
+  "doctorRoom.loadingQueue": "Loading room queue…",
   "language.label": "Language",
+  "language.switchTo": "Switch language to {language}",
+  "common.dismiss": "Dismiss",
+  "common.confirm": "Confirm",
+  "common.cancelAction": "Cancel",
+  "rooms.recommended": "recommended",
+  "rooms.status.ready": "ready",
+  "rooms.status.busy": "busy",
+  "rooms.status.called": "called",
+  "rooms.status.paused": "paused",
+  "rooms.status.unconfirmed": "unconfirmed",
+  "rooms.status.closed": "closed",
+  "journey.visitIdLabel": "Visit ID",
+  "journey.visitIdPlaceholder": "e.g. 42",
+  "journey.otpHint": "Enter the visit ID on your slip, not the token number. Verify with the phone number used at reception.",
+  "journey.emptyPrompt": "Enter a visit id above, or open a link like /journey?visit=42 from reception.",
+  "journey.statusLine": "Status: {status} · entered {time}",
+  "journey.refreshed": "· refreshed {time}",
+  "journey.roomHistoryEmpty": "No room assignments recorded.",
+  "journey.from": "· from {time}",
+  "journey.until": "· until {time}",
+  "journey.milestones": "Milestones",
+  "journey.milestonesEmpty": "No call/consult events yet.",
+  "reception.liveRefreshed": "Live (refreshed {time})",
+  "reception.suggestionBanner": "Suggestion: move a waiting visit from {source} to {target} (~{mins} min saved). Pick the visit in \"Transfer a waiting visit\" below, then confirm with \"Move here\" on {target}.",
+  "reception.issueHint": "New visits start as awaiting assignment. Picking a room sends the patient there.",
+  "reception.patientName": "Patient name",
+  "reception.phoneLabel": "Phone (10 digits)",
+  "reception.phoneTitle": "Phone must be exactly 10 digits",
+  "reception.awaitingHint": "Select a visit, then choose a room on the right. Rooms are ranked by estimated wait.",
+  "reception.serviceFilterAria": "Service filter",
+  "reception.awaitingEmpty": "Nobody is waiting for a room right now.",
+  "reception.visitMeta": "{priority} · entered {time}",
+  "reception.chooseDestRoom": "Choose destination room",
+  "reception.chooseRoom": "Choose a room",
+  "reception.forToken": "For token #{token} ({name}).",
+  "reception.selectVisitFirst": "Select an awaiting visit above first.",
+  "reception.recommendedNow": "Recommended now: {code}.",
+  "reception.noRooms": "No rooms configured yet. An admin can create rooms and open shifts.",
+  "reception.roomMeta": "{name} · {n} waiting · ~{mins} min",
+  "reception.notReady": "not ready (shift / service / check-in)",
+  "reception.eligibleRooms": "Eligible rooms: {n}",
+  "reception.suggestedTransfers": "Suggested transfers",
+  "reception.suggestedHint": "Advisory only — nothing moves automatically. Suggestions pair a loaded room with a ready room that would lower the estimated wait for the same service.",
+  "reception.loadingSuggestions": "Loading suggestions…",
+  "reception.noSuggestion": "No transfer is worth suggesting right now.",
+  "reception.suggestionLine": "{source} ({n} waiting, ~{mins} min) → {target} ({tN} waiting, ~{tMins} min) · saves ~{saved} min",
+  "reception.useSuggestion": "Use this suggestion",
+  "reception.transferWaitingTitle": "Transfer a waiting visit",
+  "reception.transferWaitingHint": "Only visits still waiting (not yet called) can move. The token number and entry time stay the same. Current waiting visits are listed per room below.",
+  "reception.noWaitingAnywhere": "No waiting visits in any room right now.",
+  "reception.roomWaitingHeader": "{code} · {n} waiting",
+  "reception.transferAction": "Transfer…",
+  "twin.updated": "· updated {time}",
+  "twin.snapshot": "Snapshot {time}",
+  "twin.recommendedPrefix": "· recommended:",
+  "twin.empty": "No dispatch rooms yet. Create rooms and open checked-in shifts to see load here.",
+  "twin.version": "Version",
+  "twin.signalLabel": "Signal: {state}",
+  "twin.signalNone": "no signal yet",
+  "twin.signalAgo": "{n}s ago",
+  "twin.signalAgoMin": "{n} min ago",
+  "twin.signalFresh": "fresh ({age})",
+  "twin.signalJustNow": "just now",
+  "twin.signalStale": "stale ({age})",
+  "twin.medianConsult": "· median consult {n} min",
+  "twin.calling": "· calling #{n}",
+  "twin.consulting": "· consulting #{n}",
+  "twin.shiftOpen": "Shift open",
+  "twin.shiftClosed": "Shift closed",
+  "twin.checkInYes": "check-in yes",
+  "twin.checkInNo": "check-in no",
+  "twin.avgPerVisit": "avg {n} min/visit",
+  "twin.lastAssigned": "· last assigned {time}",
+  "roomShifts.intro": "Rooms here are logical dispatch rooms (P101, P102, …). Overlapping shift windows on the same room are rejected by the server.",
+  "roomShifts.roomCode": "Room code",
+  "roomShifts.roomName": "Room name",
+  "roomShifts.avgMinutes": "Avg minutes / visit",
+  "roomShifts.createFirst": "Create a room first, then open its shift.",
+  "roomShifts.staffOnDuty": "Staff on duty",
+  "roomShifts.opensAt": "Opens at",
+  "roomShifts.closesAt": "Closes at",
+  "roomShifts.acceptingNew": "Accepting new visits in this shift",
+  "roomShifts.latestChecked": "Latest: shift #{id} for room #{room} · {staff} · checked in",
+  "roomShifts.latestNotChecked": "Latest: shift #{id} for room #{room} · {staff} · not checked in yet",
+  "doctorRoom.liveRefreshed": "Live (refreshed {time})",
+  "doctorRoom.myRoom": "My room",
+  "doctorRoom.selectRoom": "Select a room…",
+  "doctorRoom.roomOption": "{code} — {name} ({status}, {n} waiting)",
+  "doctorRoom.noRooms": "No dispatch rooms configured yet.",
+  "doctorRoom.inRoomNow": "In this room now",
+  "doctorRoom.tokenHeading": "Token #{token}",
+  "doctorRoom.clinicalSteps": "Clinical steps",
+  "doctorRoom.clinicalHint": "Orders must be completed before the visit can complete.",
+  "doctorRoom.stepPending": "pending",
+  "doctorRoom.by": "· by {who}",
+  "doctorRoom.notePlaceholder": "Note (optional)",
+  "doctorRoom.pickRoomFirst": "Pick your room above to see who is here.",
+  "doctorRoom.noActive": "No patient is called or consulting in this room right now.",
+  "doctorRoom.waitingTitle": "Waiting in this room ({n})",
+  "doctorRoom.waitingHint": "Only one visit can be called at a time per room — the server blocks a second call while one is active.",
+  "doctorRoom.waitingEmpty": "Nobody is waiting in this room.",
+
+  // Landing page + shared portal cards (home and /sections).
+  "landing.kicker": "Live OPD wait times",
+  "landing.title": "Know the queue before you go.",
+  "landing.subtitle":
+    "See live OPD waits, get a digital token on your phone, and arrive when it is your turn.",
+  "landing.primaryCta": "Get my token",
+  "landing.secondaryCta": "Compare all four portals",
+  "landing.howTitle": "How it works",
+  "landing.step1.title": "Check the live board",
+  "landing.step1.body":
+    "See which departments are open and how many patients are waiting.",
+  "landing.step2.title": "Verify with an email code",
+  "landing.step2.body": "Enter your phone number and linked email to receive a one-time code. If not linked, use a backup method first.",
+  "landing.step3.title": "Follow your token",
+  "landing.step3.body":
+    "Track your position and walk in when your number is near.",
+  "landing.liveBoardLink": "Wait times",
+  "portals.title": "Open your portal",
+  "portals.patient.oneLine": "Book a token and track your place",
+  "portals.staff.oneLine": "Run today's OPD queue",
+  "portals.hospital.oneLine": "Set up departments and OPD hours",
+  "portals.admin.oneLine": "Watch flow and bottlenecks",
+  "live.lastUpdated": "Last updated {time}",
+  "live.staleChip": "Older data",
+  "live.recovered": "Live again, updated {time}",
 } as const;
 
 export type TranslationKey = keyof typeof en;
 
-const hi: Record<TranslationKey, string> = {
-  "brand.tagline": "स्मार्ट अस्पताल प्रवाह",
+const vi: Record<TranslationKey, string> = { ...viCore, ...viClinic };
+type Dictionary = Record<TranslationKey, string>;
+// Keep the SSR default and local hospital language immediately available.
+const loaders = {
+  hi: () => import("./hi").then(m => m.hi),
+  es: () => import("./es").then(m => m.es),
+  fr: () => import("./fr").then(m => m.fr),
+  zh: () => import("./zh").then(m => m.zh),
+};
+export const patientEmailOnly = process.env.NEXT_PUBLIC_EMAIL_ONLY === "true";
 
-  "nav.liveOpds": "लाइव OPD",
-  "nav.howItWorks": "यह कैसे काम करता है",
-  "nav.features": "विशेषताएँ",
-  "nav.checkToken": "मेरा टोकन देखें",
-  "nav.staff": "स्टाफ़",
-  "nav.hospital": "हॉस्पिटल",
-  "nav.admin": "एडमिन",
-  "nav.signIn": "साइन इन",
-
-  "common.backHome": "← होम पर वापस",
-  "common.checkToken": "मेरा टोकन देखें →",
-  "common.refresh": "↻ रीफ़्रेश",
-  "common.refreshing": "रीफ़्रेश हो रहा है...",
-  "common.retry": "पुनः प्रयास करें",
-  "common.minutes": "मिनट",
-  "common.print": "🖨️ टोकन पर्ची प्रिंट करें",
-  "common.loading": "लोड हो रहा है...",
-  "common.you": "आप",
-
-  "home.systemOnline": "अस्पताल प्रणाली ऑनलाइन",
-  "home.getToken": "मेरा टोकन लें →",
-
-  "hero.badge": "लाइव OPD प्रतीक्षा-समय पारदर्शिता",
-  "hero.title1": "कतार पहले से जानें,",
-  "hero.title2": "पहुँचने से पहले।",
-  "hero.subtitle":
-    "QueueLess अस्पताल के ओपीडी विभागों, डॉक्टर की उपलब्धता, लाइव मरीज़ कतार और अनुमानित प्रतीक्षा समय की रीयल-टाइम जानकारी देता है। भीड़ भरे प्रतीक्षा कक्ष में खड़े रहने की ज़रूरत नहीं।",
-  "hero.ctaPrimary": "मेरा डिजिटल टोकन लें →",
-  "hero.ctaSecondary": "मौजूदा टोकन ट्रैक करें",
-
-  "metrics.activeOpds": "सक्रिय OPD",
-  "metrics.specialists": "विशेषज्ञ",
-  "metrics.waiting": "प्रतीक्षारत मरीज़",
-  "metrics.avgWait": "औसत कतार प्रतीक्षा",
-  "metrics.accepting": "मरीज़ स्वीकार कर रहे हैं",
-  "metrics.onDuty": "आज ड्यूटी पर",
-  "metrics.acrossAll": "सभी OPD में",
-  "metrics.currentAverage": "अस्पताल का वर्तमान औसत",
-
-  "live.kicker": "लाइव अस्पताल डेटाबेस",
-  "live.title": "वर्तमान OPD कतार और उपलब्धता",
-  "live.description":
-    "अस्पताल के डेटाबेस से सीधे रीयल-टाइम कतार की जानकारी। मरीज़ों की गोपनीयता के लिए व्यक्तिगत टोकन और नाम केवल आपके निजी सत्यापित कतार डैशबोर्ड पर दिखाई देते हैं।",
-  "live.updated": "अपडेट {time}",
-  "live.fetching": "लाइव डेटा प्राप्त हो रहा है...",
-
-  "error.offlineTitle": "⚠️ कतार सर्वर ऑफ़लाइन",
-  "error.offlineDescription":
-    "FastAPI बैकएंड {url} पर उपलब्ध नहीं है। यदि कुछ समय से पहला अनुरोध है, तो फ्री-टियर सर्वर जाग रहा होगा — लगभग 50 सेकंड प्रतीक्षा करें और Refresh दबाएँ।",
-
-  "card.opdDept": "OPD विभाग",
-  "card.attending": "उपस्थित विशेषज्ञ",
-  "card.inQueue": "कतार में",
-  "card.patientWaiting": "मरीज़ प्रतीक्षारत",
-  "card.patientsWaiting": "मरीज़ प्रतीक्षारत",
-  "card.estWait": "अनुमानित प्रतीक्षा",
-  "card.approximate": "लगभग",
-  "card.nowServing": "अभी सेवा में",
-  "card.noneActive": "कोई सक्रिय नहीं",
-  "card.opdHours": "OPD समय",
-  "card.noOpds": "अभी कोई OPD सक्रिय नहीं है।",
-
-  "status.available": "उपलब्ध",
-  "status.busy": "व्यस्त",
-  "status.onBreak": "डॉक्टर अवकाश पर",
-  "wait.noWait": "प्रतीक्षा नहीं",
-
-  "how.kicker": "पारदर्शी मरीज़ प्रवाह",
-  "how.stepLabel": "चरण {number}",
-  "how.title": "पहले सार्वजनिक पारदर्शिता। सत्यापन के बाद निजी कतार।",
-  "how.step1.title": "OPD उपलब्धता देखें",
-  "how.step1.description":
-    "घर से निकलने से पहले रीयल-टाइम कतार, नियुक्त डॉक्टर और अनुमानित प्रतीक्षा समय देखें।",
-  "how.step2.title": "मोबाइल सत्यापित करें और पंजीकरण करें",
-  "how.step2.description":
-    "धोखाधड़ी से बचने के लिए OTP से अपना 10-अंकीय मोबाइल नंबर सत्यापित करें और अपने विभाग का टोकन बनाएँ।",
-  "how.step3.title": "लाइव कतार स्थिति ट्रैक करें",
-  "how.step3.description":
-    "अपनी लाइव कतार स्थिति देखें, जानें कि आपसे आगे कितने मरीज़ हैं, और ठीक समय पर परामर्श कक्ष पहुँचें।",
-
-  "features.kicker": "आधुनिक स्वास्थ्य सेवा के लिए निर्मित",
-  "features.title": "वास्तविक अस्पताल प्रवाह के लिए डिज़ाइन किया गया।",
-  "features.description":
-    "QueueLess मरीज़ों की सुविधा को अस्पताल स्टाफ़ के संचालन समर्थन, प्राथमिकता प्रबंधन और भीड़-स्थिति की जानकारी के साथ जोड़ता है।",
-  "features.tokens.title": "विभाग-आधारित टोकन",
-  "features.tokens.description":
-    "टोकन क्रमिक होते हैं और प्रत्येक विभाग के लिए अलग रखे जाते हैं, तथा हर अस्पताल दिवस पर नए सिरे से शुरू होते हैं। प्रत्येक पंजीकरण सीधे डेटाबेस में दर्ज होता है।",
-  "features.priority.title": "प्राथमिकता-आधारित कतार",
-  "features.priority.description":
-    "आपातकाल, वरिष्ठ नागरिक और गर्भवती मामलों को अस्पताल के कार्यप्रवाह नियमों के अनुसार प्राथमिकता दी जाती है, जिससे सिर्फ़ पहले-आओ-पहले-पाओ वाली भीड़ नहीं बनती।",
-  "features.wait.title": "पारदर्शी प्रतीक्षा अनुमान",
-  "features.wait.description":
-    "आगे मौजूद मरीज़ों और मानक परामर्श अवधि के आधार पर स्पष्ट गणना, बिना किसी छिपे अनुमान के।",
-  "features.privacy.title": "गोपनीयता-प्रथम डिज़ाइन",
-  "features.privacy.description":
-    "सार्वजनिक स्क्रीन केवल संचालन संबंधी आँकड़े दिखाती हैं। चिकित्सीय कारण, व्यक्तिगत नाम और निजी टोकन पूरी तरह सुरक्षित रहते हैं।",
-  "features.staff.title": "स्टाफ़ कतार नियंत्रण",
-  "features.staff.description":
-    "अधिकृत डॉक्टर और सहायक मरीज़ों को बुला सकते हैं, परामर्श शुरू कर सकते हैं, पूरा कर सकते हैं, छोड़ सकते हैं या फिर से कतार में डाल सकते हैं।",
-  "features.insights.title": "अस्पताल संचालन अंतर्दृष्टि",
-  "features.insights.description":
-    "संसाधन आवंटन बेहतर करने के लिए कतार आगमन गति, व्यस्ततम घंटे और डॉक्टर उपयोगिता ट्रैक करें।",
-
-  "cta.kicker": "शारीरिक कतार छोड़ें",
-  "cta.title": "अपना OPD टोकन लेने के लिए तैयार हैं?",
-  "cta.description":
-    "अपना मोबाइल नंबर सत्यापित करें, विभाग चुनें और अपने फ़ोन से अपनी बारी देखें। जब डॉक्टर तैयार हों तब पहुँचें।",
-  "cta.primary": "अभी मेरा टोकन लें →",
-  "cta.secondary": "मौजूदा टोकन ट्रैक करें",
-
-  "footer.tagline": "बुद्धिमान अस्पताल कतार और मरीज़ प्रवाह प्रणाली",
-  "footer.home": "होम",
-  "footer.check": "टोकन देखें",
-  "footer.get": "टोकन लें",
-  "footer.doctor": "डॉक्टर कंसोल",
-  "footer.sections": "सभी पोर्टल",
-
-  "verify.title": "अपना मोबाइल सत्यापित करें",
-  "verify.subtitle":
-    "अस्पताल कतार टोकन पाने से पहले अपना मोबाइल नंबर सत्यापित करें।",
-  "verify.mobileLabel": "मोबाइल नंबर",
-  "verify.sendHint": "हम इस नंबर पर एक सत्यापन कोड भेजेंगे।",
-  "verify.sendOtp": "OTP भेजें",
-  "verify.sending": "OTP भेजा जा रहा है...",
-  "verify.sentTo": "+91 {phone} पर OTP भेजा गया",
-  "verify.devOtp": "प्रोटोटाइप OTP: {code}",
-  "verify.checkMessages": "6-अंकीय कोड के लिए अपने संदेश देखें।",
-  "verify.otpLabel": "OTP दर्ज करें",
-  "verify.otpPlaceholder": "6-अंकीय OTP दर्ज करें",
-  "verify.verify": "सत्यापित करें और आगे बढ़ें",
-  "verify.verifying": "सत्यापित हो रहा है...",
-  "verify.resendIn": "{seconds} सेकंड में OTP फिर भेजें",
-  "verify.resend": "OTP फिर भेजें",
-  "verify.changeNumber": "मोबाइल नंबर बदलें",
-  "verify.sentNotice": "OTP सफलतापूर्वक भेजा गया। यह 5 मिनट में समाप्त हो जाएगा।",
-  "verify.security": "🔒 आपका मोबाइल नंबर QueueLess द्वारा सुरक्षित रूप से संभाला जाता है।",
-  "verify.errorPhone": "कृपया 10-अंकीय मान्य मोबाइल नंबर दर्ज करें।",
-  "verify.errorSend": "OTP भेजा नहीं जा सका। कृपया पुनः प्रयास करें।",
-  "verify.errorVerify": "सत्यापन विफल रहा। कृपया पुनः प्रयास करें।",
-  "verify.errorEnterOtp": "कृपया OTP दर्ज करें।",
-  "verify.errorUnreachable":
-    "QueueLess सर्वर से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।",
-
-  "register.title": "अपना टोकन लें",
-  "register.subtitle":
-    "आपका मोबाइल नंबर सत्यापित हो गया है। कतार में जुड़ने के लिए अपना विवरण पूरा करें।",
-  "register.verified": "मोबाइल सत्यापित",
-  "register.nameLabel": "पूरा नाम",
-  "register.namePlaceholder": "अपना पूरा नाम दर्ज करें",
-  "register.ageLabel": "उम्र",
-  "register.agePlaceholder": "उम्र",
-  "register.departmentLabel": "विभाग",
-  "register.departmentPlaceholder": "विभाग चुनें",
-  "register.priorityLabel": "प्राथमिकता",
-  "register.priorityNote":
-    "प्राथमिकता अस्पताल के अधिकृत कार्यप्रवाह नियमों के अनुसार होनी चाहिए।",
-  "register.symptomsLabel": "लक्षण",
-  "register.optional": "(वैकल्पिक)",
-  "register.symptomsPlaceholder": "अपने लक्षण संक्षेप में बताएँ",
-  "register.submit": "मेरा टोकन लें",
-  "register.submitting": "आपका टोकन बन रहा है...",
-  "register.linkNote":
-    "आपका सत्यापित मोबाइल नंबर इस कतार पंजीकरण से जोड़ा जाएगा।",
-  "register.consent":
-    "पंजीकरण करके आप सहमत होते हैं कि QueueLess कतार चलाने के लिए आपका मोबाइल नंबर और विज़िट विवरण संसाधित करे, जैसा कि",
-  "register.consentLink": "गोपनीयता नीति में वर्णित है।",
-  "register.security": "🔒 आपकी जानकारी QueueLess द्वारा सुरक्षित रूप से संभाली जाती है।",
-  "register.errorName": "कृपया अपना नाम दर्ज करें।",
-  "register.errorAge": "कृपया अपनी उम्र दर्ज करें।",
-  "register.errorAgeValid": "कृपया मान्य उम्र दर्ज करें।",
-  "register.errorDepartment": "कृपया एक विभाग चुनें।",
-  "register.errorGeneric":
-    "आपका टोकन नहीं बन सका। कृपया सुनिश्चित करें कि QueueLess सर्वर चल रहा है।",
-
-  "dept.general": "सामान्य चिकित्सा",
-  "dept.dental": "दंत चिकित्सा",
-  "dept.cardiology": "हृदय रोग",
-  "dept.gastro": "जठरांत्र रोग",
-  "dept.orthopedics": "अस्थि रोग",
-  "dept.neurology": "तंत्रिका रोग",
-  "dept.emergency": "आपातकाल",
-  "dept.surgery": "शल्य चिकित्सा",
-  "dept.general_medicine": "सामान्य चिकित्सा वार्ड",
-  "dept.icu": "गहन चिकित्सा इकाई",
-
-  "priority.regular": "सामान्य",
-  "priority.emergency": "आपातकाल",
-  "priority.elderly": "वरिष्ठ नागरिक",
-  "priority.pregnant": "गर्भवती",
-  "priority.follow_up": "फ़ॉलो-अप",
-
-  "check.title": "अपना टोकन देखें",
-  "check.kicker": "मरीज़ कतार खोज",
-  "check.subtitle":
-    "OPD पंजीकरण के समय उपयोग किया गया 10-अंकीय मोबाइल नंबर दर्ज करें।",
-  "check.phoneLabel": "मोबाइल नंबर",
-  "check.submit": "मेरी कतार स्थिति देखें →",
-  "check.searching": "रिकॉर्ड खोजे जा रहे हैं...",
-  "check.notFound":
-    "इस मोबाइल नंबर के लिए कोई सक्रिय रिकॉर्ड नहीं मिला। क्या आप नया टोकन लेना चाहेंगे?",
-  "check.registerNow": "अभी OPD टोकन के लिए पंजीकरण करें →",
-  "check.newHere": "आज अस्पताल में नए हैं?",
-  "check.getNew": "नया टोकन लें",
-  "check.security":
-    "🔒 केवल आपके पंजीकृत मोबाइल नंबर से मेल खाने वाले सत्यापित रिकॉर्ड ही सुलभ हैं। निजी चिकित्सीय जानकारी कभी सार्वजनिक रूप से प्रदर्शित नहीं की जाती।",
-
-  "queue.title": "आपकी कतार",
-  "queue.subtitle": "प्रतीक्षा के दौरान अपनी स्थिति देखें।",
-  "queue.yourToken": "आपका टोकन",
-  "queue.departmentSuffix": "{department} विभाग",
-  "queue.patient": "मरीज़",
-  "queue.status": "स्थिति",
-  "queue.priority": "प्राथमिकता",
-  "queue.liveQueue": "लाइव कतार",
-  "queue.positionTitle": "आपकी वर्तमान स्थिति",
-  "queue.live": "लाइव",
-  "queue.currentlyServing": "अभी सेवा में",
-  "queue.patientsAhead": "आपसे आगे",
-  "queue.yourPosition": "आपकी स्थिति",
-  "queue.estWait": "अनुमानित प्रतीक्षा",
-  "queue.liveMessage": "कतार लाइव है",
-  "queue.autoRefresh": "आपकी कतार जानकारी हर 5 सेकंड में स्वतः अपडेट होती है।",
-  "queue.updated": "अपडेट {time}",
-  "queue.registrationDetails": "पंजीकरण विवरण",
-  "queue.age": "उम्र",
-  "queue.phone": "फ़ोन",
-  "queue.share": "📤 व्हाट्सऐप पर साझा करें",
-  "queue.shareMessage":
-    "🏥 QueueLess — मेरा OPD टोकन #{token} ({department})। स्थिति: {position} · अनुमानित प्रतीक्षा: {wait} मिनट। लाइव ट्रैक करें: {link}",
-  "queue.security": "🔒 आपकी कतार जानकारी QueueLess द्वारा सुरक्षित रूप से संभाली जाती है।",
-  "queue.leave": "कतार छोड़ें",
-  "queue.cancelQuestion": "यह टोकन रद्द करें?",
-  "queue.yesLeave": "हाँ, कतार छोड़ें",
-  "queue.keepWaiting": "प्रतीक्षा जारी रखें",
-  "queue.cancelling": "रद्द हो रहा है...",
-  "queue.newToken": "नया टोकन लें →",
-  "queue.completedTitle": "विज़िट पूरी हुई",
-  "queue.completedDescription":
-    "आपका परामर्श पूरा हो गया है। अपना ध्यान रखें और डॉक्टर की सलाह का पालन करें।",
-  "queue.cancelledTitle": "टोकन रद्द हुआ",
-  "queue.skippedTitle": "टोकन छोड़ा गया",
-  "queue.inactiveDescription":
-    "यह टोकन अब सक्रिय नहीं है। आप कभी भी नया टोकन ले सकते हैं।",
-  "queue.errorLoad": "आपकी कतार जानकारी लोड नहीं हो सकी।",
-  "queue.errorUnavailable": "कतार जानकारी उपलब्ध नहीं",
-  "queue.errorPatientMissing": "मरीज़ की जानकारी नहीं मिली।",
-  "queue.loading": "आपकी कतार लोड हो रही है...",
-  "queue.slip.kicker": "QueueLess · OPD टोकन पर्ची",
-  "queue.slip.patient": "मरीज़",
-  "queue.slip.age": "उम्र",
-  "queue.slip.mobile": "मोबाइल",
-  "queue.slip.priority": "प्राथमिकता",
-  "queue.slip.printed": "प्रिंट समय",
-  "queue.slip.note":
-    "यह पर्ची अपने पास रखें। आपकी कतार स्थिति QueueLess डैशबोर्ड पर दिखाई देती है और हर 5 सेकंड में अपडेट होती है।",
-  "queue.cancelFailed": "यह टोकन रद्द नहीं हो सका।",
-
-  "status.waiting": "प्रतीक्षारत",
-  "status.called": "बुलाया गया",
-  "status.consulting": "परामर्श जारी",
-  "status.completed": "पूर्ण",
-  "status.skipped": "छोड़ा गया",
-  "status.cancelled": "रद्द",
-
-  "login.kicker": "QueueLess पोर्टल",
-  "login.adminTitle": "एडमिन साइन इन",
-  "login.adminSubtitle": "अस्पताल के संचालन, विश्लेषण और निगरानी के लिए।",
-  "login.hospitalTitle": "हॉस्पिटल साइन इन",
-  "login.hospitalSubtitle": "विभाग, OPD समय और विशेषज्ञ प्रबंधित करें।",
-  "login.staffTitle": "स्टाफ़ साइन इन",
-  "login.staffSubtitle": "कंसोल से मरीज़ों को बुलाएँ, परामर्श करें और पूर्ण करें।",
-  "login.patientTitle": "मरीज़ साइन इन",
-  "login.patientSubtitle": "आपका मोबाइल नंबर QueueLess में आपकी पहचान है।",
-  "login.employeeCode": "कर्मचारी कोड",
-  "login.codePlaceholder": "जैसे ADM-001",
-  "login.pin": "पिन",
-  "login.pinPlaceholder": "4–8 अंक",
-  "login.submit": "साइन इन",
-  "login.signingIn": "साइन इन हो रहा है...",
-  "login.signOut": "साइन आउट",
-  "login.errorInvalid": "कर्मचारी कोड या पिन ग़लत है।",
-  "login.errorRateLimited": "बहुत अधिक प्रयास। एक मिनट प्रतीक्षा कर पुनः प्रयास करें।",
-  "login.errorUnreachable": "QueueLess सर्वर से संपर्क नहीं हो सका। कृपया पुनः प्रयास करें।",
-  "login.roleMismatch": "यह कोड {role} सेक्शन का है।",
-  "login.openSection": "{section} खोलें →",
-  "login.role.admin": "एडमिन",
-  "login.role.hospital": "हॉस्पिटल",
-  "login.role.staff": "स्टाफ़",
-  "login.patientHint":
-    "मरीज़ पंजीकरण में उपयोग किए गए मोबाइल नंबर से साइन इन करते हैं। टोकन लेने, ट्रैक करने या रद्द करने के लिए OTP से सत्यापित करें।",
-  "login.patientCta": "मोबाइल OTP से साइन इन करें →",
-  "login.patientSignedIn": "साइन इन: +91 {phone}",
-  "login.continueToken": "मेरी कतार खोलें →",
-  "login.patientSecurity": "🔒 आपका सत्यापित मोबाइल नंबर केवल आपके ही टोकन खोलता है।",
-  "login.security": "🔒 आपका सत्र आपके कर्मचारी कोड से जुड़ा है।",
-
-  "sections.kicker": "पोर्टल एक्सेस",
-  "sections.title": "अपना अनुभाग चुनें",
-  "sections.subtitle": "QueueLess में चार अनुभाग हैं। हर अनुभाग का साइन-इन अलग है और उसे केवल उसी भूमिका की जानकारी दिखती है।",
-  "sections.patient.title": "मरीज़",
-  "sections.patient.description": "OPD टोकन लें, अपनी स्थिति देखें और कतार छोड़ें।",
-  "sections.patient.criterion1": "मोबाइल नंबर और OTP से साइन इन",
-  "sections.patient.criterion2": "केवल अपने ही टोकन और विवरण दिखते हैं",
-  "sections.patient.cta": "मोबाइल से साइन इन करें",
-  "sections.patient.secondary": "मेरा टोकन देखें",
-  "sections.patientContinue": "मेरी कतार खोलें →",
-  "sections.patientSignedIn": "सत्यापित +91 {phone}",
-  "sections.staff.title": "स्टाफ़",
-  "sections.staff.description": "डॉक्टर और सहायक लाइव OPD कतार चलाते हैं।",
-  "sections.staff.criterion1": "कर्मचारी कोड + पिन",
-  "sections.staff.criterion2": "मरीज़ों को बुलाएँ, परामर्श करें, पूरा करें या छोड़ें",
-  "sections.staff.cta": "स्टाफ़ साइन इन",
-  "sections.hospital.title": "हॉस्पिटल",
-  "sections.hospital.description": "हॉस्पिटल प्रबंधक विभाग, डॉक्टर और OPD समय सेट करते हैं।",
-  "sections.hospital.criterion1": "कर्मचारी कोड + पिन",
-  "sections.hospital.criterion2": "विभाग, विशेषज्ञ और उपलब्धता",
-  "sections.hospital.cta": "हॉस्पिटल साइन इन",
-  "sections.admin.title": "एडमिन",
-  "sections.admin.description": "एडमिन पूरे अस्पताल के प्रवाह, भीड़ और एनालिटिक्स की निगरानी करते हैं।",
-  "sections.admin.criterion1": "कर्मचारी कोड + पिन",
-  "sections.admin.criterion2": "पूरे अस्पताल की निगरानी",
-  "sections.admin.cta": "एडमिन साइन इन",
-  "sections.signedInAs": "{name} के रूप में साइन इन",
-  "sections.continue": "जारी रखें →",
-  "sections.issuedNote": "कर्मचारी कोड अस्पताल एडमिन जारी करता है। मरीज़ों को कोई कोड नहीं चाहिए।",
-
-  "hospital.title": "हॉस्पिटल सेटअप",
-  "hospital.subtitle": "विभाग, OPD समय और विशेषज्ञ।",
-  "hospital.departments": "विभाग",
-  "hospital.doctors": "डॉक्टर",
-  "hospital.addDepartment": "विभाग जोड़ें",
-  "hospital.codePlaceholder": "कोड (जैसे ent)",
-  "hospital.name": "नाम",
-  "hospital.description": "विवरण",
-  "hospital.timing": "OPD समय",
-  "hospital.timingPlaceholder": "9 AM - 5 PM",
-  "hospital.save": "सहेजें",
-  "hospital.cancel": "रद्द करें",
-  "hospital.edit": "संपादित करें",
-  "hospital.active": "सक्रिय",
-  "hospital.inactive": "निष्क्रिय",
-  "hospital.deactivate": "निष्क्रिय करें",
-  "hospital.activate": "सक्रिय करें",
-  "hospital.addDoctor": "डॉक्टर जोड़ें",
-  "hospital.doctorName": "डॉक्टर का नाम",
-  "hospital.specialization": "विशेषज्ञता",
-  "hospital.room": "कक्ष",
-  "hospital.noDoctors": "अभी कोई डॉक्टर नहीं। OPD समय सेट करने के लिए एक जोड़ें।",
-  "hospital.needDoctorForTiming": "OPD समय सेट करने से पहले डॉक्टर जोड़ें।",
-  "hospital.available": "उपलब्ध",
-  "hospital.markBreak": "अवकाश पर चिह्नित करें",
-  "hospital.markAvailable": "उपलब्ध चिह्नित करें",
-  "hospital.editDoctor": "डॉक्टर संपादित करें",
-  "hospital.errorLoad": "हॉस्पिटल डेटा लोड नहीं हो सका।",
-  "hospital.errorSave": "परिवर्तन सहेजे नहीं जा सके।",
-
-  "language.label": "भाषा",
+const emailEntry = {
+  en: { hint: "Enter your email address to receive a one-time sign-in code.", verified: "Email verified", subtitle: "See live OPD waits, get a digital token, and arrive when it is your turn." },
+  vi: { hint: "Chỉ cần nhập email để nhận mã OTP đăng nhập.", verified: "Đã xác minh email", subtitle: "Xem thời gian chờ khám ngoại trú theo thời gian thực, lấy số trực tuyến và đến khám khi tới lượt." },
+  es: { hint: "Introduce tu correo electrónico para recibir un código de acceso de un solo uso.", verified: "Correo verificado", subtitle: "Consulte la espera en tiempo real, obtenga un turno digital y acuda cuando le toque." },
+  fr: { hint: "Saisissez votre adresse e-mail pour recevoir un code de connexion à usage unique.", verified: "Adresse e-mail vérifiée", subtitle: "Consultez l’attente en direct, obtenez un ticket numérique et venez quand c’est votre tour." },
+  zh: { hint: "只需输入邮箱地址即可接收一次性登录验证码。", verified: "邮箱已验证", subtitle: "实时查看候诊情况，领取电子号单，快轮到您时再到院。" },
+  hi: { hint: "साइन इन के लिए अपना ईमेल पता दर्ज करें। आपको एक बार इस्तेमाल होने वाला कोड मिलेगा।", verified: "ईमेल सत्यापित है", subtitle: "लाइव OPD प्रतीक्षा देखें, डिजिटल टोकन लें और अपनी बारी पर पहुँचें।" },
 };
 
-const dictionaries: Record<Locale, Record<TranslationKey, string>> = { en, hi };
+function entryDictionary(locale: Locale, dictionary: Dictionary): Dictionary {
+  if (!patientEmailOnly) return dictionary;
+  const { hint, verified, subtitle } = emailEntry[locale];
+  return {
+    ...dictionary,
+    "landing.subtitle": subtitle,
+    "landing.step2.body": hint,
+    "login.patientHint": hint,
+    "verify.changeNumber": ({ vi: "Đổi email", en: "Change email", es: "Cambiar correo", fr: "Changer d’adresse", hi: "ईमेल बदलें", zh: "更换邮箱" })[locale],
+    "login.patientSignedIn": verified,
+    "sections.patientSignedIn": verified,
+    "login.patientSecurity": dictionary["sections.patient.criterion2"],
+  };
+}
+
+const dictionaries: Partial<Record<Locale, Dictionary>> = {
+  en: entryDictionary("en", en), vi: entryDictionary("vi", vi),
+};
+export { translate } from "./translate-all";
 
 export const DEPARTMENT_KEYS: Record<string, TranslationKey> = {
   general: "dept.general",
@@ -767,6 +1031,8 @@ export const DEPARTMENT_KEYS: Record<string, TranslationKey> = {
 };
 
 export const VISIT_STATUS_KEYS: Record<string, TranslationKey> = {
+  awaiting_assignment: "status.awaitingRoom",
+  absent: "status.absent",
   waiting: "status.waiting",
   called: "status.called",
   consulting: "status.consulting",
@@ -785,18 +1051,35 @@ export const PRIORITY_KEYS: Record<string, TranslationKey> = {
 
 type Interpolations = Record<string, string | number>;
 
-export function translate(
-  locale: Locale,
+/**
+ * Resolves a template through own properties only, so inherited names such as
+ * `toString` or `__proto__` can never return a non-string from the dictionary.
+ * Falls back to English, then to the key itself.
+ */
+function resolveTemplate(dictionary: Dictionary, key: TranslationKey): string {
+  for (const dict of [dictionary, en]) {
+    if (Object.prototype.hasOwnProperty.call(dict, key)) {
+      const value = dict[key];
+      if (typeof value === "string") return value;
+    }
+  }
+  return typeof key === "string" ? key : String(key);
+}
+
+export function formatMessage(
+  dictionary: Dictionary | "en" | "vi",
   key: TranslationKey,
   vars?: Interpolations
 ): string {
-  const template = dictionaries[locale][key] ?? dictionaries.en[key] ?? key;
+  const template = resolveTemplate(typeof dictionary === "string" ? dictionaries[dictionary]! : dictionary, key);
 
   if (!vars) return template;
 
-  return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-    name in vars ? String(vars[name]) : match
-  );
+  return template.replace(/\{(\w+)\}/g, (match, name: string) => {
+    if (!(name in vars)) return match;
+    const value = vars[name];
+    return value === undefined || value === null ? "" : String(value);
+  });
 }
 
 type I18nValue = {
@@ -821,10 +1104,16 @@ function readStoredLocale(): Locale {
 }
 
 function subscribeLocale(onStoreChange: () => void): () => void {
-  window.addEventListener("storage", onStoreChange);
+  const onStorage = (event: StorageEvent) => {
+    // Other tabs may write unrelated keys; only the locale key changes the snapshot.
+    if (event.key !== STORAGE_KEY && event.key !== null) return;
+    memoryLocale = "en";
+    onStoreChange();
+  };
+  window.addEventListener("storage", onStorage);
   window.addEventListener(LOCALE_CHANGED_EVENT, onStoreChange);
   return () => {
-    window.removeEventListener("storage", onStoreChange);
+    window.removeEventListener("storage", onStorage);
     window.removeEventListener(LOCALE_CHANGED_EVENT, onStoreChange);
   };
 }
@@ -835,17 +1124,46 @@ function subscribeLocale(onStoreChange: () => void): () => void {
  * client render matches the server HTML exactly.
  */
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const locale = useSyncExternalStore<Locale>(
+  const requested = useSyncExternalStore<Locale>(
     subscribeLocale,
     readStoredLocale,
     () => "en"
   );
+
+  // Commit the whole locale at once. A slow older import must never override a
+  // newer selection, and a failed download must not blank the current screen.
+  const [locale, setReadyLocale] = useState<Locale>("en");
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      if (requested !== "en" && requested !== "vi" && !dictionaries[requested]) {
+        dictionaries[requested] = entryDictionary(requested, await loaders[requested]());
+      }
+      if (active) setReadyLocale(requested);
+    }
+    const reconnect = () => setRetry(count => count + 1);
+    void load().catch(() => {
+      if (active) window.addEventListener("online", reconnect, { once: true });
+    });
+    return () => {
+      active = false;
+      window.removeEventListener("online", reconnect);
+    };
+  }, [requested, retry]);
 
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
 
   const setLocale = useCallback((next: Locale) => {
+    // Runtime callers can pass anything; a foreign value would poison memoryLocale
+    // and make readStoredLocale return a locale with no dictionary.
+    if (!(LOCALES as readonly string[]).includes(next)) return;
+    if (next === requested) {
+      if (next !== locale) setRetry(count => count + 1);
+      return;
+    }
     memoryLocale = next;
     try {
       window.localStorage.setItem(STORAGE_KEY, next);
@@ -853,13 +1171,13 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
       // Storage can be unavailable in private modes; language still switches.
     }
     window.dispatchEvent(new Event(LOCALE_CHANGED_EVENT));
-  }, []);
+  }, [requested, locale]);
 
   const value = useMemo<I18nValue>(
     () => ({
       locale,
       setLocale,
-      t: (key, vars) => translate(locale, key, vars),
+      t: (key, vars) => formatMessage(dictionaries[locale] ?? en, key, vars),
     }),
     [locale, setLocale]
   );
@@ -875,7 +1193,7 @@ export function useI18n(): I18nValue {
     return {
       locale: "en",
       setLocale: () => {},
-      t: (key, vars) => translate("en", key, vars),
+      t: (key, vars) => formatMessage("en", key, vars),
     };
   }
 
