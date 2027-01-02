@@ -1,10 +1,97 @@
-# QueueLess | Quản lý hàng đợi và điều phối khám ngoại trú
+<img src="docs/guide/queueless.svg" width="48" alt="QueueLess">
 
-**QueueLess** giúp người bệnh xem tình hình từng khoa, lấy số và theo dõi lượt khám. Nhân viên có thể gọi theo khoa hoặc phân người bệnh vào từng phòng đang có ca trực. Quản lý bệnh viện cấu hình khoa, bác sĩ, lịch khám; quản trị viên theo dõi tải và xuất báo cáo.
+# QueueLess | Mô phỏng và tối ưu luồng khám ngoại trú
 
-**Muốn chạy thử?** Xem [cài đặt](#cai-dat), sau đó làm theo [kịch bản lấy số và gọi khám](#huong-dan). Muốn trình bày đồ án, bắt đầu từ [kiến trúc](#kien-truc), [ca sử dụng](#use-case) và [sơ đồ dữ liệu](#du-lieu). Xem [đặc tả UC01–UC13](docs/USE-CASES.md) để tra điều kiện và luồng ngoại lệ.
+Người bệnh lấy số, theo dõi lượt trên điện thoại và tìm đường đến phòng khám. Lễ tân phân phòng, bác sĩ xác nhận kết thúc khám, rồi lễ tân gọi người tiếp theo. **Có vé chưa có nghĩa là đã có phòng. Có phòng chưa có nghĩa là đã đến lượt vào khám.**
 
-> **Phạm vi bản mẫu:** Chỉ dùng dữ liệu giả khi trình diễn. Số phút chờ là ước tính theo quy tắc, không phải giờ hẹn hay kết luận y khoa. Danh mục bản đồ minh họa không phải bảng điều phối trực tiếp. Kênh OTP phụ thuộc cấu hình triển khai.
+## Bắt đầu từ đây
+
+Mở trang QueueLess do bệnh viện cung cấp, chọn **Tiếng Việt** và đúng vai trò trong **Chọn mục phù hợp với bạn** (`/sections`). Các đường dẫn bên dưới tính từ trang web đó. Nếu bạn chạy trên máy cá nhân, xem [cài đặt](#cai-dat).
+
+| Bạn muốn làm gì? | Mở trang | Hướng dẫn |
+|---|---|---|
+| Lấy số, xem vé của mình hoặc người thân | `/verify`, `/register`, `/check-token` | [Người bệnh và gia đình](#lay-ve) |
+| Đăng nhập bằng mã nhân viên và PIN | `/login/staff`, `/login/hospital`, `/login/admin` | [Authenticator và OTP](#dang-nhap) · [Kích hoạt lần đầu](#kich-hoat) |
+| Tiếp nhận, phân phòng, chuyển người bệnh, gọi số | `/reception`, `/reception/twin` | [Lễ tân và điều phối](#le-tan) |
+| Tạo tài khoản, phân quyền, xem báo cáo | `/admin` | [Quản trị viên](#phan-quyen) |
+| Tổ chức khoa, bác sĩ, ca trực và bàn giao | `/hospital`, `/doctor` | [Quản lý và người trực](#ca-truc) |
+| Khám, chuyển khoa, chỉ định, trả kết quả | `/doctor/room`, `/doctor` | [Bác sĩ và kỹ thuật viên](#kham) |
+| Giao thuốc, đặt lại lịch, xác nhận đến | `/doctor`, `/`, `/reception` | [Sau khám và tái khám](#sau-kham) |
+| Tìm phòng, đi thang máy, tra vé tại quầy ảo | `/clinic-2d`, `/clinic-2d/classic` | [Bản đồ 3D và 2D](#ban-do) |
+| Chỉnh hồ sơ, ảnh thẻ, email hoặc PIN | `/profile` | [Hồ sơ và khôi phục](#ho-so) |
+| Trình diễn một ca khám từ đầu đến cuối | Mỗi vai trò dùng một hồ sơ trình duyệt riêng | [Kịch bản mẫu](#demo) · [Xử lý lỗi](#go-loi) |
+
+> [!NOTE]
+> Các hình minh họa lấy từ kịch bản kiểm thử QueueLess với dữ liệu giả. Một số ảnh dùng giao diện tiếng Anh. Không dùng dữ liệu bệnh nhân thật để trình diễn. Thời gian chờ là ước tính, không phải giờ hẹn.
+
+<a id="dang-nhap"></a>
+
+## Đăng nhập nội bộ: mã tài khoản → PIN → Authenticator
+
+**Người bệnh không cần mã nhân viên.** Nếu bạn đi khám, chuyển đến [lấy vé](#lay-ve). Nếu bạn chỉ có thư mời hoặc mã kích hoạt, hãy [kích hoạt trước](#kich-hoat).
+
+### Ảnh 1 · Nhập mã tài khoản và mật khẩu số
+
+![Ảnh 084206: điền mã nhân viên và PIN, sau đó nhấn Đăng nhập](docs/guide/login-pin.png)
+
+Ảnh minh họa **cổng quản trị**. Nếu đăng nhập nhân viên hoặc quản lý, chọn cổng tương ứng, không dùng PIN trong ô của quản trị viên. Trong thông tin bàn giao, `pass` là **Mã PIN**. Nhập PIN mới nhất do quản trị viên cấp, rồi nhấn **Đăng nhập**.
+
+### Ảnh 2 · Chọn dòng khóa Authenticator theo cổng đăng nhập
+
+![Ảnh 084747: thứ tự ba dòng khóa và phần cần nhập khi thiết lập Authenticator](docs/guide/login-totp.png)
+
+| Dòng trong ảnh 2 | Cổng đăng nhập | Nhập ở ô Mã nhân viên | Nhãn trong ảnh |
+|---|---|---|---|
+| 1 | Quản lý bệnh viện · `/login/hospital` | `HOSP-001` | `HOSP-001` |
+| 2 | Nhân viên · `/login/staff` | `DR-101` | `DR101` |
+| 3 | Quản trị viên · `/login/admin` | `ADM-001` | `ADM-001-ADMIN-QUEUELESS` |
+
+**Lưu ý dòng 2:** `DR101` là nhãn trong ảnh, còn mã đăng nhập được bàn giao là `DR-101` (có dấu gạch nối). Nhãn Authenticator không thay đổi mã tài khoản trên hệ thống. Nếu bạn có mã khác, dùng đúng mã và khóa được cấp cho mình. Hai ảnh trong Git đã ẩn mật khẩu và khóa riêng.
+
+### Thêm tài khoản vào Authenticator một lần
+
+1. Mở ứng dụng xác thực trên điện thoại, chẳng hạn Google Authenticator. Chọn **+ → Nhập khóa thiết lập**. Nếu đã có đúng tài khoản, bỏ qua bước thiết lập này.
+2. Đặt tên dễ nhận ra, ví dụ `QueueLess – DR-101`. Chọn loại khóa **Dựa trên thời gian** (TOTP).
+3. Nhập khóa riêng hiển thị khi kích hoạt. Nếu được bàn giao một dòng theo mẫu dưới đây, chọn đúng dòng khớp mã tài khoản. **Chỉ lấy giá trị sau `secret=` và trước dấu `&` kế tiếp** (hoặc đến hết dòng nếu không có `&`). Không nhập cả dòng vào ô khóa.
+
+   ```text
+   otpauth://totp/DR-101?secret=<KHOA_RIENG>&issuer=QueueLess
+   ```
+
+4. Nhấn **Thêm**. Ứng dụng hiện mã 6 chữ số thay đổi theo thời gian. Dùng mã đang hiển thị, kể cả số 0 đầu tiên. Mẫu trên không chứa khóa dùng được.
+
+> [!WARNING]
+> Khóa thiết lập tạo được nhiều OTP. Không gửi khóa, ảnh QR, PIN hay OTP cho người khác. Không nhập khóa lên trang tạo OTP trực tuyến. Nếu khóa bị lộ, yêu cầu người vận hành thay khóa MFA. Đổi PIN không thay khóa Authenticator.
+
+### Mỗi lần đăng nhập
+
+1. Chọn đúng cổng → **Mã PIN**. Nhập mã tài khoản và PIN, rồi chọn **Đăng nhập**. Không cần email cho bước này. Ô PIN tự xóa sau 5 phút.
+2. Khi màn hình chuyển sang xác thực, mở đúng mục trong Authenticator. Nhập **6 chữ số đang hiện** và xác nhận trước khi hết hạn. Không chờ email ở bước này.
+   Nếu màn hình ghi rõ **SMS** thay vì Authenticator, làm theo yêu cầu trên màn hình với số đã đăng ký. Hai loại mã không thay thế nhau.
+3. Kiểm tra vai trò ở thanh trên cùng. Nhân viên mở đúng chức năng được giao. Nếu thấy sai vai trò, đăng xuất rồi chọn lại cổng.
+
+![Nhập mã quản trị, chuyển sang ô xác thực và thông báo khi mã sai](docs/guide/mfa.png)
+
+<a id="kich-hoat"></a>
+
+### Lần đầu nhận tài khoản
+
+- **Nhân viên và quản lý:** chọn **Kích hoạt tài khoản** (`/activate`). Nhập mã tài khoản và email công việc. Nếu nhận thư mời, để trống ô mã kích hoạt. Nếu được cấp mã riêng, nhập đủ 24 ký tự. Mã dùng một lần trong 24 giờ.
+- Chọn **Gửi mã qua email**, nhập 6 chữ số trong thư rồi chọn **Xác minh email**. Thêm khóa mới vào Authenticator như trên. Đặt PIN 6–8 chữ số, nhập lại PIN và nhập mã từ ứng dụng. Khi thấy **Đã kích hoạt tài khoản**, chọn **Đăng nhập**. Nếu mã vừa dùng bị từ chối ở lần đăng nhập, đợi mã mới.
+- **Quản trị viên:** nút **Kích hoạt quản trị viên** mở hướng dẫn riêng. Chỉ người phụ trách dùng `QueueLess-MFA.cmd` do đơn vị vận hành cung cấp trên máy quản trị nếu cần liên kết lần đầu. Không chạy tệp này cho nhân viên, quản lý hoặc người bệnh.
+
+<a id="ho-so"></a>
+
+### Hồ sơ, đăng nhập qua email và quên PIN
+
+- **Hồ sơ:** mở `/profile`, chọn đúng phiên người bệnh hoặc nội bộ. Sửa tên hiển thị, ngày sinh hoặc địa chỉ. Chọn **Lưu thông tin** rồi tải lại để kiểm tra. Để thay ảnh thẻ, chọn JPEG hoặc PNG tối đa 2 MiB rồi tải lên. Xóa ảnh riêng nếu không muốn xóa các thông tin khác. **Xóa hồ sơ** xóa cả thông tin, email đã xác minh và ảnh nhưng giữ tài khoản.
+- **Liên kết email:** nếu đã có PIN và Authenticator, dùng **Đăng ký email** rồi đăng nhập và xác minh email trong hồ sơ. Email dùng để lấy vé không tự liên kết với tài khoản nhân viên.
+- **Quên PIN:** chọn **Quên PIN? → Mã qua email**, nhập mã tài khoản và email đã xác minh. Nhập OTP mới nhất trong thư, sau đó nhập TOTP từ Authenticator. Trong vòng 15 phút sau xác thực MFA, vào **Hồ sơ → Đặt lại mã PIN**, yêu cầu mã xác minh, nhập mã cùng PIN mới hai lần. Hệ thống đăng xuất sau khi đặt lại.
+- **Chưa liên kết email hoặc mất điện thoại:** liên hệ quản trị viên để xác minh danh tính và khôi phục đúng yếu tố bị mất. Quản trị viên mất quyền truy cập cần người vận hành hỗ trợ. PIN không được gửi qua email.
+
+## Tài liệu hệ thống
+
+Xem [đặc tả UC01–UC13](docs/USE-CASES.md) để tra điều kiện và ngoại lệ. Để thực hành, dùng [hướng dẫn theo vai trò](#huong-dan).
 
 | Mục lục | Nội dung |
 |---|---|
@@ -12,9 +99,9 @@
 | [2. Kiến trúc](#kien-truc) | Các tầng, luồng dữ liệu, cập nhật trạng thái |
 | [3. Phân rã chức năng](#phan-ra) | Trách nhiệm từng module, màn hình và mã nguồn |
 | [4. Tác nhân và ca sử dụng](#use-case) | Phân quyền, điều kiện, kết quả và trạng thái |
-| [5. Cơ sở dữ liệu](#du-lieu) | ERD, từ điển 22 bảng, khóa và vòng đời dữ liệu |
+| [5. Cơ sở dữ liệu](#du-lieu) | ERD, từ điển bảng, khóa và vòng đời dữ liệu |
 | [6. Cài đặt](#cai-dat) | Khởi chạy local, cấu hình, tài khoản mẫu |
-| [7. Hướng dẫn sử dụng](#huong-dan) | Hai kịch bản xuyên suốt, quản lý và bản đồ |
+| [7. Hướng dẫn sử dụng](#huong-dan) | Lấy vé, phân quyền, ca trực, lộ trình khám và bản đồ |
 | [8. API](#api) | Hợp đồng giao tiếp, trình tự gọi API và lỗi |
 | [9. Dữ liệu mẫu](#du-lieu-mau) | Nhập CSV, kiểm tra chất lượng và đọc báo cáo |
 | [10. Kiểm thử](#kiem-thu) | Lệnh kiểm tra, tình huống nghiệm thu và kết quả đo |
@@ -34,7 +121,7 @@
 | Hai nhân viên thao tác trên dữ liệu khác thời điểm | Kiểm tra phiên bản phòng và khóa chống ghi lặp | Thao tác xung đột bị từ chối, không tự ghi đè quyết định mới |
 | Khó phân biệt tải hôm nay và thống kê lịch sử | Tách dữ liệu khám vận hành và bộ CSV minh họa | Đối chiếu `/admin` với báo cáo nhập dữ liệu |
 
-**Ví dụ:** URL `/queue/42` mở lượt có `patients.id = 42`. Phiếu có thể mang số `#7` ở khoa Nội tổng quát nhưng đang đứng thứ 3 vì còn 2 lượt chờ trước. Nếu lượt này được phân vào P901, P901 là mã phòng chứ không phải mã phiếu. JWT dùng đăng nhập cũng không phải số thứ tự.
+**Ví dụ:** URL `/queue/42` mở lượt có `patients.id = 42`. Phiếu có thể mang số `#7` ở khoa Nội tổng quát nhưng đang đứng thứ 3 vì còn 2 lượt chờ trước. Nếu lượt này được phân vào P101, P101 là mã phòng chứ không phải mã phiếu. JWT dùng đăng nhập cũng không phải số thứ tự.
 
 <a id="kien-truc"></a>
 
@@ -259,12 +346,12 @@ flowchart LR
 | Tác nhân | Phạm vi khi áp dụng V2 |
 |---|---|
 | Khách chưa đăng nhập | Tra cứu khoa, bác sĩ và lịch khám qua `/departments`, `/doctors`, `/opds`. |
-| Người bệnh (`patient`) | Đăng nhập qua kênh đã cấu hình, truy cập lượt thuộc số đã xác minh, tự đăng ký và hủy khi trạng thái cho phép. |
+| Người bệnh (`patient`) | Đăng nhập qua kênh đã cấu hình, truy cập lượt thuộc tài khoản đã xác minh, tự đăng ký và hủy khi trạng thái cho phép. |
 | Nhân viên (`staff`) | `intake` tiếp nhận, `dispatch` điều phối, `queue` gọi, `priority` ưu tiên, `doctor` khám và kết thúc, `clinical` trả kết quả, `pharmacy` cấp thuốc, `shift` nhận ca và báo hiệu. |
 | Quản lý bệnh viện (`hospital`) | Quản lý danh mục, hồ sơ nhân viên, phòng và ca trong phạm vi; không gọi hoặc hoàn tất thay bác sĩ. |
-| Quản trị viên (`admin`) | Tài khoản, quyền vào phòng 3D, phân tích và nhật ký. Tạo ca khẩn qua `/operations/exception` có lưu vết. Thẻ 3D không cấp quyền khám. |
+| Quản trị viên (`admin`) | Tài khoản, quyền nghiệp vụ, quyền vào phòng 3D, phân tích và nhật ký. Tạo ca khẩn qua `/operations/exception` có lưu vết. Thẻ 3D không cấp quyền khám. |
 
-**Chế độ cũ:** `0` dùng quyền theo vai trò; `prepare` cho phép ghi phân công nhưng chưa cưỡng chế V2. Xem mục 7.3 và [operations.py](backend/operations.py). Với V2, UI đọc `/operations/me`, API kiểm tra lại từng thao tác. `403` cần kiểm tra quyền, `409` cần tải lại dữ liệu trước khi xác nhận. Ba vai trò nội bộ bắt đầu bằng `POST /auth/staff-login`; nếu có thử thách MFA, phải xác minh tiếp.
+**Chế độ cũ:** `0` dùng quyền theo vai trò; `prepare` cho phép ghi phân công nhưng chưa cưỡng chế V2. Xem mục 7.3 và [operations.py](backend/operations.py). Với V2, UI đọc `/operations/me`, API kiểm tra lại từng thao tác. `403` cần kiểm tra quyền, `409` cần tải lại dữ liệu trước khi xác nhận. Khi dùng PIN, ba vai trò nội bộ bắt đầu bằng `POST /auth/staff-login`; nếu có thử thách MFA, phải xác minh tiếp.
 Xem [xác thực và phân quyền](backend/auth.py), [hàng đợi theo khoa](backend/main.py) và [điều phối theo phòng](backend/rooms_api.py).
 
 ### 4.2. Phiếu khám và bản ghi phân phòng
@@ -278,7 +365,7 @@ Xem [xác thực và phân quyền](backend/auth.py), [hàng đợi theo khoa](b
 
 ### 4.3. Ca sử dụng điều phối và hành trình khám
 
-[Đặc tả UC01–UC13](docs/USE-CASES.md) trình bày các luồng chính và ngoại lệ. Bảng dưới dùng quyền V2 ở trên. Xem mục 7 nếu chạy thử legacy.
+[Đặc tả UC01–UC13](docs/USE-CASES.md) trình bày các luồng chính và ngoại lệ. Bảng dưới dùng quyền V2 ở trên. Xem [mục 7](#huong-dan) để thực hành trên V2.
 
 | Mã | Tác vụ | Điều kiện trước | Kết quả |
 |---|---|---|---|
@@ -287,8 +374,8 @@ Xem [xác thực và phân quyền](backend/auth.py), [hàng đợi theo khoa](b
 | UC03 | Đánh giá ưu tiên, gọi và khám | Phiếu đang chờ có phân công hiệu lực, phòng chưa giữ lượt khác. | `POST /rooms/visits/{patient_id}/events` ghi nhận gọi, khám và kết thúc lượt. Phải xử lý hết chỉ định chờ trước khi hoàn tất. |
 | UC04 | Chuyển phòng | Phiếu còn `waiting`, phòng đích khác phòng hiện tại và nhận được dịch vụ. | `POST /rooms/assignments/transfer` chuyển phiếu sang hàng chờ đích, giữ số và đóng phân công nguồn. Quầy chủ động phát loa sau khi xác minh lại. |
 | UC05 | Lập và nhận ca | Quản lý lập ca đích danh qua `POST /rooms/shifts`, thời gian hợp lệ và không chồng ca cùng phòng. | `POST /rooms/shifts/{shift_id}/check-in` ghi nhận nhân viên đã có mặt. |
-| UC06 | Chỉ định và xét nghiệm | `doctor` chỉ định, `clinical` trả kết quả. `/care` yêu cầu đang khám hôm nay và không còn bước chờ. | Gửi tới `p202`, `p205` hoặc `p304` đóng phân công hiện tại nếu có. Lượt ở `awaiting_assignment` với `visit_step=care_pending`, không vào danh sách phân phòng. Nếu còn chỉ định thì tiếp tục giữ; sau kết quả cuối, về `waiting` ở khoa cũ, không tự lấy lại phòng. |
-| UC07 | Hành trình gia đình và QR | Người bệnh chọn lượt thuộc số đã xác minh. Nhân viên xác minh QR trong phạm vi được cấp. | `/journey?visit={id}` hiển thị lịch sử. `GET /rooms/my-transfers` báo đổi phòng cho cả gia đình. QR người bệnh chỉ cấp cho lượt còn hoạt động hôm nay, có hạn 120 giây. |
+| UC06 | Chỉ định và xét nghiệm | `doctor` chỉ định, `clinical` trả kết quả. `/care` yêu cầu đang khám hôm nay và không còn bước chờ. | Gửi tới `p202`, `p205` hoặc `p304` giữ phân công đang hiệu lực nếu có. Lượt ở `awaiting_assignment` với `visit_step=care_pending`, không vào danh sách phân phòng. Nếu còn chỉ định thì tiếp tục giữ; sau kết quả cuối, về `waiting` ở khoa cũ, giữ phòng nếu đã có phân công. |
+| UC07 | Hành trình gia đình và QR | Người bệnh chọn lượt thuộc tài khoản đã xác minh. Nhân viên xác minh QR trong phạm vi được cấp. | `/journey?visit={id}` hiển thị lịch sử. `GET /rooms/my-transfers` báo đổi phòng cho cả gia đình. QR người bệnh chỉ cấp cho lượt còn hoạt động hôm nay, có hạn 120 giây. |
 | UC08 | Theo dõi tải phòng | Người xem có vai trò `staff`, `hospital` hoặc `admin`. | `GET /rooms/snapshot` trả về tải và thời gian chờ ước tính, `/rooms/stream` cung cấp cập nhật trực tiếp. Khi quá tải, nhân viên điều phối tại `/reception` xem gợi ý ở `/rooms/transfer-suggestions` rồi xác nhận theo UC04. |
 | UC09 | Khai báo phòng và xem quyền | Quản lý cung cấp thông tin phòng hợp lệ. | `POST /rooms` tạo phòng và dịch vụ. Cần lập và nhận ca trước khi phân lượt. Xem khả năng thao tác tại `/rooms/permission-matrix`. |
 | UC10 | Chuyển chuyên khoa khi đang khám | `staff` chọn khoa khác đang hoạt động cho lượt `consulting` hôm nay, không còn chỉ định chờ. | `POST /care/{patient_id}/send` đóng phân công nếu có, ghi lịch sử và đưa cùng lượt vào `waiting` với số của khoa đích. Không dùng thao tác trả kết quả. |
@@ -300,7 +387,7 @@ Xem [xác thực và phân quyền](backend/auth.py), [hàng đợi theo khoa](b
 
 | Mã | Tác vụ | Điều kiện trước | Kết quả hoặc ngoại lệ |
 |---|---|---|---|
-| K01 | Tự đăng ký | Số điện thoại khớp phiên người bệnh, khoa nhận đăng ký. | Nhận số mức thường. Sai số trả `403`, xung đột gia đình trả `409` (không phải lúc nào cũng có `detail.patient_id`). |
+| K01 | Tự đăng ký | Thông tin đăng ký khớp phiên người bệnh, khoa nhận đăng ký. | Nhận số mức thường. Sai định danh trả `403`, xung đột gia đình trả `409` (không phải lúc nào cũng có `detail.patient_id`). |
 | K02 | Gọi lượt kế tiếp | Nhân viên chọn khoa, không có lượt đang được gọi hoặc đang khám trong khoa hôm nay. | `PUT /patients/call-next` gọi lượt đứng đầu hoặc thông báo hàng đợi trống. |
 | K03 | Theo dõi và hủy | Người bệnh sở hữu phiếu. | Xem `/patients/{patient_id}/queue-status`. `PUT /patients/{patient_id}/cancel` chỉ cho hủy khi `waiting` hoặc `called`. |
 | K04 | Xếp lại hàng | Phiếu `skipped` hoặc `cancelled`, khoa còn hoạt động, còn chỗ trong nhóm gia đình, không trùng tên và khoa không bận. | `PUT /patients/{patient_id}/requeue` giữ số nếu cùng ngày, cấp số mới nếu khác ngày. Không tự khôi phục phân công cũ. |
@@ -353,13 +440,14 @@ sequenceDiagram
         A-->>Q: 409 · đọc lại rồi xác nhận
     else Phân công thành công
         A-->>P: SSE báo thay đổi, phiếu đọc lại
-        D->>A: Gọi rồi bắt đầu khám
+        Q->>A: Gọi lượt đầu hàng khi phòng sẵn sàng
+        D->>A: Bắt đầu khám khi người bệnh có mặt
         opt Có xét nghiệm
-            D->>A: Tạo chỉ định và nhả phòng
+            D->>A: Tạo chỉ định và giữ liên kết với phòng
             loop Từng bước trong chuỗi
                 L->>A: Trả kết quả đúng bước
             end
-            Q->>A: Phân lại nếu tiếp tục khám theo phòng
+            Q->>A: Chỉ phân phòng nếu chưa có phân công và cần khám theo phòng
             D->>A: Gọi và bắt đầu khám lại
         end
         D->>A: Xác nhận hoàn tất khi hết chỉ định chờ
@@ -379,7 +467,7 @@ sequenceDiagram
 
 ## 5. Cơ sở dữ liệu
 
-Từ điển dưới đây thống kê 34 bảng được khai báo trong mã Python, không phải kết quả truy vấn một DB đang chạy. Mỗi hàng trong `patients` đại diện cho **một lượt khám**, không phải hồ sơ bệnh nhân dùng chung cho nhiều lần khám. Khi chuyển phòng, lượt khám giữ nguyên số thứ tự và có thêm bản ghi phân phòng.
+Từ điển dưới đây giới thiệu các bảng chính được khai báo trong mã Python, không phải kết quả truy vấn một DB đang chạy. Mỗi hàng trong `patients` đại diện cho **một lượt khám**, không phải hồ sơ bệnh nhân dùng chung cho nhiều lần khám. Khi chuyển phòng, lượt khám giữ nguyên số thứ tự và có thêm bản ghi phân phòng.
 
 ### 5.1. Lưu trữ và khởi tạo
 
@@ -578,92 +666,218 @@ NEXT_PUBLIC_SITE_URL=http://127.0.0.1:3000
 
 Cài gói trong `frontend/`, không nhầm với `package.json` ở gốc dành cho công cụ kiểm thử. Khi xong, nhấn `Ctrl+C` ở cả hai terminal. Tệp SQLite vẫn được giữ cho lần chạy sau.
 
-### 6.3. Tài khoản và phiên đăng nhập
+### 6.3. Tài khoản thử và phiên đăng nhập
 
-| Cổng | Đường dẫn | Dữ liệu thử trên DB phát triển mới | Sau khi đăng nhập |
-|---|---|---|---|
-| Người bệnh | `/login/patient` hoặc `/verify` | Chọn Ấn Độ (+91), số giả 10 chữ số, ví dụ `0000000000`; dùng mã 6 chữ số từ trường `dev_code` trong phản hồi yêu cầu OTP | Đăng ký hoặc mở lại phiếu |
-| Nhân viên | `/login/staff` | `DR-101`, PIN `123456` | `/doctor` |
-| Quản lý bệnh viện | `/login/hospital` | `HOSP-001`, PIN `123456` | `/hospital` |
-| Quản trị viên | `/login/admin` | `ADM-001`, PIN `123456` | `/admin` |
+Trên DB phát triển mới, kiểm tra mã khởi tạo và PIN trong cấu hình cục bộ của người vận hành. Các biến `*_CODE` và `*_PIN` chỉ khởi tạo tài khoản còn thiếu. Đổi biến trên Render không đặt lại PIN của tài khoản đã có. Xem [đăng nhập nội bộ](#dang-nhap).
 
-**PIN mẫu không phải OTP.** OTP được tạo theo yêu cầu, có hiệu lực 5 phút, tối đa 5 lần thử; phải chờ 30 giây để gửi lại. API còn giới hạn theo IP. Người dùng nội bộ phải vào đúng cổng; ở legacy, một phiên `admin` có thể mở các màn hình được cấp quyền mà không cần đăng nhập lại bằng cổng khác.
-
-**Số điện thoại:** API giữ 10 chữ số của Ấn Độ (có hoặc không có `+91`). Số di động Việt Nam gửi dạng `+84` bỏ số 0 đầu, ví dụ `+84900000000`. Không gửi 10 chữ số nội địa Việt Nam trực tiếp vì API sẽ hiểu là số Ấn Độ. Xem [quy tắc từng vùng](backend/phone_numbers.py).
-
-Các mã trên chỉ là mặc định khi chưa đặt biến `*_CODE`/`*_PIN` khác. Backend chỉ tạo tài khoản khi mã nhân viên chưa tồn tại. Đổi PIN trong biến môi trường rồi khởi động lại không thay PIN của bản ghi đã có.
+Nếu bản thử cho phép OTP điện thoại và bật `OTP_DEBUG` trong môi trường cô lập, có thể chọn +91 và số giả `0000000000`. Dùng `dev_code` từ phản hồi yêu cầu OTP nếu được trả về. Với bản chỉ dùng email, đăng ký bằng **hộp thư thử** theo [mục 7.1](#lay-ve). Không dùng thông tin xác thực thật cho bản trình diễn.
 
 <a id="huong-dan"></a>
 
 ## 7. Hướng dẫn sử dụng theo vai trò
 
-**Hai kịch bản dùng legacy (`QL_OPERATIONS_V2=0`), không cấu hình MFA ở local.** Với V2, thay người thực hiện theo mục 7.3. “Hôm nay” bắt đầu lúc 00:00 ICT (UTC+07:00), tức 17:00 UTC ngày trước, không theo múi giờ máy khách.
+Hướng dẫn nội bộ dưới đây theo **Operations V2**. Người bệnh không cần được cấp quyền nghiệp vụ. Nếu có nhiều người cùng thử, dùng các hồ sơ trình duyệt khác nhau. Hai tab cùng hồ sơ có thể dùng chung phiên đăng nhập. Giờ bệnh viện là ICT (UTC+7).
 
-Dùng hai hồ sơ trình duyệt khác nhau để mô phỏng nhiều nhân viên. Các tab trong cùng hồ sơ chia sẻ phiên cổng nội bộ. Tên nút trong hướng dẫn theo giao diện tiếng Anh. Đường dẫn bắt đầu bằng `/` trong phần này là đường dẫn **web**, không phải địa chỉ API.
+[Người bệnh](#lay-ve) · [Lễ tân](#le-tan) · [Quản trị](#phan-quyen) · [Ca trực](#ca-truc) · [Khám bệnh](#kham) · [Sau khám](#sau-kham) · [3D](#ban-do) · [Demo](#demo) · [Gỡ lỗi](#go-loi)
 
-### 7.1. Kịch bản A: người bệnh tự lấy số, bác sĩ gọi theo khoa
+<a id="lay-ve"></a>
 
-| Bước | Ai và ở đâu | Thao tác | Kết quả cần thấy |
-|---|---|---|---|
-| 1 | Người bệnh, `/opds` | Xem **General Medicine**, giờ khám, số đang phục vụ và số người chờ | Dữ liệu tổng hợp, không có tên hay triệu chứng người bệnh |
-| 2 | Người bệnh, `/` | Chọn **Get my token**, chọn +91, nhập `0000000000`, yêu cầu và nhập OTP thử nghiệm | Lần đầu chuyển sang `/register`; đã có lượt đang hoạt động thì chọn lượt cần xem |
-| 3 | Người bệnh, `/register` | Nhập tên giả, tuổi 30, chọn **General Medicine**, bấm **Get My Token** | Mở `/queue/{id}`, trạng thái `waiting`. Ghi lại ID trên URL và số thứ tự trên phiếu |
-| 4 | Nhân viên, `/doctor` | Chọn đúng khoa rồi bấm **Call Next Patient** | Nếu không có lượt ưu tiên hơn, phiếu vừa tạo chuyển thành `called` |
-| 5 | Nhân viên, `/doctor` | Khi người bệnh vào phòng, chọn **Start Consultation**, sau đó **Complete Consultation & Free Room** | `consulting` → `completed`, có thể gọi lượt tiếp theo |
-| 6 | Người bệnh, `/check-token` | Nhập lại số điện thoại; xác thực OTP nếu trình duyệt chưa có phiên hợp lệ | Mở lại thông tin lượt khám, ưu tiên lượt còn hoạt động trong ngày |
+### 7.1. Người bệnh và gia đình: lấy số, xem phòng và nhận thông báo (UC01, UC07)
 
-- **Muốn in hoặc hủy:** mở trang phiếu. Với lượt còn đủ điều kiện, chọn **Cancel token**, đọc hộp xác nhận. **Keep waiting** hoặc `Esc` đóng hộp và không hủy lượt.
-- **Không có mặt khi được gọi:** nhân viên có thể chọn **Skip Patient (No Show)**. Khi người bệnh quay lại, chọn **Requeue** nếu quy tắc ở mục 4 cho phép.
-- **Mất mạng:** nếu thấy **Older data**, xem thời điểm cập nhật cuối rồi chọn **Refresh now**. Khi chưa nhận được dữ liệu nào, chọn **Retry**. Không suy diễn lỗi kết nối thành hàng chờ trống.
+1. Từ trang chủ, mở **Thời gian chờ** (`/opds`) để xem khoa và tình hình tiếp nhận. Trở về trang chủ, chọn lấy số hoặc đăng nhập **Bệnh nhân**.
+2. Tại `/verify`, nhập email bạn có thể mở ngay. Chọn **Gửi mã OTP**. Mở thư, nhập 6 chữ số mới nhất và xác minh. Nếu giao diện yêu cầu số điện thoại, chọn đúng mã quốc gia và làm theo kênh xác minh đang hiển thị.
+3. Nếu đã lấy số ở quầy, chọn **Tra cứu số thứ tự** (`/check-token`) bằng đúng thông tin đã cung cấp. **Thấy vé đang hoạt động thì mở vé đó**, không đăng ký lại.
+4. Nếu chưa có vé, vào `/register`, nhập họ tên, tuổi, chọn khoa và điền lý do khám nếu cần. Kiểm tra thông tin rồi bấm lấy số một lần. Nếu không rõ nên chọn khoa nào, hỏi quầy tiếp nhận P203.
+5. Mở vé ở `/queue/{id}`. Đối chiếu tên người khám, khoa, số thứ tự, trạng thái, phòng và tầng. Có thể in phiếu hoặc mở QR để nhân viên kiểm tra. Khi QR hết hạn, mở mã mới. Quét QR không tự gọi khám.
 
-### 7.2. Kịch bản B: tiếp nhận tại quầy, phân phòng và theo dõi hành trình
+<details>
+<summary>Ảnh minh họa: xác minh email và lấy vé trên điện thoại</summary>
 
-Kịch bản này bắt đầu bằng **một lượt mới tại quầy**. Không tạo lại lượt A để đưa vào phòng. Dùng `general` ở tất cả các bước và một số điện thoại giả khác.
+![Nhập email và mã xác thực](docs/guide/auth.png)
 
-1. **Quản trị viên**, sau khi đăng nhập, mở `/admin/rooms`. Nhập mã phòng chưa tồn tại, ví dụ `P901`, tên phòng, dịch vụ General Medicine và 8 phút/lượt. Chọn **Create room**.
-2. Chọn P901, nhập người trực, đặt giờ mở trước hiện tại và giờ đóng sau hiện tại. Bật nhận lượt mới, bấm **Open shift**, sau đó **Check in latest shift** ngay trong màn hình này. Một phòng chỉ được khai báo nhưng chưa có ca hợp lệ thì chưa thể nhận người bệnh.
-3. **Nhân viên**, mở `/reception`. Nhập tên giả, tuổi 24, chọn +91, số `0000000001`, dịch vụ và mức ưu tiên. Chọn **Issue token**. Lượt mới xuất hiện ở danh sách chờ phân phòng.
-4. Chọn lượt vừa tạo, kiểm tra số chờ và thời gian ước tính, chọn **Send here** tại P901. Quan sát `/reception/twin` để xem tải phòng thay đổi.
-5. **Thử chuyển phòng (UC08 → UC04):** tạo thêm P902 cùng dịch vụ và ca hợp lệ. Khi phòng quá tải, dùng gợi ý tại `/reception` để lọc phòng nguồn và điền phòng đích. Chọn đúng lượt `waiting`, so sánh thời gian chờ và chọn lý do: quá tải (`overload`), đóng phòng (`closed`), người bệnh yêu cầu (`request`) hoặc khác (`other`). Chỉ chuyển khi quầy xác nhận.
-   - Trên phiếu chuyển, bấm **Phát loa** để kiểm tra lại số, trạng thái chờ và phân công đích. Nếu không xác minh được thì dừng. Nếu hợp lệ, `SpeechSynthesis` chỉ đọc số thứ tự, phòng cũ và phòng mới. Nếu trình duyệt không phát được, nhân viên đọc câu hiển thị.
-6. **Bác sĩ**, mở `/doctor/room`, chọn phòng đang giữ lượt. Bấm **Call Now** → **Start consultation**. Nếu tạo chỉ định tại phòng (UC06A), đánh dấu từng bước đã thực hiện trước khi chọn **Complete & free room**.
-7. **Nhân viên hoặc người bệnh có phiên phù hợp** mở `/journey`, nhập **ID lượt khám**. Có thể dùng `/journey?visit=42` nếu ID thật là 42. Kiểm tra lịch sử các lần phân công, chuyển phòng và sự kiện; không nhập số thứ tự thay cho ID.
+![Đăng ký khám và nhận vé số 1, chưa được phân phòng](docs/guide/form.png)
 
-**Thử các nhánh khác trên lượt mới:**
+</details>
 
-Chỉ dùng số chung khi có sự đồng ý: người xác minh được số có thể quản lý mọi phiếu gắn với số đó. [Hướng dẫn vé gia đình và bàn giao](docs/family-handoffs.md) giải thích giới hạn này. Quét QR chỉ xác minh phiếu, không đổi trạng thái.
-
-- **Gia đình và QR (UC07):** từ phiếu, thêm người thân có tên khác. Chọn đúng người trên `/queue/{id}`, đưa QR cho nhân viên quét tại `/reception`. Khi mã hết hạn, dùng mã mới. Một số có tối đa 5 lượt hoạt động trong ngày, tính cả lượt tại quầy. Tên được chuẩn hóa khoảng trắng, Unicode và chữ hoa/thường.
-- **Cảnh báo đổi phòng (UC07):** khi thẻ trình duyệt đang hiển thị, kiểm tra `/rooms/my-transfers` mỗi 6 giây cho mọi lượt hôm nay cùng số đã xác thực, còn `waiting` hoặc `called` và có phân công mới hiệu lực. Đóng thông báo chỉ ẩn lần chuyển đó trong thẻ hiện tại. Có thể mở đường đi trên bản đồ 3D nếu có phòng đích.
-- **Xét nghiệm (UC06B):** tại `/doctor`, dùng tài khoản `staff`, bắt đầu khám như kịch bản A. Thay vì hoàn tất, gửi đến P202. Kiểm tra danh sách chờ kết quả, xác nhận trả kết quả, rồi gọi lại ở khoa ban đầu. Hệ thống ghi nhận việc trả, không lưu kết quả xét nghiệm. Luồng này độc lập với bước chỉ định tại `/doctor/room`.
-- **Chuyển khoa (UC10):** khi đang khám tại `general`, chọn một chuyên khoa đang mở, chẳng hạn `cardiology`, rồi xác nhận. Mở hàng đợi khoa đích và đối chiếu ID trên phiếu. Số được cấp theo hàng mới nên có thể trùng giá trị số cũ.
-
-**Sau khám (UC11–UC13):** khi lượt còn `consulting`, bác sĩ lập kế hoạch với mã đơn ngoài hoặc thông tin tái khám, sau đó hoàn tất khám. Nhà thuốc đối chiếu đúng mã đơn chờ trước khi xác nhận cấp. Gia đình chọn đúng lượt đã hoàn tất để xem kế hoạch. Tải lịch ICS chỉ tạo lời nhắc. Muốn giữ chỗ phải chọn giờ còn trống và xác nhận đặt lịch. Đúng ngày hẹn, quầy xác nhận đến theo giờ đã đặt, không tự cấp số mới.
-
-### 7.3. Quản lý bệnh viện và quản trị viên
-
-- **`/hospital`:** chọn **Add department** để tạo khoa hoặc chọn khoa hiện có. Thêm bác sĩ bằng **Add doctor**, khai báo chuyên môn, phòng và giờ khám. Đổi trạng thái sẵn sàng/nghỉ rồi kiểm tra `/opds`. Mã khoa tự tạo không tự động xuất hiện trên mọi biểu mẫu: [schema đăng ký](backend/schemas/patient.py) và danh sách chọn dịch vụ của UI có tập mã riêng.
-- **`/admin`:** so sánh số tiếp nhận, đang chờ, đang khám và đã hoàn tất trong ngày. Xem phân bố theo khoa và các cảnh báo quá tải. **Export today (CSV)** xuất danh sách lượt trong ngày, có dữ liệu cá nhân. Khu vực lịch sử dùng nguồn ở [mục 9](#du-lieu-mau).
-- **`/admin/rooms`:** chỉ `admin` mở trang này. Ở legacy, quản trị viên tạo phòng và ca, API cho `staff` hoặc `admin` nhận ca. Cả ba vai trò nội bộ có thể mở `/reception/twin`, dữ liệu vẫn chịu kiểm tra quyền phía API.
-
-**[Operations V2](docs/OPERATIONS-V2.md):** kiểm tra `GET /operations/me` sau đăng nhập. Khi `QL_OPERATIONS_V2` trống hoặc bằng `0`, hệ thống dùng quyền legacy. Với `prepare`, quản lý đã có thể **ghi thật** hồ sơ phân công nhưng chưa áp chính sách V2. Với `1`, kiểm tra `enabled`, khoa, chức năng và ca thay vì suy quyền từ tên cổng:
-
-1. `admin` cấp hoặc khóa tài khoản, quản lý thẻ 3D. `hospital` vào `/hospital` gán nhân viên theo ID, khoa, chức năng và hồ sơ bác sĩ tương ứng, tạo phòng và lập ca đích danh. Admin chỉ tạo ca ngoại lệ bằng PIN và lý do qua `POST /operations/exception`.
-2. Nhân viên có `shift` xem `GET /rooms/shifts/mine`, kiểm tra `actions.check_in` rồi nhận đúng ca trong khoảng từ giờ mở đến trước giờ đóng. Khi bàn giao, dừng nhận mới cho tới khi người kế nhiệm xác nhận.
-3. Phân công `intake` tiếp nhận, `priority` ưu tiên, `dispatch` điều phối, `queue` gọi lượt, `doctor` khám và lập chỉ định, `clinical` thực hiện hoặc trả kết quả, `pharmacy` cấp thuốc. Kiểm tra cả khoa và ca trực khi thao tác tại phòng. Không dùng Admin thay nhân viên.
-
-### 7.4. Tìm đường trên bản đồ 3D và 2D
-
-| Nhu cầu | Cách làm |
+| Trên vé hiện gì? | Bạn nên làm gì? |
 |---|---|
-| Tìm quầy tiếp nhận | Mở `/clinic-2d`, gõ `P203` rồi nhấn `Enter`. Kiểm tra tên, vị trí, dịch vụ và đường đi trong bảng chi tiết. |
-| Xem toàn tầng hoặc đi bộ | Chọn **Overview** hoặc **Walk**; khi vùng bản đồ có tiêu điểm, dùng `1` hoặc `2`. Kéo để xoay, dùng cuộn hoặc nút thu phóng ở chế độ tổng quan. |
-| Dùng máy không hỗ trợ WebGL | Mở `/clinic-2d/classic`. Chọn phòng trên SVG hoặc danh sách, phóng to để đọc nhãn. A là điểm xuất phát và B là đích. |
-| Theo một lộ trình mẫu | Trên bản đồ 3D, dùng **Walk the journey** hoặc chọn từng chặng. Đây là đường đi minh họa, không phải lịch sử cá nhân trong `/journey`. |
+| Đang chờ phân phòng, chưa có mã phòng | Chờ thông báo hoặc đưa vé cho quầy kiểm tra. Đừng tự chọn phòng trống trên bản đồ. |
+| Chờ ngoài P101 | Đi đến P101 và chờ gọi. Số người phía trước bằng 0 vẫn chưa phải lệnh vào phòng. |
+| Đổi P101 → B01 | Mở tuyến mới, kiểm tra **B01, tầng 2**. Vé cũ vẫn là vé đang dùng. |
+| Đã gọi | Kiểm tra đúng khoa, số và phòng rồi đến cửa phòng theo hướng dẫn của nhân viên. |
+| Có chỉ định P202, P205 hoặc P304 | Đọc bước hiện tại. Sau khi thực hiện, theo dõi thông báo quay lại khoa hoặc đi tiếp. |
+| Đã hoàn tất | Mở lịch sử, xem kế hoạch sau khám và [đặt lịch tái khám](#sau-kham) nếu có. |
 
-Thẻ vào phòng 3D không cấp quyền đọc hồ sơ hay khám bệnh. Khi có phiên bệnh nhân, chọn đúng lượt để lấy quyền theo phiếu. Trên máy dùng chung, đăng xuất cả hai phiên trước khi bàn giao. Xem [quyền phòng](docs/PORTAL-ACCESS.md).
+**Gia đình:** chỉ dùng chung thông tin đăng nhập khi người được đăng ký đồng ý. Chọn **Đăng ký người thân**, nhập đúng tên từng người. Trước khi mở QR, xem chỉ định hoặc hủy vé, chọn lại đúng thành viên trong danh sách vé đang hoạt động. Người kiểm soát hộp thư dùng chung có thể xem vé gắn với hộp thư đó.
 
-Cả hai bản đồ dùng [đồ thị hành lang](frontend/lib/clinic2d-data.ts). Thuật toán Dijkstra tìm đường ngắn nhất qua các nút hành lang, trục nối và cửa phòng; điểm xuất phát phụ thuộc khu thường hoặc cấp cứu. Bản 2D vẽ đường động trên lớp SVG riêng để không vẽ lại toàn bộ sơ đồ mỗi khung hình. Bản 3D dựng cảnh theo yêu cầu và dùng chung hình học cho các vật thể lặp lại. **Tạo P901 ở quầy không tự thêm P901 vào danh mục 48 phòng.**
+**Xem lại đường đi của vé:** mở liên kết lịch sử phòng trên phiếu (`/journey?visit={id}`). Nếu nhập thủ công, dùng **ID lượt khám**, không dùng số thứ tự. Khi không còn nhu cầu khám, chỉ bấm **Hủy** nếu vé cho phép và xác nhận đúng người. Nếu lỡ lượt, báo quầy kiểm tra khả năng đưa lại vào hàng.
+
+<a id="le-tan"></a>
+
+### 7.2. Lễ tân: tiếp nhận, phân phòng và gọi lượt (UC01–UC04, UC07–UC08)
+
+Đăng nhập **Nhân viên → Quầy tiếp đón** (`/reception`). Tài khoản phụ trách cả quầy cần [Bộ lễ tân](#phan-quyen) đúng khoa. Chỉ cấp thêm quyền ưu tiên cho người được giao sàng lọc.
+
+1. **Tìm trước khi cấp.** Mở **Phiếu chờ**, chọn dịch vụ, tìm theo tên, `#số vé` hoặc `ID 123`. Kiểm tra bộ lọc **Chỉ khoa đang chọn**. Nếu người bệnh có QR, dùng chức năng quét để đối chiếu. Không tạo vé mới vì chưa thấy họ ở phòng bác sĩ.
+2. **Chưa có vé:** nhập họ tên, tuổi, email hoặc số điện thoại theo biểu mẫu, dịch vụ và mức ưu tiên được phép. Với người thân, xác nhận sự đồng ý chia sẻ. Chọn **Cấp số thứ tự** và kiểm tra vé xuất hiện trong danh sách chờ phân phòng.
+3. **Phân phòng:** chọn vé ở danh sách hoặc tại ô **Chọn vé cho phòng** trên thẻ phòng. Đọc số người chờ, số đang gọi, số đang khám và thời gian dự kiến. Chọn phòng đủ điều kiện rồi bấm **Phân vào đây**. Đối chiếu số và phòng đích trên nút trước khi bấm. Gợi ý của hệ thống không tự phân người bệnh.
+4. **Kiểm tra kết quả:** vé rời danh sách chờ phân phòng và xuất hiện trong hàng của phòng. Người bệnh thấy phòng đích. Nếu số người chờ giảm ngay sau lần gọi, kiểm tra cả dòng **Đang gọi** và **Đang khám**.
+5. **Gọi:** tại **Gọi số tiếp theo**, kiểm tra phòng và vé đầu hàng. Khi phòng cho phép, bấm **Gọi số** một lần. Sau khi bác sĩ kết thúc lượt trước, tìm dòng **Bác sĩ đã khám xong**. Chỉ chuyển sang lượt mới khi quầy thấy trạng thái **Đã gọi**.
+
+![P101 chưa nhận ca và P101 sẵn sàng với vé số 1 đã chọn](docs/guide/gate.png)
+
+**Khi một phòng quá tải:** vào **Mức tải phòng theo thời gian thực** (`/reception/twin`), lọc theo khoa. So sánh thời gian chờ thay vì chỉ đếm số vé. Trở lại quầy, chọn gợi ý chuyển hoặc chọn **Xem lượt để chuyển → Chuyển phòng…**. Kiểm tra phòng nguồn, lượt còn chờ, phòng đích cùng dịch vụ và lý do chuyển. Xác nhận, đối chiếu vé tại đích rồi dùng **Phát loa** nếu cần. Nếu không phát được, đọc thông báo hiển thị, không đọc tên hoặc bệnh sử.
+
+![Cùng vé số 1 đổi từ P101 sang B01 và nhận thông báo tuyến mới](docs/guide/moved.png)
+
+> [!IMPORTANT]
+> **Phân phòng** dành cho vé chưa có phòng. **Chuyển phòng** dành cho vé đã có phòng và vẫn đang chờ. Không chuyển một vé đang được gọi hoặc đang khám để giải phóng phòng. Nếu hai quầy cùng sửa và nhận lỗi `409`, tải lại, kiểm tra phòng hiện tại rồi mới quyết định có cần thao tác nữa không.
+
+<a id="phan-quyen"></a>
+
+### 7.3. Quản trị viên: cấp tài khoản và quyền nghiệp vụ (UC09)
+
+1. Mở `/admin` → **Tài khoản**. Tìm theo tên hoặc mã trước khi cấp mới. Chọn **Cấp tài khoản** hoặc **Tạo tài khoản bằng mã kích hoạt** tùy cấu hình, nhập họ tên và chọn **Nhân viên** hoặc **Quản lý bệnh viện**. Không dùng chung tài khoản giữa hai người trực.
+2. Chọn **Mời qua email** nếu có email công việc, hoặc **Tạo tài khoản bằng mã kích hoạt** để chuyển mã riêng. Kiểm tra trạng thái **Chờ kích hoạt**. Có thể gửi lại hoặc hủy lời mời. Hướng dẫn người nhận [kích hoạt](#kich-hoat) trước khi thử PIN.
+3. Với tài khoản nhân viên, mở **Quyền nghiệp vụ**. Chọn khoa, bộ quyền và hồ sơ bác sĩ nếu có quyền khám. Bấm **(!)** bên cạnh từng quyền để xem tác dụng, đối tượng nên cấp và không nên cấp.
+4. Mỗi bộ mới **thay thế** lựa chọn trước. Chỉnh thêm từng ô nếu cần, kiểm tra số quyền đã chọn rồi bấm **Lưu**. Mở lại đúng tài khoản để kiểm tra. Nhân viên làm mới màn hình và kiểm tra chức năng của mình.
+
+| Bộ chọn trên giao diện | Quyền được chọn | Dùng cho |
+|---|---|---|
+| Bộ lễ tân | `intake`, `dispatch`, `queue` | Cấp số, phân hoặc chuyển phòng và gọi tại quầy |
+| Bác sĩ trực | `doctor`, `shift`, `queue` | Nhận ca và khám. Phải chọn đúng hồ sơ bác sĩ cùng khoa |
+| Điều phối | `dispatch`, `queue` | Chuyển và gọi lượt có sẵn, không cấp số mới |
+| Sàng lọc | `intake`, `priority` | Tiếp nhận và đánh giá ưu tiên, không tự có quyền điều phối |
+| Cận lâm sàng | `clinical`, `shift` | Nhận ca và xử lý chỉ định |
+| Dược | `pharmacy`, `shift` | Nhận ca và xác nhận giao thuốc |
+| Chỉ trực ca | `shift` | Nhận ca, báo hiệu, không được khám hoặc cấp thuốc |
+| Bỏ chọn tất cả | Không chọn quyền nào | Xóa lựa chọn trước khi cấu hình lại. Không thay cho khóa tài khoản |
+
+![Chọn bộ quyền và xem chú thích cho từng chức năng](docs/guide/rights.png)
+
+- **Quyền vào phòng 3D** chỉ mở thêm cửa trong mô hình. Chọn phòng bổ sung theo mã rồi xác nhận. Với thẻ gia đình, tra đúng mã `MB-` trước khi sửa. Quyền 3D không cho phép đọc bệnh án, phân phòng hay khám.
+- **Cấp lại PIN:** xác minh người nhận trước, nhập PIN quản trị của bạn để xác nhận. Giao PIN mới qua kênh riêng. PIN cũ mất hiệu lực, Authenticator không đổi. **Cấp mã kích hoạt** là thao tác khác: vô hiệu thông tin cũ và chuyển tài khoản về chờ kích hoạt.
+- **Khi nhân viên nghỉ:** phối hợp bàn giao các ca đang trực và đã lên lịch, sau đó khóa tài khoản và kiểm tra nhật ký. Không cấp quyền quản trị để xử lý lỗi thiếu quyền ở quầy.
+- **Ca khẩn cấp:** nếu được phép xử lý ngoại lệ, mở **Ngoại lệ: tạo một ca khẩn cấp**, chọn phòng, người trực, thời gian, nhập lý do và xác nhận bằng PIN quản trị. Ca phải bắt đầu trong 24 giờ tới, dài tối đa 12 giờ. Hệ thống ghi nhật ký và báo cho quản lý. Không dùng để mở chồng ca.
+- **Báo cáo:** vào `/admin`, chọn số liệu hôm nay, điểm nghẽn, lưu lượng theo giờ, từng khoa hoặc lịch sử. Kiểm tra thời điểm cập nhật trước khi xuất CSV. Tệp xuất có thể chứa dữ liệu cá nhân. Chỉ gửi cho người có thẩm quyền.
+
+Tham chiếu: [các bộ quyền](frontend/components/PermissionPresets.tsx) · [kiểm tra quyền tại API](backend/operations_api.py).
+
+Nếu có cảnh báo **Chưa thực thi V2**, lưu phân công chưa có nghĩa là quyền mới đã được áp dụng. Nhờ người vận hành kiểm tra `QL_OPERATIONS_V2` và `/operations/me`. Chế độ `prepare` ghi phân công, còn `1` mới thực thi chính sách. Không thay đổi chế độ chỉ để vượt lỗi quyền.
+
+<a id="ca-truc"></a>
+
+### 7.4. Quản lý bệnh viện và người trực: mở, nhận, bàn giao ca (UC05, UC08, UC09)
+
+1. **Quản lý** vào `/hospital`. Chọn khoa hoặc thêm khoa khi được phép. Thêm bác sĩ, kiểm tra chuyên môn, phòng và giờ khám. Đổi trạng thái sẵn sàng khi cần. Trạng thái bác sĩ không thay cho việc nhận ca tại phòng.
+2. Mở phần phân công nhân viên. Chọn đúng mã nhân sự, kiểm tra khoa, chức năng và liên kết bác sĩ. Nếu người cần gán nằm ngoài phạm vi khoa, chuyển cho quản lý có phạm vi phù hợp. Không chọn người trùng tên để thay thế.
+3. Trong **Phòng điều phối và ca trực → Mở ca trực mới**, đối chiếu danh mục, chọn phòng và nhân viên trực có quyền `shift`. Nhập ngày giờ mở và đóng theo ICT, kể cả ngày hôm sau nếu qua đêm. Bật nhận lượt mới nếu phù hợp rồi chọn **Mở ca trực**.
+4. **Người được phân công** đăng nhập cổng nhân viên, vào `/doctor` → **Ca của tôi** → **Nhận ca** trong khung giờ. Kiểm tra đúng mã phòng, sau đó **Gửi tín hiệu** khi cần cập nhật tình trạng. Lễ tân kiểm tra lại thẻ phòng.
+5. **Đổi người trực:** quản lý chọn người kế nhiệm → **Bàn giao và dừng nhận mới**. Nếu chưa có người thay, chọn tạm dừng. Người mới phải vào **Ca của tôi → Nhận ca**. Quầy chỉ tiếp tục phân khi phòng cho phép nhận lượt.
+
+**Danh mục phòng khám khi bật đồng bộ bản đồ:**
+
+| Khoa | Tầng 1 | Phòng cùng dịch vụ ở tầng 2 |
+|---|---|---|
+| Nội tổng hợp | P101 | B01, B02, B03 |
+| Tim mạch | P102 | B04, B05, B06 |
+| Thần kinh | P104 | B13, B14, B15 |
+| Tiêu hóa | P105 | B16, B21, B22 |
+| Chấn thương chỉnh hình | P306 | B23, B24, B29 |
+| Răng Hàm Mặt | P403 | B30, B31, B32 |
+
+Nguồn: [danh mục phòng của API](backend/room_catalog.py). Phòng có trên bản đồ chưa chắc đang nhận lượt. Không tạo mã tùy ý để thay thế một phòng đã có. Ở chế độ cũ, `/admin/rooms` là trang quản trị ca. Với V2, quản lý phụ trách ca thường quy, không nhờ admin nhận ca thay.
+
+<a id="kham"></a>
+
+### 7.5. Bác sĩ và kỹ thuật viên: khám và chuyển chặng (UC03, UC06, UC10)
+
+| Lượt nằm ở đâu? | Màn hình cần dùng |
+|---|---|
+| Đã phân vào phòng | `/doctor/room` → **Phòng của tôi** → chọn đúng mã phòng. Kiểm tra người đang trong phòng và hàng chờ tại đây. |
+| Chưa phân phòng, khám theo khoa | `/doctor` → chọn khoa. Nếu được giao gọi theo khoa, chọn lượt kế tiếp hoặc gọi đích danh khi được phép. Không gọi lại một lượt đã có phòng từ danh sách khoa. |
+
+1. Nếu lượt đầu chưa được gọi và phòng cho phép, chọn **Gọi ngay**. Nếu hiện **Chờ lễ tân gọi**, để quầy gọi. Đối chiếu số đã gọi và người đến khám. Khi người bệnh có mặt, bấm **Bắt đầu khám**. Nếu vắng, dùng chức năng bỏ qua khi được phép. Khi họ trở lại, kiểm tra điều kiện đưa lại vào hàng thay vì cấp số trùng.
+2. **Có chỉ định tại phòng:** theo dõi danh sách bước của lượt. Người có quyền thực hiện xác nhận từng bước. Không bấm kết thúc khi còn bước chưa xong.
+3. **Cần chuyển đi làm dịch vụ:** trên bảng bác sĩ, chọn dịch vụ và xác nhận. Người bệnh xem điểm đến trên vé. Kỹ thuật viên mở danh sách cận lâm sàng ở `/doctor`, đối chiếu đúng vé và bước, rồi xác nhận trả kết quả sau khi thực hiện. Hệ thống ghi nhận trạng thái, không lưu nội dung kết quả xét nghiệm.
+4. Sau bước cuối, vé trở về hàng của khoa gốc. Nếu đã có phân công, vé giữ liên kết với phòng cũ. Lễ tân chỉ phân phòng nếu vé chưa có phòng và cần khám theo phòng. Khi được gọi lại, bác sĩ xác nhận bắt đầu khám trước khi tiếp tục. **Chuyển chuyên khoa** là thao tác riêng: chọn khoa đích đang hoạt động và xác nhận. ID lượt được giữ, số thứ tự theo khoa đích.
+5. Nếu có đơn hoặc lịch hẹn, [lập kế hoạch sau khám](#sau-kham) **trước khi hoàn tất**. Bấm **Kết thúc khám và trả phòng trống**, xác nhận và kiểm tra người bệnh không còn trong phòng. Quầy gọi số tiếp theo. Không bấm gọi liên tiếp khi lượt trước chưa kết thúc.
+
+![Quầy thấy B01 đã khám xong và gọi số 2, sau đó thẻ phòng hiện CALLED](docs/guide/next.png)
+
+<a id="sau-kham"></a>
+
+### 7.6. Sau khám: đơn thuốc và lịch hẹn (UC11–UC13)
+
+1. **Bác sĩ:** trên `/doctor`, mở kế hoạch của lượt đang khám khi không còn chỉ định chờ. Nhập mã tham chiếu đơn đã ký bên ngoài và chi tiết từng thuốc nếu có. Chọn ngày, khoa tái khám nếu cần. Kiểm tra rồi lưu. Lưu kế hoạch không tự kết thúc khám.
+2. **Nhà thuốc:** sau khi lượt hoàn tất, vào `/doctor` → danh sách đơn chờ. Đối chiếu người nhận và đơn đã ký. Nhập lại đúng mã đơn lúc giao thuốc rồi xác nhận. Kiểm tra trạng thái đã cấp, không xác nhận lần hai.
+3. **Người bệnh:** trang chủ → **Sau khám · Riêng tư** → chọn đúng người và lượt đã hoàn tất. Đọc kế hoạch. Nếu được hẹn tái khám, chọn giờ còn trống và xác nhận. Kiểm tra giờ đã đặt trước khi tải lịch `.ics`. Tải lịch không giữ chỗ.
+4. **Đổi hoặc hủy:** mở lại lịch hẹn, chọn khung giờ khác hoặc hủy và kiểm tra kết quả. Nếu người khác vừa đặt giờ đó, tải lại các giờ trống. **Đúng ngày hẹn**, lễ tân vào `/reception`, đối chiếu lịch và xác nhận đã đến. Việc cấp số cho lượt khám mới là bước riêng.
+
+<a id="ban-do"></a>
+
+### 7.7. Bản đồ 3D và 2D: từ cửa chính đến phòng khám
+
+1. Mở **Bản đồ phòng khám · 3D** (`/clinic-2d`). Nhập mã, chẳng hạn `P203`, nhấn Enter hoặc chọn kết quả. Xem tên phòng, tầng và từng chặng. Nếu đã có vé, ưu tiên mở đường đi từ chính vé để tránh chọn nhầm phòng cùng khoa.
+2. Chọn **Tổng quan** để kéo xoay và thu phóng. Chuyển sang **Đi bộ** để đi theo tuyến. Trên máy tính, đặt tiêu điểm vào cảnh, dùng `W A S D` hoặc phím mũi tên để di chuyển và chuột để nhìn quanh. Trên điện thoại, dùng cần điều khiển và vuốt để nhìn quanh.
+3. Với phòng ở tầng 2 như B01, chọn **Chọn tầng** → **Thang máy** → **2**. Nếu ở xa, nhân vật đi đến sảnh trước. Mở sơ đồ tầng, chọn mã phòng rồi **Đi đến**. Xe lăn dùng thang máy. Thang bộ chỉ đi đến tầng liền kề.
+4. Đến cửa, đọc bảng số và kiểm tra vé. Khi được phép, chọn **Mở cửa** rồi **Vào phòng**. Nếu cửa bị chặn, kiểm tra đúng vé đang chọn hoặc quyền phòng 3D. Không xin quyền khám chỉ để mở cửa mô phỏng.
+5. **Tra vé ngay trong 3D:** đến gần quầy hoặc máy lấy số tại P203. Chạm thiết bị → **Tra cứu số thứ tự**. Nếu chưa đăng nhập, xác minh email ngay trong hộp thoại. Đọc số vé, khoa và trạng thái từng lượt. Chọn **Làm mới** để cập nhật. Đóng hộp thoại để trở về cảnh. **Lấy số mới** là thao tác đăng ký khác với tra cứu.
+
+![Quầy tiếp nhận P203 và hướng dẫn đường đi trên bản đồ 3D](docs/guide/map3.png)
+
+| Phím khi cảnh có tiêu điểm | Tác dụng |
+|---|---|
+| `1`, `2` | Chuyển sang Tổng quan hoặc Đi bộ khi không mở hộp chọn tầng |
+| `G`, `Esc` | Bắt đầu hoặc dừng tự đi đến phòng đã chọn ở tầng 1. Esc hủy đường đi hoặc đóng bảng đang mở. |
+| `T` | Chọn tầng trong chế độ đi bộ |
+| `V`, `M`, `L` | Đổi góc nhìn, đổi cách dùng chuột, khóa hoặc mở khóa góc nhìn |
+| `E`, `F` | Tương tác với vật trước mặt, ngồi hoặc đứng lên ở vị trí phù hợp |
+
+**Bản đồ không tải được?** Chuyển sang **2D** (`/clinic-2d/classic`). Tìm phòng, chọn trên danh sách hoặc mặt bằng, rồi xem đường từ A đến B. **Lượt khám mẫu**, thời tiết, nhân vật và ghế chờ trong 3D chỉ để trải nghiệm. Đi đến cửa hoặc ngồi ghế không xác nhận có mặt ở viện và không thay đổi số thứ tự.
+
+<details>
+<summary>Khi mất kết nối ở quầy ảo</summary>
+
+![Vé cũ được ẩn khi mất mạng, Thử lại lấy dữ liệu mới ngay trong cảnh](docs/guide/offline.png)
+
+Nếu hiện lỗi kết nối, bấm **Thử lại** sau khi có mạng. Không coi bảng trống khi lỗi là bằng chứng rằng vé đã bị hủy. Nếu vẫn lỗi, mở `/check-token` hoặc hỏi quầy.
+
+</details>
+
+<a id="demo"></a>
+
+### 7.8. Thực hành theo báo cáo V5: một vé qua ba phòng
+
+Dùng dữ liệu giả trong môi trường thử. Chuẩn bị hai phòng Nội tổng hợp **P101 và B01** có ca đã nhận, một lễ tân, bác sĩ phụ trách, kỹ thuật viên và hai lượt cùng khoa. Các số 1 và 2 dưới đây là ví dụ.
+
+| Bước | Người thao tác | Điều cần kiểm tra ở màn hình khác |
+|---|---|---|
+| 1 | Người bệnh lấy số 1 | Lễ tân thấy phiếu chờ, phòng chưa có người chờ |
+| 2 | Lễ tân phân P101, chuyển sang B01 trước khi gọi | Cùng vé số 1 đổi đích sang tầng 2, không sinh vé mới |
+| 3 | Bác sĩ trực tại B01 gọi số 1 và bắt đầu khám | Vé báo B01 đang khám. Quầy chưa gọi được số kế tiếp vào B01 |
+| 4 | Bác sĩ chỉ định P202, kỹ thuật viên xác nhận hoàn thành | Vé chỉ đường đến P202 rồi trở lại khoa gốc |
+| 5 | Bác sĩ tại B01 gọi lại số 1 và tiếp tục khám. Quầy phân số 2 vào B01 | Người thứ hai chờ ngoài phòng. Kiểm tra số 1 vẫn là lượt cũ |
+| 6 | Bác sĩ hoàn tất số 1, lễ tân chọn gọi số 2 | B01 hiện đang gọi số 2, lượt đầu chuyển sang hoàn tất |
+
+![Vé số 1 khi đang khám tại B01, đi P202 và trở về khoa](docs/guide/lab.png)
+
+<a id="go-loi"></a>
+
+### 7.9. Khi màn hình không giống hướng dẫn
+
+| Dấu hiệu | Xử lý trước khi thử lại |
+|---|---|
+| Bị từ chối ngay ở ô PIN | Kiểm tra cổng, mã và PIN mới nhất. Đừng nhập mã Authenticator vào ô PIN. Nếu đang chờ kích hoạt, hoàn tất kích hoạt trước. |
+| Đúng PIN nhưng OTP bị từ chối | Kiểm tra đúng mục trong Authenticator, bật ngày giờ tự động và đợi mã mới. Nếu phiên xác thực hết hạn, đăng nhập lại từ đầu. |
+| Không nhận thư | Kiểm tra thư rác, địa chỉ và đúng cổng. Với nhân viên, mã tài khoản phải khớp email đã xác minh. Đồng hồ đếm ngược không xác nhận thư đã đến. Chờ nút **Gửi lại mã**, dùng thư mới nhất. |
+| Phòng trống nhưng nút phân bị mờ | Kiểm tra quyền `dispatch`, khoa, vé chưa phân, dữ liệu mới và trạng thái nhận lượt. Nếu **Chưa xác nhận**, người trực cần **Nhận ca**. Nếu **Đã đóng**, quản lý kiểm tra khung giờ và người trực. |
+| Mở ca báo trùng giờ | Tìm ca theo mã phòng và số ca trong thông báo. Đối chiếu múi giờ. Dùng ca hiện có, bàn giao hoặc chọn giờ không trùng. |
+| Có người chờ nhưng không gọi được | Quầy cần cả `dispatch` và `queue`. Kiểm tra đúng hàng phòng, lượt đầu hàng, ca trực và lượt đang gọi hoặc khám. Không dùng nút gọi theo khoa để lấy vé đã phân phòng. |
+| Không thể kết thúc khám | Kiểm tra đúng bác sĩ, đúng phòng, lượt đã bắt đầu khám và các bước còn mở. Tải lại trước khi xác nhận. Không cấp vé mới để thay lượt đang xử lý. |
+| `403` hoặc `409` | `403`: kiểm tra quyền, khoa, ca và chủ vé. `409`: có dữ liệu thay đổi hoặc xung đột. Đọc trạng thái mới trước khi gửi lại. |
+
+Trên máy dùng chung, đăng xuất cả phiên người bệnh và phiên nội bộ trước khi bàn giao. [Về đầu hướng dẫn](#huong-dan) · [Xem chi tiết API](#api)
 
 <a id="api"></a>
 
@@ -677,10 +891,10 @@ Cả hai bản đồ dùng [đồ thị hành lang](frontend/lib/clinic2d-data.t
 | Tra cứu công khai | `GET /opds`, `GET /departments`, `GET /doctors` | Không cần phiên ứng dụng, trả danh mục hoặc tải tổng hợp |
 | Xác thực | `POST /auth/request-otp`, `POST /auth/verify-otp`, `POST /auth/staff-login` | Xác minh OTP trả `patient_token`, đăng nhập nội bộ trả `access_token` hoặc `challenge_id` để tiếp tục qua `POST /auth/staff-verify` |
 | Phiên | `POST /auth/logout`, `GET /operations/me` | Đăng xuất phiên Bearer hiện tại hoặc đọc quyền nội bộ |
-| Email và Firebase | `POST /auth/email/request`, `POST /auth/email/verify`, `POST /auth/email/login/request`, `POST /auth/email/login/verify`, `POST /auth/firebase` | Hai API đầu cần phiên người bệnh để liên kết email. Đăng nhập qua email đã liên kết hoặc xác minh Firebase bằng `phone` và `id_token` |
+| Email và Firebase | `POST /auth/email/request`, `POST /auth/email/verify`, `POST /auth/email/login/request`, `POST /auth/email/login/verify`, `POST /auth/firebase` | Hai API đầu cần phiên người bệnh để liên kết email. Trong chế độ chỉ email, dùng email để đăng nhập hoặc đăng ký. Với cấu hình khác, đăng nhập qua email đã liên kết hoặc xác minh Firebase bằng `phone` và `id_token` |
 | Kênh xác minh | `GET /auth/otp-options` | Kiểm tra chế độ thử và các kênh được cấu hình trước khi yêu cầu mã |
-| Phiếu cá nhân | `POST /patients`, `GET /patients/{patient_id}`, `GET /patients/{patient_id}/queue-status` | Phiên người bệnh gắn với số điện thoại; chỉ tra cứu phiếu thuộc quyền của mình |
-| Gia đình | `GET /patients/mine/active` | Phiên người bệnh trả danh sách lượt đang hoạt động hôm nay của số đã xác minh |
+| Phiếu cá nhân | `POST /patients`, `GET /patients/{patient_id}`, `GET /patients/{patient_id}/queue-status` | Phiên người bệnh gắn với định danh đã xác minh; chỉ tra cứu phiếu thuộc quyền của mình |
+| Gia đình | `GET /patients/mine/active` | Phiên người bệnh trả danh sách lượt đang hoạt động hôm nay của tài khoản đã xác minh |
 | Lịch sử | `GET /patients/mine/history` | Tối đa 20 lượt cũ hoặc không còn hoạt động, không cấp quyền vào phòng |
 | Ưu tiên | `PATCH /patients/{patient_id}/priority` | Chỉ `staff`, ví dụ `{"expected_priority":"regular","priority":"follow_up"}` |
 | Bàn bác sĩ | `GET /patients`, `PUT /patients/call-next?department=general`, `PUT /patients/{patient_id}/consult`, `PUT /patients/{patient_id}/complete` | Nhân viên hoặc quản trị viên đọc hàng, gọi, khám và kết thúc |
@@ -708,7 +922,7 @@ curl --fail --silent --show-error http://127.0.0.1:8000/health
 curl --fail --silent --show-error http://127.0.0.1:8000/opds
 ```
 
-Với yêu cầu cần xác thực, gửi `Authorization: Bearer <token>`. Ví dụ dưới đây là thân JSON của `POST /patients` sau khi xác thực thành công đúng số điện thoại. Thay `<token>` bằng `patient_token`, không dùng mã OTP làm token.
+Với yêu cầu cần xác thực, gửi `Authorization: Bearer <token>`. Ví dụ dưới đây dành cho chế độ xác minh điện thoại, không dùng cho bản chỉ đăng nhập bằng email. Đây là thân JSON của `POST /patients` sau khi xác thực thành công đúng số điện thoại. Thay `<token>` bằng `patient_token`, không dùng mã OTP làm token.
 
 ```json
 {
@@ -774,7 +988,7 @@ Gửi `Authorization: Bearer <token>` qua `fetch`, không đặt JWT trong URL. 
 
 | HTTP | Cần kiểm tra | Xử lý ở giao diện |
 |---|---|---|
-| `401` | Thiếu phiên, phiên hết hạn, token không hợp lệ | Xác thực lại đúng cổng và đúng số điện thoại |
+| `401` | Thiếu phiên, phiên hết hạn, token không hợp lệ | Xác thực lại đúng cổng và đúng tài khoản |
 | `403` | Sai quyền, khoa, ca hoặc chủ phiếu | Làm mới quyền và kiểm tra phạm vi, không tự đăng xuất vì lỗi chính sách V2 |
 | `404` | ID hoặc tài nguyên không tồn tại | Đối chiếu ID lượt với URL, không lấy số thứ tự thay ID |
 | `409` | Trùng lượt, khoa/phòng bận, sai phiên bản hoặc còn chỉ định chờ | Đọc `detail`, mở phiếu cũ nếu trùng hoặc tải lại trạng thái trước khi thao tác |
@@ -786,7 +1000,7 @@ Gửi `Authorization: Bearer <token>` qua `fetch`, không đặt JWT trong URL. 
 
 ## 9. Dữ liệu mẫu và báo cáo lịch sử
 
-**Không cần nhập CSV để chạy hai kịch bản ở mục 7.** Nếu muốn xem lịch sử ở `/admin`, dừng API cục bộ và dùng một DB demo riêng có thể xóa bỏ. Từ thư mục gốc, với môi trường Python ở mục 6:
+**Không cần nhập CSV để thực hành theo mục 7.** Nếu muốn xem lịch sử ở `/admin`, dừng API cục bộ và dùng một DB demo riêng có thể xóa bỏ. Từ thư mục gốc, với môi trường Python ở mục 6:
 
 ```bash
 cd backend
@@ -905,7 +1119,7 @@ Không đưa `.env`, JWT, OTP, PIN thật, số điện thoại, dữ liệu kh�
 |---|---|
 | Trang mở được nhưng không có danh sách khoa | Kiểm tra `/health` rồi `/opds` trên máy chủ API. Nếu API phản hồi nhưng trình duyệt chặn, kiểm tra CORS. Nếu URL API đã đổi, build lại frontend. |
 | Không thấy mã OTP khi chạy local | Xác nhận terminal khởi chạy Uvicorn đã đặt `APP_ENV=development` và `OTP_DEBUG=true`, rồi khởi động lại. Không bật debug trên dịch vụ công khai. |
-| Đăng nhập bằng PIN mẫu thất bại | Kiểm tra đúng cổng, mã nhân viên và DB đã dùng. PIN trong DB cũ không được ghi đè lúc khởi động. |
+| Đăng nhập bằng PIN thất bại | Kiểm tra đúng cổng, mã nhân viên và DB đã dùng. PIN trong DB cũ không được ghi đè lúc khởi động. |
 | Quầy không thấy phòng phù hợp | Kiểm tra mã dịch vụ, phòng đang hoạt động, khoảng thời gian ca, đã nhận ca và cờ cho phép nhận lượt. Tải lại snapshot nếu vừa thay đổi ca. |
 | Không thể hoàn tất lượt ở phòng | Kiểm tra trạng thái hiện tại, phòng đang giữ phân công và các bước chỉ định còn `pending`. |
 | Không thấy biểu đồ lịch sử sau khi nhập | So sánh `DATABASE_URL` của lệnh nhập và của API; với SQLite, kiểm tra cả thư mục chạy lệnh. |
