@@ -16,7 +16,7 @@ jsonwebtoken = { version = "10.3", default-features = false, features = ["aws_lc
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 rand = "0.8"
-sha2 = "0.10"
+sha2 = "0.11"
 hmac = "0.12"
 pbkdf2 = { version = "0.12", default-features = false }
 hex = "0.4"
